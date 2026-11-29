@@ -372,6 +372,38 @@ const SHELL_SNAPSHOT_MAX_ATTEMPTS = 150; // 15s — guest T3 can lag Discord on 
 /** Brief wait for shell when a mention races reconnect completion. */
 const PROJECT_LOOKUP_SHELL_WAIT_ATTEMPTS = 30; // 3s
 
+export type IntegrationShellSnapshotView = Omit<OrchestrationV2ShellSnapshot, "threads"> & {
+  readonly threads: ReadonlyArray<OrchestrationThreadShell>;
+};
+
+/** Memoizes thread-shell view projection by upstream snapshot identity to avoid per-poll churn. */
+export function createIntegrationShellViewCache() {
+  let cachedSource: OrchestrationV2ShellSnapshot | null = null;
+  let cachedView: IntegrationShellSnapshotView | null = null;
+
+  return {
+    get(snapshot: OrchestrationV2ShellSnapshot | null): IntegrationShellSnapshotView | null {
+      if (snapshot === null) {
+        cachedSource = null;
+        cachedView = null;
+        return null;
+      }
+      if (cachedSource !== snapshot || cachedView === null) {
+        cachedSource = snapshot;
+        cachedView = {
+          ...snapshot,
+          threads: snapshot.threads.map(integrationThreadShellView),
+        };
+      }
+      return cachedView;
+    },
+    reset(): void {
+      cachedSource = null;
+      cachedView = null;
+    },
+  };
+}
+
 export const makeT3Session = (botConfig: DiscordBotConfig) =>
   Effect.sync(() => {
     const runtime = ManagedRuntime.make(
@@ -387,6 +419,7 @@ export const makeT3Session = (botConfig: DiscordBotConfig) =>
     /** Bearer used for HTTP snapshot reloads (same token as WS connect). */
     let httpBearerToken: string | null = null;
     let shell: OrchestrationV2ShellSnapshot | null = null;
+    const shellViewCache = createIntegrationShellViewCache();
     let serverConfig: ServerConfig | null = null;
     let shellFiber: Fiber.Fiber<void, unknown> | null = null;
     let configFiber: Fiber.Fiber<void, unknown> | null = null;
@@ -417,6 +450,7 @@ export const makeT3Session = (botConfig: DiscordBotConfig) =>
       httpBaseUrl = null;
       httpBearerToken = null;
       shell = null;
+      shellViewCache.reset();
       serverConfig = null;
       shellFiber = null;
       configFiber = null;
@@ -886,13 +920,9 @@ export const makeT3Session = (botConfig: DiscordBotConfig) =>
         Effect.sync(() => session !== null && shell !== null),
       ),
       waitUntilReady,
-      shell: Effect.fn("T3Session.shell")(() =>
-        Effect.succeed(
-          shell === null
-            ? null
-            : { ...shell, threads: shell.threads.map(integrationThreadShellView) },
-        ),
-      ),
+      shell: Effect.fnUntraced(function* () {
+        return yield* Effect.sync(() => shellViewCache.get(shell));
+      }),
       serverConfig: Effect.fn("T3Session.serverConfig")(() => Effect.succeed(serverConfig)),
       listProjects,
       findProjectByWorkspaceRoot: Effect.fn("T3Session.findProjectByWorkspaceRoot")(
