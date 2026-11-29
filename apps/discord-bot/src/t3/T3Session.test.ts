@@ -3,7 +3,9 @@ import * as NodeFS from "node:fs";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { v2ShellSnapshot } from "./nativeThreadTestFixtures.ts";
 import {
+  createIntegrationShellViewCache,
   isT3InvalidCredentialError,
   isT3TransportError,
   shouldContinueWaitingForT3Ready,
@@ -138,5 +140,30 @@ describe("shouldPersistThreadModelSelectionForNextTurn", () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe("createIntegrationShellViewCache", () => {
+  it("memoizes the projected shell view by snapshot identity and resets cleanly", () => {
+    const cache = createIntegrationShellViewCache();
+    expect(cache.get(null)).toBeNull();
+
+    const first = cache.get(v2ShellSnapshot);
+    const second = cache.get(v2ShellSnapshot);
+    expect(first).not.toBeNull();
+    expect(second).toBe(first);
+
+    const nextSnapshot = {
+      ...v2ShellSnapshot,
+      snapshotSequence: v2ShellSnapshot.snapshotSequence + 1,
+    };
+    const third = cache.get(nextSnapshot);
+    expect(third).not.toBe(first);
+    expect(cache.get(nextSnapshot)).toBe(third);
+
+    cache.reset();
+    const afterReset = cache.get(nextSnapshot);
+    expect(afterReset).not.toBe(third);
+    expect(cache.get(null)).toBeNull();
   });
 });

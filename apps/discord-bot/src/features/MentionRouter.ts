@@ -1,4 +1,3 @@
-import { type IntegrationThreadView as OrchestrationThread } from "@t3tools/shared/integrationThreadView";
 // @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off globalDate:off globalErrorInEffectFailure:off globalErrorInEffectCatch:off outdatedApi:off globalFetchInEffect:off
 import {
   MessageId,
@@ -8,7 +7,7 @@ import {
   type UploadChatAttachment,
 } from "@t3tools/contracts";
 import { readJiraBareKeyProjects } from "@t3tools/shared/jiraBareKeyProjects";
-import { DISCORD_LINK_REQUEST_MARKER } from "@t3tools/shared/providerModelSelection";
+import { runGitHubDiscordLinkWatcher } from "./GitHubDiscordLinkWatcher.ts";
 import { makeKeyedDrainableWorker } from "../shared/KeyedDrainableWorker.ts";
 import { makeInteractionBackground } from "./interactionBackground.ts";
 import { Discord, DiscordConfig, DiscordREST, Ix } from "dfx";
@@ -2404,162 +2403,123 @@ const make = Effect.fn("MentionRouter.make")(function* (botConfig: DiscordBotCon
     return "today-recap timed out waiting for the recap.";
   });
 
-  const watchedDiscordLinkRequests = new Set<string>();
-  const completedDiscordLinkRequests = new Set<string>();
-  const linkingDiscordThreads = new Set<string>();
-  yield* Effect.forkScoped(
-    Effect.forever(
-      Effect.gen(function* () {
-        const shell = yield* t3.shell();
-        if (shell === null) {
-          yield* Effect.sleep("1 second");
-          return;
-        }
-        for (const thread of shell.threads) {
-          if (watchedDiscordLinkRequests.has(thread.id)) continue;
-          watchedDiscordLinkRequests.add(thread.id);
-          yield* Effect.forkDetach(
-            t3
-              .subscribeThread(thread.id, (detail: OrchestrationThread) =>
-                Effect.gen(function* () {
-                  if (
-                    completedDiscordLinkRequests.has(detail.id) ||
-                    linkingDiscordThreads.has(detail.id) ||
-                    !detail.messages.some(
-                      (message) =>
-                        message.role === "user" &&
-                        message.text.includes(DISCORD_LINK_REQUEST_MARKER),
-                    )
-                  ) {
-                    return;
-                  }
-                  linkingDiscordThreads.add(detail.id);
-                  yield* Effect.gen(function* () {
-                    const currentShell = yield* t3.shell();
-                    if (currentShell === null) return;
-                    const target = currentShell.threads.find(
-                      (candidate) => candidate.id === detail.id,
-                    );
-                    if (target === undefined) return;
-                    const existingLinks = yield* links.list();
-                    const worktreeLink = findDiscordLinkForT3Target({
-                      links: existingLinks,
-                      threads: currentShell.threads,
-                      target,
-                    });
-                    if (worktreeLink !== undefined) {
-                      if (worktreeLink.t3ThreadId !== target.id) {
-                        yield* links.put({
-                          ...worktreeLink,
-                          t3ThreadId: target.id,
-                          projectId: target.projectId,
-                        });
-                      }
-                      yield* bridgeThreadToDiscord({
-                        discordChannelId: worktreeLink.discordThreadId,
-                        t3ThreadId: target.id,
-                      });
-                      completedDiscordLinkRequests.add(target.id);
-                      yield* Effect.logInfo("Reused Discord thread for GitHub link request", {
-                        t3ThreadId: target.id,
-                        worktreePath: target.worktreePath,
-                        discordThreadId: worktreeLink.discordThreadId,
-                      });
-                      return;
-                    }
+  const linkGitHubDiscordThread = Effect.fn("MentionRouter.linkGitHubDiscordThread")(function* ({
+    target,
+    shell,
+  }: {
+    readonly target: Parameters<
+      Parameters<typeof runGitHubDiscordLinkWatcher>[0]["linkThread"]
+    >[0]["target"];
+    readonly shell: Parameters<
+      Parameters<typeof runGitHubDiscordLinkWatcher>[0]["linkThread"]
+    >[0]["shell"];
+  }) {
+    const currentShell = (yield* t3.shell()) ?? shell;
+    const freshTarget = currentShell.threads.find((candidate) => candidate.id === target.id);
+    if (freshTarget === undefined) return "skipped" as const;
 
-                    const project = currentShell.projects.find(
-                      (candidate) => candidate.id === target.projectId,
-                    );
-                    const alias =
-                      project === undefined
-                        ? undefined
-                        : aliases
-                            .list()
-                            .find(
-                              (candidate) =>
-                                normalizeWorkspacePath(candidate.workspaceRoot) ===
-                                normalizeWorkspacePath(project.workspaceRoot),
-                            );
-                    if (!alias?.discordChannelId) {
-                      yield* Effect.logWarning(
-                        "GitHub requested a Discord thread but the project has no Discord channel",
-                        { t3ThreadId: target.id, projectId: target.projectId },
-                      );
-                      return;
-                    }
-                    const parent = yield* rest.getChannel(alias.discordChannelId);
-                    const guildId =
-                      "guild_id" in parent && typeof parent.guild_id === "string"
-                        ? parent.guild_id
-                        : "";
-                    const starter = yield* rest.createMessage(alias.discordChannelId, {
-                      content: `T3 created **${target.title}** from GitHub.`,
-                    });
-                    const discordThread = yield* openOrReuseThread(
-                      alias.discordChannelId,
-                      starter.id,
-                      truncateTitle(target.title),
-                    );
-                    yield* links.put({
-                      discordThreadId: discordThread.id,
-                      t3ThreadId: target.id,
-                      projectId: target.projectId,
-                      channelId: alias.discordChannelId,
-                      guildId,
-                      createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
-                      sentDiscordUserMessageIds: [],
-                    });
-                    yield* bridgeThreadToDiscord({
-                      discordChannelId: discordThread.id,
-                      t3ThreadId: target.id,
-                    });
-                    yield* upsertThreadInfoPin({
-                      discordThreadId: discordThread.id,
-                      t3ThreadId: target.id,
-                      botConfig,
-                      modelSelection: target.modelSelection,
-                      worktreePath: target.worktreePath,
-                      local: target.worktreePath === null,
-                      titleLine: `T3 created **${target.title}** from GitHub.`,
-                    }).pipe(
-                      Effect.catch((error) =>
-                        Effect.logWarning("Failed to create thread info pin for GitHub link", {
-                          discordThreadId: discordThread.id,
-                          t3ThreadId: target.id,
-                          error: String(error),
-                        }),
-                      ),
-                    );
-                    completedDiscordLinkRequests.add(target.id);
-                    yield* Effect.logInfo("Created Discord thread for GitHub link request", {
-                      t3ThreadId: target.id,
-                      worktreePath: target.worktreePath,
-                      discordThreadId: discordThread.id,
-                      discordChannelId: alias.discordChannelId,
-                    });
-                  }).pipe(
-                    Effect.ensuring(
-                      Effect.sync(() => {
-                        linkingDiscordThreads.delete(detail.id);
-                      }),
-                    ),
-                  );
-                }),
-              )
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logError("Discord link request watcher stopped", {
-                    t3ThreadId: thread.id,
-                    cause,
-                  }),
-                ),
-              ),
-          );
-        }
-        yield* Effect.sleep("1 second");
-      }),
-    ),
+    const existingLinks = yield* links.list();
+    const worktreeLink = findDiscordLinkForT3Target({
+      links: existingLinks,
+      threads: currentShell.threads,
+      target: freshTarget,
+    });
+    if (worktreeLink !== undefined) {
+      if (worktreeLink.t3ThreadId !== freshTarget.id) {
+        yield* links.put({
+          ...worktreeLink,
+          t3ThreadId: freshTarget.id,
+          projectId: freshTarget.projectId,
+        });
+      }
+      yield* bridgeThreadToDiscord({
+        discordChannelId: worktreeLink.discordThreadId,
+        t3ThreadId: freshTarget.id,
+      });
+      yield* Effect.logInfo("Reused Discord thread for GitHub link request", {
+        t3ThreadId: freshTarget.id,
+        worktreePath: freshTarget.worktreePath,
+        discordThreadId: worktreeLink.discordThreadId,
+      });
+      return "linked" as const;
+    }
+
+    const project = currentShell.projects.find(
+      (candidate) => candidate.id === freshTarget.projectId,
+    );
+    const alias =
+      project === undefined
+        ? undefined
+        : aliases
+            .list()
+            .find(
+              (candidate) =>
+                normalizeWorkspacePath(candidate.workspaceRoot) ===
+                normalizeWorkspacePath(project.workspaceRoot),
+            );
+    if (!alias?.discordChannelId) {
+      yield* Effect.logWarning(
+        "GitHub requested a Discord thread but the project has no Discord channel",
+        { t3ThreadId: freshTarget.id, projectId: freshTarget.projectId },
+      );
+      return "skipped" as const;
+    }
+    const parent = yield* rest.getChannel(alias.discordChannelId);
+    const guildId =
+      "guild_id" in parent && typeof parent.guild_id === "string" ? parent.guild_id : "";
+    const starter = yield* rest.createMessage(alias.discordChannelId, {
+      content: `T3 created **${freshTarget.title}** from GitHub.`,
+    });
+    const discordThread = yield* openOrReuseThread(
+      alias.discordChannelId,
+      starter.id,
+      truncateTitle(freshTarget.title),
+    );
+    yield* links.put({
+      discordThreadId: discordThread.id,
+      t3ThreadId: freshTarget.id,
+      projectId: freshTarget.projectId,
+      channelId: alias.discordChannelId,
+      guildId,
+      createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
+      sentDiscordUserMessageIds: [],
+    });
+    yield* bridgeThreadToDiscord({
+      discordChannelId: discordThread.id,
+      t3ThreadId: freshTarget.id,
+    });
+    yield* upsertThreadInfoPin({
+      discordThreadId: discordThread.id,
+      t3ThreadId: freshTarget.id,
+      botConfig,
+      modelSelection: freshTarget.modelSelection,
+      worktreePath: freshTarget.worktreePath,
+      local: freshTarget.worktreePath === null,
+      titleLine: `T3 created **${freshTarget.title}** from GitHub.`,
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Failed to create thread info pin for GitHub link", {
+          discordThreadId: discordThread.id,
+          t3ThreadId: freshTarget.id,
+          error: String(error),
+        }),
+      ),
+    );
+    yield* Effect.logInfo("Created Discord thread for GitHub link request", {
+      t3ThreadId: freshTarget.id,
+      worktreePath: freshTarget.worktreePath,
+      discordThreadId: discordThread.id,
+      discordChannelId: alias.discordChannelId,
+    });
+    return "linked" as const;
+  });
+
+  yield* Effect.forkScoped(
+    runGitHubDiscordLinkWatcher({
+      getShell: () => t3.shell(),
+      fetchThreadDetail: (threadId) => t3.fetchThreadDetail(threadId),
+      linkThread: linkGitHubDiscordThread,
+    }),
   );
 
   // The app's managed role id, per guild. Resolved lazily and cached: it never changes
