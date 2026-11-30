@@ -1622,7 +1622,12 @@ describe("externalUserMessagesToEcho", () => {
     expect(isTeamsOriginatedUserPrompt("Authorized Teams request:\ncheck")).toBe(true);
     expect(isTeamsOriginatedUserPrompt("check the scanner logs too")).toBe(false);
 
-    const user = (id: string, text: string, channel: "teams" | "web") => ({
+    const user = (
+      id: string,
+      text: string,
+      channel: "teams" | "web" | "discord",
+      threadId?: string,
+    ) => ({
       id: MessageId.make(id),
       role: "user" as const,
       text,
@@ -1630,14 +1635,37 @@ describe("externalUserMessagesToEcho", () => {
       streaming: false,
       createdAt: "2026-11-27T00:00:00.000Z",
       updatedAt: "2026-11-27T00:00:00.000Z",
-      source: { channel },
+      source: {
+        channel,
+        ...(threadId === undefined ? {} : { location: { threadId } }),
+      },
     });
+    const teamsChannelA = "19:scanner@thread.tacv2;messageid=1";
+    const teamsChannelB = "19:other@thread.tacv2;messageid=2";
+    const quotedTeamsFromWeb = user("quoted-web", teamsIntakePrompt, "web");
+    const quotedTeamsFromDiscord = user(
+      "quoted-discord",
+      "Authorized Teams request:\nforwarded from Discord",
+      "discord",
+      "1576845108223942691",
+    );
+    expect(classifyUserMessageIngress(quotedTeamsFromWeb.text, "web")).toBe("t3-client");
+    expect(classifyUserMessageIngress(quotedTeamsFromDiscord.text, "discord")).toBe("t3-client");
+
     const messages = [
       user("passive", passivePrompt, "teams"),
       user("plain-teams", "Continue", "teams"),
+      user("teams-a", "Raw from Teams A", "teams", teamsChannelA),
+      user("teams-b", "Raw from Teams B", "teams", teamsChannelB),
+      quotedTeamsFromWeb,
+      quotedTeamsFromDiscord,
       user("web", "check the scanner logs too", "web"),
     ];
-    const echoed = (teamsGroupChatLog: boolean, targetPlatform?: "discord" | "teams") =>
+    const echoed = (
+      teamsGroupChatLog: boolean,
+      targetPlatform?: "discord" | "teams",
+      targetConversationId?: string,
+    ) =>
       externalUserMessagesToEcho({
         messages,
         observedInitialUserSnapshot: true,
@@ -1645,14 +1673,28 @@ describe("externalUserMessagesToEcho", () => {
         sentDiscordUserMessageIds: [],
         teamsGroupChatLog,
         ...(targetPlatform === undefined ? {} : { targetPlatform }),
+        ...(targetConversationId === undefined ? {} : { targetConversationId }),
       }).map((message) => message.id);
     const weekly = "native/tenant/group/19:chat@thread.v2/week-2026-11-23";
     expect(isWeeklyGroupChatSourceKey(weekly)).toBe(true);
     expect(isWeeklyGroupChatSourceKey(`${weekly}#teams-mirror`)).toBe(true);
     expect(isWeeklyGroupChatSourceKey("native/tenant/team/19:c@thread.tacv2/conv")).toBe(false);
-    expect(echoed(true)).toEqual(["web"]);
-    expect(echoed(false)).toEqual(["plain-teams", "web"]);
-    expect(echoed(false, "teams")).toEqual(["web"]);
+    expect(echoed(true)).toEqual(["quoted-web", "quoted-discord", "web"]);
+    expect(echoed(false)).toEqual([
+      "plain-teams",
+      "teams-a",
+      "teams-b",
+      "quoted-web",
+      "quoted-discord",
+      "web",
+    ]);
+    expect(echoed(false, "teams")).toEqual(["quoted-web", "quoted-discord", "web"]);
+    expect(echoed(false, "teams", teamsChannelA)).toEqual([
+      "teams-b",
+      "quoted-web",
+      "quoted-discord",
+      "web",
+    ]);
 
     expect(
       isDisallowedTeamsOutputConversation("19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2", null),

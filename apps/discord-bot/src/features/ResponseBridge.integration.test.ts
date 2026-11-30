@@ -4,10 +4,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { it } from "@effect/vitest";
 import { expect, describe } from "vite-plus/test";
-import type * as Scope from "effect/Scope";
+import * as Scope from "effect/Scope";
 import { ProjectAliasStore, makeProjectAliasStore } from "../projectAliases.ts";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
+import * as Queue from "effect/Queue";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Stream from "effect/Stream";
 import * as Fiber from "effect/Fiber";
@@ -15,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as ConfigProvider from "effect/ConfigProvider";
 import { IntegrationThreadView } from "@t3tools/shared/integrationThreadView";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EventId,
   IdentityUsername,
   TurnId,
@@ -34,9 +36,20 @@ import {
 } from "./BotResponseTransport.ts";
 import { buildThreadInfoRenderInput } from "./ThreadInfoPin.ts";
 import { renderThreadInfoPin } from "../presentation/threadInfoPin.ts";
-import { bridgeThreadToPlatform, runBridge } from "./ResponseBridge.ts";
+import {
+  bridgeThreadToPlatform,
+  isDisallowedTeamsOutputConversation,
+  runBridge,
+} from "./ResponseBridge.ts";
 import { BridgeHub, makeBridgeHub } from "./BridgeHub.ts";
-import { buildGroupChatPrompt } from "../teams/groupChats.ts";
+import { buildGroupChatPrompt, type GroupChatRule } from "../teams/groupChats.ts";
+import {
+  ensureTeamsMirrorLink,
+  ingestTeamsGroupChat,
+  type TeamsChannelPoster,
+  type TeamsMirrorTurn,
+} from "./TeamsGroupChatObserver.ts";
+import * as Schedule from "effect/Schedule";
 
 const table = "| Item | Status |\n| --- | --- |\n| Build | Ready |";
 
@@ -1289,6 +1302,529 @@ describe("Teams echo suppression and passive group-chat guard", () => {
       );
       expect(calls).toBe(0);
       expect(yield* hub.activeCount()).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "runs first-turn observer -> ensureTeamsMirrorLink -> bridge without echoing passive prompts on turn 1 or 2",
+    () =>
+      Effect.gen(function* () {
+        const directory = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "teams-first-turn-mirror-")),
+          ),
+          (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+        );
+        const persistedLinks = yield* makeThreadLinkStore(directory);
+        const linkChanges = yield* SubscriptionRef.make<ThreadLink | null>(null);
+        const links = {
+          ...persistedLinks,
+          updateBridgeHints: (id, hints) =>
+            persistedLinks
+              .updateBridgeHints(id, hints)
+              .pipe(Effect.tap((link) => SubscriptionRef.set(linkChanges, link))),
+        } satisfies typeof persistedLinks;
+        const warm = yield* makeThreadWarmCacheStore(directory);
+        const config = yield* DiscordBotConfig.pipe(
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
+        );
+        const configWithDataDir: DiscordBotConfig = {
+          ...config,
+          dataDir: directory,
+          webUiBaseUrl: "https://example.com",
+        };
+        const mirrorChannelId = "19:ff57061cd9894df08d0d0230c76947af@thread.tacv2";
+        const mirrorConversationId = `${mirrorChannelId};messageid=1796019572505`;
+        const rules: ReadonlyArray<GroupChatRule> = [
+          {
+            titleIncludes: "Empasa",
+            projectShortName: "scanner",
+            mirror: {
+              tenantId: "77e3cbed-2705-4d62-8421-efde364a4eeb",
+              teamId: "1523eb08-b152-4a1d-91e1-8658cf950273",
+              channelId: mirrorChannelId,
+            },
+          },
+        ];
+
+        const t3ThreadId = fixture(true).id;
+        let currentThread = fixture(false);
+        const turn2Id = TurnId.make("turn-2");
+        const turn2AnswerId = MessageId.make("answer-2");
+        let turn1SnapshotSent = false;
+        const snapshotQueue = yield* Queue.unbounded<typeof currentThread>();
+
+        const postedToTeams: string[] = [];
+        const mirrorDirectPosts: string[] = [];
+        const messages = new Map<string, BotMessage>();
+        let counter = 0;
+        const turn1Delivered = yield* Deferred.make<void>();
+        const turn2Delivered = yield* Deferred.make<void>();
+
+        const adapter: BotResponseTransportService = {
+          platform: "teams",
+          config: configWithDataDir,
+          contentLimit: 2000,
+          fileLimit: 10,
+          uploadLimitBytes: 10_000_000,
+          normalizeContent: (text) => text.trim(),
+          getMyUser: () => Effect.succeed({ id: "bot" }),
+          getChannel: (id) => Effect.succeed({ id, type: 0, topic: null }),
+          updateChannel: () => Effect.void,
+          getMessage: (_, id) => Effect.succeed(messages.get(id)!),
+          listMessages: () => Effect.succeed([...messages.values()].reverse()),
+          createMessage: (_, fields) =>
+            Effect.gen(function* () {
+              postedToTeams.push(fields.content);
+              const msg = { id: String(++counter), content: fields.content, author: { id: "bot" } };
+              messages.set(msg.id, msg);
+              if (fields.content.includes("Turn 1 mirror answer.")) {
+                yield* Deferred.succeed(turn1Delivered, undefined);
+              }
+              if (fields.content.includes("Turn 2 mirror answer.")) {
+                yield* Deferred.succeed(turn2Delivered, undefined);
+              }
+              return msg;
+            }),
+          updateMessage: (_, id, fields) =>
+            Effect.gen(function* () {
+              postedToTeams.push(fields.content);
+              const msg = { id, content: fields.content, author: { id: "bot" } };
+              messages.set(id, msg);
+              if (fields.content.includes("Turn 1 mirror answer.")) {
+                yield* Deferred.succeed(turn1Delivered, undefined);
+              }
+              if (fields.content.includes("Turn 2 mirror answer.")) {
+                yield* Deferred.succeed(turn2Delivered, undefined);
+              }
+              return msg;
+            }),
+          deleteMessage: () => Effect.void,
+          createMessageWithFiles: (_, content) =>
+            Effect.sync(() => {
+              postedToTeams.push(content);
+              const msg = { id: String(++counter), content, author: { id: "bot" } };
+              messages.set(msg.id, msg);
+              return msg;
+            }),
+          upsertThreadInfo: () => Effect.void,
+        };
+
+        const session = {
+          findProjectByWorkspaceRoot: () =>
+            Effect.succeed({
+              id: fixture(true).projectId,
+              workspaceRoot: "/workspace/scanner",
+            }),
+          resolveModelSelection: () =>
+            Effect.succeed({
+              instanceId: fixture(true).modelSelection.instanceId,
+              model: fixture(true).modelSelection.model,
+            }),
+          fetchThreadDetail: () => Effect.succeed({ thread: currentThread, snapshotSequence: 1 }),
+          getProjectShell: () => Effect.succeed(null),
+          refreshVcsStatus: () => Effect.succeed(null),
+          shell: () => Effect.succeed({ threads: [] }),
+          serverConfig: () =>
+            Effect.succeed({ settings: DEFAULT_SERVER_SETTINGS, newProjectsRoot: "/projects" }),
+          listRefs: () => Effect.succeed({ isRepo: false, refs: [] }),
+          startTurnWithWorktree: (input: { readonly prompt: string }) =>
+            Effect.sync(() => {
+              currentThread = {
+                ...fixture(false),
+                messages: [
+                  {
+                    id: MessageId.make("m-turn-1"),
+                    role: "user",
+                    text: input.prompt,
+                    turnId: TurnId.make("turn"),
+                    streaming: false,
+                    createdAt: time,
+                    updatedAt: time,
+                    source: { channel: "teams" },
+                  },
+                ],
+              };
+              return { threadId: t3ThreadId, messageId: "m-turn-1" };
+            }),
+          startTurn: (input: { readonly prompt: string }) =>
+            Effect.sync(() => {
+              currentThread = {
+                ...currentThread,
+                latestTurn: {
+                  turnId: turn2Id,
+                  state: "running",
+                  runStatus: "running",
+                  requestedAt: time,
+                  startedAt: time,
+                  completedAt: null,
+                  assistantMessageId: null,
+                },
+                messages: [
+                  ...currentThread.messages,
+                  {
+                    id: MessageId.make("m-turn-2"),
+                    role: "user",
+                    text: input.prompt,
+                    turnId: turn2Id,
+                    streaming: false,
+                    createdAt: time,
+                    updatedAt: time,
+                    source: { channel: "teams" },
+                  },
+                ],
+              };
+              return { messageId: "m-turn-2" };
+            }),
+          subscribeThread: (
+            _id: Parameters<T3SessionService["subscribeThread"]>[0],
+            onThread: Parameters<T3SessionService["subscribeThread"]>[1],
+          ) =>
+            Effect.gen(function* () {
+              if (!turn1SnapshotSent) {
+                turn1SnapshotSent = true;
+                currentThread = {
+                  ...currentThread,
+                  latestTurn: {
+                    ...currentThread.latestTurn!,
+                    state: "completed",
+                    runStatus: "completed",
+                    completedAt: time,
+                    assistantMessageId: MessageId.make("answer-1"),
+                  },
+                  messages: [
+                    ...currentThread.messages,
+                    {
+                      id: MessageId.make("answer-1"),
+                      role: "assistant",
+                      text: "Turn 1 mirror answer.",
+                      turnId: TurnId.make("turn"),
+                      streaming: false,
+                      createdAt: time,
+                      updatedAt: time,
+                    },
+                  ],
+                };
+              }
+              yield* onThread(currentThread);
+              return yield* Effect.forever(
+                Queue.take(snapshotQueue).pipe(Effect.flatMap((next) => onThread(next))),
+              );
+            }),
+        } as unknown as T3SessionService;
+
+        const poster: TeamsChannelPoster = {
+          openThread: async () => ({ id: mirrorChannelId, activityId: "1796019572505" }),
+          reply: async (_convId, text) => {
+            mirrorDirectPosts.push(text);
+          },
+        };
+
+        const aliases = makeProjectAliasStore([
+          { shortName: "scanner", workspaceRoot: "/workspace/scanner" },
+        ]);
+        const hub = yield* makeBridgeHub(runBridge);
+        const bridgeMirror = (turn: TeamsMirrorTurn) =>
+          Effect.gen(function* () {
+            yield* ensureTeamsMirrorLink(turn);
+            yield* bridgeThreadToPlatform({
+              conversationId: turn.conversationId,
+              threadId: turn.t3ThreadId,
+              sentUserMessageIds: [turn.messageId],
+            });
+          }).pipe(
+            Effect.provideService(BridgeHub, hub),
+            Effect.provideService(T3Session, session),
+            Effect.provideService(BotResponseTransport, adapter),
+            Effect.provideService(ThreadLinkStore, links),
+            Effect.provideService(ThreadWarmCacheStore, warm),
+            Effect.provideService(ProjectAliasStore, aliases),
+          );
+
+        const ingest = (id: string, text: string) =>
+          Effect.gen(function* () {
+            const runtime = yield* Effect.context<never>();
+            return yield* ingestTeamsGroupChat(
+              configWithDataDir,
+              rules,
+              [],
+              runtime,
+              {
+                event: "message",
+                tenantId: "77e3cbed-2705-4d62-8421-efde364a4eeb",
+                conversationId: "19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2",
+                conversationType: "groupChat",
+                title: "Empasa Scanning App",
+                text,
+                messageId: id,
+                author: "Christian Buckel",
+                fromBot: false,
+                mentionedBot: false,
+              },
+              poster,
+              {
+                t3RetrySchedule: Schedule.recurs(0),
+                bridgeMirror,
+              },
+            );
+          }).pipe(
+            Effect.provideService(BridgeHub, hub),
+            Effect.provideService(T3Session, session),
+            Effect.provideService(BotResponseTransport, adapter),
+            Effect.provideService(ThreadLinkStore, links),
+            Effect.provideService(ThreadWarmCacheStore, warm),
+            Effect.provideService(ProjectAliasStore, aliases),
+          );
+
+        yield* ingest("teams-1", "First customer error");
+        yield* Deferred.await(turn1Delivered);
+
+        yield* ingest("teams-2", "Second customer error");
+        // Complete turn 2 via the live subscription callback (turn 2 also starts running first).
+        yield* Queue.offer(snapshotQueue, currentThread);
+        currentThread = {
+          ...currentThread,
+          latestTurn: {
+            ...currentThread.latestTurn!,
+            state: "completed",
+            runStatus: "completed",
+            completedAt: time,
+            assistantMessageId: turn2AnswerId,
+          },
+          messages: [
+            ...currentThread.messages,
+            {
+              id: turn2AnswerId,
+              role: "assistant",
+              text: "Turn 2 mirror answer.",
+              turnId: turn2Id,
+              streaming: false,
+              createdAt: time,
+              updatedAt: time,
+            },
+          ],
+        };
+        yield* Queue.offer(snapshotQueue, currentThread);
+        yield* Deferred.await(turn2Delivered);
+        yield* SubscriptionRef.changes(linkChanges).pipe(
+          Stream.filter(
+            (link) =>
+              link?.discordThreadId === mirrorConversationId &&
+              link.lastFinalizedAssistantId === turn2AnswerId,
+          ),
+          Stream.runHead,
+        );
+
+        expect(mirrorDirectPosts.some((text) => text.includes("First customer error"))).toBe(true);
+        expect(mirrorDirectPosts.some((text) => text.includes("Second customer error"))).toBe(true);
+        const teamsOutput = [...mirrorDirectPosts, ...postedToTeams].join("\n");
+        expect(teamsOutput).toContain("Turn 1 mirror answer.");
+        expect(teamsOutput).toContain("Turn 2 mirror answer.");
+        expect(teamsOutput).not.toContain("unknown@teams");
+        expect(teamsOutput).not.toContain("This Teams group chat is passive");
+
+        yield* hub.dropAll();
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("allows ordinary 1:1 Teams chat delivery while relaying non-Teams inputs cleanly", () =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.acquireRelease(
+        Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "teams-personal-"))),
+        (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const persistedLinks = yield* makeThreadLinkStore(directory);
+      const linkChanges = yield* SubscriptionRef.make<ThreadLink | null>(null);
+      const links = {
+        ...persistedLinks,
+        updateBridgeHints: (id, hints) =>
+          persistedLinks
+            .updateBridgeHints(id, hints)
+            .pipe(Effect.tap((link) => SubscriptionRef.set(linkChanges, link))),
+      } satisfies typeof persistedLinks;
+      const warm = yield* makeThreadWarmCacheStore(directory);
+      const config = yield* DiscordBotConfig.pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
+      );
+      const conversationId = "19:user_bot@unq.gbl.spaces";
+      const sourceThreadId = `native/tenant/personal/${conversationId}`;
+      expect(
+        isDisallowedTeamsOutputConversation(conversationId, {
+          sourceKind: "teams",
+          sourceThreadId,
+        }),
+      ).toBe(false);
+
+      const firstTurn = fixture(true);
+      const turn2Id = TurnId.make("turn-2");
+      const answer2Id = MessageId.make("answer-2");
+      const secondRunning = {
+        ...firstTurn,
+        latestTurn: {
+          turnId: turn2Id,
+          state: "running" as const,
+          runStatus: "running" as const,
+          requestedAt: time,
+          startedAt: time,
+          completedAt: null,
+          assistantMessageId: null,
+        },
+        messages: [
+          ...firstTurn.messages,
+          {
+            id: MessageId.make("teams-1on1-continue"),
+            role: "user" as const,
+            text: "Continue",
+            turnId: turn2Id,
+            streaming: false,
+            createdAt: time,
+            updatedAt: time,
+            source: {
+              channel: "teams" as const,
+              username: IdentityUsername.make("patroza"),
+              location: { threadId: conversationId },
+            },
+          },
+          {
+            id: MessageId.make("web-followup"),
+            role: "user" as const,
+            text: "Also verify staging health",
+            turnId: turn2Id,
+            streaming: false,
+            createdAt: time,
+            updatedAt: time,
+            source: { channel: "web" as const, username: IdentityUsername.make("patroza") },
+          },
+        ],
+      };
+      const secondDone = {
+        ...secondRunning,
+        latestTurn: {
+          ...secondRunning.latestTurn,
+          state: "completed" as const,
+          runStatus: "completed" as const,
+          completedAt: time,
+          assistantMessageId: answer2Id,
+        },
+        messages: [
+          ...secondRunning.messages,
+          {
+            id: answer2Id,
+            role: "assistant" as const,
+            text: "1:1 reply: staging is healthy.",
+            turnId: turn2Id,
+            streaming: false,
+            createdAt: time,
+            updatedAt: time,
+          },
+        ],
+      };
+
+      yield* links.put({
+        sourceKind: "teams",
+        sourceThreadId,
+        discordThreadId: conversationId,
+        t3ThreadId: firstTurn.id,
+        projectId: firstTurn.projectId,
+        channelId: "",
+        guildId: "tenant",
+        createdAt: time,
+        lastSeenTurnId: "turn",
+        lastFinalizedAssistantId: "answer",
+      });
+
+      const posted: string[] = [];
+      const messages = new Map<string, BotMessage>();
+      let counter = 0;
+      const initialAdopted = yield* Deferred.make<void>();
+      const delivered = yield* Deferred.make<void>();
+      let currentThread = firstTurn;
+
+      const adapter: BotResponseTransportService = {
+        platform: "teams",
+        config: { ...config, webUiBaseUrl: "https://example.com" },
+        contentLimit: 2000,
+        fileLimit: 10,
+        uploadLimitBytes: 10_000_000,
+        normalizeContent: (text) => text.trim(),
+        getMyUser: () => Effect.succeed({ id: "bot" }),
+        getChannel: (id) => Effect.succeed({ id, type: 0, topic: null }),
+        updateChannel: () => Effect.void,
+        getMessage: (_, id) => Effect.succeed(messages.get(id)!),
+        listMessages: () => Effect.succeed([...messages.values()].reverse()),
+        createMessage: (_, fields) =>
+          Effect.gen(function* () {
+            posted.push(fields.content);
+            const msg = { id: String(++counter), content: fields.content, author: { id: "bot" } };
+            messages.set(msg.id, msg);
+            if (fields.content.includes("1:1 reply: staging is healthy.")) {
+              yield* Deferred.succeed(delivered, undefined);
+            }
+            return msg;
+          }),
+        updateMessage: (_, id, fields) =>
+          Effect.gen(function* () {
+            posted.push(fields.content);
+            const msg = { id, content: fields.content, author: { id: "bot" } };
+            messages.set(id, msg);
+            if (fields.content.includes("1:1 reply: staging is healthy.")) {
+              yield* Deferred.succeed(delivered, undefined);
+            }
+            return msg;
+          }),
+        deleteMessage: () => Effect.void,
+        createMessageWithFiles: (_, content) => Effect.succeed({ id: String(++counter), content }),
+        upsertThreadInfo: () => Effect.void,
+      };
+      const session = {
+        fetchThreadDetail: () => Effect.succeed({ thread: currentThread, snapshotSequence: 1 }),
+        getProjectShell: () => Deferred.succeed(initialAdopted, undefined).pipe(Effect.as(null)),
+        refreshVcsStatus: () => Effect.succeed(null),
+        subscribeThread: (
+          _id: Parameters<T3SessionService["subscribeThread"]>[0],
+          onThread: Parameters<T3SessionService["subscribeThread"]>[1],
+        ) =>
+          Effect.gen(function* () {
+            yield* onThread(firstTurn);
+            yield* Deferred.await(initialAdopted);
+            currentThread = secondRunning;
+            yield* onThread(secondRunning);
+            currentThread = secondDone;
+            yield* onThread(secondDone);
+            return yield* Effect.never;
+          }),
+      } as unknown as T3SessionService;
+
+      const hub = yield* makeBridgeHub(runBridge);
+      const fiber = yield* bridgeThreadToPlatform({
+        conversationId,
+        threadId: firstTurn.id,
+        sentUserMessageIds: ["question"],
+      }).pipe(
+        Effect.andThen(Effect.never),
+        Effect.provideService(BridgeHub, hub),
+        Effect.provideService(T3Session, session),
+        Effect.provideService(BotResponseTransport, adapter),
+        Effect.provideService(ThreadLinkStore, links),
+        Effect.provideService(ThreadWarmCacheStore, warm),
+        Effect.provideService(ProjectAliasStore, makeProjectAliasStore([])),
+        (effect) => effect as Effect.Effect<void, unknown, Scope.Scope>,
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(delivered);
+      yield* SubscriptionRef.changes(linkChanges).pipe(
+        Stream.filter((link) => link?.lastFinalizedAssistantId === answer2Id),
+        Stream.runHead,
+      );
+
+      const joined = posted.join("\n");
+      expect(joined).toContain("1:1 reply: staging is healthy.");
+      expect(joined).toContain("Also verify staging health");
+      expect(joined).not.toContain("Continue");
+
+      yield* hub.dropAll();
+      yield* Fiber.interrupt(fiber);
     }).pipe(Effect.scoped),
   );
 });

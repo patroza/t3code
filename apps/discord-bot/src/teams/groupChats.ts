@@ -482,6 +482,13 @@ export function rememberGroupChatMirror(
   sourceKey: string,
   conversationId: string,
 ): Promise<void> {
+  if (isTeamsGroupChatConversationId(conversationId)) {
+    return Promise.reject(
+      new Error(
+        `Refusing to persist passive group chat conversation ${conversationId} as a mirror target.`,
+      ),
+    );
+  }
   const run = mirrorWrite.then(() => {
     let current: Record<string, unknown> = {};
     try {

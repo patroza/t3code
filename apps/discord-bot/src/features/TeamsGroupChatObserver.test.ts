@@ -11,6 +11,7 @@ import {
 import { it } from "@effect/vitest";
 import { DiscordREST } from "dfx";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import { describe, expect } from "vite-plus/test";
@@ -19,12 +20,18 @@ import { DiscordBotConfig } from "../config.ts";
 import { makeProjectAliasStore, ProjectAliasStore } from "../projectAliases.ts";
 import { makeThreadLinkStore, ThreadLinkStore } from "../store/ThreadLinkStore.ts";
 import { T3Session, type T3SessionService } from "../t3/T3Session.ts";
-import type { GroupChatRule } from "../teams/groupChats.ts";
+import {
+  groupChatMirrorsFile,
+  rememberGroupChatMirror,
+  type GroupChatRule,
+} from "../teams/groupChats.ts";
+import { teamsWeekBucket, weeklyThreadKey } from "../teams/weeklyThreads.ts";
 import { parseOmegentLinkMarker } from "./linkMarker.ts";
 import {
   ensureTeamsMirrorLink,
   groupChatPlaceholderThreadId,
   ingestTeamsGroupChat,
+  teamsChannelPoster,
   type TeamsChannelPoster,
   type TeamsMirrorTurn,
 } from "./TeamsGroupChatObserver.ts";
@@ -169,7 +176,7 @@ function makeHarness(
         Effect.provideService(ThreadLinkStore, links),
         Effect.provideService(T3Session, session),
       );
-    return { calls, state, ingest, links, weeklyLink, ensureMirrorLink };
+    return { calls, config, state, ingest, links, weeklyLink, ensureMirrorLink };
   });
 }
 
@@ -361,5 +368,84 @@ describe("Teams group chat names and channels", () => {
       expect(calls.titles[0]).toMatch(/^Teams: Easy Life Scanner · week /u);
       expect((yield* weeklyLink).channelId).toBe("1345512665602330664");
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("Teams group chat direct-post guards", () => {
+  it.effect(
+    "refuses saved passive group-chat mirror ids from group-chat-mirrors.json before posting or bridging",
+    () =>
+      Effect.gen(function* () {
+        const { calls, config, ingest } = yield* makeHarness();
+        const sourceKey = weeklyThreadKey(
+          "native/tenant/group/19:chat@thread.v2",
+          DateTime.toDateUtc(yield* DateTime.now),
+        );
+        const mirrorsPath = groupChatMirrorsFile(config.dataDir);
+        yield* Effect.promise(() => NodeFSP.mkdir(config.dataDir, { recursive: true }));
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(mirrorsPath, JSON.stringify({ [sourceKey]: "19:customer@thread.v2" })),
+        );
+        yield* ingest("Der Scanner bucht nicht.");
+        expect(calls.mirrorThreads).toBe(0);
+        expect(calls.mirrorReplies).toEqual([]);
+        expect(calls.bridged).toEqual([]);
+        expect(calls.t3Starts).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses teamsChannelPoster and rememberGroupChatMirror for passive group-chat ids",
+    () =>
+      Effect.gen(function* () {
+        const directory = yield* Effect.acquireRelease(
+          Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "poster-guard-"))),
+          (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+        );
+        let createCalls = 0;
+        let replyCalls = 0;
+        const poster = teamsChannelPoster({
+          conversations: {
+            create: async () => {
+              createCalls += 1;
+              return { id: "unexpected" };
+            },
+            createActivity: async () => {
+              replyCalls += 1;
+              return { id: "unexpected" };
+            },
+          },
+        } as unknown as Parameters<typeof teamsChannelPoster>[0]);
+
+        const now = DateTime.toDateUtc(yield* DateTime.now);
+        yield* Effect.promise(async () => {
+          await expect(
+            poster.openThread({
+              mirror: {
+                tenantId: "tenant",
+                teamId: "team",
+                channelId: "19:customer@thread.v2",
+              },
+              text: "seed",
+            }),
+          ).rejects.toThrow("passive group chat");
+          await expect(poster.reply("19:customer@thread.v2", "hello")).rejects.toThrow(
+            "passive group chat",
+          );
+          await expect(
+            poster.reply(`teams-group:native/t/group/c/week-${teamsWeekBucket(now)}`, "hello"),
+          ).rejects.toThrow("passive group chat");
+          await expect(
+            rememberGroupChatMirror(
+              NodePath.join(directory, "group-chat-mirrors.json"),
+              "source",
+              "19:customer@thread.v2",
+            ),
+          ).rejects.toThrow("passive group chat");
+        });
+
+        expect(createCalls).toBe(0);
+        expect(replyCalls).toBe(0);
+      }).pipe(Effect.scoped),
   );
 });

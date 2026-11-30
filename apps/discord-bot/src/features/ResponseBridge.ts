@@ -1110,7 +1110,10 @@ export function isDiscordTasksSidePostContent(text: string): boolean {
  * Prefer durable message ids (`sentDiscordUserMessageIds`) when available; this is the
  * content fallback for rehydrate / id mismatch / non-Discord injectors.
  */
-export function classifyUserMessageIngress(text: string): UserMessageIngressSurface {
+export function classifyUserMessageIngress(
+  text: string,
+  sourceChannel?: string | null,
+): UserMessageIngressSurface {
   const body = text.trim();
   if (body === "") return "t3-client";
 
@@ -1122,7 +1125,12 @@ export function classifyUserMessageIngress(text: string): UserMessageIngressSurf
 
   // Discord mention / bootstrap path (buildDiscordTurnPrompt / buildSentryBootstrapPrompt).
   if (isDiscordOriginatedUserPrompt(body)) return "discord";
-  if (isTeamsOriginatedUserPrompt(body)) return "teams";
+  const allowTeamsTextHeuristic =
+    sourceChannel === undefined ||
+    sourceChannel === null ||
+    sourceChannel === "unknown" ||
+    sourceChannel === "teams";
+  if (allowTeamsTextHeuristic && isTeamsOriginatedUserPrompt(body)) return "teams";
 
   // GitHub PR bridge (buildGitHubTurnPrompt).
   if (isGitHubOriginatedUserPrompt(body)) return "github";
@@ -1277,6 +1285,7 @@ export function shouldEchoUserMessageToDiscord(input: {
   readonly creationSource?: string | null | undefined;
   readonly delegatedCompletion?: unknown;
   readonly notification?: unknown;
+  readonly sourceChannel?: string | null | undefined;
 }): boolean {
   const seen =
     input.seenUserMessageIds instanceof Set
@@ -1288,7 +1297,35 @@ export function shouldEchoUserMessageToDiscord(input: {
       : new Set(input.sentDiscordUserMessageIds);
   if (seen.has(input.messageId) || sentByDiscord.has(input.messageId)) return false;
   if (isOrchestrationWakeUserMessage(input)) return false;
-  return DISCORD_EXTERNAL_ECHO_SURFACES.has(classifyUserMessageIngress(input.text));
+  return DISCORD_EXTERNAL_ECHO_SURFACES.has(
+    classifyUserMessageIngress(input.text, input.sourceChannel),
+  );
+}
+
+function normalizeConversationTargetId(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(/;messageid=/iu);
+  if (parts.length === 2) {
+    return `${parts[0]!.trim()};messageid=${parts[1]!.trim()}`;
+  }
+  return trimmed;
+}
+
+function isSameConversationOrigin(
+  message: OrchestrationThread["messages"][number],
+  targetPlatform: BotResponseTransportService["platform"] | undefined,
+  targetConversationId: string | undefined,
+): boolean {
+  if (targetPlatform === undefined || message.source?.channel !== targetPlatform) {
+    return false;
+  }
+  const targetId = normalizeConversationTargetId(targetConversationId);
+  const sourceId = normalizeConversationTargetId(message.source.location?.threadId);
+  if (targetId !== null && sourceId !== null) {
+    return sourceId === targetId;
+  }
+  return true;
 }
 
 export function externalUserMessagesToEcho(input: {
@@ -1299,6 +1336,7 @@ export function externalUserMessagesToEcho(input: {
   /** Weekly Teams group-chat log: the gateway already posted each observation as a clean line. */
   readonly teamsGroupChatLog?: boolean;
   readonly targetPlatform?: BotResponseTransportService["platform"];
+  readonly targetConversationId?: string;
 }): ReadonlyArray<OrchestrationThread["messages"][number]> {
   if (!input.observedInitialUserSnapshot) return [];
   const seen = new Set(input.seenUserMessageIds);
@@ -1307,12 +1345,13 @@ export function externalUserMessagesToEcho(input: {
     (message) =>
       message.role === "user" &&
       !(input.teamsGroupChatLog === true && message.source?.channel === "teams") &&
-      !(input.targetPlatform !== undefined && message.source?.channel === input.targetPlatform) &&
+      !isSameConversationOrigin(message, input.targetPlatform, input.targetConversationId) &&
       shouldEchoUserMessageToDiscord({
         text: message.text,
         messageId: message.id,
         seenUserMessageIds: seen,
         sentDiscordUserMessageIds: sentByDiscord,
+        sourceChannel: message.source?.channel,
         ...userMessageWakeMarkers(message),
       }),
   );
@@ -5324,6 +5363,7 @@ export const runBridge = Effect.fn("ResponseBridge.runBridge")(function* (
         persistedLink?.sourceKind === "teams" &&
         isWeeklyGroupChatSourceKey(persistedLink.sourceThreadId),
       targetPlatform: rest.platform,
+      targetConversationId: input.discordChannelId,
     });
     const pendingEchoIds = new Set<string>(unseenExternalUserMessages.map((message) => message.id));
     const unresolvedSentDiscordUserMessageIds = priorState.sentDiscordUserMessageIds.filter(

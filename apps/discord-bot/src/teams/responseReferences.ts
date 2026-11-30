@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
 import type { TeamsGatewayConfig } from "./gatewayConfig.ts";
 import { safeTeamsServiceUrl, type GatewayLease } from "./gatewayPolicy.ts";
+import { isTeamsGroupChatConversationId } from "./groupChats.ts";
 import type { TeamsResponseActivity } from "./ResponseTransport.ts";
 
 const Reference = Schema.Struct({
@@ -87,6 +88,11 @@ export function restoredTeamsSender(input: {
   readonly botId: string;
 }) {
   return async (wire: TeamsResponseActivity): Promise<{ id?: string }> => {
+    if (isTeamsGroupChatConversationId(input.conversationId)) {
+      throw new Error(
+        `Refusing Teams send to passive group chat conversation ${input.conversationId}`,
+      );
+    }
     const payload: RestoredActivity = {
       ...wire,
       from: { id: input.botId, role: "bot" },

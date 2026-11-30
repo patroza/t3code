@@ -24,6 +24,7 @@ import {
 } from "../presentation/threadInfoPin.ts";
 import { extractMarkdownTables } from "../presentation/markdownTables.ts";
 import { ThreadLinkStore } from "../store/ThreadLinkStore.ts";
+import { isTeamsGroupChatConversationId } from "./groupChats.ts";
 
 const ledgerRow = Schema.Struct({
   id: Schema.String,
@@ -342,6 +343,14 @@ export function makeTeamsResponseTransport(input: {
       if (messageUpdateError(cause).reason !== "message-not-found") throw cause;
     }
   };
+  const sendActivity = (activity: TeamsResponseActivity) => {
+    if (isTeamsGroupChatConversationId(input.conversationId)) {
+      throw new Error(
+        `Refusing Teams send to passive group chat conversation ${input.conversationId}`,
+      );
+    }
+    return input.send(activity);
+  };
   const syncControl = async (fields: BotMessageFields, message: TrackedMessage) => {
     const control = teamsControlActivity(fields);
     if (!control) {
@@ -358,7 +367,7 @@ export function makeTeamsResponseTransport(input: {
     if (message.controlId && message.controlKey === nextKey) return message;
     if (message.controlId) {
       try {
-        await input.send({ ...control, id: message.controlId });
+        await sendActivity({ ...control, id: message.controlId });
         return { ...message, controlKey: nextKey };
       } catch (cause) {
         if (messageUpdateError(cause).reason !== "message-not-found") throw cause;
@@ -367,7 +376,7 @@ export function makeTeamsResponseTransport(input: {
         await deleteControl(message.controlId);
       }
     }
-    const posted = await input.send(control);
+    const posted = await sendActivity(control);
     const controlId = typeof posted?.id === "string" ? posted.id.trim() : "";
     if (!controlId || controlId === message.id) {
       throw new Error("Teams accepted the Stop control without its own activity ID");
@@ -382,7 +391,7 @@ export function makeTeamsResponseTransport(input: {
     input.assertActive();
     const startedAt = Date.now();
     const wire = teamsMessageFields(fields);
-    const sent = await input.send({
+    const sent = await sendActivity({
       ...wire,
       ...(id ? { id } : {}),
       ...(attachments ? { attachments } : {}),
