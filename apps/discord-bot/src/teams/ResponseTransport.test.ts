@@ -253,6 +253,48 @@ describe("Teams response adapter", () => {
       expect.objectContaining(envelope),
     );
   });
+  it.effect("refuses direct sends to passive group chat conversation ids", () =>
+    Effect.gen(function* () {
+      const config = yield* DiscordBotConfig.pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({ T3_DISCORD_BOT_DATA_DIR: directory }),
+          ),
+        ),
+      );
+      const createActivity = vi.fn(async () => ({ id: "created" }));
+      const updateActivity = vi.fn(async () => ({}));
+      const rawSend = vi.fn(async () => ({ id: "sent" }));
+      for (const passiveConversationId of [
+        "19:customer@thread.v2",
+        "teams-group:native/t/group/19:customer@thread.v2/week-2026-11-30",
+      ]) {
+        const sender = restoredTeamsSender({
+          conversations: { createActivity, updateActivity },
+          conversationId: passiveConversationId,
+          botId: "28:bot",
+        });
+        yield* Effect.promise(async () => {
+          await expect(sender(teamsMessageFields({ content: "leak" }))).rejects.toThrow(
+            "passive group chat",
+          );
+        });
+        const transport = makeTeamsResponseTransport({
+          ...options,
+          conversationId: passiveConversationId,
+          config,
+          send: rawSend,
+        });
+        const error = yield* transport
+          .createMessage(passiveConversationId, idleFields("leak"))
+          .pipe(Effect.flip);
+        expect(String(error.cause)).toContain("passive group chat");
+      }
+      expect(createActivity).not.toHaveBeenCalled();
+      expect(updateActivity).not.toHaveBeenCalled();
+      expect(rawSend).not.toHaveBeenCalled();
+    }),
+  );
   it("adopts an accepted final after a send timeout with Graph's HTML body", () => {
     const final = "**It’s 19:50.**\n\n[Open in T3 Code](https://example.com/?thread=t)";
     const remote = graphMessage({

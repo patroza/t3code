@@ -7,12 +7,16 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   SCANNER_GROUP_CHAT_PROJECT,
   botWasAdded,
+  buildGroupChatPrompt,
   findGroupChatSourceKeyForMirror,
   groupChatMirrorsFile,
   groupChatSourceKey,
   groupChatSpeaksInTeams,
   groupChatT3ThreadTitle,
   groupChatWorkspaceTarget,
+  isPassiveGroupChatPrompt,
+  isTeamsGroupChat,
+  isTeamsGroupChatConversationId,
   readGroupChatMirror,
   rememberGroupChatMirror,
   SCANNER_GROUP_CHAT_MIRROR,
@@ -87,6 +91,43 @@ describe("planTeamsGroupChat", () => {
         teamId: "team",
       }).kind,
     ).toBe("not-group");
+  });
+
+  it("identifies group chat conversation ids and passive prompt wakes", () => {
+    expect(isTeamsGroupChatConversationId("19:chat@thread.v2")).toBe(true);
+    expect(isTeamsGroupChatConversationId("19:chat@thread.v2;messageid=123")).toBe(true);
+    expect(
+      isTeamsGroupChatConversationId("teams-group:native/t/group/19:c@thread.v2/week-2026-11-30"),
+    ).toBe(true);
+    expect(isTeamsGroupChatConversationId("19:chan@thread.tacv2;messageid=123")).toBe(false);
+    expect(isTeamsGroupChatConversationId("19:a_b@unq.gbl.spaces")).toBe(false);
+    expect(isTeamsGroupChatConversationId("a:personal-chat")).toBe(false);
+
+    expect(isTeamsGroupChat({ conversationId: "19:chat@thread.v2" })).toBe(true);
+    expect(isTeamsGroupChat({ conversationId: "19:chat@thread.v2", teamId: "team" })).toBe(false);
+    expect(
+      isTeamsGroupChat({ conversationId: "19:chat@thread.v2", conversationType: "channel" }),
+    ).toBe(false);
+    expect(
+      isTeamsGroupChat({ conversationId: "19:chat@thread.v2", conversationType: "personal" }),
+    ).toBe(false);
+
+    const chat = {
+      projectShortName: "macs-scanner",
+      passive: true as const,
+      title: "Empasa Scanning App",
+      mirror: null,
+      discordChannelId: null,
+    };
+    for (const wake of ["joined", "observe", "instruction"] as const) {
+      const prompt = buildGroupChatPrompt({
+        chat,
+        wake,
+        ...(wake === "joined" ? {} : { text: "Check SFTP error", author: "Christian" }),
+      });
+      expect(isPassiveGroupChatPrompt(prompt)).toBe(true);
+    }
+    expect(isPassiveGroupChatPrompt("Check the SFTP logs please")).toBe(false);
   });
 
   it("stays silent in the Teams chat", () => {

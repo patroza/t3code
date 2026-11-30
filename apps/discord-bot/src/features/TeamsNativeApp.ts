@@ -20,6 +20,7 @@ import {
   botWasAdded,
   groupChatSourceKey,
   isTeamsGroupChat,
+  isTeamsGroupChatConversationId,
   loadGroupChatRulesFromFileSync,
 } from "../teams/groupChats.ts";
 import { ingestTeamsGroupChat, teamsChannelPoster } from "./TeamsGroupChatObserver.ts";
@@ -309,6 +310,7 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
         conversationType: activity.conversation.conversationType,
         isGroup: activity.conversation.isGroup,
         teamId: location.teamId,
+        conversationId: location.conversationId,
       })
     ) {
       return;
@@ -352,16 +354,23 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
   });
 
   registerTeamsMessageEvents(app, async ({ activity, api, send, reply }) => {
+    const location = coordinates(activity);
+    const isPassiveGroupChat =
+      isTeamsGroupChat({
+        conversationType: activity.conversation.conversationType,
+        isGroup: activity.conversation.isGroup,
+        teamId: location.teamId,
+        conversationId: location.conversationId,
+      }) || isTeamsGroupChatConversationId(location.conversationId);
+    const safeReply = (text: string) =>
+      isPassiveGroupChat
+        ? Effect.logError("Refusing native Teams reply to passive group chat", {
+            conversationId: location.conversationId,
+          })
+        : Effect.promise(() => reply(text));
     await run(
       Effect.gen(function* () {
-        const location = coordinates(activity);
-        if (
-          isTeamsGroupChat({
-            conversationType: activity.conversation.conversationType,
-            isGroup: activity.conversation.isGroup,
-            teamId: location.teamId,
-          })
-        ) {
+        if (isPassiveGroupChat) {
           const sourceKey = groupChatSourceKey(location.tenantId, location.conversationId);
           const claimed = yield* intakeLock.withPermit(
             Effect.gen(function* () {
@@ -409,7 +418,7 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
             userId: activity.from?.id ?? null,
             aadObjectId: activity.from?.aadObjectId ?? null,
           });
-          yield* Effect.promise(() => reply(access.userMessage));
+          yield* safeReply(access.userMessage);
           return;
         }
 
@@ -439,18 +448,18 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
         const stop = /^(?:\/?stop|cancel)$/iu.test(prompt);
         if (stop) {
           if (existing === null) {
-            yield* Effect.promise(() => reply("There is no linked T3 thread to stop."));
+            yield* safeReply("There is no linked T3 thread to stop.");
             return;
           }
           yield* t3.interrupt(existing.t3ThreadId);
-          yield* Effect.promise(() => reply("Stopped the active T3 turn."));
+          yield* safeReply("Stopped the active T3 turn.");
           return;
         }
 
         const approval = /^(?:\/?)(approve|deny)\s+(\S+)$/iu.exec(prompt);
         if (approval !== null) {
           if (existing === null) {
-            yield* Effect.promise(() => reply("There is no linked T3 thread for that approval."));
+            yield* safeReply("There is no linked T3 thread for that approval.");
             return;
           }
           yield* t3.respondToApproval(
@@ -458,16 +467,14 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
             approval[2]!,
             approval[1]!.toLowerCase() === "approve" ? "accept" : "decline",
           );
-          yield* Effect.promise(() => reply(`Approval ${approval[1]!.toLowerCase()}ed.`));
+          yield* safeReply(`Approval ${approval[1]!.toLowerCase()}ed.`);
           return;
         }
 
         const userInput = /^(?:\/?)answer\s+(\S+)\s+(.+)$/isu.exec(prompt);
         if (userInput !== null) {
           if (existing === null) {
-            yield* Effect.promise(() =>
-              reply("There is no linked T3 thread for that input request."),
-            );
+            yield* safeReply("There is no linked T3 thread for that input request.");
             return;
           }
           const parsed = yield* Effect.try({
@@ -475,16 +482,14 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
             catch: () => new Error("Answers must be a JSON object."),
           }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ProviderUserInputAnswers)));
           yield* t3.respondToUserInput(existing.t3ThreadId, userInput[1]!, parsed);
-          yield* Effect.promise(() => reply("Submitted the requested input to T3."));
+          yield* safeReply("Submitted the requested input to T3.");
           return;
         }
 
         if (prompt.length === 0) return;
         if (projectShortName === undefined) {
-          yield* Effect.promise(() =>
-            reply(
-              "No T3 project is mapped to this Teams location. Configure TEAMS_CHANNELS_PATH or TEAMS_DEFAULT_PROJECT_SHORT_NAME.",
-            ),
+          yield* safeReply(
+            "No T3 project is mapped to this Teams location. Configure TEAMS_CHANNELS_PATH or TEAMS_DEFAULT_PROJECT_SHORT_NAME.",
           );
           return;
         }
@@ -546,10 +551,8 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
         Effect.catch((error) =>
           Effect.logError("Native Teams message failed", { error: String(error) }).pipe(
             Effect.andThen(
-              Effect.promise(() =>
-                reply(
-                  "T3 could not process this message. Check the bridge logs and configuration.",
-                ),
+              safeReply(
+                "T3 could not process this message. Check the bridge logs and configuration.",
               ),
             ),
           ),

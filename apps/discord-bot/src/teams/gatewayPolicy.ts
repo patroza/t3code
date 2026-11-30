@@ -355,6 +355,7 @@ export class TeamsGatewayPolicy {
         conversationType: activity.conversation.conversationType,
         isGroup: activity.conversation.isGroup,
         teamId: activity.channelData?.team?.id,
+        conversationId: activity.conversation.id,
       })
     ) {
       return { kind: "not-group" };
@@ -424,6 +425,7 @@ export class TeamsGatewayPolicy {
         conversationType: activity.conversation.conversationType,
         isGroup: activity.conversation.isGroup,
         teamId: activity.channelData?.team?.id,
+        conversationId: activity.conversation.id,
       })
     ) {
       return reject("group-chat");

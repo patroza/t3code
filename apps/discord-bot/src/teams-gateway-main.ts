@@ -36,6 +36,7 @@ import {
   botWasAdded,
   groupChatMirrorsFile,
   isTeamsGroupChat,
+  isTeamsGroupChatConversationId,
   teamsChannelSourceKey,
 } from "./teams/groupChats.ts";
 import { makeGroupChatTitleResolver } from "./teams/groupChatTitles.ts";
@@ -416,6 +417,7 @@ const program = Effect.gen(function* () {
         conversationType: incoming.conversation.conversationType,
         isGroup: incoming.conversation.isGroup,
         teamId: incoming.channelData?.team?.id,
+        conversationId: incoming.conversation.id,
       })
     )
       return false;
@@ -574,6 +576,13 @@ const program = Effect.gen(function* () {
     api: Parameters<typeof teamsChannelPoster>[0],
     turn: TeamsMirrorTurn,
   ) => {
+    if (isTeamsGroupChatConversationId(turn.conversationId)) {
+      log("warning", "Refusing Teams mirror bridge for passive group chat", {
+        workspaceId,
+        conversationId: turn.conversationId,
+      });
+      return;
+    }
     const lease = policy.mirrorLease(workspaceId, turn.mirror, turn.conversationId);
     if (lease === null) {
       log("warning", "No active channel binding for the Teams group chat mirror", {
@@ -672,6 +681,9 @@ const program = Effect.gen(function* () {
         );
         const deliver = async (text: string, first = false) => {
           active(lease);
+          if (isTeamsGroupChatConversationId(lease.conversationId)) {
+            throw new Error(`Refusing Teams reply to passive group chat ${lease.conversationId}`);
+          }
           return first ? reply(text) : send(text);
         };
         const processMessage = Effect.gen(function* () {

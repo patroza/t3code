@@ -34,10 +34,26 @@ export function weeklyThreadKey(locationKey: string, at: Date): string {
   return `${locationKey}/${teamsWeekBucket(at)}`;
 }
 
-/** Weekly group-chat link key (`native/<tenant>/group/<chat>/week-…`), as opposed to a channel. */
+/** Suffix on the Teams channel mirror row so it stays distinct from the Discord log link. */
+const TEAMS_MIRROR_SOURCE_SUFFIX = "#teams-mirror";
+
+export function teamsMirrorSourceKey(sourceKey: string): string {
+  return sourceKey.endsWith(TEAMS_MIRROR_SOURCE_SUFFIX)
+    ? sourceKey
+    : `${sourceKey}${TEAMS_MIRROR_SOURCE_SUFFIX}`;
+}
+
+export function isTeamsMirrorSourceKey(sourceThreadId: string | undefined): boolean {
+  return (
+    sourceThreadId !== undefined &&
+    /^native\/[^/]+\/group\/[^/]+\/week-\d{4}-\d{2}-\d{2}#teams-mirror$/u.test(sourceThreadId)
+  );
+}
+
+/** Weekly group-chat link key (`native/<tenant>/group/<chat>/week-…`, optionally `#teams-mirror`), as opposed to a channel. */
 export function isWeeklyGroupChatSourceKey(sourceThreadId: string | undefined): boolean {
   return (
     sourceThreadId !== undefined &&
-    /^native\/[^/]+\/group\/[^/]+\/week-\d{4}-\d{2}-\d{2}$/u.test(sourceThreadId)
+    /^native\/[^/]+\/group\/[^/]+\/week-\d{4}-\d{2}-\d{2}(?:#teams-mirror)?$/u.test(sourceThreadId)
   );
 }

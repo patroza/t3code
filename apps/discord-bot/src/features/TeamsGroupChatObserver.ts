@@ -25,6 +25,7 @@ import {
   groupChatDiscordThreadsFile,
   groupChatLogLine,
   groupChatMirrorsFile,
+  isTeamsGroupChatConversationId,
   planTeamsGroupChat,
   groupChatThreadName,
   groupChatT3ThreadTitle,
@@ -36,7 +37,7 @@ import {
   type GroupChatPlan,
   type GroupChatRule,
 } from "../teams/groupChats.ts";
-import { teamsWeekBucket, weeklyThreadKey } from "../teams/weeklyThreads.ts";
+import { teamsMirrorSourceKey, teamsWeekBucket, weeklyThreadKey } from "../teams/weeklyThreads.ts";
 import { formatOmegentLinkMarker } from "./linkMarker.ts";
 import { startOrContinueT3Turn } from "./LinkedTurnRouter.ts";
 
@@ -257,8 +258,15 @@ export interface TeamsChannelPoster {
 
 export function teamsChannelPoster(api: TeamsMessageContext["api"]): TeamsChannelPoster {
   return {
-    openThread: (input) =>
-      api.conversations.create({
+    openThread: (input) => {
+      if (isTeamsGroupChatConversationId(input.mirror.channelId)) {
+        return Promise.reject(
+          new Error(
+            `Refusing to open Teams mirror thread in passive group chat ${input.mirror.channelId}`,
+          ),
+        );
+      }
+      return api.conversations.create({
         tenantId: input.mirror.tenantId,
         isGroup: true,
         channelData: {
@@ -267,11 +275,18 @@ export function teamsChannelPoster(api: TeamsMessageContext["api"]): TeamsChanne
           tenant: { id: input.mirror.tenantId },
         },
         activity: { type: "message", text: input.text },
-      }),
-    reply: (conversationId, text) =>
-      api.conversations
+      });
+    },
+    reply: (conversationId, text) => {
+      if (isTeamsGroupChatConversationId(conversationId)) {
+        return Promise.reject(
+          new Error(`Refusing to post Teams mirror reply to passive group chat ${conversationId}`),
+        );
+      }
+      return api.conversations
         .createActivity(conversationId, { type: "message", text })
-        .then(() => undefined),
+        .then(() => undefined);
+    },
   };
 }
 
@@ -284,7 +299,24 @@ const copyToChannelThread = Effect.fn("copyToChannelThread")(function* (
   text: string | null,
 ) {
   if (poster === null || mirror === null) return { created: false, conversationId: null };
+  if (isTeamsGroupChatConversationId(mirror.channelId)) {
+    yield* Effect.logError("Refusing to open Teams mirror in passive group chat", {
+      sourceKey,
+      channelId: mirror.channelId,
+    });
+    return { created: false, conversationId: null };
+  }
   const savedId = readGroupChatMirror(filePath, sourceKey);
+  if (savedId !== null && isTeamsGroupChatConversationId(savedId)) {
+    yield* Effect.logError(
+      "Refusing to post Teams mirror to saved passive group chat conversation",
+      {
+        sourceKey,
+        conversationId: savedId,
+      },
+    );
+    return { created: false, conversationId: null };
+  }
   const openedId =
     savedId ??
     (yield* Effect.tryPromise({
@@ -297,6 +329,13 @@ const copyToChannelThread = Effect.fn("copyToChannelThread")(function* (
       Effect.map((opened) => (opened === null ? null : teamsChannelThreadId(mirror, opened))),
     ));
   if (openedId === null) return { created: false, conversationId: null };
+  if (isTeamsGroupChatConversationId(openedId)) {
+    yield* Effect.logError("Refusing to post Teams mirror to passive group chat conversation", {
+      sourceKey,
+      conversationId: openedId,
+    });
+    return { created: false, conversationId: null };
+  }
   if (savedId === null) {
     const remembered = yield* Effect.tryPromise({
       try: () => rememberGroupChatMirror(filePath, sourceKey, openedId),
@@ -348,7 +387,7 @@ export const ensureTeamsMirrorLink = Effect.fn("ensureTeamsMirrorLink")(function
   const latest = snapshot?.thread.latestTurn;
   yield* links.put({
     sourceKind: "teams",
-    sourceThreadId: `${input.sourceKey}#teams-mirror`,
+    sourceThreadId: teamsMirrorSourceKey(input.sourceKey),
     discordThreadId: input.conversationId,
     t3ThreadId: input.t3ThreadId,
     projectId: weekly.projectId,

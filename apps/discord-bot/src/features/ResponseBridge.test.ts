@@ -1,5 +1,8 @@
 import { MessageId, TurnId, type VcsStatusResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { buildGroupChatPrompt } from "../teams/groupChats.ts";
+import { buildTeamsPrompt } from "../teams/presentation.ts";
+import { teamsMessageActionPrompt } from "../teams/attribution.ts";
 import { isWeeklyGroupChatSourceKey } from "../teams/weeklyThreads.ts";
 
 import {
@@ -31,10 +34,12 @@ import {
   discordBridgeOwnedMessageIds,
   externalUserMessagesToEcho,
   formatEchoedUserMessage,
+  isDisallowedTeamsOutputConversation,
   isDiscordOriginatedUserPrompt,
   isDiscordTasksSidePostContent,
   isGitHubOriginatedUserPrompt,
   isInternalAgentScaffoldingUserText,
+  isTeamsOriginatedUserPrompt,
   shouldEchoUserMessageToDiscord,
   shouldSuppressExternalUserEcho,
   firstSnapshotBridgeAction,
@@ -1577,8 +1582,52 @@ describe("rewriteInlinePathCodeSpansForDiscord", () => {
 });
 
 describe("externalUserMessagesToEcho", () => {
-  it("leaves gateway observations out of a weekly Teams group-chat log, and only there", () => {
-    const user = (id: string, text: string, channel: "teams" | "web") => ({
+  it("never echoes Teams bot prompts and suppresses gateway logs on weekly and mirror keys", () => {
+    const passivePrompt = buildGroupChatPrompt({
+      chat: {
+        projectShortName: "macs-scanner",
+        passive: true,
+        title: "Empasa Scanning App",
+        mirror: null,
+        discordChannelId: null,
+      },
+      wake: "observe",
+      text: "Customer error report",
+    });
+    const teamsIntakePrompt = buildTeamsPrompt({
+      channelName: "Scanner",
+      company: "Empasa",
+      environment: "prod",
+      projectShortName: "macs-scanner",
+      reason: "mention",
+      message: {
+        id: "m1",
+        body: { content: "Check logs" },
+        from: { user: { id: "u1", displayName: "Pat" } },
+      },
+    });
+    const teamsActionPrompt = teamsMessageActionPrompt({
+      message: {
+        id: "m2",
+        body: { content: "Investigate" },
+        from: { user: { id: "u1", displayName: "Pat" } },
+      },
+      requester: { name: "patroza" },
+      people: [],
+      instructions: "",
+    });
+    expect(classifyUserMessageIngress(passivePrompt)).toBe("teams");
+    expect(classifyUserMessageIngress(teamsIntakePrompt)).toBe("teams");
+    expect(classifyUserMessageIngress(teamsActionPrompt)).toBe("teams");
+    expect(isTeamsOriginatedUserPrompt("Authorized Teams request:\ncheck")).toBe(true);
+    expect(isTeamsOriginatedUserPrompt("check the scanner logs too")).toBe(false);
+
+    const user = (
+      id: string,
+      text: string,
+      channel: "teams" | "web" | "discord",
+      threadId?: string,
+    ) => ({
       id: MessageId.make(id),
       role: "user" as const,
       text,
@@ -1586,25 +1635,100 @@ describe("externalUserMessagesToEcho", () => {
       streaming: false,
       createdAt: "2026-11-27T00:00:00.000Z",
       updatedAt: "2026-11-27T00:00:00.000Z",
-      source: { channel },
+      source: {
+        channel,
+        ...(threadId === undefined ? {} : { location: { threadId } }),
+      },
     });
+    const teamsChannelA = "19:scanner@thread.tacv2;messageid=1";
+    const teamsChannelB = "19:other@thread.tacv2;messageid=2";
+    const quotedTeamsFromWeb = user("quoted-web", teamsIntakePrompt, "web");
+    const quotedTeamsFromDiscord = user(
+      "quoted-discord",
+      "Authorized Teams request:\nforwarded from Discord",
+      "discord",
+      "1576845108223942691",
+    );
+    expect(classifyUserMessageIngress(quotedTeamsFromWeb.text, "web")).toBe("t3-client");
+    expect(classifyUserMessageIngress(quotedTeamsFromDiscord.text, "discord")).toBe("t3-client");
+
     const messages = [
-      user("observed", "This Teams group chat is passive. Do not send a message…", "teams"),
+      user("passive", passivePrompt, "teams"),
+      user("plain-teams", "Continue", "teams"),
+      user("teams-a", "Raw from Teams A", "teams", teamsChannelA),
+      user("teams-b", "Raw from Teams B", "teams", teamsChannelB),
+      quotedTeamsFromWeb,
+      quotedTeamsFromDiscord,
       user("web", "check the scanner logs too", "web"),
     ];
-    const echoed = (teamsGroupChatLog: boolean) =>
+    const echoed = (
+      teamsGroupChatLog: boolean,
+      targetPlatform?: "discord" | "teams",
+      targetConversationId?: string,
+    ) =>
       externalUserMessagesToEcho({
         messages,
         observedInitialUserSnapshot: true,
         seenUserMessageIds: [],
         sentDiscordUserMessageIds: [],
         teamsGroupChatLog,
+        ...(targetPlatform === undefined ? {} : { targetPlatform }),
+        ...(targetConversationId === undefined ? {} : { targetConversationId }),
       }).map((message) => message.id);
     const weekly = "native/tenant/group/19:chat@thread.v2/week-2026-11-23";
     expect(isWeeklyGroupChatSourceKey(weekly)).toBe(true);
+    expect(isWeeklyGroupChatSourceKey(`${weekly}#teams-mirror`)).toBe(true);
     expect(isWeeklyGroupChatSourceKey("native/tenant/team/19:c@thread.tacv2/conv")).toBe(false);
-    expect(echoed(true)).toEqual(["web"]);
-    expect(echoed(false)).toEqual(["observed", "web"]);
+    expect(echoed(true)).toEqual(["quoted-web", "quoted-discord", "web"]);
+    expect(echoed(false)).toEqual([
+      "plain-teams",
+      "teams-a",
+      "teams-b",
+      "quoted-web",
+      "quoted-discord",
+      "web",
+    ]);
+    expect(echoed(false, "teams")).toEqual(["quoted-web", "quoted-discord", "web"]);
+    expect(echoed(false, "teams", teamsChannelA)).toEqual([
+      "teams-b",
+      "quoted-web",
+      "quoted-discord",
+      "web",
+    ]);
+
+    expect(
+      isDisallowedTeamsOutputConversation("19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2", null),
+    ).toBe(true);
+    expect(
+      isDisallowedTeamsOutputConversation(`teams-group:${weekly}`, {
+        sourceKind: "teams",
+        sourceThreadId: weekly,
+      }),
+    ).toBe(true);
+    expect(
+      isDisallowedTeamsOutputConversation("1576845108223942691", {
+        sourceKind: "teams",
+        sourceThreadId: weekly,
+      }),
+    ).toBe(true);
+    expect(
+      isDisallowedTeamsOutputConversation(
+        "19:ff57061cd9894df08d0d0230c76947af@thread.tacv2;messageid=1796019572505",
+        {
+          sourceKind: "teams",
+          sourceThreadId: `${weekly}#teams-mirror`,
+        },
+      ),
+    ).toBe(false);
+    expect(
+      isDisallowedTeamsOutputConversation(
+        "19:ff57061cd9894df08d0d0230c76947af@thread.tacv2;messageid=999",
+        {
+          sourceKind: "teams",
+          sourceThreadId: "native/tenant/team/channel/conv",
+        },
+      ),
+    ).toBe(false);
   });
 
   it("includes unseen user messages from other clients", () => {
