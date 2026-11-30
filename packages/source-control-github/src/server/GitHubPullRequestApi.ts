@@ -583,6 +583,13 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly number: number;
     }) => Effect.Effect<GitHubPullRequestCore, GitHubPullRequestApiError>;
 
+    readonly getPullRequestHeadSha: (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly host: string;
+      readonly number: number;
+    }) => Effect.Effect<string | null, GitHubPullRequestApiError>;
+
     readonly getPullRequestPreview: (input: {
       readonly cwd: string;
       readonly repository: string;
@@ -1044,6 +1051,8 @@ const decodeRevisionRefs = Schema.decodeUnknownOption(
     }),
   ),
 );
+
+const isFullCommitOid = (value: string): boolean => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
 
 /** Where a pull request's head forked off its base, the commit its patch is computed from. */
 const decodeMergeBase = Schema.decodeUnknownOption(
@@ -2225,6 +2234,20 @@ export const make = Effect.gen(function* () {
     pullRequestEvents: yield* GitHubPullRequestEvents.make,
 
     getPullRequestDetail,
+    getPullRequestHeadSha: Effect.fn("GitHubPullRequestApi.getPullRequestHeadSha")(
+      function* (input) {
+        const { owner, name } = parseRepositorySelector(input.repository);
+        const response = yield* api.rest({
+          host: input.host,
+          operation: "getPullRequestHeadSha",
+          path: `repos/${owner}/${name}/pulls/${input.number}`,
+          allowReserve: true,
+        });
+        const refs = decodeRevisionRefs(response.body);
+        const headSha = Option.isSome(refs) ? refs.value.head?.sha : undefined;
+        return typeof headSha === "string" && isFullCommitOid(headSha) ? headSha : null;
+      },
+    ),
     getPullRequestPreview: Effect.fn("GitHubPullRequestApi.getPullRequestPreview")(
       function (input) {
         const { owner, name } = parseRepositorySelector(input.repository);

@@ -464,6 +464,11 @@ export interface PullRequestProviderApi {
     readonly number?: number;
   }) => Effect.Effect<void>;
 
+  /** Head commit SHA alone, for pinning writes without reading checks or workflow runs. */
+  readonly getChangeRequestHeadSha?: (
+    input: ProviderRepositoryRef & { readonly number: number },
+  ) => Effect.Effect<string | null, PullRequestProviderError>;
+
   readonly getChangeRequestPreview?: (
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<
