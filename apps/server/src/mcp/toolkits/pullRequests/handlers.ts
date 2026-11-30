@@ -505,6 +505,15 @@ const make = Effect.gen(function* () {
   const forgeFailure = (error: { readonly message: string }) =>
     new PullRequestForgeError({ detail: error.message, cause: error });
 
+  const annotateAppForgeError = (
+    error: PullRequestForgeError,
+    app: GitHubAgentPrRouting.GitHubAgentWriteAppInfo,
+  ) =>
+    new PullRequestForgeError({
+      detail: GitHubAgentPrRouting.formatAppWriteErrorDetail(error, app),
+      cause: error.cause ?? error,
+    });
+
   // Layers below the target are pinned to the heads read here; the host refuses if any moved.
   const stackMergeScope = Effect.fnUntraced(function* (
     ref: PullRequestRef,
@@ -1237,7 +1246,12 @@ const make = Effect.gen(function* () {
         });
         const { value: created, actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
           GitHubAgentPrRouting.projectGitHubTarget(project),
-          { cwd, mapAuthError: forgeFailure },
+          {
+            cwd,
+            mapAuthError: forgeFailure,
+            mapAppError: (error, app) =>
+              error._tag === "PullRequestForgeError" ? annotateAppForgeError(error, app) : error,
+          },
           fullAccess
             ? create().pipe(Effect.catchTags({ GitPushHooksUnapprovedError: forgeFailure }))
             : createOnceApproved,
@@ -1283,7 +1297,11 @@ const make = Effect.gen(function* () {
         const { project, target, ref } = yield* locate(input);
         const { actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
           target,
-          { cwd: project.workspaceRoot, mapAuthError: forgeFailure },
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
           Effect.gen(function* () {
             if (input.title !== undefined || input.body !== undefined) {
               yield* pullRequests
@@ -1346,7 +1364,11 @@ const make = Effect.gen(function* () {
         const reviewThreadId = input.reviewThreadId;
         const { actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
           target,
-          { cwd: project.workspaceRoot, mapAuthError: forgeFailure },
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
           Effect.gen(function* () {
             if (input.body !== undefined) {
               yield* (
@@ -1399,7 +1421,12 @@ const make = Effect.gen(function* () {
         const { project, target, ref } = yield* locate(input);
         const { actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
           target,
-          { cwd: project.workspaceRoot, role: "reviewer", mapAuthError: forgeFailure },
+          {
+            cwd: project.workspaceRoot,
+            role: "reviewer",
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
           Effect.gen(function* () {
             const comments = yield* reviewComments(ref, input.comments ?? []);
             yield* pullRequests
@@ -1423,7 +1450,11 @@ const make = Effect.gen(function* () {
         const { project, target, ref } = yield* locate(input);
         const { value: after, actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
           target,
-          { cwd: project.workspaceRoot, mapAuthError: forgeFailure },
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
           Effect.gen(function* () {
             const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
             yield* pullRequests
@@ -1468,7 +1499,11 @@ const make = Effect.gen(function* () {
         const { thread, project, target, ref } = yield* locate(input);
         const { value: checks } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
           target,
-          { cwd: project.workspaceRoot, mapAuthError: forgeFailure },
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
           pullRequests
             .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
             .pipe(Effect.mapError(forgeFailure)),

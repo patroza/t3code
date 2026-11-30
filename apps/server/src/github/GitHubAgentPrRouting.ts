@@ -87,6 +87,106 @@ export interface GitHubAgentWriteOutcome<A> {
   readonly decision: GitHubAppInstallationAuth.GitHubAppRoutingDecision | undefined;
 }
 
+export interface GitHubAgentWriteAppInfo {
+  readonly role: GitHubAppInstallationAuth.GitHubAppRole;
+  readonly appId: string;
+  readonly appName?: string | undefined;
+  readonly appSlug: string;
+  readonly actor: string;
+  readonly repository: string;
+}
+
+const STEP_LABELS: Record<string, string> = {
+  getViewerPermissions: "checking viewer permissions (getViewerPermissions)",
+  getChangeRequestHeadSha: "verifying PR head SHA (getChangeRequestHeadSha)",
+  getChangeRequest: "reading PR details (getChangeRequest)",
+  getDiff: "reading PR diff (getDiff)",
+  submitReview: "submitting PR review (submitReview)",
+  runAction: "running PR action (runAction)",
+  comment: "posting PR comment (comment)",
+  replyToThread: "replying to review thread (replyToThread)",
+  setThreadResolution: "updating review thread resolution (setThreadResolution)",
+  updateChangeRequest: "updating PR (updateChangeRequest)",
+  setLabels: "updating PR labels (setLabels)",
+  setReviewerRequest: "updating PR reviewers (setReviewerRequest)",
+  listReviewerCandidates: "reading reviewer candidates (listReviewerCandidates)",
+  rerunChecks: "rerunning CI checks (rerunChecks)",
+  getChangeRequestSummary: "reading PR summary (getChangeRequestSummary)",
+  getChangeRequestStack: "reading PR stack (getChangeRequestStack)",
+};
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
+}
+
+function extractAppWriteFailure(root: unknown): {
+  readonly providerOperation: string | null;
+  readonly operationError: { readonly operation: string; readonly detail: string } | null;
+  readonly fallbackDetail: string | null;
+} {
+  const seen = new Set<object>();
+  let current: unknown = root;
+  let providerOperation: string | null = null;
+  let operationError: { readonly operation: string; readonly detail: string } | null = null;
+  let fallbackDetail: string | null = null;
+
+  for (let depth = 0; depth < 8 && isRecord(current) && !seen.has(current); depth += 1) {
+    seen.add(current);
+    const tag = typeof current["_tag"] === "string" ? current["_tag"] : null;
+    const detail = typeof current["detail"] === "string" ? current["detail"] : null;
+    const message = typeof current["message"] === "string" ? current["message"] : null;
+    if (fallbackDetail === null) {
+      fallbackDetail = detail ?? message;
+    }
+    const operation = typeof current["operation"] === "string" ? current["operation"] : null;
+    if (tag === "PullRequestProviderError" && operation !== null && providerOperation === null) {
+      providerOperation = operation;
+    }
+    if (
+      tag === "PullRequestOperationError" &&
+      operation !== null &&
+      detail !== null &&
+      operationError === null
+    ) {
+      operationError = { operation, detail };
+    }
+    current = current["cause"];
+  }
+
+  if (fallbackDetail === null && typeof root === "string") {
+    fallbackDetail = root;
+  }
+
+  return { providerOperation, operationError, fallbackDetail };
+}
+
+/**
+ * Attribute a pull-request tool failure to the acting GitHub App and failing step so callers
+ * do not mistake a read/metadata/head-pin failure for missing write permission.
+ */
+export function formatAppWriteErrorDetail(error: unknown, app: GitHubAgentWriteAppInfo): string {
+  const { providerOperation, operationError, fallbackDetail } = extractAppWriteFailure(error);
+  const detail = (operationError?.detail ?? fallbackDetail ?? String(error)).trim();
+  const appPrefix =
+    app.role === "reviewer"
+      ? `GitHub reviewer App ${app.actor} (App ${app.appId})`
+      : `GitHub App ${app.actor} (App ${app.appId})`;
+  if (detail.startsWith(appPrefix)) return detail;
+
+  let stepLabel: string | null = null;
+  if (providerOperation !== null) {
+    stepLabel = STEP_LABELS[providerOperation] ?? providerOperation;
+  } else if (operationError !== null) {
+    stepLabel = operationError.detail.startsWith("The head is now ")
+      ? "verifying PR head SHA (pinnedHead)"
+      : (STEP_LABELS[operationError.operation] ?? operationError.operation);
+  }
+
+  return stepLabel !== null
+    ? `${appPrefix} failed while ${stepLabel}: ${detail}`
+    : `${appPrefix}: ${detail}`;
+}
+
 /**
  * Route a GitHub write tool call through the configured App installation credential
  * (using the entry's `reviewer` App when `role === "reviewer"` and configured).
@@ -100,6 +200,7 @@ export const withGitHubAgentWrite = Effect.fn("GitHubAgentPrRouting.withGitHubAg
       readonly cwd?: string | undefined;
       readonly role?: GitHubAppInstallationAuth.GitHubAppRole | undefined;
       readonly mapAuthError: (error: GitHubAppInstallationAuth.GitHubAppInstallationError) => E2;
+      readonly mapAppError?: ((error: E, app: GitHubAgentWriteAppInfo) => E) | undefined;
     },
     effect: Effect.Effect<A, E, R>,
   ): Effect.fn.Return<GitHubAgentWriteOutcome<A>, E | E2, R> {
@@ -110,6 +211,7 @@ export const withGitHubAgentWrite = Effect.fn("GitHubAgentPrRouting.withGitHubAg
     if (Option.isNone(auth)) {
       return { value: yield* effect, actor: undefined, decision: undefined };
     }
+    const role: GitHubAppInstallationAuth.GitHubAppRole = options.role ?? "opener";
     const decision = yield* auth.value
       .resolve({
         host: target.host,
@@ -119,7 +221,19 @@ export const withGitHubAgentWrite = Effect.fn("GitHubAgentPrRouting.withGitHubAg
       })
       .pipe(Effect.mapError(options.mapAuthError));
     if (decision.mode === "app") {
-      const value = yield* effect.pipe(
+      const appInfo: GitHubAgentWriteAppInfo = {
+        role,
+        appId: decision.appId,
+        ...(decision.appName === undefined ? {} : { appName: decision.appName }),
+        appSlug: decision.appSlug,
+        actor: decision.actor,
+        repository: target.repository,
+      };
+      const guardedEffect =
+        options.mapAppError === undefined
+          ? effect
+          : effect.pipe(Effect.mapError((error) => options.mapAppError!(error, appInfo)));
+      const value = yield* guardedEffect.pipe(
         Effect.provideService(GitHubAppInstallationAuth.PinnedGitHubCredential, {
           host: decision.host,
           token: decision.token,

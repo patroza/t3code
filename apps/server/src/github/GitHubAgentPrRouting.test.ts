@@ -11,12 +11,22 @@ import {
   type PullRequestSubmitReviewInput,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as GitHubAppInstallationAuth from "@t3tools/source-control-github/server/appInstallationAuth";
+import {
+  PullRequestProviderError,
+  type PullRequestProviderApi,
+} from "@t3tools/source-control-core/server/PullRequestProvider";
+import type { SourceControlProvider } from "@t3tools/source-control-core/server/SourceControlProvider";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import { type Tool } from "effect/ai";
@@ -35,11 +45,16 @@ import {
   type PullRequestTestThread,
   v2PullRequestThread,
 } from "../orchestration-v2/testkit/pullRequestFixtures.ts";
+import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
+import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
+import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { withGitHubAgentRead, withGitHubAgentWrite } from "./GitHubAgentPrRouting.ts";
 
@@ -1104,5 +1119,409 @@ describe("GitHubAgentPrRouting", () => {
           ]),
         );
       }),
+  );
+
+  const REVIEWER_APP_DECISION: GitHubAppInstallationAuth.GitHubAppRoutingDecision = {
+    mode: "app",
+    host: "github.com",
+    token: Redacted.make("reviewer-token-xyz"),
+    fingerprint: "fp-reviewer",
+    appId: "5906950",
+    appName: "shop-reviewer",
+    appSlug: "shop-reviewer",
+    actor: "shop-reviewer[bot]",
+    installationId: 202,
+  };
+
+  const makeServiceToolkitHarness = Effect.fn("makeServiceToolkitHarness")(function* (options: {
+    readonly authLayer: Layer.Layer<GitHubAppInstallationAuth.GitHubAppInstallationAuth>;
+    readonly provider?: Partial<PullRequestProviderApi>;
+  }) {
+    const project = makeProject();
+    const thread = v2PullRequestThread(
+      makeThread([
+        {
+          host: "github.com",
+          repository: "macs-holding/shop",
+          number: 42,
+          url: "https://github.com/macs-holding/shop/pull/42",
+          source: "created",
+          linkedAt: "2026-08-10T00:00:00.000Z",
+          snapshot: {
+            state: "open",
+            title: "Shop PR",
+            headBranch: "feat/shop",
+            baseBranch: "main",
+            isDraft: false,
+            updatedAt: null,
+            syncedAt: "2026-08-27T00:00:00.000Z",
+          },
+          stack: null,
+        },
+      ]),
+    );
+
+    const serverSettingsLayer = ServerSettings.layerTest({});
+    const projectServiceLayer = Layer.mock(ProjectService.ProjectService)({
+      getShell: (id) => (id === PROJECT_ID ? Effect.succeedSome(project) : Effect.succeedNone),
+      listShells: () => Effect.succeed([project]),
+    });
+
+    const pullRequestServiceLayer = PullRequestService.layer.pipe(
+      Layer.provide(serverSettingsLayer),
+      Layer.provide(
+        Layer.succeed(
+          PullRequestProviderRegistry.PullRequestProviderRegistry,
+          PullRequestProviderRegistry.fromProviders([
+            fakePullRequestProvider("github", options.provider),
+          ]),
+        ),
+      ),
+      Layer.provide(
+        Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+          resolveLink: () => undefined,
+          resolveHandle: () => Effect.die("Unexpected provider refinement"),
+          get: () => Effect.succeed({} as SourceControlProvider["Service"]),
+        }),
+      ),
+      Layer.provide(projectServiceLayer),
+      Layer.provide(
+        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+          resolve: () => Effect.succeed(null),
+        }),
+      ),
+      Layer.provide(SourceControlRateLimit.layer),
+      Layer.provide(
+        PullRequestFilesViewed.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ),
+      Layer.provide(
+        Layer.effect(PullRequestReadCache.PullRequestReadCache, PullRequestReadCache.make).pipe(
+          Layer.provide(KeyValueStore.layerMemory),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer)),
+        ),
+      ),
+    );
+
+    const layerDependencies = Layer.mergeAll(
+      options.authLayer,
+      Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
+      projectServiceLayer,
+      Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        getThreadShell: (id) => Effect.succeed(id === THREAD_ID ? thread : null),
+        dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
+      }),
+      pullRequestServiceLayer,
+      Layer.mock(GitManager.GitManager)({}),
+      Layer.succeed(SecureRandom.SecureRandom, testCrypto),
+      serverSettingsLayer,
+      McpToolAccessTestkit.liveThreadsLayer,
+    );
+
+    const context = yield* Layer.build(layerDependencies);
+    const toolkit = yield* PullRequestsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(
+          Layer.provide(Layer.succeedContext(context)),
+        ),
+      ),
+    );
+
+    const call = <Name extends keyof typeof PullRequestsToolkit.tools>(
+      name: Name,
+      params: Parameters<typeof toolkit.handle<Name>>[1],
+    ) =>
+      toolkit.handle(name, params).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map(
+          (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof PullRequestsToolkit.tools)[Name]>,
+        ),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, invocationScope),
+        Effect.provideContext(context),
+      );
+
+    return { call };
+  });
+
+  it.effect(
+    "approves and posts inline comments via reviewer App when getChangeRequest fails with statusCheckRollup FORBIDDEN, and rejects stale headSha naming App and step",
+    () =>
+      Effect.gen(function* () {
+        const fullHead = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+        let getChangeRequestCalls = 0;
+        const submissions: Array<{
+          readonly token: string | null;
+          readonly verdict: string;
+          readonly body: string;
+          readonly expectedHeadSha: string | undefined;
+          readonly commentCount: number;
+        }> = [];
+        const pinOf = Effect.map(GitHubAppInstallationAuth.PinnedGitHubCredential, (pinned) =>
+          pinned === null ? null : Redacted.value(pinned.token),
+        );
+
+        const harness = yield* makeServiceToolkitHarness({
+          authLayer: makeFakeAuthService({
+            resolve: ({ role }) =>
+              Effect.succeed(role === "reviewer" ? REVIEWER_APP_DECISION : APP_DECISION),
+          }),
+          provider: {
+            getChangeRequest: () =>
+              Effect.sync(() => {
+                getChangeRequestCalls += 1;
+              }).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new PullRequestProviderError({
+                      provider: SourceControlProviderKind.make("github"),
+                      operation: "getChangeRequest",
+                      reason: "failed",
+                      detail:
+                        "GitHub returned an error: Resource not accessible by integration (at repository.pullRequest.commits.nodes.0.commit.statusCheckRollup)",
+                    }),
+                  ),
+                ),
+              ),
+            getViewerPermissions: () =>
+              pinOf.pipe(
+                Effect.map((token) => {
+                  expect(token).toBe("reviewer-token-xyz");
+                  return {
+                    actions: [],
+                    comment: true,
+                    resolve: false,
+                    verdicts: ["comment", "approve", "request-changes"] as const,
+                    requestReviewers: false,
+                  };
+                }),
+              ),
+            getChangeRequestHeadSha: () =>
+              pinOf.pipe(
+                Effect.map((token) => {
+                  expect(token).toBe("reviewer-token-xyz");
+                  return fullHead;
+                }),
+              ),
+            getDiff: () =>
+              pinOf.pipe(
+                Effect.map((token) => {
+                  expect(token).toBe("reviewer-token-xyz");
+                  return {
+                    patch: [
+                      "diff --git a/src/app.ts b/src/app.ts",
+                      "--- a/src/app.ts",
+                      "+++ b/src/app.ts",
+                      "@@ -1,2 +1,2 @@",
+                      " const a = 1;",
+                      "+const b = 2;",
+                    ].join("\n"),
+                    truncated: false,
+                    nextCursor: null,
+                  };
+                }),
+              ),
+            submitReview: (input) =>
+              pinOf.pipe(
+                Effect.map((token) => {
+                  submissions.push({
+                    token,
+                    verdict: input.verdict,
+                    body: input.body,
+                    expectedHeadSha: input.expectedHeadSha,
+                    commentCount: input.comments.length,
+                  });
+                }),
+              ),
+          },
+        });
+
+        const shortResult = yield* harness.call("pull_request_review", {
+          number: 42,
+          verdict: "approve",
+          expectedHeadSha: "0a1b2c3d4e5f",
+          body: "LGTM",
+          comments: [{ path: "src/app.ts", line: 2, body: "Nice." }],
+        });
+        expect(shortResult.actor).toBe("shop-reviewer[bot]");
+
+        const fullResult = yield* harness.call("pull_request_review", {
+          number: 42,
+          verdict: "approve",
+          expectedHeadSha: fullHead,
+          body: "Looks good.",
+        });
+        expect(fullResult.actor).toBe("shop-reviewer[bot]");
+
+        expect(getChangeRequestCalls).toBe(0);
+        expect(submissions).toEqual([
+          {
+            token: "reviewer-token-xyz",
+            verdict: "approve",
+            body: "LGTM",
+            expectedHeadSha: fullHead,
+            commentCount: 1,
+          },
+          {
+            token: "reviewer-token-xyz",
+            verdict: "approve",
+            body: "Looks good.",
+            expectedHeadSha: fullHead,
+            commentCount: 0,
+          },
+        ]);
+
+        const staleError = yield* harness
+          .call("pull_request_review", {
+            number: 42,
+            verdict: "approve",
+            expectedHeadSha: "deadbeef1234",
+            body: "LGTM",
+          })
+          .pipe(Effect.flip);
+        expect(staleError.message).toContain(
+          "GitHub reviewer App shop-reviewer[bot] (App 5906950)",
+        );
+        expect(staleError.message).toContain("verifying PR head SHA (pinnedHead)");
+        expect(staleError.message).toContain(`The head is now ${fullHead}, not deadbeef1234`);
+        expect(submissions).toHaveLength(2);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "attributes pull_request_review and pull_request_merge failures to the acting App and failing step",
+    () =>
+      Effect.gen(function* () {
+        let failStep:
+          | "getViewerPermissions"
+          | "getChangeRequestHeadSha"
+          | "getDiff"
+          | "submitReview"
+          | "runAction" = "getViewerPermissions";
+
+        const failWith = (operation: string, detail: string) =>
+          Effect.fail(
+            new PullRequestProviderError({
+              provider: SourceControlProviderKind.make("github"),
+              operation,
+              reason: "failed",
+              detail,
+            }),
+          );
+
+        const harness = yield* makeServiceToolkitHarness({
+          authLayer: makeFakeAuthService({
+            resolve: ({ role }) =>
+              Effect.succeed(role === "reviewer" ? REVIEWER_APP_DECISION : APP_DECISION),
+          }),
+          provider: {
+            getViewerPermissions: () =>
+              failStep === "getViewerPermissions"
+                ? failWith(
+                    "getViewerPermissions",
+                    "GitHub returned an error: Resource not accessible by integration",
+                  )
+                : Effect.succeed({
+                    actions: ["merge"],
+                    comment: true,
+                    resolve: false,
+                    verdicts: ["comment", "approve", "request-changes"],
+                    requestReviewers: false,
+                  }),
+            getChangeRequestHeadSha: () =>
+              failStep === "getChangeRequestHeadSha"
+                ? failWith(
+                    "getChangeRequestHeadSha",
+                    "GitHub returned an error: Resource not accessible by integration",
+                  )
+                : Effect.succeed("0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"),
+            getDiff: () =>
+              failStep === "getDiff"
+                ? failWith(
+                    "getDiff",
+                    "GitHub returned an error: Resource not accessible by integration",
+                  )
+                : Effect.succeed({
+                    patch: [
+                      "diff --git a/src/app.ts b/src/app.ts",
+                      "--- a/src/app.ts",
+                      "+++ b/src/app.ts",
+                      "@@ -1,2 +1,2 @@",
+                      " const a = 1;",
+                      "+const b = 2;",
+                    ].join("\n"),
+                    truncated: false,
+                    nextCursor: null,
+                  }),
+            submitReview: () =>
+              failStep === "submitReview"
+                ? failWith(
+                    "submitReview",
+                    "GitHub returned an error: Resource not accessible by integration",
+                  )
+                : Effect.void,
+            runAction: () =>
+              failStep === "runAction"
+                ? failWith(
+                    "runAction",
+                    "GitHub returned an error: Resource not accessible by integration",
+                  )
+                : Effect.void,
+          },
+        });
+
+        const reviewFailureCases = [
+          {
+            step: "getViewerPermissions" as const,
+            expectedStep: "checking viewer permissions (getViewerPermissions)",
+            withComment: false,
+          },
+          {
+            step: "getChangeRequestHeadSha" as const,
+            expectedStep: "verifying PR head SHA (getChangeRequestHeadSha)",
+            withComment: false,
+          },
+          {
+            step: "getDiff" as const,
+            expectedStep: "reading PR diff (getDiff)",
+            withComment: true,
+          },
+          {
+            step: "submitReview" as const,
+            expectedStep: "submitting PR review (submitReview)",
+            withComment: false,
+          },
+        ];
+
+        for (const testCase of reviewFailureCases) {
+          failStep = testCase.step;
+          const error = yield* harness
+            .call("pull_request_review", {
+              number: 42,
+              verdict: "approve",
+              expectedHeadSha: "0a1b2c3d4e5f",
+              body: "LGTM",
+              ...(testCase.withComment
+                ? { comments: [{ path: "src/app.ts", line: 2, body: "Note" }] }
+                : {}),
+            })
+            .pipe(Effect.flip);
+          expect(error.message).toContain("GitHub reviewer App shop-reviewer[bot] (App 5906950)");
+          expect(error.message).toContain(testCase.expectedStep);
+          expect(error.message).toContain("Resource not accessible by integration");
+          expect(error.message).not.toContain("Pull request operation submitReview failed:");
+        }
+
+        failStep = "runAction";
+        const mergeError = yield* harness
+          .call("pull_request_merge", {
+            number: 42,
+            expectedHeadSha: "0a1b2c3d4e5f",
+          })
+          .pipe(Effect.flip);
+        expect(mergeError.message).toContain("GitHub App omegent-app[bot] (App 4331997)");
+        expect(mergeError.message).toContain("running PR action (runAction)");
+        expect(mergeError.message).toContain("Resource not accessible by integration");
+      }).pipe(Effect.scoped),
   );
 });

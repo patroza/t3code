@@ -583,6 +583,13 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly number: number;
     }) => Effect.Effect<GitHubPullRequestCore, GitHubPullRequestApiError>;
 
+    readonly getPullRequestHeadSha: (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly host: string;
+      readonly number: number;
+    }) => Effect.Effect<string | null, GitHubPullRequestApiError>;
+
     readonly getPullRequestPreview: (input: {
       readonly cwd: string;
       readonly repository: string;
@@ -2225,6 +2232,20 @@ export const make = Effect.gen(function* () {
     pullRequestEvents: yield* GitHubPullRequestEvents.make,
 
     getPullRequestDetail,
+    getPullRequestHeadSha: Effect.fn("GitHubPullRequestApi.getPullRequestHeadSha")(
+      function* (input) {
+        const { owner, name } = parseRepositorySelector(input.repository);
+        const response = yield* api.rest({
+          host: input.host,
+          operation: "getPullRequestHeadSha",
+          path: `repos/${owner}/${name}/pulls/${input.number}`,
+          allowReserve: true,
+        });
+        const refs = decodeRevisionRefs(response.body);
+        const headSha = Option.isSome(refs) ? refs.value.head?.sha : undefined;
+        return typeof headSha === "string" && isCommitSha(headSha) ? headSha : null;
+      },
+    ),
     getPullRequestPreview: Effect.fn("GitHubPullRequestApi.getPullRequestPreview")(
       function (input) {
         const { owner, name } = parseRepositorySelector(input.repository);

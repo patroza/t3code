@@ -589,6 +589,14 @@ function withRateLimitBackoff(
           listChangeRequestStats: wrap("listChangeRequestStats", api.listChangeRequestStats),
         }),
     getChangeRequest: wrap("getChangeRequest", api.getChangeRequest),
+    ...(api.getChangeRequestHeadSha === undefined
+      ? {}
+      : {
+          getChangeRequestHeadSha: interactive(
+            "getChangeRequestHeadSha",
+            api.getChangeRequestHeadSha,
+          ),
+        }),
     ...(api.forgetChangeRequestReads === undefined
       ? {}
       : { forgetChangeRequestReads: api.forgetChangeRequestReads }),
@@ -2422,28 +2430,34 @@ export const make = Effect.gen(function* () {
     operation: string,
   ): Effect.Effect<string | undefined, PullRequestError> => {
     const expected = input.expectedHeadSha;
-    return expected === undefined
-      ? Effect.undefined
-      : project.api
-          .getChangeRequest({
+    if (expected === undefined) return Effect.undefined;
+    const headRead =
+      project.api.getChangeRequestHeadSha !== undefined
+        ? project.api.getChangeRequestHeadSha({
             cwd: project.project.workspaceRoot,
             repository: project.repository,
             host: project.host,
             number: input.number,
           })
-          .pipe(
-            Effect.mapError(toPullRequestError(operation)),
-            Effect.flatMap((current) =>
-              typeof current.headSha === "string" && isHeadSha(current.headSha, expected)
-                ? Effect.succeed(current.headSha)
-                : Effect.fail(
-                    new PullRequestOperationError({
-                      operation,
-                      detail: `The head is now ${current.headSha ?? "unknown"}, not ${expected}. Review the new commits first.`,
-                    }),
-                  ),
-            ),
-          );
+        : project.api
+            .getChangeRequest({
+              cwd: project.project.workspaceRoot,
+              repository: project.repository,
+              host: project.host,
+              number: input.number,
+            })
+            .pipe(Effect.map((current) => current.headSha ?? null));
+    return headRead.pipe(
+      Effect.mapError(toPullRequestError(operation)),
+      Effect.filterOrFail(
+        (headSha): headSha is string => typeof headSha === "string" && isHeadSha(headSha, expected),
+        (headSha) =>
+          new PullRequestOperationError({
+            operation,
+            detail: `The head is now ${headSha ?? "unknown"}, not ${expected}. Review the new commits first.`,
+          }),
+      ),
+    );
   };
 
   const comment: PullRequestService["Service"]["comment"] = (input) =>

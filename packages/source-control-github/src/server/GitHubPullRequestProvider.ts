@@ -561,6 +561,9 @@ export const make = Effect.gen(function* () {
         Effect.mapError(fail("getChangeRequest")),
       ),
 
+    getChangeRequestHeadSha: (input) =>
+      cli.getPullRequestHeadSha(input).pipe(Effect.mapError(fail("getChangeRequestHeadSha"))),
+
     getChangeRequestActivity: (input) => {
       const threadRead = cli.listReviewThreadComments(input).pipe(
         Effect.catchIf(
