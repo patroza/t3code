@@ -36,6 +36,7 @@ import { buildThreadInfoRenderInput } from "./ThreadInfoPin.ts";
 import { renderThreadInfoPin } from "../presentation/threadInfoPin.ts";
 import { bridgeThreadToPlatform, runBridge } from "./ResponseBridge.ts";
 import { BridgeHub, makeBridgeHub } from "./BridgeHub.ts";
+import { buildGroupChatPrompt } from "../teams/groupChats.ts";
 
 const table = "| Item | Status |\n| --- | --- |\n| Build | Ready |";
 
@@ -845,5 +846,449 @@ describe("shared response runner", () => {
         const stored = yield* links.getByDiscordThreadId("conversation");
         expect(stored?.lastFinalizedAssistantId).toBe(finalAssistantId);
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("Teams echo suppression and passive group-chat guard", () => {
+  const passivePrompt = buildGroupChatPrompt({
+    chat: {
+      projectShortName: "macs-scanner",
+      passive: true,
+      title: "Empasa Scanning App",
+      mirror: null,
+      discordChannelId: null,
+    },
+    wake: "observe",
+    author: "Christian Buckel",
+    text: "SFTP Export failing on Empasa",
+    messageId: "teams-msg-2",
+  });
+
+  function makeEchoTestHarness(input: {
+    readonly platform: "teams" | "discord";
+    readonly conversationId: string;
+    readonly sourceThreadId: string;
+    readonly followUpMessage: {
+      readonly id: string;
+      readonly text: string;
+      readonly source?: {
+        readonly channel: "teams";
+        readonly username?: ReturnType<typeof IdentityUsername.make>;
+      };
+    };
+  }) {
+    return Effect.gen(function* () {
+      const directory = yield* Effect.acquireRelease(
+        Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "teams-echo-test-"))),
+        (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const persistedLinks = yield* makeThreadLinkStore(directory);
+      const linkChanges = yield* SubscriptionRef.make<ThreadLink | null>(null);
+      const links = {
+        ...persistedLinks,
+        updateBridgeHints: (id, hints) =>
+          persistedLinks
+            .updateBridgeHints(id, hints)
+            .pipe(Effect.tap((link) => SubscriptionRef.set(linkChanges, link))),
+      } satisfies typeof persistedLinks;
+      const warm = yield* makeThreadWarmCacheStore(directory);
+      const config = yield* DiscordBotConfig.pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
+      );
+      const firstTurn = fixture(true);
+      const followUpTurnId = TurnId.make("turn-2");
+      const followUpAnswerId = MessageId.make("answer-2");
+      const secondTurnRunning = {
+        ...firstTurn,
+        latestTurn: {
+          turnId: followUpTurnId,
+          state: "running" as const,
+          runStatus: "running" as const,
+          requestedAt: time,
+          startedAt: time,
+          completedAt: null,
+          assistantMessageId: null,
+        },
+        messages: [
+          ...firstTurn.messages,
+          {
+            id: MessageId.make(input.followUpMessage.id),
+            role: "user" as const,
+            text: input.followUpMessage.text,
+            turnId: followUpTurnId,
+            streaming: false,
+            createdAt: time,
+            updatedAt: time,
+            ...(input.followUpMessage.source === undefined
+              ? {}
+              : { source: input.followUpMessage.source }),
+          },
+        ],
+      };
+      const secondTurnDone = {
+        ...secondTurnRunning,
+        latestTurn: {
+          ...secondTurnRunning.latestTurn,
+          state: "completed" as const,
+          runStatus: "completed" as const,
+          completedAt: time,
+          assistantMessageId: followUpAnswerId,
+        },
+        messages: [
+          ...secondTurnRunning.messages,
+          {
+            id: followUpAnswerId,
+            role: "assistant" as const,
+            text: "Checked the SFTP failure logs.",
+            turnId: followUpTurnId,
+            streaming: false,
+            createdAt: time,
+            updatedAt: time,
+          },
+        ],
+      };
+
+      yield* links.put({
+        sourceKind: "teams",
+        sourceThreadId: input.sourceThreadId,
+        discordThreadId: input.conversationId,
+        t3ThreadId: firstTurn.id,
+        projectId: firstTurn.projectId,
+        channelId: "channel",
+        guildId: "team",
+        createdAt: time,
+        lastSeenTurnId: "turn",
+        lastFinalizedAssistantId: "answer",
+      });
+
+      let currentThread = firstTurn;
+      const posted: string[] = [];
+      const messages = new Map<string, BotMessage>();
+      let counter = 0;
+      const initialAdopted = yield* Deferred.make<void>();
+      const secondAnswerDelivered = yield* Deferred.make<void>();
+      let infoUpserts = 0;
+
+      const adapter: BotResponseTransportService = {
+        platform: input.platform,
+        config: { ...config, webUiBaseUrl: "https://example.com" },
+        contentLimit: 2000,
+        fileLimit: 10,
+        uploadLimitBytes: 10_000_000,
+        normalizeContent: (text) => text.trim(),
+        getMyUser: () => Effect.succeed({ id: "bot" }),
+        getChannel: (id) => Effect.succeed({ id, type: 0, topic: null }),
+        updateChannel: () => Effect.void,
+        getMessage: (_, id) => Effect.succeed(messages.get(id)!),
+        listMessages: () => Effect.succeed([...messages.values()].reverse()),
+        createMessage: (_, fields) =>
+          Effect.gen(function* () {
+            posted.push(fields.content);
+            const msg = { id: String(++counter), content: fields.content, author: { id: "bot" } };
+            messages.set(msg.id, msg);
+            if (fields.content.includes("Checked the SFTP failure logs.")) {
+              yield* Deferred.succeed(secondAnswerDelivered, undefined);
+            }
+            return msg;
+          }),
+        updateMessage: (_, id, fields) =>
+          Effect.gen(function* () {
+            posted.push(fields.content);
+            const msg = { id, content: fields.content, author: { id: "bot" } };
+            messages.set(id, msg);
+            if (fields.content.includes("Checked the SFTP failure logs.")) {
+              yield* Deferred.succeed(secondAnswerDelivered, undefined);
+            }
+            return msg;
+          }),
+        deleteMessage: (_, id) =>
+          Effect.sync(() => {
+            messages.delete(id);
+          }),
+        createMessageWithFiles: (_, content) =>
+          Effect.sync(() => {
+            posted.push(content);
+            const msg = { id: String(++counter), content, author: { id: "bot" } };
+            messages.set(msg.id, msg);
+            return msg;
+          }),
+        upsertThreadInfo: () =>
+          Effect.sync(() => {
+            infoUpserts += 1;
+          }),
+      };
+
+      const session = {
+        fetchThreadDetail: () => Effect.succeed({ thread: currentThread, snapshotSequence: 1 }),
+        getProjectShell: () => Deferred.succeed(initialAdopted, undefined).pipe(Effect.as(null)),
+        refreshVcsStatus: () => Effect.succeed(null),
+        subscribeThread: (
+          _id: Parameters<T3SessionService["subscribeThread"]>[0],
+          onThread: Parameters<T3SessionService["subscribeThread"]>[1],
+        ) =>
+          Effect.gen(function* () {
+            yield* onThread(firstTurn);
+            yield* Deferred.await(initialAdopted);
+            currentThread = secondTurnRunning;
+            yield* onThread(secondTurnRunning);
+            currentThread = secondTurnDone;
+            yield* onThread(secondTurnDone);
+            return yield* Effect.never;
+          }),
+      } as unknown as T3SessionService;
+
+      const hub = yield* makeBridgeHub(runBridge);
+      const fiber = yield* bridgeThreadToPlatform({
+        conversationId: input.conversationId,
+        threadId: firstTurn.id,
+        // Intentionally omit followUpMessage.id to reproduce the startTurn-before-noteSent race.
+        sentUserMessageIds: ["question"],
+      }).pipe(
+        Effect.andThen(Effect.never),
+        Effect.provideService(BridgeHub, hub),
+        Effect.provideService(T3Session, session),
+        Effect.provideService(BotResponseTransport, adapter),
+        Effect.provideService(ThreadLinkStore, links),
+        Effect.provideService(ThreadWarmCacheStore, warm),
+        Effect.provideService(ProjectAliasStore, makeProjectAliasStore([])),
+        (effect) => effect as Effect.Effect<void, unknown, Scope.Scope>,
+        Effect.forkChild,
+      );
+
+      return {
+        posted,
+        messages,
+        getInfoUpserts: () => infoUpserts,
+        hub,
+        fiber,
+        secondAnswerDelivered,
+        linkChanges,
+        followUpAnswerId,
+      };
+    });
+  }
+
+  it.live(
+    "never echoes the passive group-chat instruction prompt into the Teams mirror channel thread",
+    () =>
+      Effect.gen(function* () {
+        const mirrorConversationId =
+          "19:ff57061cd9894df08d0d0230c76947af@thread.tacv2;messageid=1796019572505";
+        const mirrorSourceKey =
+          "native/77e3cbed-2705-4d62-8421-efde364a4eeb/group/19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2/week-2026-11-30#teams-mirror";
+        const harness = yield* makeEchoTestHarness({
+          platform: "teams",
+          conversationId: mirrorConversationId,
+          sourceThreadId: mirrorSourceKey,
+          followUpMessage: {
+            id: "passive-turn-2",
+            text: passivePrompt,
+            source: { channel: "teams" },
+          },
+        });
+        yield* Deferred.await(harness.secondAnswerDelivered);
+        yield* SubscriptionRef.changes(harness.linkChanges).pipe(
+          Stream.filter(
+            (link) =>
+              link?.lastFinalizedAssistantId === harness.followUpAnswerId &&
+              link.deliveryReceipt?.completed === true,
+          ),
+          Stream.runHead,
+        );
+        const joined = harness.posted.join("\n");
+        expect(joined).toContain("Checked the SFTP failure logs.");
+        expect(joined).not.toContain("unknown@teams");
+        expect(joined).not.toContain("💭");
+        expect(joined).not.toContain("This Teams group chat is passive");
+        yield* harness.hub.dropAll();
+        yield* Fiber.interrupt(harness.fiber);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "never echoes Teams-originated channel input back to Teams even before noteSentUserMessageIds lands",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeEchoTestHarness({
+          platform: "teams",
+          conversationId: "19:ff57061cd9894df08d0d0230c76947af@thread.tacv2;messageid=999",
+          sourceThreadId:
+            "native/77e3cbed-2705-4d62-8421-efde364a4eeb/1523eb08-b152-4a1d-91e1-8658cf950273/19:ff57061cd9894df08d0d0230c76947af@thread.tacv2/19:ff57061cd9894df08d0d0230c76947af@thread.tacv2;messageid=999",
+          followUpMessage: {
+            id: "teams-channel-continue",
+            text: "Continue",
+            source: { channel: "teams", username: IdentityUsername.make("patroza") },
+          },
+        });
+        yield* Deferred.await(harness.secondAnswerDelivered);
+        yield* SubscriptionRef.changes(harness.linkChanges).pipe(
+          Stream.filter(
+            (link) =>
+              link?.lastFinalizedAssistantId === harness.followUpAnswerId &&
+              link.deliveryReceipt?.completed === true,
+          ),
+          Stream.runHead,
+        );
+        const joined = harness.posted.join("\n");
+        expect(joined).toContain("Checked the SFTP failure logs.");
+        expect(joined).not.toContain("patroza@teams");
+        expect(joined).not.toContain("💭");
+        yield* harness.hub.dropAll();
+        yield* Fiber.interrupt(harness.fiber);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("never echoes the passive group-chat instruction preamble into Discord", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeEchoTestHarness({
+        platform: "discord",
+        conversationId: "1576845108223942691",
+        sourceThreadId: "native/tenant/team/19:c@thread.tacv2/conv",
+        followUpMessage: {
+          id: "passive-turn-discord",
+          text: passivePrompt,
+          source: { channel: "teams" },
+        },
+      });
+      yield* Deferred.await(harness.secondAnswerDelivered);
+      yield* SubscriptionRef.changes(harness.linkChanges).pipe(
+        Stream.filter(
+          (link) =>
+            link?.lastFinalizedAssistantId === harness.followUpAnswerId &&
+            link.deliveryReceipt?.completed === true,
+        ),
+        Stream.runHead,
+      );
+      const joined = harness.posted.join("\n");
+      expect(joined).toContain("Checked the SFTP failure logs.");
+      expect(joined).not.toContain("unknown@teams");
+      expect(joined).not.toContain("This Teams group chat is passive");
+      yield* harness.hub.dropAll();
+      yield* Fiber.interrupt(harness.fiber);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live.each([
+    {
+      name: "Teams group chat conversation id (@thread.v2)",
+      conversationId: "19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2",
+      linkSourceThreadId: undefined,
+    },
+    {
+      name: "passive weekly group-chat placeholder",
+      conversationId:
+        "teams-group:native/77e3cbed-2705-4d62-8421-efde364a4eeb/group/19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2/week-2026-11-30",
+      linkSourceThreadId:
+        "native/77e3cbed-2705-4d62-8421-efde364a4eeb/group/19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2/week-2026-11-30",
+    },
+    {
+      name: "weekly passive group-chat link keyed by non-channel id",
+      conversationId: "1576845108223942691",
+      linkSourceThreadId:
+        "native/77e3cbed-2705-4d62-8421-efde364a4eeb/group/19:0dc3c6f26d564d54b983df762f2e1d4a@thread.v2/week-2026-11-30",
+    },
+  ])("produces zero Teams output for passive $name", ({ conversationId, linkSourceThreadId }) =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.acquireRelease(
+        Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "teams-passive-"))),
+        (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const links = yield* makeThreadLinkStore(directory);
+      const warm = yield* makeThreadWarmCacheStore(directory);
+      const config = yield* DiscordBotConfig.pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
+      );
+      const thread = fixture(true);
+      if (linkSourceThreadId !== undefined) {
+        yield* links.put({
+          sourceKind: "teams",
+          sourceThreadId: linkSourceThreadId,
+          discordThreadId: conversationId,
+          t3ThreadId: thread.id,
+          projectId: thread.projectId,
+          channelId: "",
+          guildId: "",
+          createdAt: time,
+        });
+      }
+      let calls = 0;
+      const adapter: BotResponseTransportService = {
+        platform: "teams",
+        config,
+        contentLimit: 2000,
+        fileLimit: 10,
+        uploadLimitBytes: 10_000_000,
+        normalizeContent: (text) => text.trim(),
+        getMyUser: () => Effect.succeed({ id: "bot" }),
+        getChannel: (id) => Effect.succeed({ id, type: 0, topic: null }),
+        updateChannel: () =>
+          Effect.sync(() => {
+            calls += 1;
+          }),
+        getMessage: () => Effect.fail(new BotTransportError({ cause: new Error("unused") })),
+        listMessages: () => Effect.succeed([]),
+        createMessage: () =>
+          Effect.sync(() => {
+            calls += 1;
+            return { id: "msg", content: "", author: { id: "bot" } };
+          }),
+        updateMessage: () =>
+          Effect.sync(() => {
+            calls += 1;
+            return { id: "msg", content: "", author: { id: "bot" } };
+          }),
+        deleteMessage: () =>
+          Effect.sync(() => {
+            calls += 1;
+          }),
+        createMessageWithFiles: () =>
+          Effect.sync(() => {
+            calls += 1;
+            return { id: "msg", content: "", author: { id: "bot" } };
+          }),
+        upsertThreadInfo: () =>
+          Effect.sync(() => {
+            calls += 1;
+          }),
+      };
+      const session = {
+        fetchThreadDetail: () => Effect.succeed({ thread, snapshotSequence: 1 }),
+        getProjectShell: () => Effect.succeed(null),
+        refreshVcsStatus: () => Effect.succeed(null),
+        subscribeThread: (
+          _id: Parameters<T3SessionService["subscribeThread"]>[0],
+          onThread: Parameters<T3SessionService["subscribeThread"]>[1],
+        ) => onThread(thread).pipe(Effect.andThen(Effect.never)),
+      } as unknown as T3SessionService;
+      const hub = yield* makeBridgeHub(runBridge);
+      yield* bridgeThreadToPlatform({
+        conversationId,
+        threadId: thread.id,
+        sentUserMessageIds: ["question"],
+      }).pipe(
+        Effect.provideService(BridgeHub, hub),
+        Effect.provideService(T3Session, session),
+        Effect.provideService(BotResponseTransport, adapter),
+        Effect.provideService(ThreadLinkStore, links),
+        Effect.provideService(ThreadWarmCacheStore, warm),
+        Effect.provideService(ProjectAliasStore, makeProjectAliasStore([])),
+      );
+      const ready = yield* Deferred.make<void>();
+      yield* runBridge({ discordChannelId: conversationId, t3ThreadId: thread.id }, ready, {
+        noteSentUserMessageIds: () => Effect.void,
+        adoptWorkingAckMessageId: () => Effect.void,
+        refreshThreadIndicators: () => Effect.succeed({ ok: false, error: "unused" }),
+      }).pipe(
+        Effect.provideService(BridgeHub, hub),
+        Effect.provideService(T3Session, session),
+        Effect.provideService(BotResponseTransport, adapter),
+        Effect.provideService(ThreadLinkStore, links),
+        Effect.provideService(ThreadWarmCacheStore, warm),
+        Effect.provideService(ProjectAliasStore, makeProjectAliasStore([])),
+        (effect) => effect as Effect.Effect<void, unknown, Scope.Scope>,
+      );
+      expect(calls).toBe(0);
+      expect(yield* hub.activeCount()).toBe(0);
+    }).pipe(Effect.scoped),
   );
 });

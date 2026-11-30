@@ -309,6 +309,7 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
         conversationType: activity.conversation.conversationType,
         isGroup: activity.conversation.isGroup,
         teamId: location.teamId,
+        conversationId: location.conversationId,
       })
     ) {
       return;
@@ -360,6 +361,7 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
             conversationType: activity.conversation.conversationType,
             isGroup: activity.conversation.isGroup,
             teamId: location.teamId,
+            conversationId: location.conversationId,
           })
         ) {
           const sourceKey = groupChatSourceKey(location.tenantId, location.conversationId);

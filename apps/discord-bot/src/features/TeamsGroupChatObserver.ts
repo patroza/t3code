@@ -36,7 +36,7 @@ import {
   type GroupChatPlan,
   type GroupChatRule,
 } from "../teams/groupChats.ts";
-import { teamsWeekBucket, weeklyThreadKey } from "../teams/weeklyThreads.ts";
+import { teamsMirrorSourceKey, teamsWeekBucket, weeklyThreadKey } from "../teams/weeklyThreads.ts";
 import { formatOmegentLinkMarker } from "./linkMarker.ts";
 import { startOrContinueT3Turn } from "./LinkedTurnRouter.ts";
 
@@ -348,7 +348,7 @@ export const ensureTeamsMirrorLink = Effect.fn("ensureTeamsMirrorLink")(function
   const latest = snapshot?.thread.latestTurn;
   yield* links.put({
     sourceKind: "teams",
-    sourceThreadId: `${input.sourceKey}#teams-mirror`,
+    sourceThreadId: teamsMirrorSourceKey(input.sourceKey),
     discordThreadId: input.conversationId,
     t3ThreadId: input.t3ThreadId,
     projectId: weekly.projectId,

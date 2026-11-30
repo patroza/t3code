@@ -1,5 +1,6 @@
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 import { type IntegrationThreadView as OrchestrationThread } from "@t3tools/shared/integrationThreadView";
+import { isPassiveGroupChatPrompt, isTeamsGroupChatConversationId } from "../teams/groupChats.ts";
 import { isWeeklyGroupChatSourceKey } from "../teams/weeklyThreads.ts";
 // @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off globalFetchInEffect:off unknownInEffectCatch:off nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
@@ -90,7 +91,11 @@ import {
 import { presentTasks } from "@t3tools/shared/integrationTasks";
 import { formatTasksForDiscord } from "../presentation/tasks.ts";
 import { countTurnToolCalls } from "../presentation/toolCalls.ts";
-import { ThreadLinkStore, type ChatDeliveryReceipt } from "../store/ThreadLinkStore.ts";
+import {
+  ThreadLinkStore,
+  type ChatDeliveryReceipt,
+  type ThreadLink,
+} from "../store/ThreadLinkStore.ts";
 import { ThreadWarmCacheStore } from "../store/ThreadWarmCacheStore.ts";
 import { T3Session } from "../t3/T3Session.ts";
 import { formatAlertCause, postBridgeAlert, postFatalAlert } from "./Alerts.ts";
@@ -115,6 +120,7 @@ import {
 } from "./ChatDelivery.ts";
 import {
   BotResponseTransport,
+  type BotResponseTransportService,
   BotTransportError,
   idleFields,
   wakeUpFields,
@@ -1116,13 +1122,27 @@ export function classifyUserMessageIngress(text: string): UserMessageIngressSurf
 
   // Discord mention / bootstrap path (buildDiscordTurnPrompt / buildSentryBootstrapPrompt).
   if (isDiscordOriginatedUserPrompt(body)) return "discord";
-  if (body.includes("Authorized Teams request:")) return "teams";
+  if (isTeamsOriginatedUserPrompt(body)) return "teams";
 
   // GitHub PR bridge (buildGitHubTurnPrompt).
   if (isGitHubOriginatedUserPrompt(body)) return "github";
 
   // Default: T3 client (web/desktop/mobile) or unlabeled API turn.
   return "t3-client";
+}
+
+export function isTeamsOriginatedUserPrompt(text: string): boolean {
+  const body = text.trim();
+  if (body === "") return false;
+  if (body.includes("Authorized Teams request:")) return true;
+  if (isPassiveGroupChatPrompt(body)) return true;
+  if (body.includes("## Microsoft Teams intake") && body.includes("## Original Teams message")) {
+    return true;
+  }
+  return (
+    body.startsWith("Investigate the following Microsoft Teams message.") &&
+    body.includes("Selected message ID:")
+  );
 }
 
 /**
@@ -1278,6 +1298,7 @@ export function externalUserMessagesToEcho(input: {
   readonly sentDiscordUserMessageIds: ReadonlyArray<string>;
   /** Weekly Teams group-chat log: the gateway already posted each observation as a clean line. */
   readonly teamsGroupChatLog?: boolean;
+  readonly targetPlatform?: BotResponseTransportService["platform"];
 }): ReadonlyArray<OrchestrationThread["messages"][number]> {
   if (!input.observedInitialUserSnapshot) return [];
   const seen = new Set(input.seenUserMessageIds);
@@ -1286,6 +1307,7 @@ export function externalUserMessagesToEcho(input: {
     (message) =>
       message.role === "user" &&
       !(input.teamsGroupChatLog === true && message.source?.channel === "teams") &&
+      !(input.targetPlatform !== undefined && message.source?.channel === input.targetPlatform) &&
       shouldEchoUserMessageToDiscord({
         text: message.text,
         messageId: message.id,
@@ -2303,6 +2325,18 @@ export const bridgeThreadToDiscord = Effect.fn("ResponseBridge.bridgeThreadToDis
   },
 );
 
+export function isDisallowedTeamsOutputConversation(
+  conversationId: string,
+  persistedLink: Pick<ThreadLink, "sourceKind" | "sourceThreadId"> | null,
+): boolean {
+  if (isTeamsGroupChatConversationId(conversationId)) return true;
+  return (
+    persistedLink?.sourceKind === "teams" &&
+    isWeeklyGroupChatSourceKey(persistedLink.sourceThreadId) &&
+    !/^19:[^;\s]+@thread\.(?:tacv2|skype)(?:;|$)/iu.test(conversationId.trim())
+  );
+}
+
 /** Both adapters enter the same hub and runner; legacy storage fields retain their names. */
 export const bridgeThreadToPlatform = Effect.fn("ResponseBridge.bridgeThreadToPlatform")(
   function* (input: {
@@ -2313,6 +2347,15 @@ export const bridgeThreadToPlatform = Effect.fn("ResponseBridge.bridgeThreadToPl
   }) {
     const transport = yield* BotResponseTransport;
     if (transport.platform === "teams") {
+      const links = yield* ThreadLinkStore;
+      const persistedLink = yield* links.getByDiscordThreadId(input.conversationId);
+      if (isDisallowedTeamsOutputConversation(input.conversationId, persistedLink)) {
+        yield* Effect.logWarning("Refusing Teams output for passive group chat", {
+          conversationId: input.conversationId,
+          threadId: input.threadId,
+        });
+        return;
+      }
       const t3 = yield* T3Session;
       const snapshot = yield* t3.fetchThreadDetail(input.threadId as ThreadId);
       if (snapshot === null) {
@@ -2374,6 +2417,17 @@ export const runBridge = Effect.fn("ResponseBridge.runBridge")(function* (
   const me = yield* rest.getMyUser();
   const botUserId = me.id;
   const persistedLink = yield* links.getByDiscordThreadId(input.discordChannelId);
+  if (
+    rest.platform === "teams" &&
+    isDisallowedTeamsOutputConversation(input.discordChannelId, persistedLink)
+  ) {
+    yield* Effect.logWarning("Refusing Teams output for passive group chat", {
+      conversationId: input.discordChannelId,
+      t3ThreadId: input.t3ThreadId,
+    });
+    yield* Deferred.succeed(ready, undefined).pipe(Effect.ignore);
+    return;
+  }
   const warmCacheEntry = yield* warmCache
     .load(input.t3ThreadId)
     .pipe(Effect.catchCause(() => Effect.succeed(null)));
@@ -5269,6 +5323,7 @@ export const runBridge = Effect.fn("ResponseBridge.runBridge")(function* (
       teamsGroupChatLog:
         persistedLink?.sourceKind === "teams" &&
         isWeeklyGroupChatSourceKey(persistedLink.sourceThreadId),
+      targetPlatform: rest.platform,
     });
     const pendingEchoIds = new Set<string>(unseenExternalUserMessages.map((message) => message.id));
     const unresolvedSentDiscordUserMessageIds = priorState.sentDiscordUserMessageIds.filter(

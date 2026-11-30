@@ -105,17 +105,25 @@ function matchesBuiltinScannerGroupChat(title: string): boolean {
   return hasScannerCompany(normalized) && hasScannerProduct(normalized);
 }
 
+export function isTeamsGroupChatConversationId(conversationId: string | undefined): boolean {
+  if (conversationId === undefined) return false;
+  const trimmed = conversationId.trim();
+  return /^teams-group:/iu.test(trimmed) || /^19:[^;\s]+@thread\.v2(?:;|$)/iu.test(trimmed);
+}
+
 export function isTeamsGroupChat(input: {
   readonly conversationType?: unknown;
   readonly isGroup?: boolean | undefined;
   readonly teamId?: string | undefined;
+  readonly conversationId?: string | undefined;
 }): boolean {
   const type =
     typeof input.conversationType === "string" ? input.conversationType.trim().toLowerCase() : "";
   if (type === "groupchat" || type === "group") return true;
   if (type === "personal" || type === "channel") return false;
   if (input.teamId !== undefined && input.teamId.length > 0) return false;
-  return input.isGroup === true;
+  if (input.isGroup === true) return true;
+  return isTeamsGroupChatConversationId(input.conversationId);
 }
 
 export function groupChatSourceKey(tenantId: string, conversationId: string): string {
@@ -327,13 +335,24 @@ function isAcknowledgement(text: string): boolean {
   return compact.length > 0 && compact.length <= 40 && ACKNOWLEDGEMENT.test(compact);
 }
 
+const PASSIVE_GROUP_CHAT_RULES = [
+  "This Teams group chat is passive.",
+  "Do not send a message in the Teams chat.",
+  "Report only in this Discord thread.",
+  "If someone asks you to answer the customer, write that reply here for a person to send.",
+].join(" ");
+
 function passiveRules(): string {
-  return [
-    "This Teams group chat is passive.",
-    "Do not send a message in the Teams chat.",
-    "Report only in this Discord thread.",
-    "If someone asks you to answer the customer, write that reply here for a person to send.",
-  ].join(" ");
+  return PASSIVE_GROUP_CHAT_RULES;
+}
+
+export function isPassiveGroupChatPrompt(text: string): boolean {
+  const body = text.trim();
+  return (
+    body.startsWith(PASSIVE_GROUP_CHAT_RULES) ||
+    (body.startsWith("This Teams group chat is passive.") &&
+      body.includes("Do not send a message in the Teams chat."))
+  );
 }
 
 export function buildGroupChatPrompt(input: {
@@ -516,6 +535,7 @@ export function planTeamsGroupChat(input: {
       conversationType: input.conversationType,
       isGroup: input.isGroup,
       teamId: input.teamId,
+      conversationId: input.conversationId,
     })
   ) {
     return { kind: "not-group" };

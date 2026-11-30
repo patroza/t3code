@@ -416,6 +416,7 @@ const program = Effect.gen(function* () {
         conversationType: incoming.conversation.conversationType,
         isGroup: incoming.conversation.isGroup,
         teamId: incoming.channelData?.team?.id,
+        conversationId: incoming.conversation.id,
       })
     )
       return false;

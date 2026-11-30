@@ -1,7 +1,13 @@
 // @effect-diagnostics globalDate:off
 import { describe, expect, it } from "vite-plus/test";
 
-import { teamsWeekBucket, weeklyThreadKey } from "./weeklyThreads.ts";
+import {
+  isTeamsMirrorSourceKey,
+  isWeeklyGroupChatSourceKey,
+  teamsMirrorSourceKey,
+  teamsWeekBucket,
+  weeklyThreadKey,
+} from "./weeklyThreads.ts";
 
 describe("teamsWeekBucket", () => {
   it("names the Monday that starts the week", () => {
@@ -24,5 +30,17 @@ describe("teamsWeekBucket", () => {
     expect(weeklyThreadKey("native/t/group/19:chat", new Date("2026-11-24T09:00:00Z"))).toBe(
       "native/t/group/19:chat/week-2026-11-23",
     );
+  });
+
+  it("recognizes both weekly group-chat keys and their Teams mirror keys", () => {
+    const weekly = "native/tenant/group/19:chat@thread.v2/week-2026-11-30";
+    const mirror = teamsMirrorSourceKey(weekly);
+    expect(mirror).toBe(`${weekly}#teams-mirror`);
+    expect(teamsMirrorSourceKey(mirror)).toBe(mirror);
+    expect(isTeamsMirrorSourceKey(weekly)).toBe(false);
+    expect(isTeamsMirrorSourceKey(mirror)).toBe(true);
+    expect(isWeeklyGroupChatSourceKey(weekly)).toBe(true);
+    expect(isWeeklyGroupChatSourceKey(mirror)).toBe(true);
+    expect(isWeeklyGroupChatSourceKey("native/tenant/team/19:c@thread.tacv2/conv")).toBe(false);
   });
 });
