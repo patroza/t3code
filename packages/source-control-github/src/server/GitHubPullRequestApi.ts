@@ -1052,6 +1052,8 @@ const decodeRevisionRefs = Schema.decodeUnknownOption(
   ),
 );
 
+const isFullCommitOid = (value: string): boolean => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
+
 /** Where a pull request's head forked off its base, the commit its patch is computed from. */
 const decodeMergeBase = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -2243,7 +2245,7 @@ export const make = Effect.gen(function* () {
         });
         const refs = decodeRevisionRefs(response.body);
         const headSha = Option.isSome(refs) ? refs.value.head?.sha : undefined;
-        return typeof headSha === "string" && isCommitSha(headSha) ? headSha : null;
+        return typeof headSha === "string" && isFullCommitOid(headSha) ? headSha : null;
       },
     ),
     getPullRequestPreview: Effect.fn("GitHubPullRequestApi.getPullRequestPreview")(

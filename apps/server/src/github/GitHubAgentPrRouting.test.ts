@@ -13,13 +13,16 @@ import {
 } from "@t3tools/contracts";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as GitHubAppInstallationAuth from "@t3tools/source-control-github/server/appInstallationAuth";
+import * as GitHubDriver from "@t3tools/source-control-github/server/driver";
 import {
   PullRequestProviderError,
   type PullRequestProviderApi,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import type { SourceControlProvider } from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -1136,6 +1139,7 @@ describe("GitHubAgentPrRouting", () => {
   const makeServiceToolkitHarness = Effect.fn("makeServiceToolkitHarness")(function* (options: {
     readonly authLayer: Layer.Layer<GitHubAppInstallationAuth.GitHubAppInstallationAuth>;
     readonly provider?: Partial<PullRequestProviderApi>;
+    readonly providerApi?: PullRequestProviderApi;
   }) {
     const project = makeProject();
     const thread = v2PullRequestThread(
@@ -1173,7 +1177,7 @@ describe("GitHubAgentPrRouting", () => {
         Layer.succeed(
           PullRequestProviderRegistry.PullRequestProviderRegistry,
           PullRequestProviderRegistry.fromProviders([
-            fakePullRequestProvider("github", options.provider),
+            options.providerApi ?? fakePullRequestProvider("github", options.provider),
           ]),
         ),
       ),
@@ -1522,6 +1526,120 @@ describe("GitHubAgentPrRouting", () => {
         expect(mergeError.message).toContain("GitHub App omegent-app[bot] (App 4331997)");
         expect(mergeError.message).toContain("running PR action (runAction)");
         expect(mergeError.message).toContain("Resource not accessible by integration");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a matching abbreviated REST head SHA before review POST and accepts a 64-hex SHA-256 OID",
+    () =>
+      Effect.gen(function* () {
+        const abbreviatedSha = "0a1b2c3d4e5f";
+        const sha256Head = `${abbreviatedSha}${"a".repeat(52)}`;
+        let restHeadSha = abbreviatedSha;
+        const reviewPosts: Array<{ readonly commitId?: string }> = [];
+
+        const http = Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.sync(() => {
+              const bodyText =
+                request.body._tag === "Uint8Array"
+                  ? new TextDecoder().decode(request.body.body)
+                  : "";
+              const jsonResponse = (payload: unknown, status = 200) =>
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response(JSON.stringify(payload), {
+                    status,
+                    headers: { "content-type": "application/json" },
+                  }),
+                );
+
+              if (
+                request.url.endsWith("/graphql") &&
+                bodyText.includes("query ViewerPermissions")
+              ) {
+                return jsonResponse({
+                  data: {
+                    repository: {
+                      mergeCommitAllowed: false,
+                      squashMergeAllowed: true,
+                      rebaseMergeAllowed: false,
+                      autoMergeAllowed: true,
+                      viewerPermission: null,
+                      pullRequest: {
+                        viewerCanUpdate: true,
+                        viewerDidAuthor: false,
+                        headRepository: { viewerPermission: null },
+                      },
+                    },
+                  },
+                });
+              }
+              if (request.method === "GET" && request.url.endsWith("/pulls/42")) {
+                return jsonResponse({ head: { sha: restHeadSha } });
+              }
+              if (request.method === "POST" && request.url.endsWith("/pulls/42/reviews")) {
+                const parsed = JSON.parse(bodyText) as { readonly commit_id?: string };
+                reviewPosts.push(
+                  parsed.commit_id === undefined ? {} : { commitId: parsed.commit_id },
+                );
+                return jsonResponse({ id: 999 });
+              }
+              return jsonResponse({ message: "unexpected request" }, 500);
+            }),
+          ),
+        );
+
+        const driverInstance = yield* GitHubDriver.driver.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              TestSourceControlHost.layer({
+                process: { run: () => Effect.succeed(TestSourceControlHost.processOutput("")) },
+              }),
+              http,
+              FeatureFlags.layerTest(),
+              SourceControlRateLimit.layer,
+              NodeServices.layer,
+              PlatformNodeCrypto.layer,
+            ),
+          ),
+        );
+
+        const harness = yield* makeServiceToolkitHarness({
+          authLayer: makeFakeAuthService({
+            resolve: ({ role }) =>
+              Effect.succeed(role === "reviewer" ? REVIEWER_APP_DECISION : APP_DECISION),
+          }),
+          providerApi: driverInstance.pullRequests!,
+        });
+
+        const abbreviatedError = yield* harness
+          .call("pull_request_review", {
+            number: 42,
+            verdict: "approve",
+            expectedHeadSha: abbreviatedSha,
+            body: "LGTM",
+          })
+          .pipe(Effect.flip);
+        expect(abbreviatedError.message).toContain(
+          "GitHub reviewer App shop-reviewer[bot] (App 5906950)",
+        );
+        expect(abbreviatedError.message).toContain("verifying PR head SHA (pinnedHead)");
+        expect(abbreviatedError.message).toContain(
+          `The head is now unknown, not ${abbreviatedSha}`,
+        );
+        expect(reviewPosts).toEqual([]);
+
+        restHeadSha = sha256Head;
+        const sha256Result = yield* harness.call("pull_request_review", {
+          number: 42,
+          verdict: "approve",
+          expectedHeadSha: abbreviatedSha,
+          body: "LGTM",
+        });
+        expect(sha256Result.actor).toBe("shop-reviewer[bot]");
+        expect(reviewPosts).toEqual([{ commitId: sha256Head }]);
       }).pipe(Effect.scoped),
   );
 });

@@ -104,17 +104,17 @@ const pinnedReviewerCredential = (token: string, host = "github.com") => ({
 });
 
 it.effect(
-  "getChangeRequestHeadSha reads only REST pulls/{number} with the pinned reviewer token",
+  "getChangeRequestHeadSha reads only REST pulls/{number} with the pinned reviewer token and accepts 40/64-hex OIDs",
   () =>
     Effect.gen(function* () {
-      const headSha = "34cdf2c3e38d3a9aa4d448693eea289cf1236d40";
+      let headSha = "34cdf2c3e38d3a9aa4d448693eea289cf1236d40";
       const { requests, providerEffect } = makeProviderWithHttp(() => ({
         body: { head: { sha: headSha } },
       }));
       const provider = yield* providerEffect;
       assert.isDefined(provider.getChangeRequestHeadSha);
 
-      const resolved = yield* provider.getChangeRequestHeadSha!({
+      const sha1 = yield* provider.getChangeRequestHeadSha!({
         cwd: "/w",
         repository: "macs-holding/shop",
         host: "github.com",
@@ -126,23 +126,38 @@ it.effect(
         ),
       );
 
-      expect(resolved).toBe(headSha);
+      expect(sha1).toBe(headSha);
       expect(requests).toHaveLength(1);
       expect(requests[0]).toMatchObject({
         method: "GET",
         url: "https://api.github.com/repos/macs-holding/shop/pulls/406",
         authorization: "Bearer tok-shop-reviewer",
       });
+
+      headSha = "a".repeat(64);
+      const sha256 = yield* provider.getChangeRequestHeadSha!({
+        cwd: "/w",
+        repository: "macs-holding/shop",
+        host: "github.com",
+        number: 406,
+      }).pipe(
+        Effect.provideService(
+          GitHubAppInstallationAuth.PinnedGitHubCredential,
+          pinnedReviewerCredential("tok-shop-reviewer"),
+        ),
+      );
+      expect(sha256).toBe(headSha);
     }),
 );
 
 it.effect(
-  "getChangeRequestHeadSha returns null on invalid head sha and propagates 403/404 with getChangeRequestHeadSha operation",
+  "getChangeRequestHeadSha returns null on abbreviated or invalid head shas and propagates 403/404 with getChangeRequestHeadSha operation",
   () =>
     Effect.gen(function* () {
       let mode: "invalid" | "forbidden" | "not-found" = "invalid";
+      let invalidSha = "not-a-sha";
       const { providerEffect } = makeProviderWithHttp(() => {
-        if (mode === "invalid") return { body: { head: { sha: "not-a-sha" } } };
+        if (mode === "invalid") return { body: { head: { sha: invalidSha } } };
         if (mode === "forbidden") {
           return { status: 403, body: { message: "Resource not accessible by integration" } };
         }
@@ -157,10 +172,19 @@ it.effect(
       };
       const pin = pinnedReviewerCredential("tok-scrapline-reviewer");
 
-      const invalid = yield* provider.getChangeRequestHeadSha!(input).pipe(
-        Effect.provideService(GitHubAppInstallationAuth.PinnedGitHubCredential, pin),
-      );
-      expect(invalid).toBeNull();
+      for (const candidate of [
+        "not-a-sha",
+        "f442cb11cb5c",
+        "a".repeat(39),
+        "a".repeat(41),
+        "a".repeat(63),
+      ]) {
+        invalidSha = candidate;
+        const invalid = yield* provider.getChangeRequestHeadSha!(input).pipe(
+          Effect.provideService(GitHubAppInstallationAuth.PinnedGitHubCredential, pin),
+        );
+        expect(invalid).toBeNull();
+      }
 
       mode = "forbidden";
       const forbidden = yield* provider.getChangeRequestHeadSha!(input).pipe(
