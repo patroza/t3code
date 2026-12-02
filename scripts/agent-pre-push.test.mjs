@@ -413,7 +413,7 @@ it("findRealGh prefers the App-aware gh on PATH over the raw T3_GITHUB_REAL_GH b
 it("runs the gate's tests without the fork's GH_REPO, a dot-directory TMPDIR, or the developer's config", () => {
   const env = testEnv(
     { GH_REPO: "patroza/t3code", TMPDIR: "/home/u/.cache/tmp", PATH: "/bin" },
-    { xdgRoot: "/tmp/t3-gate-xdg-x", platform: "linux" },
+    { xdgRoot: "/tmp/t3-gate-xdg-x", platform: "linux", exists: () => false },
   );
   assert.isUndefined(env.GH_REPO);
   assert.strictEqual(env.PATH, "/bin");
@@ -425,6 +425,14 @@ it("runs the gate's tests without the fork's GH_REPO, a dot-directory TMPDIR, or
   assert.strictEqual(env.GIT_CONFIG_GLOBAL, "/dev/null");
   assert.strictEqual(testEnv({ VITEST_MAX_WORKERS: "6" }).VITEST_MAX_WORKERS, "6");
   assert.strictEqual(testEnv({ TMPDIR: "/var/tmp" }, { platform: "linux" }).TMPDIR, "/var/tmp");
+});
+
+it("moves a dot-directory TMPDIR past a stray /tmp/node_modules", () => {
+  const env = testEnv(
+    { TMPDIR: "/home/u/.cache/tmp" },
+    { platform: "linux", exists: (path) => path === "/tmp/node_modules" },
+  );
+  assert.strictEqual(env.TMPDIR, "/var/tmp");
 });
 
 it("keeps the gh shim inert outside the checkout that installed it", () => {

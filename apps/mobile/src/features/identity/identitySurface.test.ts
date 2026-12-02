@@ -10,9 +10,9 @@ function readSource(relativePath: string): string {
 describe("mobile identity surfaces", () => {
   it.each([
     ["../../App.tsx", "<IdentityClaimGate />"],
-    ["../home/HomeRouteScreen.tsx", "useOwnershipFilteredThreads("],
+    ["../home/HomeRouteScreen.tsx", "useOwnershipThreadList("],
     ["../home/HomeRouteScreen.tsx", "withOwnershipFilter("],
-    ["../threads/ThreadNavigationSidebar.tsx", "useOwnershipFilteredThreads("],
+    ["../threads/ThreadNavigationSidebar.tsx", "useOwnershipThreadList("],
     ["../threads/ThreadNavigationSidebar.tsx", "withOwnershipFilter("],
     ["../home/ThreadListFilters.tsx", "<OwnershipFilterChip />"],
     ["../threads/thread-list-v2-items.tsx", "<ThreadShellIdentityMark thread={thread} />"],
