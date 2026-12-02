@@ -107,13 +107,13 @@ function IdentityClaimGateForEnvironment(props: {
   const submitUsername = async (username: string) => {
     const normalized = username.trim().toLowerCase();
     if (normalized.length === 0) {
-      setError(translateCopy("Type your username, then pick a match from the list."));
+      setError(translateCopy`Type your username, then pick a match from the list.`);
       return;
     }
     const exact = snapshot.people.find((person) => person.username === normalized);
     if (!exact) {
       setError(
-        translateCopy("That identity is not on this server’s map. Keep typing to see matches."),
+        translateCopy`That identity is not on this server’s map. Keep typing to see matches.`,
       );
       return;
     }
@@ -129,15 +129,13 @@ function IdentityClaimGateForEnvironment(props: {
           },
         });
         if (result._tag === "Failure") {
-          setError(translateCopy("Could not claim identity on this server."));
+          setError(translateCopy`Could not claim identity on this server.`);
           return;
         }
         claimQuery.refresh();
         snapshotQuery.refresh();
       } catch (cause) {
-        setError(
-          cause instanceof Error ? cause.message : translateCopy("Could not claim identity."),
-        );
+        setError(cause instanceof Error ? cause.message : translateCopy`Could not claim identity.`);
       }
     })().finally(() => {
       setSubmitting(false);
@@ -154,16 +152,13 @@ function IdentityClaimGateForEnvironment(props: {
     >
       <section className="w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl shadow-black/25">
         <p className="text-2xs font-semibold tracking-widest text-muted-foreground uppercase">
-          {translateCopy("Shared environment · {environment}", { environment: envLabel })}
+          {translateCopy`Shared environment · ${{ environment: envLabel }}`}
         </p>
         <h1 id="identity-claim-title" className="mt-2 text-xl font-semibold tracking-tight">
           <T>Who are you?</T>
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          {translateCopy(
-            "{environment} uses a closed identity map. Type at least {count} characters of your username, then choose a match. Free-form names are not allowed.",
-            { environment: envLabel, count: IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS },
-          )}
+          {translateCopy`${{ environment: envLabel }} uses a closed identity map. Type at least ${{ count: IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS }} characters of your username, then choose a match. Free-form names are not allowed.`}
         </p>
 
         <label
@@ -178,7 +173,7 @@ function IdentityClaimGateForEnvironment(props: {
           autoComplete="username"
           value={query}
           disabled={submitting}
-          placeholder={translateCopy("e.g. patroza")}
+          placeholder={translateCopy`e.g. patroza`}
           className="mt-1.5"
           onChange={(event) => {
             setQuery(event.currentTarget.value);
@@ -232,10 +227,7 @@ function IdentityClaimGateForEnvironment(props: {
           </p>
         ) : (
           <p className="mt-2 text-xs text-muted-foreground">
-            {translateCopy("Type {count}+ characters to search the map ({people} people listed).", {
-              count: IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS,
-              people: snapshot.people.length,
-            })}
+            {translateCopy`Type ${{ count: IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS }}+ characters to search the map (${{ people: snapshot.people.length }} people listed).`}
           </p>
         )}
 
@@ -243,7 +235,7 @@ function IdentityClaimGateForEnvironment(props: {
 
         <div className="mt-5 flex justify-end gap-2">
           <Button type="button" disabled={submitting} onClick={() => void submitUsername(query)}>
-            {submitting ? translateCopy("Saving…") : translateCopy("Save identity")}
+            {submitting ? translateCopy`Saving…` : translateCopy`Save identity`}
           </Button>
         </div>
       </section>
