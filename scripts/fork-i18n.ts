@@ -22,6 +22,60 @@ const missingFrom = (from: Catalog, catalog: Catalog) =>
 // JSX entries (`<T>`) are arrays and objects, so values compare by their JSON text.
 const sameText = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
+const isVariable = (part: unknown): part is [string] =>
+  Array.isArray(part) && part.length === 1 && typeof part[0] === "string";
+/** GT v12 writes `"Source {value0}"` as `["Source ", ["value0"]]`; both normalize to the former. */
+const plainText = (value: unknown) =>
+  Array.isArray(value)
+    ? value
+        .map((part) =>
+          typeof part === "string"
+            ? part
+            : isVariable(part)
+              ? `{${part[0]}}`
+              : JSON.stringify(part),
+        )
+        .join("")
+    : typeof value === "string"
+      ? value
+      : JSON.stringify(value);
+
+/** Gives a translation moved to a new key that key's English shape; undefined when it can't. */
+export const carryTranslation = (translation: unknown, english: unknown): unknown => {
+  if (!Array.isArray(english) || typeof translation !== "string") return translation;
+  if (!/^(?:[^{}]|\{\w+\})*$/.test(translation)) return undefined;
+  return translation
+    .split(/\{(\w+)\}/)
+    .map((part, index) => (index % 2 === 1 ? [part] : part))
+    .filter((part) => part !== "");
+};
+
+/**
+ * Pairs each new fork key with the stale key whose English matches once normalized, so a GT
+ * upgrade that changes message hashes keeps translations. Texts shared by several keys stay unpaired.
+ */
+export const rekeyFork = (previous: Catalog, next: Catalog) => {
+  const byText = new Map<string, { stale: string[]; added: string[] }>();
+  const entry = (text: unknown) => {
+    const key = plainText(text);
+    const found = byText.get(key) ?? { stale: [], added: [] };
+    byText.set(key, found);
+    return found;
+  };
+  for (const key of missingFrom(previous, next)) entry(previous[key]).stale.push(key);
+  for (const key of missingFrom(next, previous)) entry(next[key]).added.push(key);
+  const moves = new Map<string, string>();
+  const ambiguous: string[] = [];
+  for (const [text, { stale, added }] of byText) {
+    const [from] = stale;
+    const [to] = added;
+    if (from === undefined || to === undefined) continue;
+    if (stale.length === 1 && added.length === 1) moves.set(to, from);
+    else ambiguous.push(`${stale.join(", ")} -> ${added.join(", ")} ${JSON.stringify(text)}`);
+  }
+  return { moves, ambiguous };
+};
+
 const root = NodePath.resolve(import.meta.dirname, "..");
 
 interface App {
@@ -72,27 +126,54 @@ const readCatalog = (dir: string, locale: string): Catalog | undefined => {
   return NodeFS.existsSync(file) ? readJson(file) : undefined;
 };
 
-/** Keeps existing fork translations, fills new keys with English, and drops stale ones. */
+/** One locale's catalog for `fork`: kept, moved (`moves` is new key -> old key), or English. */
+export const translateLocale = (
+  existing: Catalog,
+  fork: Catalog,
+  moves: ReadonlyMap<string, string>,
+) => {
+  const reset: string[] = [];
+  const catalog = Object.fromEntries(
+    Object.entries(fork).map(([key, text]) => {
+      if (Object.hasOwn(existing, key)) return [key, existing[key]];
+      const from = moves.get(key);
+      if (from === undefined || !Object.hasOwn(existing, from)) return [key, text];
+      const carried = carryTranslation(existing[from], text);
+      if (carried === undefined) reset.push(`${from} -> ${key} ${JSON.stringify(existing[from])}`);
+      return [key, carried ?? text];
+    }),
+  );
+  return { catalog, reset };
+};
+
+/** Keeps existing fork translations, re-keys them when only GT's hash changed, fills new keys
+ * with English, and drops stale ones. */
 const generate = (app: App) => {
   const upstream: Catalog = readCatalog(app.upstreamDir, app.defaultLocale) ?? {};
   const fork = Object.fromEntries(
     Object.entries(app.generated).filter(([key]) => !Object.hasOwn(upstream, key)),
   );
+  const { moves, ambiguous } = rekeyFork(readCatalog(app.forkDir, app.defaultLocale) ?? {}, fork);
+  const reset: string[] = [];
   NodeFS.mkdirSync(app.forkDir, { recursive: true });
   writeJson(NodePath.join(app.forkDir, `${app.defaultLocale}.json`), fork);
   for (const locale of app.locales) {
-    const existing = readCatalog(app.forkDir, locale) ?? {};
-    writeJson(
-      NodePath.join(app.forkDir, `${locale}.json`),
-      Object.fromEntries(
-        Object.entries(fork).map(([key, text]) => [
-          key,
-          Object.hasOwn(existing, key) ? existing[key] : text,
-        ]),
-      ),
-    );
+    const result = translateLocale(readCatalog(app.forkDir, locale) ?? {}, fork, moves);
+    writeJson(NodePath.join(app.forkDir, `${locale}.json`), result.catalog);
+    reset.push(...result.reset.map((line) => `${locale} ${line}`));
   }
   console.log(`${app.app}: ${Object.keys(fork).length} fork strings in ${app.forkDir}`);
+  if (moves.size > 0) console.log(`${app.app}: re-keyed ${moves.size} strings whose hash changed`);
+  if (ambiguous.length > 0) {
+    console.warn(
+      `${app.app}: not re-keyed, English shared by several keys:\n  ${ambiguous.join("\n  ")}`,
+    );
+  }
+  if (reset.length > 0) {
+    console.warn(
+      `${app.app}: reset to English, not a simple {var} string:\n  ${reset.join("\n  ")}`,
+    );
+  }
 };
 
 const check = (app: App): string[] => {
@@ -139,21 +220,25 @@ const check = (app: App): string[] => {
   return problems;
 };
 
-const [command, app = NodePath.relative(root, process.cwd())] = process.argv.slice(2);
-if (command === "generate" && APPS.includes(app)) {
-  generate(scanApp(app));
-} else if (command === "check") {
-  const problems = APPS.flatMap((app) => check(scanApp(app)));
-  if (problems.length > 0) {
-    console.error(problems.join("\n"));
-    console.error(
-      "\nRun `vp run i18n:generate` in the app, then translate any new keys in every fork-translations catalog.",
-    );
-    process.exitCode = 1;
+const main = () => {
+  const [command, app = NodePath.relative(root, process.cwd())] = process.argv.slice(2);
+  if (command === "generate" && APPS.includes(app)) {
+    generate(scanApp(app));
+  } else if (command === "check") {
+    const problems = APPS.flatMap((app) => check(scanApp(app)));
+    if (problems.length > 0) {
+      console.error(problems.join("\n"));
+      console.error(
+        "\nRun `vp run i18n:generate` in the app, then translate any new keys in every fork-translations catalog.",
+      );
+      process.exitCode = 1;
+    } else {
+      console.log(`i18n catalogs match the source in ${APPS.join(", ")}.`);
+    }
   } else {
-    console.log(`i18n catalogs match the source in ${APPS.join(", ")}.`);
+    console.error("Usage: fork-i18n.ts check | fork-i18n.ts generate [apps/<app>]");
+    process.exitCode = 1;
   }
-} else {
-  console.error("Usage: fork-i18n.ts check | fork-i18n.ts generate [apps/<app>]");
-  process.exitCode = 1;
-}
+};
+
+if (import.meta.main) main();
