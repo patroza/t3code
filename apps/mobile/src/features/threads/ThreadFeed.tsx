@@ -188,6 +188,7 @@ import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./mar
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
 import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
+import { FORK_FILE_ATTACHMENTS_DOWNLOAD } from "./fileDownloadFork";
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
@@ -765,6 +766,7 @@ function MessageAttachmentFile(props: {
   readonly attachment: ChatFileAttachment;
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
+  readonly standaloneFile?: boolean;
   readonly available?: boolean;
 }) {
   const gt = useGT();
@@ -953,16 +955,18 @@ function MessageAttachmentFile(props: {
             type="monochrome"
           />
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Download ${{ name: attachment.name }}`}
-          accessibilityState={{ disabled, busy: opening }}
-          disabled={disabled}
-          className="mr-1 min-h-11 w-11 items-center justify-center rounded-lg active:bg-subtle disabled:opacity-40"
-          onPress={() => shareFile(sourceIdentifier)}
-        >
-          <SymbolView name="arrow.down" size={16} tintColorClassName="accent-foreground-muted" />
-        </Pressable>
+        {props.standaloneFile || FORK_FILE_ATTACHMENTS_DOWNLOAD ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Download ${{ name: attachment.name }}`}
+            accessibilityState={{ disabled, busy: opening }}
+            disabled={disabled}
+            className="mr-1 min-h-11 w-11 items-center justify-center rounded-lg active:bg-subtle disabled:opacity-40"
+            onPress={() => shareFile(sourceIdentifier)}
+          >
+            <SymbolView name="arrow.down" size={16} tintColorClassName="accent-foreground-muted" />
+          </Pressable>
+        ) : null}
       </View>
     </PresentationSource>
   );
@@ -2514,6 +2518,7 @@ function renderFeedEntry(
                     }
                     onPressPreview={props.onPressPreview}
                     onPlaybackStart={props.onPlaybackStart}
+                    standaloneFile
                   />
                 );
               })}

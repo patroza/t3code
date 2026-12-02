@@ -85,7 +85,7 @@ import {
   type ThreadListV2ListItem,
 } from "./threadListV2";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { useOwnershipFilteredThreads, useOwnershipFilterMenu } from "../identity/OwnershipFilter";
+import { useOwnershipThreadList } from "../identity/OwnershipFilter";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 
@@ -140,13 +140,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const projects = useProjects();
-  const threads = useOwnershipFilteredThreads(
-    useAtomValueWhileVisible(
-      steadyNavigationThreadShellsAtom,
-      use(NativeWorkspaceTabActivityContext)?.active ?? true,
-    ),
+  const unfilteredThreads = useAtomValueWhileVisible(
+    steadyNavigationThreadShellsAtom,
+    use(NativeWorkspaceTabActivityContext)?.active ?? true,
   );
-  const withOwnershipFilter = useOwnershipFilterMenu();
+  const { threads, withOwnershipFilter } = useOwnershipThreadList(unfilteredThreads);
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
