@@ -369,17 +369,21 @@ if (invokedAs === thisFile) {
   NodeProcess.exit(0);
 }
 
-// Tests run as CI does: no .envrc GH_REPO, no global git config (remote.pushDefault changes
-// remote picks), a TMPDIR asar accepts (no dot-directory), empty XDG config and data, Fork CI's
-// Chromium collection, and a CI runner's two workers per suite on a busy developer machine.
-export function testEnv(env, { xdgRoot, platform = NodeProcess.platform } = {}) {
+// Tests run as CI does: no .envrc GH_REPO, no global git config, a TMPDIR asar accepts (no
+// dot-directory) and the desktop bundle self-check accepts (no node_modules above it), empty XDG
+// config and data, Fork CI's Chromium collection, and two workers per suite.
+export function testEnv(
+  env,
+  { xdgRoot, platform = NodeProcess.platform, exists = NodeFS.existsSync } = {},
+) {
   const next = { ...env };
   delete next.GH_REPO;
   next.GIT_CONFIG_GLOBAL ??= platform === "win32" ? "NUL" : "/dev/null";
   next.VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB ??= "Infinity";
   next.VITEST_MAX_WORKERS ??= "2";
   if (next.TMPDIR && /(^|[/\\])\./.test(next.TMPDIR) && platform !== "win32") {
-    next.TMPDIR = "/tmp";
+    next.TMPDIR =
+      ["/tmp", "/var/tmp"].find((dir) => !exists(NodePath.join(dir, "node_modules"))) ?? "/tmp";
   }
   if (xdgRoot) {
     next.XDG_CONFIG_HOME = NodePath.join(xdgRoot, "config");
