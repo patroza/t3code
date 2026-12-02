@@ -9,12 +9,9 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-// Desktop only depends on gt-i18n, so the gt CLI hides `generate` there; its script adds it back.
-const GENERATE: Record<string, readonly [string, ...string[]]> = {
-  "apps/web": ["node_modules/.bin/gt", "generate"],
-  "apps/mobile": ["node_modules/.bin/gt", "generate"],
-  "apps/desktop": [process.execPath, "scripts/i18n-generate.mjs"],
-};
+// The gt CLI runs through Node because the `.bin/gt` shim is a shell script Windows cannot spawn.
+const APPS = ["apps/web", "apps/mobile", "apps/desktop"];
+const GT_GENERATE = [process.execPath, "node_modules/gt/bin/main.js", "generate"] as const;
 
 type Catalog = Record<string, unknown>;
 const readJson = (file: string) => JSON.parse(NodeFS.readFileSync(file, "utf8"));
@@ -39,7 +36,7 @@ interface App {
 
 /** Runs the same scan as `gt generate`, writing only the source catalog to a temp dir. */
 const scanApp = (app: string): App => {
-  const [command, ...args] = GENERATE[app]!;
+  const [command, ...args] = GT_GENERATE;
   const appDir = NodePath.join(root, app);
   const config = readJson(NodePath.join(appDir, "gt.config.json"));
   const upstreamDir = NodePath.join(appDir, NodePath.dirname(config.files.gt.output));
@@ -143,10 +140,10 @@ const check = (app: App): string[] => {
 };
 
 const [command, app = NodePath.relative(root, process.cwd())] = process.argv.slice(2);
-if (command === "generate" && Object.hasOwn(GENERATE, app)) {
+if (command === "generate" && APPS.includes(app)) {
   generate(scanApp(app));
 } else if (command === "check") {
-  const problems = Object.keys(GENERATE).flatMap((app) => check(scanApp(app)));
+  const problems = APPS.flatMap((app) => check(scanApp(app)));
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     console.error(
@@ -154,7 +151,7 @@ if (command === "generate" && Object.hasOwn(GENERATE, app)) {
     );
     process.exitCode = 1;
   } else {
-    console.log(`i18n catalogs match the source in ${Object.keys(GENERATE).join(", ")}.`);
+    console.log(`i18n catalogs match the source in ${APPS.join(", ")}.`);
   }
 } else {
   console.error("Usage: fork-i18n.ts check | fork-i18n.ts generate [apps/<app>]");
