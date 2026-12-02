@@ -114,6 +114,16 @@ export function useOwnershipFilterMenu() {
   };
 }
 
+/** A thread list's ownership-filtered threads and the filter-menu wrapper, for one-line hooks. */
+export function useOwnershipThreadList<Thread extends EnvironmentThreadShell>(
+  threads: ReadonlyArray<Thread>,
+) {
+  return {
+    threads: useOwnershipFilteredThreads(threads),
+    withOwnershipFilter: useOwnershipFilterMenu(),
+  };
+}
+
 /** Mine/Theirs chip beside the environment and project chips. */
 export function OwnershipFilterChip() {
   const gt = useGT();
