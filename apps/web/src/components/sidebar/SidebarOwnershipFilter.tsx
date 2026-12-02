@@ -33,22 +33,22 @@ export function SidebarOwnershipFilter() {
   const { mode, relation, setMode, setRelation } = useOwnershipFilter();
   if (enabled.size === 0) return null;
   const modeLabels: Record<SidebarOwnershipFilter, string> = {
-    any: gt("Anyone"),
-    mine: gt("Mine + unattributed"),
-    "mine-only": gt("Only mine"),
-    theirs: gt("Theirs"),
+    any: gt`Anyone`,
+    mine: gt`Mine + unattributed`,
+    "mine-only": gt`Only mine`,
+    theirs: gt`Theirs`,
   };
   const relationLabels: Record<(typeof SIDEBAR_OWNERSHIP_RELATIONS)[number], string> = {
-    both: gt("Created or participated"),
-    created: gt("Created"),
-    participated: gt("Participated"),
+    both: gt`Created or participated`,
+    created: gt`Created`,
+    participated: gt`Participated`,
   };
   return (
     <Menu>
       <MenuTrigger
         render={
           <SidebarHeaderIconButton
-            label={gt("Filter threads by owner: {owner}", { owner: modeLabels[mode] })}
+            label={gt`Filter threads by owner: ${{ owner: modeLabels[mode] }}`}
             data-testid="sidebar-ownership-filter"
           />
         }

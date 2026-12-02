@@ -122,7 +122,7 @@ export function OwnershipFilterChip() {
   return (
     <ListFilterMenu
       label={ownershipFilterChipLabel(ownership.filter, ownership.relation)}
-      accessibilityLabel={gt("Filter threads by ownership")}
+      accessibilityLabel={gt`Filter threads by ownership`}
       active={ownershipFilterIsCustom(ownership.filter, ownership.relation)}
       actions={ownershipFilterMenuActions(ownership.filter, ownership.relation)}
       onSelect={(id) =>

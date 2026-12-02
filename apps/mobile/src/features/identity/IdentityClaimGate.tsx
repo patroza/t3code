@@ -125,7 +125,7 @@ function IdentityClaimGateBody(props: {
     const normalized = username.trim().toLowerCase();
     const exact = snapshotQuery.data?.people.find((person) => person.username === normalized);
     if (!exact) {
-      setError(translateCopy("Pick a username from the server map."));
+      setError(translateCopy`Pick a username from the server map.`);
       return;
     }
     setSubmitting(true);
@@ -140,7 +140,7 @@ function IdentityClaimGateBody(props: {
       });
       claimQuery.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : translateCopy("Claim failed"));
+      setError(cause instanceof Error ? cause.message : translateCopy`Claim failed`);
     }
     setSubmitting(false);
   };
@@ -177,7 +177,7 @@ function IdentityClaimGateBody(props: {
             autoCapitalize="none"
             autoCorrect={false}
             editable={!submitting}
-            placeholder={translateCopy("e.g. patroza")}
+            placeholder={translateCopy`e.g. patroza`}
             placeholderTextColor="#888"
             value={query}
             onChangeText={(value) => {

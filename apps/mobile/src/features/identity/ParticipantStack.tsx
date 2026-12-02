@@ -67,7 +67,7 @@ export function ParticipantStack(props: {
         <View
           accessibilityElementsHidden={!youParticipated}
           importantForAccessibility={youParticipated ? "auto" : "no-hide-descendants"}
-          accessibilityLabel={youParticipated ? translateCopy("You participated") : undefined}
+          accessibilityLabel={youParticipated ? translateCopy`You participated` : undefined}
           className={cn(
             "size-3.5 items-center justify-center rounded-full",
             youParticipated ? "border border-primary bg-primary/15" : "bg-subtle",
@@ -112,7 +112,7 @@ export function SourceChannelGlyph(props: {
                 : props.channel.slice(0, 1).toUpperCase();
   return (
     <View
-      accessibilityLabel={translateCopy("Source {value0}", { value0: props.channel })}
+      accessibilityLabel={translateCopy`Source ${{ value0: props.channel }}`}
       accessibilityRole="text"
       className={cn(
         props.overlay

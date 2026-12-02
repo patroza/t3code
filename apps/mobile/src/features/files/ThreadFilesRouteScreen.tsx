@@ -160,8 +160,8 @@ function FileHeader(props: {
           ? [
               {
                 accessibilityLabel: props.downloading
-                  ? gt("Opening share sheet…")
-                  : (props.downloadLabel ?? gt("Save or share")),
+                  ? gt`Opening share sheet…`
+                  : (props.downloadLabel ?? gt`Save or share`),
                 icon: "tray.and.arrow.down" as const,
                 onPress: props.onDownload,
                 disabled: props.downloading || props.downloadDisabled,

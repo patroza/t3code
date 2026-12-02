@@ -21,14 +21,12 @@ export function AntigravityUsageLimitsSetting({
 
   return (
     <SettingsRow
-      title={gt("Antigravity usage limits")}
-      description={gt(
-        "Read quota windows from the local agy CLI (/usage). Checked at most once every 15 minutes when Antigravity is installed and configured.",
-      )}
+      title={gt`Antigravity usage limits`}
+      description={gt`Read quota windows from the local agy CLI (/usage). Checked at most once every 15 minutes when Antigravity is installed and configured.`}
       control={
         <Switch
           data-testid="antigravity-usage-limits-toggle"
-          aria-label={gt("Antigravity usage limits")}
+          aria-label={gt`Antigravity usage limits`}
           checked={enabled}
           disabled={readOnly}
           onCheckedChange={(checked) =>

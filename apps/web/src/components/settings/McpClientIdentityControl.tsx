@@ -64,7 +64,7 @@ function McpClientIdentitySelect(props: {
         <T>Identity</T>
       </span>
       <select
-        aria-label={gt("Identity for {client}", { client: props.clientLabel })}
+        aria-label={gt`Identity for ${{ client: props.clientLabel }}`}
         className="h-7 max-w-44 min-w-0 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground disabled:opacity-60"
         data-testid="mcp-client-identity"
         disabled={!props.canAssign || pending || environmentId === null}
@@ -84,19 +84,19 @@ function McpClientIdentitySelect(props: {
             (result) => {
               setPending(false);
               if (result._tag === "Failure") {
-                setError(gt("Could not save identity."));
+                setError(gt`Could not save identity.`);
                 return;
               }
               claimsQuery.refresh();
             },
             () => {
               setPending(false);
-              setError(gt("Could not save identity."));
+              setError(gt`Could not save identity.`);
             },
           );
         }}
       >
-        <option value="">{gt("Unassigned")}</option>
+        <option value="">{gt`Unassigned`}</option>
         {claimed.length > 0 && !people.some((person) => person.username === claimed) ? (
           <option value={claimed}>{claimed}</option>
         ) : null}

@@ -47,16 +47,11 @@ function ParticipantStack(props: {
   const extras = people.slice(1);
   const label =
     extras.length === 0
-      ? translateCopy("Started by {username}", { username: lead.username })
+      ? translateCopy`Started by ${{ username: lead.username }}`
       : extras.length === 1
-        ? translateCopy("Started by {username}, 1 other participant", { username: lead.username })
-        : translateCopy("Started by {username}, {count} other participants", {
-            username: lead.username,
-            count: extras.length,
-          });
-  const accessibleLabel = youParticipated
-    ? translateCopy("{label}. You participated", { label })
-    : label;
+        ? translateCopy`Started by ${{ username: lead.username }}, 1 other participant`
+        : translateCopy`Started by ${{ username: lead.username }}, ${{ count: extras.length }} other participants`;
+  const accessibleLabel = youParticipated ? translateCopy`${{ label }}. You participated` : label;
 
   const stack = (
     <span
@@ -88,7 +83,7 @@ function ParticipantStack(props: {
               : "bg-muted text-muted-foreground",
           )}
           aria-hidden={!youParticipated}
-          aria-label={youParticipated ? translateCopy("You participated") : undefined}
+          aria-label={youParticipated ? translateCopy`You participated` : undefined}
           data-testid={youParticipated ? "you-participated-indicator" : undefined}
         >
           +{extras.length}
@@ -159,7 +154,7 @@ function SourceChannelGlyph(props: {
         props.className,
       )}
       data-testid="source-channel-glyph"
-      aria-label={translateCopy("Source {channel}", { channel: props.channel })}
+      aria-label={translateCopy`Source ${{ channel: props.channel }}`}
     >
       {short}
     </span>
