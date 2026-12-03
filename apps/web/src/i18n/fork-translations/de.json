@@ -37,7 +37,6 @@
   "86ddee790ce50e43": [["label"], ". Du warst beteiligt"],
   "acae86e207cfdb14": "Du warst beteiligt",
   "3b891b88ea6b149c": ["Quelle ", ["channel"]],
-  "14e05f52e4a92e26": "Antigravity-Nutzungslimits",
   "2c062c43ede825f1": ["Identität für ", ["client"]],
   "58b98f53ebce98d3": "Identität konnte nicht gespeichert werden.",
   "55438dfcab2d85b3": "Meine + nicht zugeordnete",
@@ -46,6 +45,5 @@
   "2b08f4ae07f780a7": "Erstellt oder beteiligt",
   "e99415bce01b1962": "Erstellt",
   "9ed48a7311f97650": "Beteiligt",
-  "72938170c3291408": ["Threads nach Besitzer filtern: ", ["owner"]],
-  "570f7d92118ed096": "Kontingentfenster aus der lokalen agy-CLI (/usage) lesen. Wird höchstens einmal alle 15 Minuten geprüft, wenn Antigravity installiert und konfiguriert ist."
+  "72938170c3291408": ["Threads nach Besitzer filtern: ", ["owner"]]
 }
