@@ -90,8 +90,9 @@ packages/source-control-github/src/server/GitHubPullRequestApi.ts  # github-app-
 packages/source-control-github/src/server/GitHubPullRequestProvider.ts  # github-app-auth: exposes getChangeRequestHeadSha via GitHubPullRequestApi.getPullRequestHeadSha; upstream candidate
 packages/source-control-github/src/server/GitHubRequestPolicy.ts  # github-app-auth: credential choice takes the repository's App installation token (GitHubRepositoryAppCredential.ts) after a pinned or Settings-saved credential
 packages/source-control-github/src/server/gitHubGraphQlClient.ts  # github-app-auth: batchKey adds GitHubRepositoryAppCredential.batchKey so repositories with different App tokens never share a GraphQL batch
-pnpm-lock.yaml  # vscode + discord: importers for the fork-only apps/vscode and apps/discord-bot, and the patched dfx catalog entry; regenerate with CI= pnpm install --no-frozen-lockfile, never take a side; bot-browser: playwright-core for apps/discord-bot
+patches/app-builder-lib@26.16.1.patch  # windows-build: retry transient EBUSY/EPERM/EACCES writes in resEdit.js on Windows (Defender scan race after fuses); upstream candidate
+pnpm-lock.yaml  # vscode + discord: importers for the fork-only apps/vscode and apps/discord-bot, and the patched dfx catalog entry; regenerate with CI= pnpm install --no-frozen-lockfile, never take a side; bot-browser: playwright-core for apps/discord-bot; windows-build: patched app-builder-lib@26.16.1 hash
 pnpm-workspace.yaml  # discord: dfx catalog entry and its patchedDependencies line (patches/dfx@1.0.16.patch)
-scripts/build-desktop-artifact.ts  # dir-install-updates: Windows builds keep win-unpacked for the directory deploy
+scripts/build-desktop-artifact.ts  # dir-install-updates: Windows builds keep win-unpacked for the directory deploy; windows-build: exclude generated resources/server-compile-cache from Windows payload file count so native Windows builds stay within the 80-file budget (upstream candidate)
 scripts/install.test.ts  # tooling: SHELL "" instead of unset; where /bin/sh is bash (Arch), bash refills an unset SHELL from the login shell. Upstream candidate, drop once upstream has it
 scripts/release-smoke.ts  # discord: adds apps/discord-bot/package.json to the smoke workspace so the dfx patch in pnpm-workspace.yaml is used

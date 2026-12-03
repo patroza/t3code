@@ -153,3 +153,30 @@ index 053772f55ca6ece52f0a34c4fa0f05c9a5f07bd2..3f603a3719be36ed3a9fb96bb2f3aace
  SetOutPath $INSTDIR
  
  !ifdef UNINSTALLER_ICON
+diff --git a/out/util/resEdit.js b/out/util/resEdit.js
+--- a/out/util/resEdit.js
++++ b/out/util/resEdit.js
+@@ -29,7 +29,22 @@ async function editWindowsResources(opts) {
+         patchManifestExecutionLevel(res, opts.requestedExecutionLevel, opts.file);
+     }
+     res.outputResource(executable);
+-    await (0, promises_1.writeFile)(opts.file, Buffer.from(executable.generate()));
++    // Windows Defender can briefly lock the freshly fused .exe before PE resource editing writes it.
++    const output = Buffer.from(executable.generate());
++    for (let attempt = 0; ; attempt++) {
++        try {
++            await (0, promises_1.writeFile)(opts.file, output);
++            return;
++        }
++        catch (error) {
++            const code = error && typeof error === "object" ? error.code : undefined;
++            if ((code === "EBUSY" || code === "EPERM" || code === "EACCES") && attempt < 25) {
++                await new Promise(resolve => setTimeout(resolve, 300));
++                continue;
++            }
++            throw error;
++        }
++    }
+ }
+ function patchManifestExecutionLevel(res, level, file) {
+     const manifestEntry = res.entries.find(e => e.type === 24 && e.id === 1);
