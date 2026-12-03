@@ -2,6 +2,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  legacyGrokReplacementSelection,
   parseProviderModelFlags,
   resolveProviderModelSelection,
 } from "./providerModelSelection.ts";
@@ -90,6 +91,30 @@ const providers = [
       },
     ],
   },
+];
+
+// Upstream retired the `grok` driver and rebranded Cursor as Grok Build.
+const grokBuildProviders = [
+  {
+    instanceId: ProviderInstanceId.make("opencode"),
+    driver: ProviderDriverKind.make("opencode"),
+    enabled: true,
+    installed: true,
+    models: [{ slug: "grok-4.7", name: "Grok 4.7", isCustom: false, capabilities: null }],
+  },
+  ...providers.map((provider) =>
+    provider.instanceId === "grok"
+      ? { ...provider, enabled: false }
+      : provider.instanceId === "cursor"
+        ? {
+            ...provider,
+            models: [
+              ...provider.models,
+              { slug: "grok-4.7", name: "Grok 4.7", isCustom: false, capabilities: null },
+            ],
+          }
+        : provider,
+  ),
 ];
 
 const fallbackSelection = {
@@ -291,5 +316,74 @@ describe("provider/model message settings", () => {
       instanceId: "cursor",
       model: "claude-opus-4-6",
     });
+  });
+
+  it("prefers Grok Build over other catalogs for a grok model-only override", () => {
+    expect(
+      resolveProviderModelSelection({
+        providers: grokBuildProviders,
+        preferredSelection: fallbackSelection,
+        fallbackSelection,
+        overrideModel: "grok-4.7",
+      }),
+    ).toEqual({ instanceId: "cursor", model: "grok-4.7" });
+  });
+
+  it("resolves a --provider grok override to Grok Build unless grok is enabled", () => {
+    for (const overrideInstanceId of ["grok", "grok-build"]) {
+      expect(
+        resolveProviderModelSelection({
+          providers: grokBuildProviders,
+          preferredSelection: fallbackSelection,
+          fallbackSelection,
+          overrideInstanceId,
+          overrideModel: "grok-4.7",
+        }),
+      ).toEqual({ instanceId: "cursor", model: "grok-4.7" });
+    }
+    expect(
+      resolveProviderModelSelection({
+        providers: grokBuildProviders,
+        preferredSelection: fallbackSelection,
+        fallbackSelection,
+        overrideInstanceId: "grok",
+      }),
+    ).toEqual({ instanceId: "cursor", model: "claude-opus-4-6" });
+    // An enabled instance really named `grok` keeps the override.
+    expect(
+      resolveProviderModelSelection({
+        providers,
+        preferredSelection: fallbackSelection,
+        fallbackSelection,
+        overrideInstanceId: "grok",
+      }),
+    ).toEqual({ instanceId: "grok", model: "grok-build" });
+  });
+
+  it("moves a thread on the retired grok instance to Grok Build", () => {
+    expect(
+      legacyGrokReplacementSelection(
+        { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.7" },
+        grokBuildProviders,
+      ),
+    ).toEqual({ instanceId: "cursor", model: "grok-4.7" });
+    expect(
+      legacyGrokReplacementSelection(
+        { instanceId: ProviderInstanceId.make("grok"), model: "grok-build" },
+        grokBuildProviders,
+      ),
+    ).toEqual({ instanceId: "cursor", model: "claude-opus-4-6" });
+    expect(
+      legacyGrokReplacementSelection(
+        { instanceId: ProviderInstanceId.make("grok"), model: "grok-build" },
+        providers,
+      ),
+    ).toBeUndefined();
+    expect(
+      legacyGrokReplacementSelection(
+        { instanceId: ProviderInstanceId.make("kimi"), model: "kimi-k2" },
+        grokBuildProviders,
+      ),
+    ).toBeUndefined();
   });
 });

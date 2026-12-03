@@ -48,6 +48,7 @@ import {
 } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
+import { legacyGrokReplacementSelection } from "@t3tools/shared/providerModelSelection";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -1052,7 +1053,12 @@ export const makeT3Session = (botConfig: DiscordBotConfig) =>
         // Explicit overrides come only from Discord --provider/--model flags.
         // modelSelection is optional on message.dispatch; omit when unknown so the
         // server keeps the thread's existing selection (Grok refuses mid-thread switches).
-        const modelSelection = input.modelSelection ?? thread?.modelSelection;
+        const requestedModelSelection = input.modelSelection ?? thread?.modelSelection;
+        const modelSelection =
+          requestedModelSelection === undefined
+            ? undefined
+            : (legacyGrokReplacementSelection(requestedModelSelection, providersForSelection()) ??
+              requestedModelSelection);
         yield* claimBrowserHostThread(requireSession().client, browserHost, input.threadId);
         const attachments = yield* persistAttachments(
           input.threadId,
