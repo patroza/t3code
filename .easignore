@@ -13,6 +13,8 @@ apps/vscode/*
 !apps/vscode/package.json
 apps/discord-bot/*
 !apps/discord-bot/package.json
+apps/docs/*
+!apps/docs/package.json
 /native/*
 !/native/libghostty-vt
 /native/libghostty-vt/*
@@ -25,7 +27,7 @@ dist-electron/
 .electron-runtime/
 
 # Infra, docs, agent metadata
-docs/
+/docs/
 .agents/
 .grok/
 .github/
