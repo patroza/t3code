@@ -31,7 +31,6 @@
   "86ddee790ce50e43": [["label"], ". Participaste"],
   "acae86e207cfdb14": "Participaste",
   "3b891b88ea6b149c": ["Origen ", ["channel"]],
-  "14e05f52e4a92e26": "Límites de uso de Antigravity",
   "2c062c43ede825f1": ["Identidad de ", ["client"]],
   "58b98f53ebce98d3": "No se pudo guardar la identidad.",
   "55438dfcab2d85b3": "Míos + sin atribuir",
@@ -40,6 +39,5 @@
   "2b08f4ae07f780a7": "Creado o con participación",
   "e99415bce01b1962": "Creado",
   "9ed48a7311f97650": "Participado",
-  "72938170c3291408": ["Filtrar hilos por propietario: ", ["owner"]],
-  "570f7d92118ed096": "Lee las ventanas de cuota desde la CLI local agy (/usage). Se comprueba como máximo una vez cada 15 minutos cuando Antigravity está instalado y configurado."
+  "72938170c3291408": ["Filtrar hilos por propietario: ", ["owner"]]
 }
