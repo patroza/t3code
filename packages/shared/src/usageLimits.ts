@@ -20,7 +20,6 @@ import {
 
 import * as DateTime from "effect/DateTime";
 
-import { sortAntigravityDisplayLimitWindows } from "./antigravityUsageLimitsFork.ts";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
@@ -48,6 +47,18 @@ export function exhaustedUsageWindow(
       const api = exhausted.find((window) => window.id === "apiPercentUsed");
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
+    }
+    case "antigravity": {
+      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
+      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
+      return exhausted.find((window) => {
+        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+        return (
+          pool === undefined ||
+          family === undefined ||
+          (pool === "gemini") === (family === "gemini")
+        );
+      });
     }
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
@@ -544,7 +555,6 @@ function hasDuplicateCursorTotal(pool: LimitPool): boolean {
 }
 
 export function displayLimitWindows(pool: LimitPool) {
-  if (pool.driver === "antigravity") return sortAntigravityDisplayLimitWindows(pool.windows);
   if (pool.driver !== "cursor") return pool.windows;
   const hasAuto = pool.windows.some((window) => window.id === "autoPercentUsed");
   const hasApi = pool.windows.some((window) => window.id === "apiPercentUsed");
