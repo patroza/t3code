@@ -84,27 +84,53 @@ function isCanonicalModelMatch(
   );
 }
 
+// Upstream retired the `grok` driver ("Grok Build (legacy ACP)") and rebranded
+// the Cursor SDK driver as "Grok Build"; "grok" now means `cursor` unless an
+// enabled instance really is named `grok`.
+const GROK_BUILD_DRIVER = "cursor";
+const LEGACY_GROK_INSTANCE_ALIASES = new Set(["grok", "grok-build", "grokbuild", "grok_build"]);
+
 /**
- * Guess the native driver for a model query so multi-provider catalogs
- * (e.g. Cursor + Claude both listing Opus) pick the first-party provider.
+ * Guess the native drivers for a model query, best first, so multi-provider
+ * catalogs (e.g. Cursor + Claude both listing Opus) pick the first-party provider.
  */
-function nativeDriverHint(desired: string): string | undefined {
+function nativeDriverHint(desired: string): ReadonlyArray<string> {
   const needle = desired.toLowerCase();
-  if (needle.includes("grok")) return "grok";
-  if (needle.includes("kimi")) return "kimi";
-  if (needle.includes("composer") || needle === "auto") return "cursor";
+  if (needle.includes("grok")) return ["grok", GROK_BUILD_DRIVER];
+  if (needle.includes("kimi")) return ["kimi"];
+  if (needle.includes("composer") || needle === "auto") return ["cursor"];
   if (
     needle.includes("claude") ||
     needle.includes("opus") ||
     needle.includes("sonnet") ||
     needle.includes("haiku")
   ) {
-    return "claudeAgent";
+    return ["claudeAgent"];
   }
   if (needle.includes("gpt") || needle.includes("codex") || /^5\.\d/.test(needle)) {
-    return "codex";
+    return ["codex"];
   }
-  return undefined;
+  return [];
+}
+
+function findProvider(
+  available: ReadonlyArray<ProviderModelCatalogEntry>,
+  instanceIdOrDriver: string,
+): ProviderModelCatalogEntry | undefined {
+  return (
+    available.find((provider) => provider.instanceId === instanceIdOrDriver) ??
+    available.find((provider) => provider.driver === instanceIdOrDriver)
+  );
+}
+
+/** Map a retired `grok` instance id to Grok Build when nothing enabled answers to it. */
+function resolveProviderInstanceAlias(
+  available: ReadonlyArray<ProviderModelCatalogEntry>,
+  instanceId: string,
+): string {
+  if (findProvider(available, instanceId) !== undefined) return instanceId;
+  if (!LEGACY_GROK_INSTANCE_ALIASES.has(instanceId.trim().toLowerCase())) return instanceId;
+  return findProvider(available, GROK_BUILD_DRIVER)?.instanceId ?? instanceId;
 }
 
 type CatalogModelMatch = {
@@ -159,7 +185,7 @@ function resolveModelOnlySelection(input: {
   const preferredDriver =
     input.available.find((provider) => provider.instanceId === preferredInstanceId)?.driver ??
     input.available.find((provider) => provider.driver === preferredInstanceId)?.driver;
-  const nativeDriver = nativeDriverHint(input.desiredModel);
+  const nativeDrivers = nativeDriverHint(input.desiredModel);
 
   const rank = (match: CatalogModelMatch): number => {
     const isPreferredInstance =
@@ -167,7 +193,7 @@ function resolveModelOnlySelection(input: {
       match.provider.driver === preferredInstanceId;
     const isPreferredDriver =
       preferredDriver !== undefined && match.provider.driver === preferredDriver;
-    const isNativeDriver = nativeDriver !== undefined && match.provider.driver === nativeDriver;
+    const nativeRank = nativeDrivers.indexOf(match.provider.driver);
     const isDefaultInstance = match.provider.instanceId === match.provider.driver;
 
     // Lower is better. An exact catalog match (slug, alias, short name, or the
@@ -177,7 +203,9 @@ function resolveModelOnlySelection(input: {
     let score = 0;
     if (!match.exactSlug) score += 10_000;
     if (!isPreferredInstance) score += 1_000;
-    if (!isNativeDriver) score += 40;
+    // A fallback native driver (Grok Build for grok models) still beats non-native ones.
+    if (nativeRank === -1) score += 40;
+    else if (nativeRank > 0) score += 30;
     if (!isPreferredDriver) score += 20;
     if (!isDefaultInstance) score += 10;
     score += match.catalogIndex;
@@ -231,10 +259,13 @@ export function resolveProviderModelSelection(
     (provider) => provider.enabled && provider.installed && provider.models.length > 0,
   );
 
-  if (input.overrideInstanceId !== undefined && input.overrideModel !== undefined) {
-    const provider =
-      available.find((entry) => entry.instanceId === input.overrideInstanceId) ??
-      available.find((entry) => entry.driver === input.overrideInstanceId);
+  const overrideInstanceId =
+    input.overrideInstanceId === undefined
+      ? undefined
+      : resolveProviderInstanceAlias(available, input.overrideInstanceId);
+
+  if (overrideInstanceId !== undefined && input.overrideModel !== undefined) {
+    const provider = findProvider(available, overrideInstanceId);
     const match =
       provider === undefined ? undefined : matchModelOnProvider(provider, input.overrideModel, 0);
     if (match !== undefined) {
@@ -242,21 +273,23 @@ export function resolveProviderModelSelection(
     }
     if (input.rejectUnknownOverride === true) return null;
     return {
-      instanceId: input.overrideInstanceId as ProviderInstanceId,
+      instanceId: overrideInstanceId as ProviderInstanceId,
       model: input.overrideModel,
     };
   }
 
-  const desiredInstance =
-    input.overrideInstanceId ??
-    input.preferredSelection?.instanceId ??
-    input.fallbackSelection.instanceId;
+  const desiredInstance = resolveProviderInstanceAlias(
+    available,
+    overrideInstanceId ??
+      input.preferredSelection?.instanceId ??
+      input.fallbackSelection.instanceId,
+  );
   const desiredModel =
     input.overrideModel ?? input.preferredSelection?.model ?? input.fallbackSelection.model;
 
   // Model-only override: match the model to a cataloged provider instead of
   // forcing the sticky/default provider (e.g. gpt-5.6 must not run on Grok).
-  if (input.overrideModel !== undefined && input.overrideInstanceId === undefined) {
+  if (input.overrideModel !== undefined && overrideInstanceId === undefined) {
     const modelOnly = resolveModelOnlySelection({
       available,
       desiredModel: input.overrideModel,
@@ -266,9 +299,7 @@ export function resolveProviderModelSelection(
     if (input.rejectUnknownOverride === true) return null;
   }
 
-  const preferredProvider =
-    available.find((provider) => provider.instanceId === desiredInstance) ??
-    available.find((provider) => provider.driver === desiredInstance);
+  const preferredProvider = findProvider(available, desiredInstance);
   if (preferredProvider !== undefined) {
     const model = resolveModelSlug(preferredProvider, desiredModel);
     if (model !== undefined) return { instanceId: preferredProvider.instanceId, model };
@@ -294,4 +325,23 @@ export function resolveProviderModelSelection(
     instanceId: fallbackProvider.instanceId,
     model: resolveModelSlug(fallbackProvider, desiredModel) ?? fallbackProvider.models[0]!.slug,
   };
+}
+
+/**
+ * A thread still on the retired, disabled `grok` instance cannot run turns.
+ * Returns its Grok Build (`cursor`) replacement, keeping the model when that
+ * catalog has it; undefined when the selection still runs as is.
+ */
+export function legacyGrokReplacementSelection(
+  selection: ModelSelection,
+  providers: ReadonlyArray<ProviderModelCatalogEntry>,
+): ModelSelection | undefined {
+  const available = providers.filter(
+    (provider) => provider.enabled && provider.installed && provider.models.length > 0,
+  );
+  const instanceId = resolveProviderInstanceAlias(available, selection.instanceId);
+  if (instanceId === selection.instanceId) return undefined;
+  const provider = findProvider(available, instanceId)!;
+  const model = resolveModelSlug(provider, selection.model);
+  return model === undefined ? undefined : { instanceId: provider.instanceId, model };
 }
