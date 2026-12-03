@@ -1490,15 +1490,23 @@ const make = Effect.gen(function* () {
                 ...stack,
               })
               .pipe(Effect.mapError(forgeFailure));
-            return yield* pullRequests
-              .summary({ ...ref, allowStale: false })
-              .pipe(Effect.mapError(forgeFailure));
+            // The host has acted by now, so a failed read is not a failed merge: an error here
+            // would invite a second merge.
+            return yield* pullRequests.summary({ ...ref, allowStale: false }).pipe(
+              Effect.match({
+                onSuccess: (summary) => ({ state: summary.state }),
+                onFailure: (error) => ({
+                  state: null,
+                  note: `${input.auto === true ? "Auto-merge is on" : "The host accepted the merge"}, but reading the PR afterwards failed: ${error.message} Do not ${input.auto === true ? "enable it" : "merge"} again. pull_request_read shows its state.`,
+                }),
+              }),
+            );
           }),
         );
         return {
           ...identityOf(target),
           ...(actor === undefined ? {} : { actor }),
-          state: after.state,
+          ...after,
         };
       }),
     ),
