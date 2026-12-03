@@ -17,6 +17,7 @@ import * as Result from "effect/Result";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
+import * as GitHubRepositoryAppCredential from "./GitHubRepositoryAppCredential.ts";
 
 const DEFAULT_TIMEOUT = Duration.seconds(30);
 /** GitHub's secondary limits penalize concurrent bursts. */
@@ -320,6 +321,10 @@ export const make = Effect.gen(function* () {
         source: saved.value.source,
         fromApp: false,
       };
+    }
+    const forRepository = yield* GitHubRepositoryAppCredential.forHost(host);
+    if (Option.isSome(forRepository)) {
+      return { ...forRepository.value, source: "app", fromApp: true } satisfies ChosenCredential;
     }
     if (personal) return yield* personalCredential(host);
     const app = yield* Effect.result(appCredential(host));
