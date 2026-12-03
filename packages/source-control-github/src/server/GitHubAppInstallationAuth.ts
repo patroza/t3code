@@ -4,17 +4,22 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
+import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import * as GitHubRepositoryAppCredential from "./GitHubRepositoryAppCredential.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 
 const GITHUB_API_VERSION = "2022-11-28";
@@ -992,3 +997,100 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(GitHubAppInstallationAuth, make);
 
 export const PinnedGitHubCredential = GitHubRequestPolicy.PinnedGitHubCredential;
+
+// Installing the App on another repository shows up this soon; until then a sweep does not re-ask.
+const UNREACHED_TTL = Duration.minutes(2);
+
+function appMayReach(config: GitHubAppAgentAuthConfig, repository: string): boolean {
+  if (config.mode === "single-app") return config.app !== null;
+  if (config.mode !== "apps-file") return false;
+  const repo = parseOwnerAndRepo(repository);
+  return (
+    repo !== null &&
+    (config.repoMap.has(repo.fullName.toLowerCase()) ||
+      config.ownerMap.has(repo.owner.toLowerCase()))
+  );
+}
+
+function repositoryTarget(
+  input: unknown,
+): { readonly host: string; readonly repository: string } | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  if (!("host" in input) || !("repository" in input)) return undefined;
+  const { host, repository } = input;
+  return typeof host === "string" && typeof repository === "string"
+    ? { host: normalizeHost(host), repository: repository.trim().toLowerCase() }
+    : undefined;
+}
+
+function scopeCalls<P extends object>(
+  provider: P,
+  scopeOf: (input: unknown) => GitHubRepositoryAppCredential.RepositoryAppCredentialScope | null,
+): P {
+  const scoped: Record<string, unknown> = {};
+  for (const [name, member] of Object.entries(provider) as Array<[string, unknown]>) {
+    scoped[name] =
+      typeof member !== "function"
+        ? member
+        : (...args: Array<unknown>) => {
+            const result: unknown = Reflect.apply(member, provider, args);
+            const scope = scopeOf(args[0]);
+            if (scope === null || !Effect.isEffect(result)) return result;
+            return Effect.provideService(
+              // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- each member keeps its own types.
+              result,
+              GitHubRepositoryAppCredential.RepositoryAppCredential,
+              scope,
+            );
+          };
+  }
+  return scoped as P;
+}
+
+/**
+ * Fork: GitHub pull request provider calls that name a repository run with the App installation
+ * token minted for that repository, below a pinned credential and a token saved in Settings.
+ * Without App config the providers come back unchanged.
+ */
+export const withRepositoryAppCredentials = Effect.fn(
+  "GitHubAppInstallationAuth.withRepositoryAppCredentials",
+)(function* <P extends { readonly kind: string }>(providers: ReadonlyArray<P>) {
+  const auth = yield* Effect.serviceOption(GitHubAppInstallationAuth);
+  if (Option.isNone(auth)) return providers;
+  const { config, resolve } = auth.value;
+  if (config.mode !== "single-app" && config.mode !== "apps-file") return providers;
+  const credentials = yield* Cache.makeWith(
+    (key: string) => {
+      const [host = "", repository = ""] = key.split("\u0000");
+      return resolve({ host, repository, access: "read" }).pipe(
+        Effect.map((decision) =>
+          decision.mode === "app"
+            ? Option.some({ token: decision.token, fingerprint: decision.fingerprint })
+            : Option.none(),
+        ),
+        Effect.orElseSucceed(() => Option.none()),
+      );
+    },
+    {
+      capacity: 512,
+      // A minted token is cached by `resolve` until it nears expiry.
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && Option.isSome(exit.value) ? Duration.zero : UNREACHED_TTL,
+    },
+  );
+  const scopeOf = (input: unknown) => {
+    const target = repositoryTarget(input);
+    if (
+      target === undefined ||
+      !isGitHubHostName(target.host) ||
+      !appMayReach(config, target.repository)
+    ) {
+      return null;
+    }
+    const key = `${target.host}\u0000${target.repository}`;
+    return { host: target.host, key, credential: Cache.get(credentials, key) };
+  };
+  return providers.map((provider) =>
+    provider.kind === "github" ? scopeCalls(provider, scopeOf) : provider,
+  );
+});

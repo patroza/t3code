@@ -201,6 +201,13 @@ Agent MCP PR tools (`pull_request_create`, `pull_request_update`, `pull_request_
 - All other MCP PR tools—including `pull_request_merge` (with or without `auto`, and `stack`), `pull_request_create`, `pull_request_update`, `pull_request_respond`, `ci_rerun`, and standalone reads—always use the opener App (the author enables auto-merge or merges).
 - Writes fail closed: if a configured `reviewer` App's key, installation lookup, or token mint fails, `pull_request_review` returns an error instead of falling back to the opener App or personal login. Entries without `reviewer` keep using the opener App.
 
+The Pull Request panel and its background refreshes use the same App config (the apps file, or
+`T3_GITHUB_APP_AUTH=1` with `T3CODE_GITHUB_APP_ID` and `T3CODE_GITHUB_APP_PRIVATE_KEY_PATH`): each
+pull request is read and acted on with the opener App's installation token for its own repository,
+so one server can show repositories from several organizations. A token saved in Settings →
+Source control & issues still takes precedence. Repositories where the App is not installed or not
+mapped, and anything GitHub refuses to the App token, use the server's usual GitHub credential.
+
 ## Failure semantics
 
 | Condition                                      | Result                                                 |
