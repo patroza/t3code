@@ -1,7 +1,7 @@
 import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type * as Option from "effect/Option";
+import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 
 /**
@@ -33,3 +33,26 @@ export const forHost = (host: string) =>
 
 export const batchKey = <Services>(context: Context.Context<Services>): string | null =>
   Context.getOrElse(context, RepositoryAppCredential, () => null)?.key ?? null;
+
+/**
+ * Fork: a pin holding the host's own credential steps aside for the repository's App token, as an
+ * unpinned request would. A pin to any other credential (the App sign-in, an agent's App decision,
+ * a token saved in Settings) was set deliberately and keeps winning.
+ */
+export const outrankingPin = <E>(
+  host: string,
+  pinnedFingerprint: string,
+  hostCredential: Effect.Effect<{ readonly fingerprint: string; readonly source: string }, E>,
+) =>
+  Effect.flatMap(forHost(host), (forRepository) =>
+    Option.isNone(forRepository)
+      ? Effect.succeedNone
+      : hostCredential.pipe(
+          Effect.map((held) =>
+            held.source !== "settings" && held.fingerprint === pinnedFingerprint
+              ? forRepository
+              : Option.none(),
+          ),
+          Effect.orElseSucceed(() => Option.none()),
+        ),
+  );

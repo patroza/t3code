@@ -306,6 +306,14 @@ export const make = Effect.gen(function* () {
       if (pinned.host !== host) {
         return yield* new GitHubApiAuthenticationError({ host, operation: "credential" });
       }
+      const overPin = yield* GitHubRepositoryAppCredential.outrankingPin(
+        host,
+        pinned.credentialFingerprint,
+        credentials.get(host),
+      );
+      if (Option.isSome(overPin)) {
+        return { ...overPin.value, source: "app", fromApp: true } satisfies ChosenCredential;
+      }
       return {
         token: pinned.token,
         fingerprint: pinned.credentialFingerprint,

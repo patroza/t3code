@@ -3,6 +3,7 @@ import * as NodeBuffer from "node:buffer";
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
@@ -20,6 +21,10 @@ import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as GitHubRepositoryAppCredential from "./GitHubRepositoryAppCredential.ts";
+import {
+  gitHubApiHostForRemote,
+  parseGitHubRepositorySelector,
+} from "./gitHubRepositoryResolution.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 
 const GITHUB_API_VERSION = "2022-11-28";
@@ -1012,53 +1017,93 @@ function appMayReach(config: GitHubAppAgentAuthConfig, repository: string): bool
   );
 }
 
+function remoteUrlOf(input: object): string | undefined {
+  if (!("context" in input)) return undefined;
+  const { context } = input;
+  return typeof context === "object" &&
+    context !== null &&
+    "remoteUrl" in context &&
+    typeof context.remoteUrl === "string"
+    ? context.remoteUrl
+    : undefined;
+}
+
+/**
+ * The repository a provider call works on: the `repository` it names, else the git remote a
+ * source control call is bound to.
+ */
 function repositoryTarget(
   input: unknown,
 ): { readonly host: string; readonly repository: string } | undefined {
   if (typeof input !== "object" || input === null) return undefined;
-  if (!("host" in input) || !("repository" in input)) return undefined;
-  const { host, repository } = input;
-  return typeof host === "string" && typeof repository === "string"
-    ? { host: normalizeHost(host), repository: repository.trim().toLowerCase() }
+  const remoteUrl = remoteUrlOf(input);
+  const remoteHost = remoteUrl === undefined ? null : gitHubApiHostForRemote(remoteUrl);
+  const host = "host" in input && typeof input.host === "string" ? input.host : remoteHost;
+  if (!host) return undefined;
+  if ("repository" in input && typeof input.repository === "string") {
+    const locator = parseGitHubRepositorySelector(input.repository, normalizeHost(host));
+    return locator === null
+      ? undefined
+      : {
+          host: normalizeHost(locator.host),
+          repository: `${locator.owner}/${locator.name}`.toLowerCase(),
+        };
+  }
+  if (remoteUrl === undefined || remoteHost === null) return undefined;
+  const [owner, name, ...rest] = normalizeGitRemoteUrl(remoteUrl).split("/").slice(1);
+  return owner && name && rest.length === 0
+    ? { host: normalizeHost(remoteHost), repository: `${owner}/${name}`.toLowerCase() }
     : undefined;
 }
 
-function scopeCalls<P extends object>(
-  provider: P,
-  scopeOf: (input: unknown) => GitHubRepositoryAppCredential.RepositoryAppCredentialScope | null,
-): P {
+type ScopeOf = (
+  input: unknown,
+) => GitHubRepositoryAppCredential.RepositoryAppCredentialScope | null;
+
+const withScope = (
+  result: unknown,
+  scope: GitHubRepositoryAppCredential.RepositoryAppCredentialScope,
+): unknown =>
+  Effect.isEffect(result)
+    ? // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- each member keeps its own types.
+      Effect.provideService(result, GitHubRepositoryAppCredential.RepositoryAppCredential, scope)
+    : result;
+
+function scopeCalls<P extends object>(provider: P, scopeOf: ScopeOf): P {
   const scoped: Record<string, unknown> = {};
   for (const [name, member] of Object.entries(provider) as Array<[string, unknown]>) {
-    scoped[name] =
-      typeof member !== "function"
-        ? member
-        : (...args: Array<unknown>) => {
-            const result: unknown = Reflect.apply(member, provider, args);
-            const scope = scopeOf(args[0]);
-            if (scope === null || !Effect.isEffect(result)) return result;
-            return Effect.provideService(
-              // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- each member keeps its own types.
-              result,
-              GitHubRepositoryAppCredential.RepositoryAppCredential,
-              scope,
-            );
-          };
+    if (typeof member !== "function") {
+      scoped[name] = member;
+      continue;
+    }
+    scoped[name] = (...args: Array<unknown>) => {
+      const scope = scopeOf(args[0]);
+      if (scope === null) return Reflect.apply(member, provider, args);
+      // The routing check verifies the host's own account, so only the work it guards is scoped.
+      if (name === "withVerifiedCredential" && typeof args[1] === "function") {
+        const use = args[1] as (identity: unknown) => unknown;
+        return Reflect.apply(member, provider, [
+          args[0],
+          (identity: unknown) => withScope(use(identity), scope),
+          ...args.slice(2),
+        ]);
+      }
+      return withScope(Reflect.apply(member, provider, args), scope);
+    };
   }
   return scoped as P;
 }
 
 /**
- * Fork: GitHub pull request provider calls that name a repository run with the App installation
- * token minted for that repository, below a pinned credential and a token saved in Settings.
- * Without App config the providers come back unchanged.
+ * Fork: wraps GitHub providers so calls that name a repository, or are bound to its git remote,
+ * run with the App installation token minted for that repository, below a deliberate pin and a
+ * token saved in Settings. None without App config.
  */
-export const withRepositoryAppCredentials = Effect.fn(
-  "GitHubAppInstallationAuth.withRepositoryAppCredentials",
-)(function* <P extends { readonly kind: string }>(providers: ReadonlyArray<P>) {
+export const repositoryAppScoping = Effect.gen(function* () {
   const auth = yield* Effect.serviceOption(GitHubAppInstallationAuth);
-  if (Option.isNone(auth)) return providers;
+  if (Option.isNone(auth)) return Option.none();
   const { config, resolve } = auth.value;
-  if (config.mode !== "single-app" && config.mode !== "apps-file") return providers;
+  if (config.mode !== "single-app" && config.mode !== "apps-file") return Option.none();
   const credentials = yield* Cache.makeWith(
     (key: string) => {
       const [host = "", repository = ""] = key.split("\u0000");
@@ -1078,7 +1123,7 @@ export const withRepositoryAppCredentials = Effect.fn(
         Exit.isSuccess(exit) && Option.isSome(exit.value) ? Duration.zero : UNREACHED_TTL,
     },
   );
-  const scopeOf = (input: unknown) => {
+  const scopeOf: ScopeOf = (input) => {
     const target = repositoryTarget(input);
     if (
       target === undefined ||
@@ -1090,7 +1135,15 @@ export const withRepositoryAppCredentials = Effect.fn(
     const key = `${target.host}\u0000${target.repository}`;
     return { host: target.host, key, credential: Cache.get(credentials, key) };
   };
+  return Option.some(<P extends object>(provider: P): P => scopeCalls(provider, scopeOf));
+});
+
+export const withRepositoryAppCredentials = Effect.fn(
+  "GitHubAppInstallationAuth.withRepositoryAppCredentials",
+)(function* <P extends { readonly kind: string }>(providers: ReadonlyArray<P>) {
+  const scoping = yield* repositoryAppScoping;
+  if (Option.isNone(scoping)) return providers;
   return providers.map((provider) =>
-    provider.kind === "github" ? scopeCalls(provider, scopeOf) : provider,
+    provider.kind === "github" ? scoping.value(provider) : provider,
   );
 });

@@ -8,6 +8,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { appAuthLayer } from "../github/GitHubAppAuthLayer.ts";
+import { withRepositoryAppCredentials } from "../github/GitHubRepositoryAppDrivers.ts";
 import * as ServerSourceControlHost from "./ServerSourceControlHost.ts";
 import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "./sourceControlDefinitions.ts";
 
@@ -33,12 +35,15 @@ const make = Effect.gen(function* () {
     const flag = FLAGGED_DRIVERS[driver.kind];
     return flag === undefined || flags[flag];
   });
-  return yield* Effect.forEach(drivers, (driver) =>
-    driver.make.pipe(Effect.map((instance) => ({ driver, instance }))),
+  return yield* withRepositoryAppCredentials(
+    yield* Effect.forEach(drivers, (driver) =>
+      driver.make.pipe(Effect.map((instance) => ({ driver, instance }))),
+    ),
   );
 });
 
 export const layer = Layer.effect(SourceControlDrivers, make).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
   Layer.provideMerge(SourceControlRateLimit.layer),
+  Layer.provide(appAuthLayer),
 );
