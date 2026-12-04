@@ -2,10 +2,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { SourceControlProviderKind } from "@t3tools/contracts";
-import { withRepositoryAppCredentials } from "@t3tools/source-control-github/server/appInstallationAuth";
 
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
-import { appAuthLayer } from "../github/GitHubAppAuthLayer.ts";
 import type { PullRequestProviderApi } from "@t3tools/source-control-core/server/PullRequestProvider";
 
 export class PullRequestProviderRegistry extends Context.Service<
@@ -29,14 +27,9 @@ export function fromProviders(
 /** @public */
 export const make = Effect.gen(function* () {
   const drivers = yield* BuiltInDrivers.SourceControlDrivers;
-  return fromProviders(
-    yield* withRepositoryAppCredentials(
-      drivers.flatMap(({ instance }) => instance.pullRequests ?? []),
-    ),
-  );
+  return fromProviders(drivers.flatMap(({ instance }) => instance.pullRequests ?? []));
 });
 
 export const layer = Layer.effect(PullRequestProviderRegistry, make).pipe(
   Layer.provide(BuiltInDrivers.layer),
-  Layer.provide(appAuthLayer),
 );

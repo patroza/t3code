@@ -1,7 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- RSA keypair generation for offline unit tests.
 import * as NodeCrypto from "node:crypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,11 +18,15 @@ import {
   withRepositoryAppCredentials,
   type GitHubAppAgentAuthConfig,
 } from "./GitHubAppInstallationAuth.ts";
+import * as GitHubAppAccess from "./GitHubAppAccess.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
+import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
+import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
 import * as GitHubRepositoryAppCredential from "./GitHubRepositoryAppCredential.ts";
+import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 
 const KEY_PATH = "/keys/app.pem";
@@ -73,7 +79,17 @@ function harness(input: {
         });
       }
       if (path === "/app") return reply(200, { slug: "t3-bot" });
+      if (path === "/graphql") {
+        return reply(200, {
+          errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }],
+        });
+      }
       reads.push({ path, token });
+      // An installation token has no user of its own.
+      if (path === "/user" && token?.startsWith("installation-") === true) {
+        return reply(403, { message: "Resource not accessible by integration" });
+      }
+      if (path === "/user") return reply(200, { id: 7, login: "me" });
       return token === input.refuse ? reply(404, {}) : reply(200, {});
     }),
   );
@@ -110,9 +126,9 @@ function harness(input: {
     invalidate: () => Effect.void,
   });
   const rest = GitHubRest.layer.pipe(
-    Layer.provide(Layer.mergeAll(credentials, httpLayer, appSignedOut)),
+    Layer.provideMerge(Layer.mergeAll(credentials, httpLayer, appSignedOut)),
     Layer.provide(GitHubQuota.layer),
-    Layer.provide(SourceControlRateLimit.layer),
+    Layer.provideMerge(SourceControlRateLimit.layer),
   );
   const auth = installationAuthLayer.pipe(
     Layer.provide(Layer.succeed(GitHubAppInstallationAuthConfig, input.config)),
@@ -145,8 +161,30 @@ const makeProvider = Effect.gen(function* () {
       }),
     getViewer: (input: { readonly cwd: string; readonly host: string }) =>
       rest.rest({ host: input.host, operation: "getViewer", path: "user" }),
+    // Like the source control provider, names no repository and reads the bound remote's.
+    listChangeRequests: (input: {
+      readonly cwd: string;
+      readonly headSelector: string;
+      readonly context: { readonly remoteName: string; readonly remoteUrl: string };
+    }) =>
+      rest.rest({
+        host: "github.com",
+        operation: "listChangeRequests",
+        path: `repos/macs-holding/shop/pulls?head=${input.headSelector}`,
+      }),
   };
 });
+
+/** The real GitHub pull request provider over the harness's REST transport. */
+const makePullRequestProvider = GitHubPullRequestProvider.make.pipe(
+  Effect.provide(
+    GitHubPullRequestApi.layer.pipe(
+      Layer.provideMerge(GitHubAppAccess.layer),
+      Layer.provide(TestSourceControlHost.layer()),
+      Layer.provide(NodeServices.layer),
+    ),
+  ),
+);
 
 const read = (repository: string, number: number) => ({
   cwd: "/work",
@@ -180,6 +218,58 @@ describe("withRepositoryAppCredentials", () => {
       const [provider] = yield* withRepositoryAppCredentials([yield* makeProvider]);
       yield* provider!.getChangeRequest(read("aaaomega/ops", 7));
       expect(reads.map(({ token }) => token)).toEqual(["installation-2", "host-wide"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "reads a source control call bound to a git remote with that repository's token",
+    () => {
+      const { layer, reads } = harness({ config: SINGLE_APP });
+      return Effect.gen(function* () {
+        const [provider] = yield* withRepositoryAppCredentials([yield* makeProvider]);
+        yield* provider!.listChangeRequests({
+          cwd: "/work",
+          headSelector: "feature",
+          context: { remoteName: "origin", remoteUrl: "git@github.com:macs-holding/shop.git" },
+        });
+        expect(reads).toEqual([
+          { path: "/repos/macs-holding/shop/pulls", token: "installation-1" },
+        ]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("verifies a routed read as the host's account and runs it with the App token", () => {
+    const { layer, reads } = harness({ config: SINGLE_APP });
+    return Effect.gen(function* () {
+      const [provider] = yield* withRepositoryAppCredentials([yield* makePullRequestProvider]);
+      const viewer = yield* provider!.withVerifiedCredential!(
+        { cwd: "/work", host: "github.com", repository: "macs-holding/shop" },
+        (identity) =>
+          provider!.getChangeRequestHeadSha!(read("macs-holding/shop", 764)).pipe(
+            Effect.as(identity.viewer),
+          ),
+      );
+      expect(viewer).toBe("me");
+      expect(reads).toEqual([
+        { path: "/user", token: "host-wide" },
+        { path: "/repos/macs-holding/shop/pulls/764", token: "installation-1" },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps a deliberately pinned credential ahead of the App", () => {
+    const { layer, reads } = harness({ config: SINGLE_APP });
+    return Effect.gen(function* () {
+      const [provider] = yield* withRepositoryAppCredentials([yield* makeProvider]);
+      yield* provider!.getChangeRequest(read("macs-holding/shop", 690)).pipe(
+        Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+          host: "github.com",
+          token: Redacted.make("agent-pin"),
+          credentialFingerprint: "github.com:agent-pin",
+        }),
+      );
+      expect(reads).toEqual([{ path: "/repos/macs-holding/shop/pulls/690", token: "agent-pin" }]);
     }).pipe(Effect.provide(layer));
   });
 
