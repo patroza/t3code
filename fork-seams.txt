@@ -26,7 +26,7 @@ apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx  # mobile-download:
 apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx  # identity: useOwnershipThreadList filters the sidebar thread list and wraps its filter menu
 apps/mobile/src/features/threads/fileChipMenu.test.ts  # mobile-download: file-chip save covers files the preview endpoint will not inline
 apps/mobile/src/features/threads/fileChipMenu.ts  # mobile-download: every file chip offers Save or share through an attachment asset URL
-apps/mobile/src/features/threads/thread-list-v2-items.tsx  # identity: thread rows show the creator/participant mark (features/identity/ParticipantStack.tsx)
+apps/mobile/src/features/threads/thread-list-v2-items.tsx  # identity: thread rows show the creator/participant mark (features/identity/ParticipantStack.tsx), counted in hasTopTrailing
 apps/mobile/src/i18n/I18nProvider.tsx  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine/Theirs ownership choice (features/identity/ownershipFilterOptions.ts)
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
