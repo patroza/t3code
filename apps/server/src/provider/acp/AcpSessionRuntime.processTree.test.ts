@@ -161,15 +161,10 @@ describe("terminatePosixOwnedProcessTree", () => {
       expect(AcpSessionRuntime.resolveLinuxCgroupTargetCommand("grok", scratch, { PATH: "" })).toBe(
         bareGrok,
       );
-      // Undefined PATH searches /usr/bin:/bin. An installed grok is that binary, not the cwd fixture.
-      const defaultPathGrok = AcpSessionRuntime.resolveLinuxCgroupTargetCommand("grok", scratch, {
-        PATH: undefined,
-      });
+      // Undefined PATH searches /usr/bin:/bin; the bareGrok fixture lives only in cwd.
       expect(
-        defaultPathGrok === undefined ||
-          defaultPathGrok === "/usr/bin/grok" ||
-          defaultPathGrok === "/bin/grok",
-      ).toBe(true);
+        AcpSessionRuntime.resolveLinuxCgroupTargetCommand("grok", scratch, { PATH: undefined }),
+      ).toBeUndefined();
       expect(
         AcpSessionRuntime.resolveLinuxCgroupTargetCommand("sh", scratch, { PATH: undefined }),
       ).toBeDefined();
