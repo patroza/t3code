@@ -59,7 +59,12 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { withGitHubAgentRead, withGitHubAgentWrite } from "./GitHubAgentPrRouting.ts";
+
+const workspaceFoldersLayer = Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+  forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
+});
 
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
@@ -199,6 +204,8 @@ const makeToolkitHarness = Effect.fn("makeGitHubAgentPrRoutingHarness")(function
     Layer.mock(GitManager.GitManager)(options.git ?? {}),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
     ServerSettings.layerTest({}),
+    workspaceFoldersLayer,
+    NodeServices.layer,
     McpToolAccessTestkit.liveThreadsLayer,
   );
 
@@ -1219,6 +1226,8 @@ describe("GitHubAgentPrRouting", () => {
       Layer.mock(GitManager.GitManager)({}),
       Layer.succeed(SecureRandom.SecureRandom, testCrypto),
       serverSettingsLayer,
+      workspaceFoldersLayer,
+      NodeServices.layer,
       McpToolAccessTestkit.liveThreadsLayer,
     );
 

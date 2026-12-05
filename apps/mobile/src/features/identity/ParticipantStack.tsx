@@ -143,7 +143,7 @@ export function ThreadIdentityMark(props: {
 }) {
   const participants = props.participants ?? [];
   const channel = props.originChannel ?? participants[0]?.firstChannel ?? null;
-  if (!channel && participants.length === 0) return null;
+  if (!hasIdentityMark(props.originChannel, participants)) return null;
   if (participants.length === 0) {
     return <SourceChannelGlyph channel={channel} className={props.className} />;
   }
@@ -154,6 +154,23 @@ export function ThreadIdentityMark(props: {
       channel={channel}
       className={props.className}
     />
+  );
+}
+
+function hasIdentityMark(
+  originChannel: string | null | undefined,
+  participants: ReadonlyArray<ThreadParticipantSummary>,
+): boolean {
+  return Boolean(originChannel ?? participants[0]?.firstChannel) || participants.length > 0;
+}
+
+/** Whether ThreadShellIdentityMark renders anything for this thread shell. */
+export function threadShellHasIdentityMark(
+  thread: Pick<EnvironmentThreadShell, "source">,
+): boolean {
+  return hasIdentityMark(
+    thread.source.originSource?.channel,
+    thread.source.participantSummaries ?? [],
   );
 }
 
