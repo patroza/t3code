@@ -14,7 +14,7 @@ function readSrc(relativePath: string): string {
 // Each entry names a fork hook (fork-owned text) and the file that must keep it.
 const identityHooks: ReadonlyArray<readonly [file: string, hook: string]> = [
   ["routes/__root.tsx", "<IdentityClaimGate />"],
-  ["components/Sidebar.tsx", "useOwnedThreads(useQuietThreadShells())"],
+  ["components/Sidebar.tsx", "useOwnedThreads(useQuietThreadShells(isSearchingThreads))"],
   ["components/sidebar/SidebarThreadHeader.tsx", "<SidebarOwnershipFilter />"],
   ["components/sidebar/SidebarThreadRow.tsx", "<SidebarThreadIdentityMark thread={thread} />"],
   ["components/chat/TimelineUserMessageRow.tsx", "<MessageSenderCaption message={row.message} />"],
