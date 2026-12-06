@@ -54,10 +54,11 @@ export const makeIdentityWsSession = Effect.fn("identity.makeWsSession")(functio
   const orchestrator = yield* Orchestrator.OrchestratorV2;
 
   const operateIdentity = Effect.fn("identity.operateIdentity")(function* () {
-    const clientDeviceType = (yield* sessions
-      .listActive()
-      .pipe(Effect.orElseSucceed(() => []))).find((entry) => entry.sessionId === currentSessionId)
-      ?.client.deviceType;
+    // Device type is optional enrichment; stores without listActive (partial mocks) die here.
+    const clientDeviceType = (yield* sessions.listActive().pipe(
+      Effect.orElseSucceed(() => []),
+      Effect.catchDefect(() => Effect.succeed([])),
+    )).find((entry) => entry.sessionId === currentSessionId)?.client.deviceType;
     const claim = yield* identity.requireOperateClaim(
       currentSessionId,
       clientDeviceType === undefined ? {} : { clientDeviceType },
