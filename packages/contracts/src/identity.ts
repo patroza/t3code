@@ -131,6 +131,12 @@ export const ThreadAttributionFields = {
   participantSummaries: Schema.optional(Schema.Array(ThreadParticipantSummary)),
 };
 
+/** Compact shell wire policy for ThreadAttributionFields (orchestrationV2ShellWire.ts). */
+export const ThreadAttributionShellWirePolicy = {
+  originSource: "keep",
+  participantSummaries: "keep",
+} as const;
+
 /** User messages and their turn items: the server-stamped sender. */
 export const MessageSourceFields = {
   source: Schema.optional(SourceRef),

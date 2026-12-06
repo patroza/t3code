@@ -13,7 +13,10 @@ import type {
   OrchestrationV2ThreadProjection as OrchestrationThread,
   OrchestrationV2ThreadStreamItem as OrchestrationThreadStreamItem,
 } from "@t3tools/contracts";
-import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
+import {
+  applyOrchestrationV2ProjectionEvent,
+  applyOrchestrationV2ThreadTextDelta,
+} from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -108,10 +111,29 @@ export function applyDiscordThreadStreamItem(
   }
 
   const sequence = item.sequence;
-  if (!("event" in item))
+  if (item.kind === "unknown-event")
     return { _tag: "reload-required", state, sequence, eventType: item.eventType };
   if (sequence <= state.lastSequence) {
     return { _tag: "none", state };
+  }
+
+  if (item.kind === "text-delta") {
+    const projection =
+      state.current === null ? null : applyOrchestrationV2ThreadTextDelta(state.current, item);
+    if (projection === null) {
+      return {
+        _tag: "reload-required",
+        state: { ...state, lastSequence: sequence },
+        sequence,
+        eventType: "text-delta",
+      };
+    }
+    return {
+      _tag: "deliver",
+      state: { current: projection, lastSequence: sequence },
+      thread: projection,
+      sequence,
+    };
   }
 
   if (state.current === null) {
