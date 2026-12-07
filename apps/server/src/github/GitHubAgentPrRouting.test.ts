@@ -1176,6 +1176,7 @@ describe("GitHubAgentPrRouting", () => {
     const projectServiceLayer = Layer.mock(ProjectService.ProjectService)({
       getShell: (id) => (id === PROJECT_ID ? Effect.succeedSome(project) : Effect.succeedNone),
       listShells: () => Effect.succeed([project]),
+      topologyRevision: Effect.succeed(0),
     });
 
     const pullRequestServiceLayer = PullRequestService.layer.pipe(
@@ -1202,6 +1203,7 @@ describe("GitHubAgentPrRouting", () => {
         }),
       ),
       Layer.provide(SourceControlRateLimit.layer),
+      Layer.provide(PlatformNodeCrypto.layer),
       Layer.provide(
         PullRequestFilesViewed.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
       ),
