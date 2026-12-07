@@ -547,9 +547,13 @@ export const trackers = Effect.gen(function* () {
  * A server with a fork Jira site keeps this tracker (app-account fallback, site-host thread links)
  * in place of upstream's credential-only Jira tracker; one kind may register only once.
  */
-export const withStandalone = <T extends { readonly kind: string }>(standalone: ReadonlyArray<T>) =>
-  Effect.map(trackers, (fork) =>
-    fork.length === 0
-      ? standalone
-      : [...standalone.filter((tracker) => tracker.kind !== KIND), ...fork],
-  );
+export const withStandalone = Effect.fn("JiraIssueDriver.withStandalone")(function* <A, E, R>(
+  kind: string,
+  upstream: Effect.Effect<A, E, R>,
+) {
+  if (kind === KIND) {
+    const [fork] = yield* trackers;
+    if (fork !== undefined) return fork;
+  }
+  return yield* upstream;
+});

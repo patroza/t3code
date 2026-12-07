@@ -44,7 +44,7 @@ const resolvePersonalActor = Effect.fn("GitHubAgentPrRouting.resolvePersonalActo
     PullRequestProviderRegistry.PullRequestProviderRegistry,
   );
   if (Option.isNone(registry)) return undefined;
-  const github = registry.value.get(SourceControlProviderKind.make("github"));
+  const github = yield* registry.value.get(SourceControlProviderKind.make("github"));
   if (github?.getRoutingIdentity === undefined) return undefined;
   const identity = yield* github.getRoutingIdentity({ cwd: cwd ?? ".", host }).pipe(Effect.option);
   return Option.isSome(identity) ? identity.value.viewer : undefined;
