@@ -344,15 +344,20 @@ export function buildTeamsSeedMessage(input: {
 export const TEAMS_RESPONSE_LANGUAGE_RULE =
   "Operate and respond in English even when forwarded, quoted, or observed messages are in German or another language. You may provide suggested customer replies in both German and English, but keep all other analysis, status updates, and responses in English.";
 
+export const WEEKLY_GROUP_CHAT_WORKTREE_RULE =
+  "This is a weekly thread that can cover multiple unrelated topics. For code changes on any new topic, fetch origin and create a separate fresh worktree and branch from the latest origin/main for that topic instead of reusing the current worktree or an earlier topic's branch, especially when previous work has already merged.";
+
 export function buildTeamsGatewayMentionPrompt(input: {
   readonly context: string;
   readonly requestText: string;
   readonly imageNote: string;
+  readonly weeklyGroupChat?: boolean | undefined;
 }): string {
   return [
     input.context,
     "Authorized Teams request:\n" + input.requestText,
     TEAMS_RESPONSE_LANGUAGE_RULE,
+    input.weeklyGroupChat === true ? WEEKLY_GROUP_CHAT_WORKTREE_RULE : "",
     input.imageNote,
   ]
     .filter((part) => part.trim().length > 0)

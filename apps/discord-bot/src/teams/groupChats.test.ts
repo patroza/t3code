@@ -138,6 +138,7 @@ describe("planTeamsGroupChat", () => {
     expect(plan.prompt).toContain("Do not send a message in the Teams chat.");
     expect(plan.prompt).toContain("Operate and respond in English");
     expect(plan.prompt).toContain("both German and English");
+    expect(plan.prompt).toContain("fresh worktree and branch from the latest origin/main");
     expect(plan.prompt).toContain("If this reports an issue, investigate it");
     expect(plan.prompt).toContain("If it continues an earlier conversation");
   });

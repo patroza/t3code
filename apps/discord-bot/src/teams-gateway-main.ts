@@ -66,6 +66,7 @@ import {
 } from "./features/TeamsGroupChatObserver.ts";
 import { mentionsTeamsRecipient, registerTeamsMessageEvents } from "./teams/messageEvents.ts";
 import { buildTeamsGatewayMentionPrompt } from "./teams/presentation.ts";
+import { isWeeklyGroupChatSourceKey } from "./teams/weeklyThreads.ts";
 import { TeamsGatewayDispatcher } from "./teams/gatewayDispatcher.ts";
 import {
   loadTeamsTurnImages,
@@ -807,6 +808,7 @@ const program = Effect.gen(function* () {
             context: decision.context,
             requestText,
             imageNote: images.note,
+            weeklyGroupChat: isWeeklyGroupChatSourceKey(sourceKey),
           });
           const turn = yield* startOrContinueT3Turn(workspace.config, {
             source: { sourceKind: "teams", sourceThreadId: sourceKey },
