@@ -65,6 +65,8 @@ import {
   type TeamsMirrorTurn,
 } from "./features/TeamsGroupChatObserver.ts";
 import { mentionsTeamsRecipient, registerTeamsMessageEvents } from "./teams/messageEvents.ts";
+import { buildTeamsGatewayMentionPrompt } from "./teams/presentation.ts";
+import { isWeeklyGroupChatSourceKey } from "./teams/weeklyThreads.ts";
 import { TeamsGatewayDispatcher } from "./teams/gatewayDispatcher.ts";
 import {
   loadTeamsTurnImages,
@@ -802,13 +804,12 @@ const program = Effect.gen(function* () {
                 ? "Look at the attached files."
                 : "");
           if (requestText.length === 0) return;
-          const enriched = [
-            decision.context,
-            "Authorized Teams request:\n" + requestText,
-            images.note,
-          ]
-            .filter((part) => part.trim().length > 0)
-            .join("\n\n");
+          const enriched = buildTeamsGatewayMentionPrompt({
+            context: decision.context,
+            requestText,
+            imageNote: images.note,
+            weeklyGroupChat: isWeeklyGroupChatSourceKey(sourceKey),
+          });
           const turn = yield* startOrContinueT3Turn(workspace.config, {
             source: { sourceKind: "teams", sourceThreadId: sourceKey },
             sourceActor: { platformId: lease.actorId },

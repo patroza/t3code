@@ -341,6 +341,29 @@ export function buildTeamsSeedMessage(input: {
     .join("\n");
 }
 
+export const TEAMS_RESPONSE_LANGUAGE_RULE =
+  "Operate and respond in English even when forwarded, quoted, or observed messages are in German or another language. You may provide suggested customer replies in both German and English, but keep all other analysis, status updates, and responses in English.";
+
+export const WEEKLY_GROUP_CHAT_WORKTREE_RULE =
+  "This is a weekly thread that can cover multiple unrelated topics. For code changes on any new topic, fetch origin and create a separate fresh worktree and branch from the latest origin/main for that topic instead of reusing the current worktree or an earlier topic's branch, especially when previous work has already merged.";
+
+export function buildTeamsGatewayMentionPrompt(input: {
+  readonly context: string;
+  readonly requestText: string;
+  readonly imageNote: string;
+  readonly weeklyGroupChat?: boolean | undefined;
+}): string {
+  return [
+    input.context,
+    "Authorized Teams request:\n" + input.requestText,
+    TEAMS_RESPONSE_LANGUAGE_RULE,
+    input.weeklyGroupChat === true ? WEEKLY_GROUP_CHAT_WORKTREE_RULE : "",
+    input.imageNote,
+  ]
+    .filter((part) => part.trim().length > 0)
+    .join("\n\n");
+}
+
 export function buildTeamsPrompt(input: {
   readonly channelName: string;
   readonly company: string;
@@ -398,5 +421,6 @@ ${history.length > 0 ? history : "(no recent preceding messages in scope)"}
 
 ## Task
 Treat this as an incident intake from Teams. Infer the likely user problem from the German text, investigate it, and post the analysis into this Discord thread.
+${TEAMS_RESPONSE_LANGUAGE_RULE}
 If details are ambiguous, say so explicitly instead of inventing specifics.`;
 }

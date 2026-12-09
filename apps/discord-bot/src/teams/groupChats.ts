@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { expandHomePath } from "../projectAliases.ts";
+import { TEAMS_RESPONSE_LANGUAGE_RULE, WEEKLY_GROUP_CHAT_WORKTREE_RULE } from "./presentation.ts";
 
 /** Scanner App project alias. MAKO, Easy Life, and Empasa scanning chats use this. */
 export const SCANNER_GROUP_CHAT_PROJECT = "macs-scanner";
@@ -340,6 +341,8 @@ const PASSIVE_GROUP_CHAT_RULES = [
   "Do not send a message in the Teams chat.",
   "Report only in this Discord thread.",
   "If someone asks you to answer the customer, write that reply here for a person to send.",
+  TEAMS_RESPONSE_LANGUAGE_RULE,
+  WEEKLY_GROUP_CHAT_WORKTREE_RULE,
 ].join(" ");
 
 function passiveRules(): string {
