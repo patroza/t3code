@@ -341,6 +341,24 @@ export function buildTeamsSeedMessage(input: {
     .join("\n");
 }
 
+export const TEAMS_RESPONSE_LANGUAGE_RULE =
+  "Operate and respond in English even when forwarded, quoted, or observed messages are in German or another language. You may provide suggested customer replies in both German and English, but keep all other analysis, status updates, and responses in English.";
+
+export function buildTeamsGatewayMentionPrompt(input: {
+  readonly context: string;
+  readonly requestText: string;
+  readonly imageNote: string;
+}): string {
+  return [
+    input.context,
+    "Authorized Teams request:\n" + input.requestText,
+    TEAMS_RESPONSE_LANGUAGE_RULE,
+    input.imageNote,
+  ]
+    .filter((part) => part.trim().length > 0)
+    .join("\n\n");
+}
+
 export function buildTeamsPrompt(input: {
   readonly channelName: string;
   readonly company: string;
@@ -398,5 +416,6 @@ ${history.length > 0 ? history : "(no recent preceding messages in scope)"}
 
 ## Task
 Treat this as an incident intake from Teams. Infer the likely user problem from the German text, investigate it, and post the analysis into this Discord thread.
+${TEAMS_RESPONSE_LANGUAGE_RULE}
 If details are ambiguous, say so explicitly instead of inventing specifics.`;
 }

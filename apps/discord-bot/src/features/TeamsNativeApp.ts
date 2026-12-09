@@ -29,6 +29,7 @@ import {
   teamsDescriptionProject,
 } from "../teams/channelDescription.ts";
 import { teamsMessageActionPrompt } from "../teams/attribution.ts";
+import { TEAMS_RESPONSE_LANGUAGE_RULE } from "../teams/presentation.ts";
 import { startOrContinueT3Turn } from "./LinkedTurnRouter.ts";
 import { bridgeThreadToPlatform } from "./ResponseBridge.ts";
 import { BridgeHub } from "./BridgeHub.ts";
@@ -494,6 +495,7 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
           return;
         }
 
+        const nativePrompt = `${prompt}\n\n${TEAMS_RESPONSE_LANGUAGE_RULE}`;
         const turn = yield* startOrContinueT3Turn(config, {
           source: { sourceKind: "teams", sourceThreadId: sourceKey },
           sourceActor: {
@@ -505,10 +507,11 @@ export const runTeamsNativeApp = Effect.fn("runTeamsNativeApp")(function* (
           externalTenantId: location.tenantId,
           projectShortName,
           channelTopic: topic,
-          prompt,
+          title: prompt,
+          prompt: nativePrompt,
           flags: {},
           stickyModelOnContinue: true,
-          promptContext: { kind: "raw", value: prompt },
+          promptContext: { kind: "raw", value: nativePrompt },
         });
 
         const receivedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  TEAMS_RESPONSE_LANGUAGE_RULE,
+  buildTeamsGatewayMentionPrompt,
+  buildTeamsPrompt,
   hasAllowlistedReaction,
   hasInternalTagTrigger,
   looksLikeGermanProblemReport,
@@ -135,5 +138,34 @@ describe("resolveTeamsTriggerActor", () => {
         },
       }),
     ).toEqual({ userId: "29:patroza", displayName: "Patrick" });
+  });
+});
+
+describe("Teams English response language instructions", () => {
+  it("instructs gateway mentions to operate in English while allowing bilingual customer replies", () => {
+    const prompt = buildTeamsGatewayMentionPrompt({
+      context: "",
+      requestText: "> Guten Morgen! Lieferschein 3152589 hat nur 1 Palette.",
+      imageNote: "",
+    });
+    expect(prompt.startsWith("Authorized Teams request:\n")).toBe(true);
+    expect(prompt).toContain(TEAMS_RESPONSE_LANGUAGE_RULE);
+    expect(prompt).toContain("Operate and respond in English");
+    expect(prompt).toContain("both German and English");
+  });
+
+  it("includes the English language rule in Graph intake prompts", () => {
+    const prompt = buildTeamsPrompt({
+      channelName: "Scanner",
+      company: "EasyLife",
+      environment: "production",
+      projectShortName: "macs-scanner",
+      reason: "german-problem",
+      message: {
+        id: "1",
+        body: { content: "Fehler beim Drucken des Lieferscheins" },
+      },
+    });
+    expect(prompt).toContain(TEAMS_RESPONSE_LANGUAGE_RULE);
   });
 });

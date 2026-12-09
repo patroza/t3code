@@ -1,5 +1,9 @@
 import { classifyTeamsAgentAccess, type PersonIdentity } from "../identityMap.ts";
-import { teamsMessageText, type TeamsMessage } from "./presentation.ts";
+import {
+  TEAMS_RESPONSE_LANGUAGE_RULE,
+  teamsMessageText,
+  type TeamsMessage,
+} from "./presentation.ts";
 
 /** The selected message author is context, distinct from the authorized requester. */
 export function teamsMessageActionPrompt(input: {
@@ -13,6 +17,7 @@ export function teamsMessageActionPrompt(input: {
   const authorName = access.allowed ? access.person.name : "Unknown";
   return [
     "Investigate the following Microsoft Teams message.",
+    TEAMS_RESPONSE_LANGUAGE_RULE,
     `Requested by: ${input.requester.name}`,
     `Selected message author: ${authorName}${author?.id ? ` (Teams ID: ${author.id})` : ""}`,
     !access.allowed && author?.displayName

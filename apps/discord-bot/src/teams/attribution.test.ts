@@ -24,6 +24,8 @@ describe("Teams message action attribution", () => {
       instructions: "Investigate",
     });
     expect(prompt).toContain("Requested by: Mapped requester");
+    expect(prompt).toContain("Operate and respond in English");
+    expect(prompt).toContain("both German and English");
     expect(prompt).toContain("Selected message author: Mapped author");
     expect(prompt).not.toContain("Spoofed name");
     expect(prompt).toContain("Selected message ID: reply");
@@ -52,6 +54,8 @@ describe("Teams message action attribution", () => {
     });
     expect(prompt).toContain("Selected message author: Unknown");
     expect(prompt).toContain("Requested by: Mapped requester");
+    expect(prompt).toContain("Operate and respond in English");
+    expect(prompt).toContain("both German and English");
     expect(prompt).not.toContain("Selected message author: Mapped requester");
   });
 });
