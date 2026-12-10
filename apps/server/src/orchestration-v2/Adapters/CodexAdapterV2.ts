@@ -3935,6 +3935,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             readonly reasoningEffort?: string | null | undefined;
             readonly ordinal: number;
             readonly emitInitialPrompt: boolean;
+            readonly resumed?: boolean;
           }) {
             const registeredSubagents = yield* Ref.get(subagentThreads);
             if (input.model && !subagentSelections.has(input.nativeThreadId)) {
@@ -4058,6 +4059,21 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               task,
             } satisfies CodexSubagentThreadContext;
 
+            if (input.resumed === true) {
+              // Continue after the turns stored before this session; ordinals are unique per thread.
+              const latest = yield* (
+                input.context.input.readLatestProviderTurnOrdinal?.({
+                  threadId: childThreadId,
+                  providerThreadId: providerThread.id,
+                }) ?? Effect.succeed(0)
+              );
+              yield* Ref.update(nextProviderTurnOrdinals, (current) =>
+                new Map(current).set(
+                  String(providerThread.id),
+                  Math.max(current.get(String(providerThread.id)) ?? 0, latest),
+                ),
+              );
+            }
             yield* Ref.update(subagentThreads, (current) => {
               const updated = new Map(current);
               updated.set(input.nativeThreadId, subagent);
@@ -4067,6 +4083,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               type: "app_thread.created",
               driver: CODEX_PROVIDER,
               appThread: childThread,
+              ...(input.resumed === true ? { createOnly: true } : {}),
             });
             yield* emitProviderEvent({
               type: "node.updated",
@@ -4089,27 +4106,29 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 completedAt: null,
               },
             });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: {
-                id: childRootNodeId,
-                threadId: childThreadId,
-                runId: null,
-                parentNodeId: null,
-                rootNodeId: childRootNodeId,
-                kind: "root_turn",
-                status: "running",
-                countsForRun: false,
-                providerThreadId: providerThread.id,
-                providerTurnId: null,
-                nativeItemRef: codexNativeItemRef(input.nativeItemId),
-                runtimeRequestId: null,
-                checkpointScopeId: null,
-                startedAt: now,
-                completedAt: null,
-              },
-            });
+            // A resumed child's next turn gets its own root node.
+            if (input.resumed !== true)
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: {
+                  id: childRootNodeId,
+                  threadId: childThreadId,
+                  runId: null,
+                  parentNodeId: null,
+                  rootNodeId: childRootNodeId,
+                  kind: "root_turn",
+                  status: "running",
+                  countsForRun: false,
+                  providerThreadId: providerThread.id,
+                  providerTurnId: null,
+                  nativeItemRef: codexNativeItemRef(input.nativeItemId),
+                  runtimeRequestId: null,
+                  checkpointScopeId: null,
+                  startedAt: now,
+                  completedAt: null,
+                },
+              });
             yield* emitProviderEvent({
               type: "provider_thread.updated",
               driver: CODEX_PROVIDER,
@@ -4241,10 +4260,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             readonly context?: ActiveCodexTurnContext;
             readonly item: CodexSubAgentActivityItem;
           }) {
-            if (input.item.kind === "started") {
+            const registeredSubagents = yield* Ref.get(subagentThreads);
+            // A fresh session (server restart, idle release) sees an existing child only as interacted.
+            const resumed =
+              input.item.kind === "interacted" &&
+              !registeredSubagents.has(input.item.agentThreadId);
+            if (input.item.kind === "started" || resumed) {
               const context = input.context;
               if (context === undefined) return;
-              const registeredSubagents = yield* Ref.get(subagentThreads);
+              // A child can message its root, which is never one of its subagents.
+              if (
+                resumed &&
+                context.input.providerThread.nativeThreadRef?.nativeId === input.item.agentThreadId
+              )
+                return;
               const ordinal =
                 Array.from(registeredSubagents.values()).filter(
                   (subagent) => subagent.parentContext.rootNodeId === context.rootNodeId,
@@ -4259,11 +4288,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 model: null,
                 ordinal,
                 emitInitialPrompt: false,
+                resumed,
               });
               return;
             }
 
-            const subagent = (yield* Ref.get(subagentThreads)).get(input.item.agentThreadId);
+            const subagent = registeredSubagents.get(input.item.agentThreadId);
             if (subagent === undefined) {
               return;
             }
@@ -4591,11 +4621,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   (yield* Ref.get(completedFinalAnswerTextsByTurn)).get(update.turnId) ??
                   new Set<string>();
                 const firstFinalAnswerItemId = finalAnswerItemIds?.values().next().value;
+                // Non-OpenAI models leave every message untagged; only a tagged final answer can be a retry.
+                const taggedFinalAnswer =
+                  context.messagePhases.get(update.itemId) === "final_answer";
                 const duplicateCompletion =
                   update.completed &&
                   completedTexts.size > 0 &&
-                  (update.text.length === 0 || completedTexts.has(update.text));
+                  (update.text.length === 0 ||
+                    (taggedFinalAnswer && completedTexts.has(update.text)));
                 const deferredStreamingUpdate =
+                  taggedFinalAnswer &&
                   !update.completed &&
                   (completedTexts.size > 0 || firstFinalAnswerItemId !== update.itemId);
                 if (deferredStreamingUpdate || duplicateCompletion) {
@@ -6320,8 +6355,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(payload.turnId)
             )
               return;
-            // Child lifecycle notifications outlive the parent's turn context.
-            if (payload.item.type === "subAgentActivity" && payload.item.kind !== "started") {
+            // Child lifecycle notifications outlive the parent's turn context. An unknown
+            // interacted child still needs it, to register on this session.
+            if (
+              payload.item.type === "subAgentActivity" &&
+              payload.item.kind !== "started" &&
+              (payload.item.kind !== "interacted" ||
+                (yield* Ref.get(subagentThreads)).has(payload.item.agentThreadId))
+            ) {
               yield* registerSubagentActivity({ item: payload.item });
               return;
             }
@@ -6668,7 +6709,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const emitted =
               !finalAnswer ||
               completedTextsBefore.size === 0 ||
-              (text.length > 0 && !completedTextsBefore.has(text));
+              (text.length > 0 &&
+                (payload.item.phase !== "final_answer" || !completedTextsBefore.has(text)));
             const retried = context.retriedFinalAnswers;
             if (retried) {
               retried.delete(payload.item.id);
