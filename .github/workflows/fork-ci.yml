@@ -352,8 +352,8 @@ jobs:
     if: >-
       always() && needs.verify_tree_evidence.outputs.short_circuit != 'true' &&
       needs.verify_tree_evidence.outputs.mobile != 'false'
-    # Static checks do not require ARM; avoid the constrained Apple Silicon runner pool.
-    runs-on: macos-15-intel
+    # Homebrew ships no Intel macOS openjdk bottle, so ktlint and detekt would build it from source.
+    runs-on: macos-15
     # Cold dependency/tool installation can consume ten minutes before lint begins.
     timeout-minutes: 20
     steps:
