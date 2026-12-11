@@ -8,10 +8,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { sortUsageWindows } from "@t3tools/shared/usageLimits";
-import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -62,9 +60,6 @@ const UsageOutput = Schema.Struct({
   }),
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
-
-const OAuthToken = Schema.Struct({ id_token_email: Schema.optional(Schema.String) });
-const decodeOAuthToken = Schema.decodeUnknownOption(Schema.fromJsonString(OAuthToken));
 
 const WINDOWS: Record<
   string,
@@ -132,24 +127,6 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const digest = yield* Digest.Digest;
-  /**
-   * Names the signed-in Google account, so the same account on several servers is counted once.
-   * Each server signs in apart, so the tokens differ; the account's email does not. Only its hash
-   * leaves the server.
-   */
-  const accountFingerprint = (token: string): Effect.Effect<string | undefined> => {
-    const email = Option.getOrUndefined(decodeOAuthToken(token))
-      ?.id_token_email?.trim()
-      .toLowerCase();
-    if (!email) return Effect.undefined;
-    return digest
-      .digest(Digest.sha256, new TextEncoder().encode(`antigravity-account\0${email}`))
-      .pipe(
-        Effect.map(Hex.encode),
-        Effect.orElseSucceed(() => undefined),
-      );
-  };
   const caBundlePath = yield* resolveAntigravityCaBundle(
     yield* HostProcess.Platform,
     input.environment,
@@ -198,12 +175,6 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       yield* fs.copyFile(tokenPath, usageTokenPath);
       yield* fs.chmod(usageTokenPath, 0o600);
     }
-    const credentialFingerprint = hasToken
-      ? yield* fs.readFileString(tokenPath).pipe(
-          Effect.orElseSucceed(() => ""),
-          Effect.flatMap(accountFingerprint),
-        )
-      : undefined;
     // No token file means the CLI keeps the sign-in itself (the 1.5 CLI prefers an unlocked macOS
     // Keychain), so it reads from the real home. A signed-out CLI answers "Please sign in".
     const env = antigravityUsageEnvironment(
@@ -231,12 +202,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ],
       { concurrency: "unbounded" },
     );
-    if (Number(exitCode) === 0) {
-      const limits = antigravityUsageOutputToLimits(stdout.text, checkedAt);
-      return limits.unavailable || !credentialFingerprint
-        ? limits
-        : { ...limits, credentialFingerprint };
-    }
+    if (Number(exitCode) === 0) return antigravityUsageOutputToLimits(stdout.text, checkedAt);
     if (/please sign in/i.test(stderr.text)) {
       return makeUnavailableUsageLimits({
         checkedAt,

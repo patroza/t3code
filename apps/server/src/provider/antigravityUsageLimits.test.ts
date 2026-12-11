@@ -1,9 +1,7 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -62,7 +60,6 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   readonly script: string;
   readonly version?: string | null;
   readonly signedIn?: boolean;
-  readonly token?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -72,7 +69,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
     yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp"), { recursive: true });
     yield* fs.writeFileString(
       path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
-      input.token ?? "instance-token",
+      "instance-token",
     );
   }
   const executablePath = path.join(root, "agy");
@@ -92,7 +89,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
 
 // The fake agy is a POSIX shell script.
 describe("Antigravity usage limits", () => {
-  it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest))((it) => {
+  it.layer(NodeServices.layer)((it) => {
     it.effect("reads `agy usage --json` with the instance's sign-in", () =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
@@ -129,23 +126,6 @@ describe("Antigravity usage limits", () => {
             windowDurationMins: 300,
           },
         ]);
-      }).pipe(Effect.scoped),
-    );
-
-    it.effect("names the account the same on every server that signs in to it", () =>
-      Effect.gen(function* () {
-        if (yield* HostProcess.isWindows) return;
-        const script = `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`;
-        const token = (email: string, refresh: string) =>
-          JSON.stringify({ auth_method: "oauth", id_token_email: email, token: { refresh } });
-        const first = yield* probeWith({ script, token: token("Dev@Example.com", "server-a") });
-        const second = yield* probeWith({ script, token: token("dev@example.com ", "server-b") });
-        const other = yield* probeWith({ script, token: token("other@example.com", "server-a") });
-        const unnamed = yield* probeWith({ script });
-        expect(first.credentialFingerprint).toMatch(/^[0-9a-f]{64}$/);
-        expect(second.credentialFingerprint).toBe(first.credentialFingerprint);
-        expect(other.credentialFingerprint).not.toBe(first.credentialFingerprint);
-        expect(unnamed.credentialFingerprint).toBeUndefined();
       }).pipe(Effect.scoped),
     );
 
