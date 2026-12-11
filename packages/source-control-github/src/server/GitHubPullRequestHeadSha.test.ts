@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- fork test that predates the mock ban; the stubbed services sit outside the behavior under test
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

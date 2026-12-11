@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly; plain wall-clock timestamps outside the Effect clock
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/global-date -- plain wall-clock timestamps outside the Effect clock
 /** Watched Teams group chats open a fresh log thread each week, starting Monday 00:00 here. */
 export const TEAMS_THREAD_WEEK_TIME_ZONE = "Europe/Amsterdam";
 

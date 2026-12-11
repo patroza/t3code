@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- isolates the fork config from the public config loader's environment reads
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("../../scripts/lib/public-config.ts", () => ({

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Crypto has no RS256 private-key signing.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no RS256 private-key signing.
 import * as NodeBuffer from "node:buffer";
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
@@ -1065,7 +1065,7 @@ const withScope = (
   scope: GitHubRepositoryAppCredential.RepositoryAppCredentialScope,
 ): unknown =>
   Effect.isEffect(result)
-    ? // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- each member keeps its own types.
+    ? // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- each member keeps its own types.
       Effect.provideService(result, GitHubRepositoryAppCredential.RepositoryAppCredential, scope)
     : result;
 

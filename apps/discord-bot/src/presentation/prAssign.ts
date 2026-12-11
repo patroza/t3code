@@ -4,7 +4,7 @@
  * - No `github` option → assign to the invoker's mapped GitHub login (`@me`).
  * - `github: MindfulLearner` / `@MindfulLearner` → assign that login.
  */
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 

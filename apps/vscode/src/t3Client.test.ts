@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - integration tests spin up a local Node HTTP server.
+// oxlint-disable effecttsgo/node-builtin-import -- integration tests spin up a local Node HTTP server.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import { afterEach, describe, expect, it } from "vite-plus/test";

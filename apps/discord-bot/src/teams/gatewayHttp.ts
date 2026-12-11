@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalErrorInErrorChannel:off globalPromise:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics; bridges Promise-based SDK and platform APIs
 import * as NodeHttp from "node:http";
 import type { HttpRouteHandler, IHttpServerAdapter } from "@microsoft/teams.apps";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Owns an isolated Electron fixture and its temporary profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Owns an isolated Electron fixture and its temporary profile.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";

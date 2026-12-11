@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off globalDate:off globalErrorInEffectFailure:off globalErrorInEffectCatch:off outdatedApi:off globalFetchInEffect:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/global-error-in-effect-failure, effecttsgo/global-error-in-effect-catch -- fork integration code written against the earlier Effect diagnostics; plain wall-clock timestamps outside the Effect clock; talks HTTP through the platform fetch
 import {
   MessageId,
   type ModelSelection,

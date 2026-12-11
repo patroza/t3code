@@ -2,7 +2,7 @@ import {
   integrationThreadView,
   type IntegrationThreadView,
 } from "@t3tools/shared/integrationThreadView";
-// @effect-diagnostics anyUnknownInErrorContext:off missingEffectError:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- fork integration code written against the earlier Effect diagnostics
 /** Retains native V2 projections and resumes stream cursors across disconnects.
  * Discord presentation is derived only for delivery; reducers and durable warm
  * caches always keep the native projection rather than a trimmed renderer view.

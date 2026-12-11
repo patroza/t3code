@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- uses Node built-ins at the process boundary; talks HTTP through the platform fetch
 /**
  * Minimal Discord post helper for untrusted Jira context notes.
  * Intentionally small — does not depend on MCP tools or the full Discord bot.

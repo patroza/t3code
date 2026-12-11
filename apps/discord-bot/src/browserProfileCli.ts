@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off nodeBuiltinImport:off
+// oxlint-disable effecttsgo/global-date -- plain wall-clock timestamps outside the Effect clock; uses Node built-ins at the process boundary
 import * as NodeProcess from "node:process";
 import * as NodeReadlinePromises from "node:readline/promises";
 import * as NodeURL from "node:url";

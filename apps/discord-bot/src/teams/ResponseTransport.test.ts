@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalPromise:off globalFetch:off
+// oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 import { it } from "@effect/vitest";
 import { ThreadId, ProjectId } from "@t3tools/contracts";
 import * as NodeFS from "node:fs";

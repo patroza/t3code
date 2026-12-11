@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 /* oxlint-disable t3code/no-manual-effect-runtime-in-tests -- Legacy filesystem fixture uses a manually scoped runtime. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalDate:off globalTimers:off globalPromise:off globalErrorInErrorChannel:off
+// oxlint-disable effecttsgo/global-fetch -- tests uses Node built-ins at the process boundary; talks HTTP through the platform fetch; plain wall-clock timestamps outside the Effect clock; plain timers outside the Effect runtime; bridges Promise-based SDK and platform APIs; fork integration code written against the earlier Effect diagnostics
 import { App } from "@microsoft/teams.apps";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { LoopbackTeamsAdapter, RedactedTeamsLogger } from "./gatewayHttp.ts";

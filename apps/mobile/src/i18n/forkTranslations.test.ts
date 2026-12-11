@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- loads the fork catalogs without the React Native runtime
 import { initializeGT } from "gt-react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 

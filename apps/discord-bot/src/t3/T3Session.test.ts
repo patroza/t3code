@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - existence contract reads T3Session source on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- existence contract reads T3Session source on disk.
 import * as NodeFS from "node:fs";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";

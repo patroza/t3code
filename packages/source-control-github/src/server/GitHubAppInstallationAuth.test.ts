@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- RSA keypair generation for offline unit tests.
+// oxlint-disable effecttsgo/node-builtin-import -- RSA keypair generation for offline unit tests.
 import * as NodeCrypto from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalPromise:off
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { loadTeamsTurnImages, type TeamsTurnImageRequest } from "./inboundImages.ts";

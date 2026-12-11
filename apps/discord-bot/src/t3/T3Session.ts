@@ -4,7 +4,7 @@ import {
   type IntegrationThreadView as OrchestrationThread,
   type IntegrationThreadShellView as OrchestrationThreadShell,
 } from "@t3tools/shared/integrationThreadView";
-// @effect-diagnostics globalDate:off globalFetch:off globalFetchInEffect:off globalTimers:off globalErrorInEffectCatch:off globalErrorInEffectFailure:off anyUnknownInErrorContext:off missingEffectContext:off missingEffectError:off preferSchemaOverJson:off tryCatchInEffectGen:off deterministicKeys:off extendsNativeError:off
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/global-fetch-in-effect, effecttsgo/global-error-in-effect-catch, effecttsgo/global-error-in-effect-failure, effecttsgo/any-unknown-in-error-context, effecttsgo/try-catch-in-effect-gen, effecttsgo/extends-native-error -- plain wall-clock timestamps outside the Effect clock; talks HTTP through the platform fetch; plain timers outside the Effect runtime; fork integration code written against the earlier Effect diagnostics; parses and writes untyped JSON payloads directly
 import {
   type ClientSourceHint,
   EnvironmentId,

@@ -4,7 +4,7 @@ import type {
   IntegrationThreadShellView as OrchestrationThreadShell,
 } from "@t3tools/shared/integrationThreadView";
 /* oxlint-disable unicorn/require-post-message-target-origin -- VS Code Webview.postMessage is not Window.postMessage. */
-// @effect-diagnostics globalTimers:off globalDate:off cryptoRandomUUID:off
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date, effecttsgo/crypto-random-uuid -- plain timers outside the Effect runtime; plain wall-clock timestamps outside the Effect clock; fork integration code written against the earlier Effect diagnostics
 import type {
   ModelSelection,
   RuntimeMode,

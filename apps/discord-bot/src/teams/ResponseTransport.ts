@@ -1,4 +1,4 @@
-// @effect-diagnostics globalPromise:off globalFetch:off nodeBuiltinImport:off preferSchemaOverJson:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- bridges Promise-based SDK and platform APIs; talks HTTP through the platform fetch; uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly; plain wall-clock timestamps outside the Effect clock
 import type { DiscordBotConfig } from "../config.ts";
 import * as NodeOS from "node:os";
 import * as NodeFS from "node:fs";

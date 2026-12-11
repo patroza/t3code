@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalPromise:off
+// oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary; plain wall-clock timestamps outside the Effect clock; plain timers outside the Effect runtime; bridges Promise-based SDK and platform APIs
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

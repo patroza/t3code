@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off tryCatchInEffectGen:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly; fork integration code written against the earlier Effect diagnostics
 /**
  * Operator-maintained canonical map across Discord, GitHub, Jira, and Teams identities.
  *
@@ -646,7 +646,7 @@ export function makeRefreshingIdentityMapStore(input: {
   readonly onReload?: (people: ReadonlyArray<PersonIdentity>) => void;
 }): IdentityMapStoreService {
   const ttlMs = input.ttlMs ?? IDENTITY_MAP_CACHE_TTL_MS;
-  // @effect-diagnostics-next-line globalDate:off
+  // oxlint-disable-next-line effecttsgo/global-date -- plain wall-clock timestamps outside the Effect clock
   const now = input.now ?? (() => Date.now());
   const load = input.load ?? loadIdentityMapFromFileSync;
   const path = input.filePath.trim();

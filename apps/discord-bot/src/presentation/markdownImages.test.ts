@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 import { describe, expect, it } from "vite-plus/test";
 
 import * as NodeFS from "node:fs";

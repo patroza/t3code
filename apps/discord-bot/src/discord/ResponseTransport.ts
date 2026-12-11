@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- fork integration code written against the earlier Effect diagnostics
 import { DiscordBotConfig } from "../config.ts";
 import { Discord, DiscordConfig, DiscordREST, UI } from "dfx";
 import * as Effect from "effect/Effect";

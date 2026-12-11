@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off globalFetchInEffect:off unknownInEffectCatch:off anyUnknownInErrorContext:off outdatedApi:off
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/unknown-in-effect-catch, effecttsgo/any-unknown-in-error-context -- talks HTTP through the platform fetch; fork integration code written against the earlier Effect diagnostics
 import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
 import { DiscordConfig } from "dfx";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off globalDate:off globalErrorInEffectFailure:off outdatedApi:off
+// oxlint-disable effecttsgo/global-error-in-effect-failure -- fork integration code written against the earlier Effect diagnostics; plain wall-clock timestamps outside the Effect clock
 import type { ClientSourceHint, UploadChatAttachment } from "@t3tools/contracts";
 import { DiscordREST } from "dfx";
 import * as DateTime from "effect/DateTime";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the production workflow's environment validation in a disposable directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the production workflow's environment validation in a disposable directory.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

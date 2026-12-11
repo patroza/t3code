@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- reads the fork catalogs without the gt-react runtime
 import { initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 

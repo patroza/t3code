@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDateInEffect:off
 /* oxlint-disable t3code/no-manual-effect-runtime-in-tests -- Legacy concurrency tests manually drive Effect fibers. */
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

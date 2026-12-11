@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off tryCatchInEffectGen:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly; fork integration code written against the earlier Effect diagnostics
 /** Legacy shortName-to-workspace map for existing `omegent-link-<shortName>` topics.
  * New `omegent-link-github:<org>/<repo>` topics resolve by repository identity.
  */

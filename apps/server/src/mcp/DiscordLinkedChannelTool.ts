@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off outdatedApi:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- uses Node built-ins at the process boundary; talks HTTP through the platform fetch; fork integration code written against the earlier Effect diagnostics
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import {
   githubRepositoryRefsOf,
@@ -997,7 +997,7 @@ function discordPostThreadTempName(): string {
 
 function isoTimestampNow(): string {
   // Sync side-store timestamp. This helper runs outside an Effect.
-  // @effect-diagnostics-next-line globalDate:off
+  // oxlint-disable-next-line effecttsgo/global-date -- plain wall-clock timestamps outside the Effect clock
   return DateTime.formatIso(DateTime.makeUnsafe(Date.now()));
 }
 

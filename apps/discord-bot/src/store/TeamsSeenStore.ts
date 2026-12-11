@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off tryCatchInEffectGen:off missingEffectError:off globalJsonInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-json-in-effect -- uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly; fork integration code written against the earlier Effect diagnostics
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Context from "effect/Context";

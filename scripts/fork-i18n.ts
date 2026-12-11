@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot catalog tool; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot catalog tool; synchronous Node APIs keep it small.
 // Fork-only. Fork UI strings live in each app's `src/i18n/fork-translations/`, so upstream's
 // catalogs stay byte-identical to upstream. A key belongs to the fork when upstream's en.json
 // lacks it. `generate` (an app's `i18n:generate`) writes only the fork catalogs; `check` (root

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off unsafeEffectTypeAssertion:off globalErrorInEffectFailure:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-error-in-effect-failure -- tests uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

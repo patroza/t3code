@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable t3code/no-mock-soup-in-tests -- dfx's Discord REST client is the external boundary these alerts post to
+// oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

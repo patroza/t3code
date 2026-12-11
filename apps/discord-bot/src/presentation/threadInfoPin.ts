@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/global-date -- plain wall-clock timestamps outside the Effect clock
 import { formatJiraLinksForDiscord } from "./jiraLinks.ts";
 import { formatPullRequestLinksForDiscord } from "./prLinks.ts";
 import { formatSentryLinksForDiscord } from "./sentryLinks.ts";
