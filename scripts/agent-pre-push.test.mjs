@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { isCodingAgent, testEnv } from "./agent-pre-push.mjs";
+import { isCodingAgent, testEnv, withoutHostAntigravity } from "./agent-pre-push.mjs";
 import {
   findRealGh,
   isInsideCheckout,
@@ -425,6 +425,24 @@ it("runs the gate's tests without the fork's GH_REPO, a dot-directory TMPDIR, or
   assert.strictEqual(env.GIT_CONFIG_GLOBAL, "/dev/null");
   assert.strictEqual(testEnv({ VITEST_MAX_WORKERS: "6" }).VITEST_MAX_WORKERS, "6");
   assert.strictEqual(testEnv({ TMPDIR: "/var/tmp" }, { platform: "linux" }).TMPDIR, "/var/tmp");
+});
+
+it("hides the developer's Antigravity CLI from the server tests", () => {
+  const made = [];
+  const env = withoutHostAntigravity(
+    { HOME: "/home/u", PATH: ["/home/u/.local/bin", "/usr/bin", "", "/opt/agy/bin"].join(":") },
+    {
+      home: "/tmp/t3-gate-xdg-x/home",
+      platform: "linux",
+      hasCli: (dir) => dir === "/home/u/.local/bin" || dir === "/opt/agy/bin",
+      mkdir: (dir) => made.push(dir),
+    },
+  );
+  assert.strictEqual(env.HOME, "/tmp/t3-gate-xdg-x/home");
+  assert.strictEqual(env.PATH, "/usr/bin");
+  assert.deepEqual(made, ["/tmp/t3-gate-xdg-x/home"]);
+  const windows = { HOME: "C:\\u", PATH: "C:\\bin" };
+  assert.strictEqual(withoutHostAntigravity(windows, { home: "x", platform: "win32" }), windows);
 });
 
 it("moves a dot-directory TMPDIR past a stray /tmp/node_modules", () => {
