@@ -48,7 +48,7 @@ const withRepoBin = (root, env) => {
 };
 
 /**
- * What Fork CI's Check and Test Packages jobs run beyond vp check, typecheck, and the test
+ * What Fork CI's Check and Test Packages jobs run beyond vpr check and the test
  * suites. A local proof skips those jobs, so keep this in step with fork-ci.yml (the test
  * enforces it) and bump LOCAL_PROOF_VERSION when the gate stops covering them.
  */
@@ -169,9 +169,9 @@ export const runAgentShipGate = async (opts = {}) => {
         shell: false,
       });
     }
-    run("vpr typecheck", ["vpr", "typecheck"], { cwd: root, env });
+    run("vpr check", ["vpr", "check"], { cwd: root, env });
     console.error(
-      `agent ship-gate: changed ok — ${files.length} file${files.length === 1 ? "" : "s"} + typecheck; full gate on publish`,
+      `agent ship-gate: changed ok — ${files.length} file${files.length === 1 ? "" : "s"} + vpr check; full gate on publish`,
     );
     return { status: "ok", sha: headSha, tree, scope, proven: false };
   }
@@ -194,11 +194,10 @@ export const runAgentShipGate = async (opts = {}) => {
 
   if (!force && isShipGateStaticCached(tree, cache)) {
     console.error(
-      `agent ship-gate: skip check/typecheck — tree ${tree?.slice(0, 12)} already passed static`,
+      `agent ship-gate: skip vpr check — tree ${tree?.slice(0, 12)} already passed static`,
     );
   } else {
-    run("vp check", ["vp", "check"], { cwd: root, env });
-    run("vpr typecheck", ["vpr", "typecheck"], { cwd: root, env });
+    run("vpr check", ["vpr", "check"], { cwd: root, env });
   }
 
   rejectCommittedPrAssets(root);
@@ -345,7 +344,7 @@ const main = async () => {
         ? `draft PR${prState.pr?.number != null ? ` #${prState.pr.number}` : ""}`
         : "no open PR";
     console.error(
-      `agent pre-push: ${why} — changed-file check + typecheck (full gate on publish via pnpm pr:ready)`,
+      `agent pre-push: ${why} — changed-file check + vpr check (full gate on publish via pnpm pr:ready)`,
     );
   } else if (prState.mode === "unknown") {
     console.error(

@@ -187,11 +187,9 @@ jobs:
       - name: Check i18n catalogs
         run: vp run i18n:check
 
+      # Format, lint and type errors in one pass, with the Effect diagnostics.
       - name: Check
-        run: vp check
-
-      - name: Typecheck
-        run: vp run -r --cache --log labeled typecheck
+        run: vpr check
 
       - name: Build desktop pipeline
         run: vp run --cache build:desktop

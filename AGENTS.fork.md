@@ -121,13 +121,13 @@ done (code, docs, config; not pure Q&A):
 via `GROK_AGENT`, `T3_AGENT`, `AI_AGENT`, `CLAUDECODE`, Cursor, or Codex env markers) and is a no-op
 for humans.
 
-| Branch PR state        | Agent push                                                           |
-| ---------------------- | -------------------------------------------------------------------- |
-| No open PR / draft PR  | `vp check` on files changed against `fork/dev`, then `vpr typecheck` |
-| Ready PR               | full gate: `vp check`, `vpr typecheck`, `vp run test`                |
-| PR state can't resolve | full gate (fails closed)                                             |
+| Branch PR state        | Agent push                                                       |
+| ---------------------- | ---------------------------------------------------------------- |
+| No open PR / draft PR  | `vp check` on files changed against `fork/dev`, then `vpr check` |
+| Ready PR               | full gate: `vpr check`, `vp run test`                            |
+| PR state can't resolve | full gate (fails closed)                                         |
 
-- The full gate runs `vp check`, `vpr typecheck`, every other command of Fork CI's `Check` and
+- The full gate runs `vpr check` (format, lint, and type errors in one pass), every other command of Fork CI's `Check` and
   `Test Packages` jobs (`CI_PARITY_STEPS` in `scripts/agent-pre-push.mjs`;
   `scripts/fork-ci-local-proof.test.mjs` fails when the workflow gains a step the gate lacks), then
   Fork CI's test jobs one after another (`TEST_STEPS`). A pass on a clean worktree is cached per
@@ -167,7 +167,7 @@ for humans.
   `apps/mobile/`, its script, `fork-ci.yml`, or the root manifests and lockfile; otherwise it
   skips, which satisfies the required check.
 - Do not hand-run the workspace suite as a pre-handoff ritual; the gate runs it on publish. While
-  iterating, focused `vp test run <files>` and targeted typechecks are fine.
+  iterating, focused `vp test run <files>` and `vpr check` are fine.
 - Cargo, mobile native, desktop packaging, and Release Smoke stay CI-only.
 - Forbidden: `git push --no-verify`, `git commit --no-verify`, setting `SKIP_AGENT_PREPUSH` (a human
   escape hatch), publishing a PR that is behind `fork/dev`, and treating "CI will catch it" as a

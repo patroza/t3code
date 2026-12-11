@@ -141,7 +141,7 @@ export const writeShipGateCache = (root, tree, opts = {}) => {
 };
 
 /**
- * Full gate (check + typecheck + CI parity + test) already passed on this tree.
+ * Full gate (vpr check + CI parity + test) already passed on this tree.
  * @param {string | null | undefined} tree
  * @param {{ tree?: string } | null | undefined} cache
  */
@@ -149,7 +149,7 @@ export const isShipGateTreeCached = (tree, cache) =>
   cachedStage(tree, cache) === SHIP_GATE_STAGES.indexOf("complete");
 
 /**
- * Static gate (check + typecheck) already passed on this tree. Full cache also satisfies static.
+ * Static gate (vpr check) already passed on this tree. Full cache also satisfies static.
  * @param {string | null | undefined} tree
  * @param {{ tree?: string, staticTree?: string } | null | undefined} cache
  */

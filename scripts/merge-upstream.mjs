@@ -510,7 +510,7 @@ const checksPhase = (state, time) => {
   const checks = [
     ["seams", "node", ["scripts/check-fork-seams.mjs", state.sha]],
     ["i18n", "vp", ["run", "i18n:check"]],
-    ["typecheck", "vp", ["run", "typecheck"]],
+    ["check", "vp", ["run", "check"]],
   ];
   const failed = checks
     .filter(([name, command, args]) => {
