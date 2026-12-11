@@ -66,7 +66,8 @@ export const TEST_STEPS = Object.freeze([
     ].flat(),
     ".",
   ],
-  ["test server", ["vp", "run", "--filter", "t3", "test"], "."],
+  // The server's Antigravity tests find a CLI the developer installed; CI has none.
+  ["test server", ["vp", "run", "--filter", "t3", "test"], ".", { hideHostAntigravity: true }],
   ["test web unit", ["vp", "test", "run", "--passWithNoTests", "--project", "unit"], "apps/web"],
   [
     "test web browser",
@@ -223,7 +224,10 @@ export const runAgentShipGate = async (opts = {}) => {
         }
         continue;
       }
-      run(label, args, { cwd: NodePath.join(root, cwd), env: testEnvironment, shell: false });
+      const env = options?.hideHostAntigravity
+        ? withoutHostAntigravity(testEnvironment, { home: NodePath.join(xdgRoot, "home") })
+        : testEnvironment;
+      run(label, args, { cwd: NodePath.join(root, cwd), env, shell: false });
     }
   } finally {
     NodeFS.rmSync(xdgRoot, { recursive: true, force: true });
@@ -367,6 +371,39 @@ const main = async () => {
 if (invokedAs === thisFile) {
   await main();
   NodeProcess.exit(0);
+}
+
+const hasAntigravityCli = (dir) => {
+  try {
+    NodeFS.accessSync(NodePath.join(dir, "agy"), NodeFS.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// The developer's Antigravity CLI is found on PATH and under the home directory, and the server's
+// tests then report it instead of their own fake. CI has neither, so hide both: an empty home, and
+// no PATH entry that holds `agy`. POSIX only; the tests that look for it skip Windows.
+export function withoutHostAntigravity(
+  env,
+  {
+    home,
+    platform = NodeProcess.platform,
+    hasCli = hasAntigravityCli,
+    mkdir = NodeFS.mkdirSync,
+  } = {},
+) {
+  if (platform === "win32" || !home) return env;
+  mkdir(home, { recursive: true });
+  return {
+    ...env,
+    HOME: home,
+    PATH: (env.PATH ?? "")
+      .split(NodePath.delimiter)
+      .filter((dir) => dir !== "" && !hasCli(dir))
+      .join(NodePath.delimiter),
+  };
 }
 
 // Tests run as CI does: no .envrc GH_REPO, no global git config, a TMPDIR asar accepts (no
