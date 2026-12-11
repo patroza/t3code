@@ -889,11 +889,16 @@ const program = Effect.gen(function* () {
     const graph = subscriptions;
     // Graph validates the callback while creating a subscription, so this runs after start.
     const maintain = (catchUpAll: boolean) =>
-      Effect.tryPromise(async () => {
-        const created = await graph.reconcile();
-        const chats = catchUpAll ? pinnedGroupChatIds(initial) : created;
-        await Promise.all(chats.map((chatId) => catchUpChat(chatId)));
-      }).pipe(Effect.catchCause(() => Effect.logWarning("Graph subscription maintenance failed")));
+      Effect.tryPromise(() => graph.reconcile()).pipe(
+        Effect.flatMap((created) =>
+          Effect.forEach(
+            catchUpAll ? pinnedGroupChatIds(initial) : created,
+            (chatId) => Effect.tryPromise(() => catchUpChat(chatId)),
+            { concurrency: 4, discard: true },
+          ),
+        ),
+        Effect.catchCause(() => Effect.logWarning("Graph subscription maintenance failed")),
+      );
     yield* Effect.forkScoped(
       maintain(true).pipe(
         Effect.andThen(
@@ -918,6 +923,7 @@ const program = Effect.gen(function* () {
         const session = yield* T3Session;
         // Startup connection runs in another fiber; rehydration must not subscribe before it is ready.
         yield* session.waitUntilReady().pipe(
+          // oxlint-disable-next-line t3code/no-unbounded-retry -- waits for the startup connection; the while predicate ends it once the lease goes inactive
           Effect.retry({
             schedule: Schedule.spaced("1 second"),
             while: () => policy.isActive(lease),

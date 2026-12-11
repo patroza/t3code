@@ -106,41 +106,26 @@ describe("Teams linked turn attribution", () => {
             return { messageId: "message:second" };
           }),
       } as unknown as T3SessionService;
-      yield* Effect.gen(function* () {
-        const links = yield* makeThreadLinkStore(directory);
-        const input = {
-          source: {
-            sourceKind: "teams" as const,
-            sourceThreadId: "native/tenant/team/channel/root",
-          },
-          externalConversationId: "root",
-          externalParentId: "team/channel",
-          externalTenantId: "tenant",
-          projectShortName: "omega",
-          channelTopic: "omegent-default-model-grok-4.7 omegent-fast-mode",
-          prompt: "Investigate",
-          promptContext: { kind: "raw" as const, value: "Investigate" },
-          flags: {},
-          stickyModelOnContinue: true,
-        };
-        const dispatch = (platformId: string) =>
-          startOrContinueT3Turn(config, {
-            ...input,
-            sourceActor: { platformId },
-          }).pipe(
-            Effect.provideService(
-              ProjectAliasStore,
-              makeProjectAliasStore([{ shortName: "omega", workspaceRoot: "/workspace/omega" }]),
-            ),
-            Effect.provideService(ThreadLinkStore, links),
-            Effect.provideService(T3Session, session),
-          );
-        expect((yield* dispatch("starter-aad-id")).isNew).toBe(true);
-        const newThread = yield* startOrContinueT3Turn(config, {
+      const links = yield* makeThreadLinkStore(directory);
+      const input = {
+        source: {
+          sourceKind: "teams" as const,
+          sourceThreadId: "native/tenant/team/channel/root",
+        },
+        externalConversationId: "root",
+        externalParentId: "team/channel",
+        externalTenantId: "tenant",
+        projectShortName: "omega",
+        channelTopic: "omegent-default-model-grok-4.7 omegent-fast-mode",
+        prompt: "Investigate",
+        promptContext: { kind: "raw" as const, value: "Investigate" },
+        flags: {},
+        stickyModelOnContinue: true,
+      };
+      const dispatch = (platformId: string) =>
+        startOrContinueT3Turn(config, {
           ...input,
-          source: { sourceKind: "teams", sourceThreadId: "another-root" },
-          externalConversationId: "another-root",
-          channelTopic: "",
+          sourceActor: { platformId },
         }).pipe(
           Effect.provideService(
             ProjectAliasStore,
@@ -149,25 +134,38 @@ describe("Teams linked turn attribution", () => {
           Effect.provideService(ThreadLinkStore, links),
           Effect.provideService(T3Session, session),
         );
-        expect(newThread.isNew).toBe(true);
-        expect(launchedModels).toEqual([
-          { instanceId: "grok", model: "grok-4.7" },
-          { instanceId: "grok", model: "grok-4.7" },
-        ]);
-        expect(launchedWorkspaces).toEqual([
-          { local: true, startFromOrigin: false },
-          { local: true, startFromOrigin: false },
-        ]);
+      expect((yield* dispatch("starter-aad-id")).isNew).toBe(true);
+      const newThread = yield* startOrContinueT3Turn(config, {
+        ...input,
+        source: { sourceKind: "teams", sourceThreadId: "another-root" },
+        externalConversationId: "another-root",
+        channelTopic: "",
+      }).pipe(
+        Effect.provideService(
+          ProjectAliasStore,
+          makeProjectAliasStore([{ shortName: "omega", workspaceRoot: "/workspace/omega" }]),
+        ),
+        Effect.provideService(ThreadLinkStore, links),
+        Effect.provideService(T3Session, session),
+      );
+      expect(newThread.isNew).toBe(true);
+      expect(launchedModels).toEqual([
+        { instanceId: "grok", model: "grok-4.7" },
+        { instanceId: "grok", model: "grok-4.7" },
+      ]);
+      expect(launchedWorkspaces).toEqual([
+        { local: true, startFromOrigin: false },
+        { local: true, startFromOrigin: false },
+      ]);
 
-        expect((yield* dispatch("second-aad-id")).isNew).toBe(false);
-        liveProjectId = ProjectId.make("project:other");
-        expect((yield* Effect.result(dispatch("third-aad-id")))._tag).toBe("Failure");
-        liveProjectId = ProjectId.make("project:teams");
-        const linked = yield* links.getBySourceThread("teams", input.source.sourceThreadId);
-        yield* links.put({ ...linked!, projectId: ProjectId.make("project:other") });
-        const retarget = yield* Effect.result(dispatch("third-aad-id"));
-        expect(retarget._tag).toBe("Failure");
-      });
+      expect((yield* dispatch("second-aad-id")).isNew).toBe(false);
+      liveProjectId = ProjectId.make("project:other");
+      expect((yield* Effect.result(dispatch("third-aad-id")))._tag).toBe("Failure");
+      liveProjectId = ProjectId.make("project:teams");
+      const linked = yield* links.getBySourceThread("teams", input.source.sourceThreadId);
+      yield* links.put({ ...linked!, projectId: ProjectId.make("project:other") });
+      const retarget = yield* Effect.result(dispatch("third-aad-id"));
+      expect(retarget._tag).toBe("Failure");
       expect(selections).toHaveLength(2); // Description defaults apply on launch, never a sticky continue.
       expect(selections[0]).toMatchObject({ overrideModel: "grok-4.7", fastMode: true });
       expect(selections[1]).not.toHaveProperty("overrideModel");
