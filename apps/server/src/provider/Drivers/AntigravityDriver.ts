@@ -93,7 +93,6 @@ import {
   AntigravityProbeIncompatibility,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
-import { withAntigravityAccountFingerprint } from "../antigravityUsageAccountFork.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
@@ -1130,12 +1129,7 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       probe,
-      probeUsage: withAntigravityAccountFingerprint(usage.probe, {
-        profileDirectory,
-        fileSystem,
-        path,
-        digest,
-      }),
+      probeUsage: usage.probe,
       usageAccess,
       clearUsage: usage.clear,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
