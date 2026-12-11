@@ -80,7 +80,7 @@ export const make = Effect.gen(function* () {
     const instance = yield* driver.make.pipe(
       Scope.provide(scope),
       Effect.flatMap((made) => withRepositoryAppCredentials(kind, made)),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit))),
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
     loaded.set(kind, instance);
     return instance;

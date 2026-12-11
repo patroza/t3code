@@ -102,6 +102,7 @@ const decodeListCursorsJson = Schema.decodeUnknownEffect(ListCursorsJson);
 
 const decodeCursorText = (cursor: string) =>
   Effect.fromResult(Base64Url.decodeString(cursor)).pipe(
+    // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
     Effect.mapError(() => new PullRequestCursorInvalidError({})),
   );
 
@@ -110,6 +111,7 @@ const readCursors = {
   decode: (cursor: string) =>
     decodeCursorText(cursor).pipe(
       Effect.flatMap(decodeReadCursorJson),
+      // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
       Effect.mapError(() => new PullRequestCursorInvalidError({})),
     ),
 };
@@ -119,6 +121,7 @@ const listCursors = {
   decode: (cursor: string) =>
     decodeCursorText(cursor).pipe(
       Effect.flatMap(decodeListCursorsJson),
+      // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
       Effect.mapError(() => new PullRequestCursorInvalidError({})),
     ),
 };

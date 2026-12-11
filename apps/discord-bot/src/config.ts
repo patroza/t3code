@@ -106,13 +106,13 @@ export const DiscordBotConfig: Effect.Effect<DiscordBotConfig, Config.ConfigErro
     const t3HttpBaseUrl = yield* Config.String("T3_HTTP_BASE_URL").pipe(
       Config.withDefault("http://127.0.0.1:3773"),
     );
-    const t3BootstrapCredential = yield* Config.String("T3_BOOTSTRAP_CREDENTIAL").pipe(
+    const t3BootstrapCredential = yield* Config.Redacted("T3_BOOTSTRAP_CREDENTIAL").pipe(
       Config.option,
-      Config.map(Option.getOrUndefined),
+      Config.map((value) => (Option.isSome(value) ? Redacted.value(value.value) : undefined)),
     );
-    const t3BearerToken = yield* Config.String("T3_BEARER_TOKEN").pipe(
+    const t3BearerToken = yield* Config.Redacted("T3_BEARER_TOKEN").pipe(
       Config.option,
-      Config.map(Option.getOrUndefined),
+      Config.map((value) => (Option.isSome(value) ? Redacted.value(value.value) : undefined)),
     );
     // Align with T3 web default unless operator pins another instance/model.
     const t3DefaultInstanceId = yield* Config.String("T3_DEFAULT_INSTANCE_ID").pipe(

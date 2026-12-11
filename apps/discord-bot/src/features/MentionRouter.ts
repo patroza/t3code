@@ -1373,7 +1373,7 @@ const make = Effect.fn("MentionRouter.make")(function* (botConfig: DiscordBotCon
     // Topic is preferred; during Discord outages fall back to the project already on the
     // Discord↔T3 link so continue turns still work instead of "no omegent-link-<shortName> tag".
     const fromTopic = yield* resolveProjectFromTopic(input.topic).pipe(Effect.result);
-    const resolved = yield* Effect.gen(function* () {
+    const resolveProject = Effect.fnUntraced(function* () {
       if (Result.isSuccess(fromTopic)) return fromTopic.success;
 
       if (existing !== null) {
@@ -1408,6 +1408,7 @@ const make = Effect.fn("MentionRouter.make")(function* (botConfig: DiscordBotCon
       });
       return yield* Effect.fail((error ?? fromTopic.failure) as typeof fromTopic.failure | string);
     });
+    const resolved = yield* resolveProject();
 
     if (existing !== null) {
       const rest = yield* DiscordREST;

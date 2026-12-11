@@ -174,20 +174,18 @@ let storedAttributionPeople: ReturnType<typeof makeIdentityMapPeopleReader> | un
 export const withStoredThreadAttribution =
   <E, R>(decode: (payload: unknown) => Effect.Effect<OrchestrationV2AppThread, E, R>) =>
   (payload: unknown) =>
-    decode(payload).pipe(
-      Effect.flatMap((thread) =>
-        Effect.suspend(() => (storedAttributionPeople ??= makeIdentityMapPeopleReader())).pipe(
-          Effect.map((people) => ({
-            ...thread,
-            ...applyStoredThreadAttribution(
-              {
-                originSource: thread.originSource,
-                participantSummaries: thread.participantSummaries,
-                createdAt: DateTime.formatIso(thread.createdAt),
-              },
-              people,
-            ),
-          })),
+    Effect.zipWith(
+      decode(payload),
+      Effect.suspend(() => (storedAttributionPeople ??= makeIdentityMapPeopleReader())),
+      (thread, people) => ({
+        ...thread,
+        ...applyStoredThreadAttribution(
+          {
+            originSource: thread.originSource,
+            participantSummaries: thread.participantSummaries,
+            createdAt: DateTime.formatIso(thread.createdAt),
+          },
+          people,
         ),
-      ),
+      }),
     );
