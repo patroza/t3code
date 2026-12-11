@@ -163,11 +163,16 @@ export const runAgentShipGate = async (opts = {}) => {
     if (files.length === 0) {
       console.error("agent ship-gate: no files changed against fork/dev — skip fmt/lint");
     } else {
-      run("vp check (changed)", ["vp", "check", "--no-error-on-unmatched-pattern", ...files], {
-        cwd: root,
-        env,
-        shell: false,
-      });
+      run(
+        "vp check (changed)",
+        // effect-tsgo loads the effecttsgo lint plugin the config names; plain vp check cannot.
+        ["effect-tsgo", "vp", "check", "--no-error-on-unmatched-pattern", ...files],
+        {
+          cwd: root,
+          env,
+          shell: false,
+        },
+      );
     }
     run("vpr check", ["vpr", "check"], { cwd: root, env });
     console.error(
