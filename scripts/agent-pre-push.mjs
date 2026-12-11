@@ -373,14 +373,15 @@ if (invokedAs === thisFile) {
   NodeProcess.exit(0);
 }
 
-const hasAntigravityCli = (dir) => {
+// A declaration, not a const: `main` runs above, before a const here would be initialized.
+function hasAntigravityCli(dir) {
   try {
     NodeFS.accessSync(NodePath.join(dir, "agy"), NodeFS.constants.X_OK);
     return true;
   } catch {
     return false;
   }
-};
+}
 
 // The developer's Antigravity CLI is found on PATH and under the home directory, and the server's
 // tests then report it instead of their own fake. CI has neither, so hide both: an empty home, and

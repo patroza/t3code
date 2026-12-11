@@ -445,6 +445,26 @@ it("hides the developer's Antigravity CLI from the server tests", () => {
   assert.strictEqual(withoutHostAntigravity(windows, { home: "x", platform: "win32" }), windows);
 });
 
+it("finds the Antigravity CLI on disk when hiding it", () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-gate-agy-"));
+  try {
+    const withCli = NodePath.join(root, "with");
+    const without = NodePath.join(root, "without");
+    NodeFS.mkdirSync(withCli);
+    NodeFS.mkdirSync(without);
+    NodeFS.writeFileSync(NodePath.join(withCli, "agy"), "#!/bin/sh\n", { mode: 0o755 });
+    const home = NodePath.join(root, "home");
+    const env = withoutHostAntigravity(
+      { PATH: [withCli, without].join(NodePath.delimiter) },
+      { home, platform: "linux" },
+    );
+    assert.strictEqual(env.PATH, without);
+    assert.isTrue(NodeFS.statSync(home).isDirectory());
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("moves a dot-directory TMPDIR past a stray /tmp/node_modules", () => {
   const env = testEnv(
     { TMPDIR: "/home/u/.cache/tmp" },
