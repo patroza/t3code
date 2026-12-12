@@ -1698,7 +1698,7 @@ export function PullRequestDetailPanel({
   const viewerReview =
     detail && reviewOutcomes !== null && !hostClient?.omitsReviewVerdicts
       ? resolvePullRequestViewerReview({
-          viewer: detail.viewer,
+          viewer: detail.viewerPermissions.verdictsAs ?? detail.viewer,
           author: detail.author,
           state: detail.state,
           isDraft: detail.isDraft,

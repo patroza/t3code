@@ -63,6 +63,7 @@ apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageS
 apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate
 apps/web/src/components/chat/TimelineUserMessageRow.tsx  # identity: user messages show the sender caption
 apps/web/src/components/chat/timelineRowContext.ts  # identity: row context carries messageSender
+apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-auth: the approve state compares against viewerPermissions.verdictsAs (the reviewer App) before the host viewer
 apps/web/src/components/settings/AuthorizedClientsSettings.tsx  # identity: MCP client rows show and assign who the client acts as (McpClientIdentityControl.tsx)
 apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx)
 apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx)
@@ -78,6 +79,7 @@ packages/contracts/src/clientRpcPermissions.ts  # identity: spreads IDENTITY_GUA
 packages/contracts/src/index.ts  # identity: exports identity.ts and identityRpc.ts; bot-browser: exports previewAutomationHostRpc.ts
 packages/contracts/src/orchestrationV2.ts  # identity: spreads identity field sets (identity.ts) into thread/message/turn-item/command schemas and adds the internal thread.attribution.repair command; optional fields must live inside the upstream structs
 packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAttributionShellWirePolicy (identity.ts) into the thread shell wire policy so originSource/participantSummaries stay on the compact shell wire
+packages/contracts/src/pullRequest.ts  # github-app-auth: optional PullRequestViewerPermissions.verdictsAs names the reviewer App that submits the panel's reviews (github/GitHubReviewerVerdicts.ts)
 packages/contracts/src/rpc.ts  # identity: merges IdentityRpcGroup (identityRpc.ts) into WsRpcGroup; bot-browser: merges PreviewAutomationHostRpcGroup in the same .merge(...) call
 packages/contracts/src/t3ProjectFile.ts  # jira: spreads the jiraProjects key (t3ProjectFileJira.ts); a t3.json key must live inside the upstream struct
 packages/provider-acp/src/server/adapter.ts  # direnv: wrap the flavor with withDirenvRuntime (direnvRuntime.ts) so every ACP runtime starts with the direnv environment

@@ -340,6 +340,8 @@ export const PullRequestViewerPermissions = Schema.Struct({
   labels: Schema.optional(Schema.Boolean),
   editChangeRequest: Schema.optional(Schema.Boolean),
   maintainerEdits: Schema.optional(Schema.Boolean),
+  /** Fork: who submits reviews when it is not the viewer, such as a reviewer GitHub App. */
+  verdictsAs: Schema.optional(TrimmedNonEmptyString),
 });
 export type PullRequestViewerPermissions = typeof PullRequestViewerPermissions.Type;
 
