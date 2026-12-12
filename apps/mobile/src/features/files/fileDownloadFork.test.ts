@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- renders without the native AppBar
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";

@@ -238,11 +238,10 @@ describe("local gate covers the jobs a proof skips", () => {
     const body = next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
     return [...body.matchAll(/\n {8}run: (?!\|)(.+)/g)].map((match) => match[1].trim());
   };
-  // Covered by the gate's own vp check / vpr typecheck / TEST_STEPS, its committed PR asset
+  // Covered by the gate's own vpr check / TEST_STEPS, its committed PR asset
   // check, or machine setup a developer box already has.
   const coveredElsewhere = [
-    "vp check",
-    "vp run -r --cache --log labeled typecheck",
+    "vpr check",
     "sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config",
   ];
   const quote = (arg) => (arg.startsWith("!") ? `'${arg}'` : arg);

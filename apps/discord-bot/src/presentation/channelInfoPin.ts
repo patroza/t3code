@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary
 import * as NodePath from "node:path";
 import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary
 /** Build initial prompts from the thread starter and user mention; the server injects global rules.
  * This builder adds dynamic Discord fields and a pointer to the Discord-only rules overlay.
  */

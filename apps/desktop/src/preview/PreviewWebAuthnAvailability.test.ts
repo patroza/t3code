@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- electron and electron-webauthn are native modules that only load inside a running Electron
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

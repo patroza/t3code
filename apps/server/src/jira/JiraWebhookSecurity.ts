@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Crypto has no createHmac or timingSafeEqual.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac or timingSafeEqual.
 import * as NodeCrypto from "node:crypto";
 
 // Authenticate Jira webhooks with a bearer secret or X-T3-Webhook-Secret.

@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 
 export type T3AuthFailureReason = "missing_credential" | "invalid_credential";
 
-// @effect-diagnostics-next-line extendsNativeError:off - T3Client exposes native Error rejections at the VS Code extension boundary.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- T3Client exposes native Error rejections at the VS Code extension boundary.
 export class T3AuthenticationError extends Error {
   readonly reason: T3AuthFailureReason;
   readonly endpoint: string;

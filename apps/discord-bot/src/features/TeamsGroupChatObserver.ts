@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off globalErrorInEffectCatch:off missingEffectContext:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- fork integration code written against the earlier Effect diagnostics
 import {
   ProviderUserInputAnswers,
   type ThreadId,

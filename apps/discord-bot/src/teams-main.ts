@@ -1,4 +1,4 @@
-// @effect-diagnostics layerMergeAllWithDependencies:off missingEffectContext:off anyUnknownInErrorContext:off unsafeEffectTypeAssertion:off multipleEffectProvide:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/multiple-effect-provide -- fork integration code written against the earlier Effect diagnostics
 import { NodeRuntime } from "@effect/platform-node";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

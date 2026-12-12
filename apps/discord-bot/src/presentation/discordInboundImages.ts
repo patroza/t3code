@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off
+// oxlint-disable effecttsgo/global-fetch -- talks HTTP through the platform fetch
 /**
  * Convert Discord message attachments into T3 UploadChatAttachment images
  * (data URLs) so providers receive the same shape as the web composer.

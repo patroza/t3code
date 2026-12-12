@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off preferSchemaOverJson:off
+// oxlint-disable effecttsgo/global-date -- plain wall-clock timestamps outside the Effect clock; parses and writes untyped JSON payloads directly
 /**
  * Teams only sends a short preview when someone quotes a message or pastes a message link.
  * This finds those references and reads the real message, its images and the messages

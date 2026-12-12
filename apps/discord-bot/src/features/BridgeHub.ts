@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off missingEffectError:off globalDate:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/global-date -- fork integration code written against the earlier Effect diagnostics; plain wall-clock timestamps outside the Effect clock
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

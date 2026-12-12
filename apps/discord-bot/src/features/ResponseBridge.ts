@@ -2,7 +2,7 @@ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 import { type IntegrationThreadView as OrchestrationThread } from "@t3tools/shared/integrationThreadView";
 import { isPassiveGroupChatPrompt, isTeamsGroupChatConversationId } from "../teams/groupChats.ts";
 import { isWeeklyGroupChatSourceKey } from "../teams/weeklyThreads.ts";
-// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off globalFetchInEffect:off unknownInEffectCatch:off nodeBuiltinImport:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/global-fetch-in-effect, effecttsgo/unknown-in-effect-catch, effecttsgo/node-builtin-import -- fork integration code written against the earlier Effect diagnostics; talks HTTP through the platform fetch; uses Node built-ins at the process boundary
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -2857,18 +2857,16 @@ export const runBridge = Effect.fn("ResponseBridge.runBridge")(function* (
           // Older multi-chunk stream slots: leave history, only the tip is wake-up.
           // Clear stream tracking so finalize/stop cleanup does not delete the notice.
           const otherIds = tipIds.filter((id) => id !== tipId);
-          if (otherIds.length > 0) {
-            // Non-tip chunks keep partial prose; strip any stale Stop via idle edit best-effort.
-            for (const id of otherIds) {
-              yield* rest.getMessage(input.discordChannelId, id).pipe(
-                Effect.flatMap((message) =>
-                  rest.updateMessage(input.discordChannelId, id, {
-                    ...idleFields(stripWorkingIndicator(message.content ?? "")),
-                  }),
-                ),
-                Effect.catchCause(() => Effect.void),
-              );
-            }
+          // Non-tip chunks keep partial prose; strip any stale Stop via idle edit best-effort.
+          for (const id of otherIds) {
+            yield* rest.getMessage(input.discordChannelId, id).pipe(
+              Effect.flatMap((message) =>
+                rest.updateMessage(input.discordChannelId, id, {
+                  ...idleFields(stripWorkingIndicator(message.content ?? "")),
+                }),
+              ),
+              Effect.catchCause(() => Effect.void),
+            );
           }
         }
 

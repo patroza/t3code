@@ -187,11 +187,9 @@ jobs:
       - name: Check i18n catalogs
         run: vp run i18n:check
 
+      # Format, lint and type errors in one pass, with the Effect diagnostics.
       - name: Check
-        run: vp check
-
-      - name: Typecheck
-        run: vp run -r --cache --log labeled typecheck
+        run: vpr check
 
       - name: Build desktop pipeline
         run: vp run --cache build:desktop
@@ -374,8 +372,19 @@ jobs:
           cache: false
           run-install: true
 
+      # Homebrew ships no Intel macOS openjdk bottle; ktlint and detekt run on this JDK instead.
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Install mobile native static analysis tools
-        run: brew bundle install --file apps/mobile/Brewfile
+        run: |
+          brew install swiftlint
+          brew install --ignore-dependencies ktlint detekt
+          # brew's ktlint wrapper pins JAVA_HOME to its openjdk; the raw launcher uses this JDK.
+          echo "$(brew --prefix ktlint)/libexec" >> "$GITHUB_PATH"
 
       - name: Lint mobile native sources
         run: vp run lint:mobile

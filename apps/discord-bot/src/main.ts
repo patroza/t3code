@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalFetch:off globalTimers:off globalErrorInEffectCatch:off globalErrorInEffectFailure:off anyUnknownInErrorContext:off missingEffectContext:off missingEffectError:off preferSchemaOverJson:off tryCatchInEffectGen:off missingReturnYieldStar:off layerMergeAllWithDependencies:off unsafeEffectTypeAssertion:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/unsafe-effect-type-assertion -- plain wall-clock timestamps outside the Effect clock; talks HTTP through the platform fetch; plain timers outside the Effect runtime; fork integration code written against the earlier Effect diagnostics; parses and writes untyped JSON payloads directly
 import { NodeRuntime } from "@effect/platform-node";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -114,7 +114,7 @@ const program = Effect.gen(function* () {
   // The Promise callback runs outside Effect, so restore the context and use runPromise intentionally.
   const services = yield* Effect.context();
   t3.setOnReconnected(() =>
-    // @effect-diagnostics-next-line runEffectInsideEffect:off
+    // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- fork integration code written against the earlier Effect diagnostics
     Effect.runPromise(
       rehydrateBridges("reconnect").pipe(
         Effect.provideContext(services),

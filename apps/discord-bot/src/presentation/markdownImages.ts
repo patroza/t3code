@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary
 /** Convert agent-local image paths (Markdown, HTML, attachment, or session-relative) to multipart files.
  * Discord cannot render host paths directly.
  */

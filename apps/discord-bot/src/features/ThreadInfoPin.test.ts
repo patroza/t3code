@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off anyUnknownInErrorContext:off
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- tests talks HTTP through the platform fetch; fork integration code written against the earlier Effect diagnostics
 import { it } from "@effect/vitest";
 import { DiscordConfig } from "dfx";
 import * as Effect from "effect/Effect";

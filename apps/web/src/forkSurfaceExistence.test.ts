@@ -1,5 +1,5 @@
 /** Guard fork surfaces whose hooks in upstream files can drop out in a merge while helper tests stay green. */
-// @effect-diagnostics nodeBuiltinImport:off - existence contract reads source text on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- existence contract reads source text on disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

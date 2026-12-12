@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - existence contract reads extension source on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- existence contract reads extension source on disk.
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 

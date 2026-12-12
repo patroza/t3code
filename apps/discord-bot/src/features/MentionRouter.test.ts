@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - existence contract reads router source on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- existence contract reads router source on disk.
 import * as NodeFS from "node:fs";
 import { ProjectId, ProviderDriverKind, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";

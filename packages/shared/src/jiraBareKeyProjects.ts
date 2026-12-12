@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

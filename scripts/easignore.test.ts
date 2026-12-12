@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Verifies EAS ignore behavior through git's matcher.
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies EAS ignore behavior through git's matcher.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

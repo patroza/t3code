@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off nodeBuiltinImport:off extendsNativeError:off
+// oxlint-disable effecttsgo/global-date, effecttsgo/node-builtin-import, effecttsgo/extends-native-error -- plain wall-clock timestamps outside the Effect clock; uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

@@ -1,5 +1,4 @@
 import { type IntegrationThreadShellView as OrchestrationThreadShell } from "@t3tools/shared/integrationThreadView";
-// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off missingEffectError:off
 /**
  * Rehydrate bridges with active/pending shells, interrupted sessions, pending Discord cleanup, or cursor lag.
  * Scan newest activity first (cap 50) and run at most four ensure operations concurrently.

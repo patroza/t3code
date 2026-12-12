@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off globalPromise:off tryCatchInEffectGen:off
+// oxlint-disable t3code/no-mock-soup-in-tests -- interrupting a write mid-rename needs a controllable node:fs/promises
+// oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary; bridges Promise-based SDK and platform APIs; fork integration code written against the earlier Effect diagnostics
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

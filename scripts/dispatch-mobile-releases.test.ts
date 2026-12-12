@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises the release script with a fake GitHub CLI.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises the release script with a fake GitHub CLI.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

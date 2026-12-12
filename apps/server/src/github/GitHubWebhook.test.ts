@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Crypto has no createHmac or generateKeyPairSync.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac or generateKeyPairSync.
 import * as NodeBuffer from "node:buffer";
 import * as NodeCrypto from "node:crypto";
 import {

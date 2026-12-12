@@ -1,4 +1,4 @@
-// @effect-diagnostics globalErrorInEffectCatch:off globalErrorInEffectFailure:off preferSchemaOverJson:off tryCatchInEffectGen:off missingEffectError:off nodeBuiltinImport:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- fork integration code written against the earlier Effect diagnostics; parses and writes untyped JSON payloads directly; uses Node built-ins at the process boundary; plain wall-clock timestamps outside the Effect clock
 import type { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

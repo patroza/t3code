@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests resolve app-builder-lib from apps/desktop via NodeModule.createRequire.
 import * as NodeModule from "node:module";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

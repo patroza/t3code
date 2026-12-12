@@ -1,6 +1,5 @@
-// @effect-diagnostics preferSchemaOverJson:off
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary
+// oxlint-disable effecttsgo/global-console -- writes operator output to the console
 // T3_IDENTITY_MAP_PATH enables map membership claims; bad reloads retain the last good map.
 // Server claims persist in SQLite; CLI/test claims stay in memory.
 // Interactive claims establish membership only, assuming trusted-team operation.

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off nodeBuiltinImport:off
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/node-builtin-import -- talks HTTP through the platform fetch; uses Node built-ins at the process boundary
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

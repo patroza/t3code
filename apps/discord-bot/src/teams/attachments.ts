@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off
+// oxlint-disable effecttsgo/global-fetch -- talks HTTP through the platform fetch
 import type { UploadChatAttachment } from "@t3tools/contracts";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
 

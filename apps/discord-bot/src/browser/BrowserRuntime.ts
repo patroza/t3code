@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off extendsNativeError:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/extends-native-error -- uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 import * as NodeCrypto from "node:crypto";
 
 import {

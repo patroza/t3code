@@ -1,5 +1,5 @@
 /* oxlint-disable unicorn/require-post-message-target-origin -- VS Code's postMessage API has no targetOrigin argument. */
-// @effect-diagnostics globalDate:off globalTimers:off
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- plain wall-clock timestamps outside the Effect clock; plain timers outside the Effect runtime
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import type { HostResourcesSnapshot } from "@t3tools/contracts";

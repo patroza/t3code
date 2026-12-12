@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDateInEffect:off unsafeEffectTypeAssertion:off missingEffectContext:off anyUnknownInErrorContext:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/unsafe-effect-type-assertion, effecttsgo/any-unknown-in-error-context -- tests uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

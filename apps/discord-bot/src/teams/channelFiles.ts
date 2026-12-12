@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalPromise:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary; talks HTTP through the platform fetch; bridges Promise-based SDK and platform APIs
 import * as NodeBuffer from "node:buffer";
 import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";

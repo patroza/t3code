@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off globalPromise:off globalDate:off nodeBuiltinImport:off preferSchemaOverJson:off
+// oxlint-disable effecttsgo/global-date, effecttsgo/node-builtin-import -- talks HTTP through the platform fetch; bridges Promise-based SDK and platform APIs; plain wall-clock timestamps outside the Effect clock; uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly
 import * as NodeCrypto from "node:crypto";
 import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,

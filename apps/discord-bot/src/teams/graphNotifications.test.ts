@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalPromise:off globalTimers:off
+// oxlint-disable effecttsgo/global-fetch -- tests uses Node built-ins at the process boundary; talks HTTP through the platform fetch; bridges Promise-based SDK and platform APIs; plain timers outside the Effect runtime
 import { describe, expect, it, vi } from "vite-plus/test";
 import { LoopbackTeamsAdapter } from "./gatewayHttp.ts";
 import {

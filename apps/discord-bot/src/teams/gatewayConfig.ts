@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";

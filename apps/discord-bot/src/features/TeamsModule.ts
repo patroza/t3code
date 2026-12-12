@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off globalFetch:off globalTimers:off missingEffectError:off globalDateInEffect:off globalDate:off globalErrorInEffectCatch:off globalErrorInEffectFailure:off globalFetchInEffect:off preferSchemaOverJson:off globalJsonInEffect:off
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/global-date-in-effect, effecttsgo/global-date, effecttsgo/global-error-in-effect-catch, effecttsgo/global-error-in-effect-failure, effecttsgo/global-fetch-in-effect, effecttsgo/global-json-in-effect -- fork integration code written against the earlier Effect diagnostics; talks HTTP through the platform fetch; plain timers outside the Effect runtime; plain wall-clock timestamps outside the Effect clock; parses and writes untyped JSON payloads directly
 import { DiscordConfig, DiscordREST } from "dfx";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- RSA keypair generation for offline unit tests.
+// oxlint-disable t3code/no-mock-soup-in-tests -- fork test that predates the mock ban; the stubbed services sit outside the behavior under test
+// oxlint-disable effecttsgo/node-builtin-import -- RSA keypair generation for offline unit tests.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";

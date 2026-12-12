@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off globalPromise:off globalErrorInErrorChannel:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary; parses and writes untyped JSON payloads directly; bridges Promise-based SDK and platform APIs; fork integration code written against the earlier Effect diagnostics
 import * as NodeCrypto from "node:crypto";
 import type { LoopbackRoute } from "./gatewayHttp.ts";
 import type { GatewayActivity } from "./gatewayPolicy.ts";

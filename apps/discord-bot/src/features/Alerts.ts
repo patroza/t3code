@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off missingEffectContext:off anyUnknownInErrorContext:off
+// oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 /**
  * Guest ops alerts: sustained host CPU/memory pressure (with top processes as context), clear runaway
  * processes, long turns, session errors, fatal/bridge failures. Persistent conditions re-page on the

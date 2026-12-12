@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalPromise:off globalFetch:off
 import * as NodeBuffer from "node:buffer";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { teamsUploadName, uploadTeamsChannelFiles } from "./channelFiles.ts";

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalPromise:off
 import { TeamsGatewayPolicy, type GatewayActivity, type IntakeDecision } from "./gatewayPolicy.ts";
 
 export type MentionDecision = Extract<IntakeDecision, { kind: "mention" }>;

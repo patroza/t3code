@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off globalPromise:off globalDate:off preferSchemaOverJson:off
 import * as Schema from "effect/Schema";
 import { parseTopicGithubRepository, parseTopicShortName } from "../presentation/mentions.ts";
 

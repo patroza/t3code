@@ -5,7 +5,7 @@
  *
  * Attachments cannot be added later via message edit.
  */
-// @effect-diagnostics globalFetch:off globalFetchInEffect:off unknownInEffectCatch:off anyUnknownInErrorContext:off preferSchemaOverJson:off globalErrorInEffectCatch:off globalErrorInEffectFailure:off missingEffectError:off extendsNativeError:off
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/extends-native-error -- talks HTTP through the platform fetch; fork integration code written against the earlier Effect diagnostics; parses and writes untyped JSON payloads directly
 
 import { interactionMessageFlags, SUPPRESS_EMBEDS_FLAG } from "./suppressEmbeds.ts";
 
