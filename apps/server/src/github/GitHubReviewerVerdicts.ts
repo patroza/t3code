@@ -37,7 +37,7 @@ const pinned = <A, E, R>(decision: AppDecision, effect: Effect.Effect<A, E, R>) 
     }),
   );
 
-// A reviewer App not installed on the repository is not asked again on every panel read for this long.
+// A reviewer App that could not be resolved is not asked again on every panel read for this long.
 const UNREACHED_TTL = Duration.minutes(2);
 
 /**
