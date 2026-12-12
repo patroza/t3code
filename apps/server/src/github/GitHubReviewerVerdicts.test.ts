@@ -1,6 +1,8 @@
 import * as GitHubAppInstallationAuth from "@t3tools/source-control-github/server/appInstallationAuth";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import { describe, expect, it } from "@effect/vitest";
+import { SourceControlProviderKind } from "@t3tools/contracts";
+import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 
@@ -77,9 +79,9 @@ describe("withReviewerVerdicts", () => {
     Effect.gen(function* () {
       const { auth } = authFor(true);
       const { api } = provider();
-      const permissions = yield* withReviewerVerdicts(api, auth).getViewerPermissions(ref);
+      const permissions = yield* (yield* withReviewerVerdicts(api, auth)).getViewerPermissions(ref);
       expect(permissions.verdicts).toEqual(["comment", "approve", "request-changes"]);
-      expect(permissions.verdictsAs).toBe("reviewer-app[bot]");
+      expect(permissions.verdictsAs).toBe("reviewer-app");
       expect(permissions.actions).toEqual(["merge"]);
     }),
   );
@@ -88,7 +90,7 @@ describe("withReviewerVerdicts", () => {
     Effect.gen(function* () {
       const { auth, resolved } = authFor(true);
       const { api, submittedWith } = provider();
-      yield* withReviewerVerdicts(api, auth).submitReview({
+      yield* (yield* withReviewerVerdicts(api, auth)).submitReview({
         ...ref,
         verdict: "approve",
         body: "",
@@ -103,13 +105,41 @@ describe("withReviewerVerdicts", () => {
     Effect.gen(function* () {
       const { auth, resolved } = authFor(false);
       const { api, submittedWith } = provider();
-      const wrapped = withReviewerVerdicts(api, auth);
+      const wrapped = yield* withReviewerVerdicts(api, auth);
       const permissions = yield* wrapped.getViewerPermissions(ref);
       yield* wrapped.submitReview({ ...ref, verdict: "comment", body: "hi", comments: [] });
       expect(permissions.verdicts).toEqual(["comment"]);
       expect(permissions.verdictsAs).toBeUndefined();
       expect(submittedWith).toEqual(["opener-token"]);
       expect(resolved).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps the opener's permissions when the reviewer read fails", () =>
+    Effect.gen(function* () {
+      const { auth } = authFor(true);
+      const { api } = provider();
+      const failing = {
+        ...api,
+        getViewerPermissions: (input: Parameters<typeof api.getViewerPermissions>[0]) =>
+          Effect.flatMap(tokenInUse, (token) =>
+            token === "reviewer-token"
+              ? Effect.fail(
+                  new PullRequestProviderError({
+                    provider: SourceControlProviderKind.make("github"),
+                    operation: "getViewerPermissions",
+                    reason: "rate-limited",
+                    detail: "rate limited",
+                  }),
+                )
+              : api.getViewerPermissions(input),
+          ),
+      };
+      const permissions = yield* (yield* withReviewerVerdicts(failing, auth)).getViewerPermissions(
+        ref,
+      );
+      expect(permissions.verdicts).toEqual(["comment"]);
+      expect(permissions.actions).toEqual(["merge"]);
     }),
   );
 });

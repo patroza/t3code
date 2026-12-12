@@ -18,15 +18,13 @@ export const withRepositoryAppCredentials = Effect.fn(
   if (Option.isNone(scoping)) return instance;
   const scoped = scoping.value;
   const auth = yield* Effect.serviceOption(GitHubAppInstallationAuth.GitHubAppInstallationAuth);
+  const pullRequests = instance.pullRequests === null ? null : scoped(instance.pullRequests);
   return {
     ...instance,
     sourceControl: scoped(instance.sourceControl),
     pullRequests:
-      instance.pullRequests === null
-        ? null
-        : Option.match(auth, {
-            onNone: () => scoped(instance.pullRequests!),
-            onSome: (held) => withReviewerVerdicts(scoped(instance.pullRequests!), held),
-          }),
+      pullRequests === null || Option.isNone(auth)
+        ? pullRequests
+        : yield* withReviewerVerdicts(pullRequests, auth.value),
   };
 });
