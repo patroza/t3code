@@ -4,9 +4,13 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
-import { forkMigrationManifest, forkMigrationTable } from "./ForkMigrations.ts";
+import {
+  forkMigrationManifest,
+  forkMigrationTable,
+  forkMigrationsPending,
+} from "./ForkMigrations.ts";
 import { legacyMigrationBackupTable, upstreamMigrationTable } from "./MigrationBootstrap.ts";
-import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
+import { migrationManifest, runMigrations } from "./Migrations.ts";
 
 interface LedgerRow {
   readonly migration_id: number;
@@ -88,7 +92,7 @@ it.effect("runs fork migrations 2 and 3 on a fresh database", () =>
       readonly name: string;
     }>`PRAGMA table_info(projection_threads)`;
     assert.ok(threadColumns.some(({ name }) => name === "participant_summaries_json"));
-    assert.isFalse(yield* hasPendingMigrations());
+    assert.isFalse(yield* forkMigrationsPending());
   }).pipe(Effect.provide(freshDatabase())),
 );
 
@@ -100,7 +104,7 @@ it.effect("runs nothing on an existing fork database whose ledger is at 3", () =
     yield* sql`INSERT INTO ${sql(forkMigrationTable)} (migration_id, name) VALUES (1, 'ProjectionQueuedMessages')`;
     yield* sql`DROP TABLE session_identity_claims`;
 
-    assert.isFalse(yield* hasPendingMigrations());
+    assert.isFalse(yield* forkMigrationsPending());
     yield* runMigrations();
 
     assert.deepStrictEqual(
@@ -114,7 +118,7 @@ it.effect("runs nothing on an existing fork database whose ledger is at 3", () =
 it.effect("adds the fork ledger to a database written by upstream", () =>
   Effect.gen(function* () {
     yield* legacySharedLedger(Math.max(...migrationManifest.map(([id]) => id)));
-    assert.isTrue(yield* hasPendingMigrations());
+    assert.isTrue(yield* forkMigrationsPending());
 
     yield* runMigrations();
 

@@ -46,7 +46,8 @@ apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps comman
 apps/server/src/orchestration-v2/ProjectionStore.ts  # identity: thread decode resolves stored attribution against the map; shells carry attribution fields
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
 apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source
-apps/server/src/persistence/Migrations.ts  # migrations: runMigrations/hasPendingMigrations take the fork ledger hooks (ForkMigrations.ts)
+apps/server/src/persistence/Migrations.ts  # migrations: runMigrations takes the fork ledger hook (ForkMigrations.ts)
+apps/server/src/persistence/Sqlite.ts  # migrations: setup also migrates while forkMigrationsPending (ForkMigrations.ts), since upstream skips runMigrations once its own ledger is current
 apps/server/src/preview/ServerBrowser.ts  # webauthn: streamed contexts install the no-authenticator script (preview/ServerBrowserAuthentication.ts)
 apps/server/src/preview/ServerBrowserContexts.ts  # webauthn: optional prepareContext option, awaited before a context is handed out; upstream callers and tests leave it unset
 apps/server/src/processRunner.ts  # direnv: optional extendEnv so direnv runs with exactly the provider environment
