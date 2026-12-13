@@ -47,10 +47,9 @@ const forkLedgerLatestId = Effect.fn("ForkMigrations.forkLedgerLatestId")(functi
   return row?.id ?? 0;
 });
 
-/** `hasPendingMigrations` hook: also pending while the fork ledger is behind or not split out yet. */
-export const withForkPendingMigrations = Effect.fn("ForkMigrations.withForkPendingMigrations")(
-  function* <E, R>(upstreamPending: Effect.Effect<boolean, E, R>) {
-    if (yield* upstreamPending) return true;
+/** Sqlite setup hook: the fork ledger also needs a run while it is behind or not split out yet. */
+export const forkMigrationsPending = Effect.fn("ForkMigrations.forkMigrationsPending")(
+  function* () {
     if (!(yield* isMigrationNamespaceBootstrapped())) return true;
     return (yield* forkLedgerLatestId()) < latestForkMigrationId;
   },
