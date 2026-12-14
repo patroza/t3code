@@ -101,7 +101,7 @@ const makeDirInstallUpdater = Effect.fn("DesktopDirInstallUpdates.makeUpdater")(
     setFullChangelog: noop,
     setDisableDifferentialDownload: noop,
     // Like electron-updater, a check settles through its events before it returns.
-    checkForUpdates: Effect.gen(function* () {
+    checkForUpdates: Effect.fn("DesktopDirInstallUpdates.checkForUpdates")(function* () {
       const build = yield* installedBuild;
       if (build === runningBuild) {
         emit("update-not-available", info);
