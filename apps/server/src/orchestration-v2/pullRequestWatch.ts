@@ -6,6 +6,8 @@ import type {
   ThreadPullRequestWatch,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
@@ -23,7 +25,11 @@ export type PullRequestWatchChange =
       readonly failing: ReadonlyArray<PullRequestCheck>;
     }
   | { readonly kind: "checks-awaiting-approval"; readonly checks: ReadonlyArray<PullRequestCheck> }
-  | { readonly kind: "remarks"; readonly remarks: ReadonlyArray<PullRequestComment> }
+  | {
+      readonly kind: "remarks";
+      readonly remarks: ReadonlyArray<PullRequestComment>;
+      readonly headScoped?: true;
+    }
   | { readonly kind: "no-checks"; readonly minutes: number }
   | { readonly kind: "conflicting" }
   | { readonly kind: "needs-rebase" }
@@ -49,6 +55,23 @@ function isReviewAcknowledgement(remark: PullRequestComment): boolean {
       remark.body.slice(0, 1_000),
     )
   );
+}
+
+const fullSha = /^[a-f0-9]{40}$/i;
+const decodeProof = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ v: Schema.Literal(2), head: Schema.String })),
+);
+
+function localProofHead(remark: PullRequestComment) {
+  if (remark.kind !== "issue-comment" || !remark.body.startsWith("<!-- shop-local-proof v2 -->")) {
+    return undefined;
+  }
+  const block = /^```json\r?\n([\s\S]*?)\r?\n```/m.exec(remark.body)?.[1];
+  if (block === undefined) return undefined;
+  const proof = decodeProof(block);
+  return Option.isSome(proof) && fullSha.test(proof.value.head)
+    ? proof.value.head.toLowerCase()
+    : undefined;
 }
 
 export function evaluatePullRequestWatch(
@@ -242,8 +265,19 @@ export function evaluatePullRequestWatch(
       remark.author?.login.toLowerCase() !== own
     );
   });
-  const actionable = fresh.filter((remark) => !isReviewAcknowledgement(remark));
+  const actionable: Array<PullRequestComment> = [];
+  const proofs: Array<PullRequestComment> = [];
+  const current = detail.headSha?.toLowerCase();
+  for (const remark of fresh) {
+    if (isReviewAcknowledgement(remark)) continue;
+    const head = localProofHead(remark);
+    if (head === undefined || !current || !fullSha.test(current)) actionable.push(remark);
+    else if (head === current) proofs.push(remark);
+  }
+  // One queued wake has one head stamp per PR. A push must never discard
+  // a review alongside a proof, or carry old proof into a durable reply.
   if (actionable.length > 0) changes.push({ kind: "remarks", remarks: actionable });
+  else if (proofs.length > 0) changes.push({ kind: "remarks", remarks: proofs, headScoped: true });
   const latest = Math.max(through, ...fresh.map((remark) => Date.parse(activeAt(remark))));
   const atLatest = fresh.filter((remark) => Date.parse(activeAt(remark)) === latest);
   const remarksThrough = latest === through ? watch.remarksThrough : activeAt(atLatest[0]!);
@@ -439,7 +473,9 @@ function changeLines(
         `- ${change.remarks.length} new ${change.remarks.length === 1 ? "comment" : "comments"}:`,
         ...listed(change.remarks, (remark) => {
           const where = remark.path === null ? "" : ` on ${remark.path}`;
-          const body = snippet(remark.body);
+          const body = snippet(
+            change.headScoped ? (remark.body.split("\n")[1] ?? remark.body) : remark.body,
+          );
           const said = body.length === 0 ? (remark.reviewState ?? "reviewed") : `"${body}"`;
           return `  - ${remark.author?.login ?? "someone"}${where}: ${said}${remark.url ? ` ${remark.url}` : ""}`;
         }),

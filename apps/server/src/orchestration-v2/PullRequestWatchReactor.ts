@@ -792,7 +792,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             headSha: report.next.headSha,
             report,
           }),
-          includesRemarks: report.changes.some((change) => change.kind === "remarks"),
+          includesRemarks: report.changes.some(
+            (change) => change.kind === "remarks" && !change.headScoped,
+          ),
         };
         // An ending watch keeps what this pass saw, so watching again starts from it.
         return hold(
