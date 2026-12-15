@@ -45,6 +45,7 @@ import {
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
+import { survivesPush } from "./forkLocalProofWatch.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
@@ -792,9 +793,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             headSha: report.next.headSha,
             report,
           }),
-          includesRemarks: report.changes.some(
-            (change) => change.kind === "remarks" && !change.headScoped,
-          ),
+          includesRemarks: report.changes.some(survivesPush),
         };
         // An ending watch keeps what this pass saw, so watching again starts from it.
         return hold(
