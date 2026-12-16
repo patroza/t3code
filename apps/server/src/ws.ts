@@ -333,6 +333,7 @@ import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
+import { makeIdentityWsSession } from "./identity/identityWsHandlers.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
@@ -3160,8 +3161,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
           { discard: true },
         ).pipe(Effect.ignore);
       };
+      const identitySession = yield* makeIdentityWsSession(currentSession.sessionId);
       return OrchestrationDispatchWsRpcGroup.of({
-        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
+        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: identitySession.stampDispatch((command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,
             "orchestration_v2.command_type": command.type,
@@ -3223,6 +3225,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                 ),
             ),
           ),
+        ),
       });
     }),
   );
@@ -3599,7 +3602,9 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const identitySession = yield* makeIdentityWsSession(currentSessionId);
         const handlers = RemainingWsRpcGroup.of({
+          ...identitySession.handlers,
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -3737,7 +3742,7 @@ const layerWsRpc = (
                   }),
               ),
             ),
-          [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
+          [ORCHESTRATION_V2_WS_METHODS.launchThread]: identitySession.stampLaunch((input) =>
             Effect.annotateCurrentSpan({
               "orchestration_v2.command_id": input.commandId,
               "orchestration_v2.project_id": input.projectId,
@@ -3783,6 +3788,9 @@ const layerWsRpc = (
                                   ? {}
                                   : { messageId: input.initialMessage.messageId }),
                                 text: input.initialMessage.text,
+                                ...(input.initialMessage.source && {
+                                  source: input.initialMessage.source,
+                                }),
                                 attachments: input.initialMessage.attachments,
                                 ...(input.initialMessage.context === undefined
                                   ? {}
@@ -3902,6 +3910,7 @@ const layerWsRpc = (
                   ),
               ),
             ),
+          ),
           [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
             providerSessionManager.subscribePromptSuggestion(input.threadId),
           [WS_METHODS.workflowsSubscribe]: (input) =>

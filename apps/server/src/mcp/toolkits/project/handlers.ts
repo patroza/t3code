@@ -53,6 +53,7 @@ import {
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { sourceRefForMcpCaller } from "../../../identity/stampSource.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
@@ -625,6 +626,10 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      const source = yield* sourceRefForMcpCaller({
+        parentOrigin: caller?.originSource,
+        clientSessionId: scope.client?.sessionId,
+      });
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
@@ -645,6 +650,7 @@ const launchesThread = McpToolAccess.startsThreads(
               initialMessage: {
                 messageId,
                 ...(caller === undefined ? {} : { senderThreadId: caller.id }),
+                ...(source && { source }),
                 // A linked environment's agent has no thread here; the link names it.
                 ...(caller === undefined && scope.client?.senderThread !== undefined
                   ? { linkedSender: scope.client.senderThread }

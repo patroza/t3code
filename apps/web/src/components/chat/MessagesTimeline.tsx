@@ -322,6 +322,7 @@ interface MessagesTimelineProps {
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
+  messageSender?: TimelineRowSharedState["messageSender"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
    * opened from here.
@@ -454,6 +455,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   subagentRequests,
   renderHtmlRender,
   turnItemSource,
+  messageSender,
   parentThreadLink = null,
   workflowOpening = null,
   onForkFromRun,
@@ -1476,6 +1478,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       .map((approval) => [approval.requestId, approval]),
   );
   const sharedState: TimelineRowSharedState = {
+    messageSender,
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
     canOperateThread,

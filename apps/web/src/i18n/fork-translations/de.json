@@ -1,1 +1,49 @@
-{}
+{
+  "3ec9e1e28f7646c9": "Wer bist du?",
+  "b0897c3d8ae3f29c": "Keine Treffer für diese Suche.",
+  "b6aab15c255e764e": " · Du",
+  "bae6185cea3dbcb6": "Identität",
+  "5e0c0354a6c8b204": "Besitzer",
+  "882899ce03a4baa3": "Rolle",
+  "cb95ee112325eaf6": "Gib deinen Benutzernamen ein und wähle dann einen Treffer aus der Liste.",
+  "d861d64bf98ae014": "Diese Identität steht nicht in der Identitätsliste dieses Servers. Tippe weiter, um Treffer zu sehen.",
+  "760fa78aef152ab9": "Identität konnte auf diesem Server nicht übernommen werden.",
+  "b7061cab3405f012": "Identität konnte nicht übernommen werden.",
+  "2f6e7b88f42fcc41": ["Geteilte Umgebung · ", ["environment"]],
+  "8c0a7a34047e0220": [
+    ["environment"],
+    " verwendet eine feste Identitätsliste. Gib mindestens ",
+    ["count"],
+    " Zeichen deines Benutzernamens ein und wähle dann einen Treffer. Freie Namen sind nicht erlaubt."
+  ],
+  "6a0d7e110341798c": "z. B. patroza",
+  "3b46699ed6e48d62": [
+    "Gib ",
+    ["count"],
+    "+ Zeichen ein, um die Liste zu durchsuchen (",
+    ["people"],
+    " Personen)."
+  ],
+  "6d337b48a25e58b3": "Identität speichern",
+  "4137fb5e0d7e6b45": ["Gestartet von ", ["username"]],
+  "7684b101184554d3": ["Gestartet von ", ["username"], ", 1 weitere beteiligte Person"],
+  "f3385ce74b54d96c": [
+    "Gestartet von ",
+    ["username"],
+    ", ",
+    ["count"],
+    " weitere beteiligte Personen"
+  ],
+  "86ddee790ce50e43": [["label"], ". Du warst beteiligt"],
+  "acae86e207cfdb14": "Du warst beteiligt",
+  "3b891b88ea6b149c": ["Quelle ", ["channel"]],
+  "2c062c43ede825f1": ["Identität für ", ["client"]],
+  "58b98f53ebce98d3": "Identität konnte nicht gespeichert werden.",
+  "55438dfcab2d85b3": "Meine + nicht zugeordnete",
+  "1050031d78f6d691": "Nur meine",
+  "87509e21a5f20a61": "Andere",
+  "2b08f4ae07f780a7": "Erstellt oder beteiligt",
+  "e99415bce01b1962": "Erstellt",
+  "9ed48a7311f97650": "Beteiligt",
+  "72938170c3291408": ["Threads nach Besitzer filtern: ", ["owner"]]
+}

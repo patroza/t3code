@@ -11,10 +11,49 @@
 AGENTS.md  # tooling: one line importing AGENTS.fork.md
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
+apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate
+apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThreadList filters the home thread list and wraps its filter menu (features/identity/OwnershipFilter.tsx)
+apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
+apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed
+apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code
+apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx  # identity: useOwnershipThreadList filters the sidebar thread list and wraps its filter menu
+apps/mobile/src/features/threads/thread-list-items.tsx  # identity: thread rows show the creator/participant mark (features/identity/ParticipantStack.tsx), counted in hasTopTrailing
 apps/mobile/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
+apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine/Theirs ownership choice (features/identity/ownershipFilterOptions.ts)
+apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
+apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES
+apps/server/src/cli/auth.ts  # mcp-tokens: --runtime-mode-ceiling flag on auth session issue (cli/mcpClientTokenCeiling.ts)
+apps/server/src/mcp/McpToolAccess.ts  # identity: writing tools require an identity claim on outside MCP clients (identity/mcpClientClaim.ts)
+apps/server/src/mcp/OrchestratorMcpService.ts  # identity: MCP-created threads and sends carry the caller's source (sourceRefForMcpCaller)
+apps/server/src/mcp/toolkits/project/handlers.ts  # identity: t3_thread_launch stamps the MCP caller's person on the initial message (identity/stampSource.ts sourceRefForMcpCaller), which becomes the thread's origin
+apps/server/src/observability/RpcInstrumentation.ts  # identity: spreads identity RPC aggregates
+apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps command source on events, dispatch records participants, delegated children inherit the person, thread.attribution.repair case (sourceAttribution.ts)
+apps/server/src/orchestration-v2/ProjectionStore.ts  # identity: thread decode resolves stored attribution against the map; shells carry attribution fields
+apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
+apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source
+apps/server/src/persistence/Migrations.ts  # migrations: runMigrations takes the fork ledger hook (ForkMigrations.ts)
+apps/server/src/persistence/Sqlite.ts  # migrations: setup also migrates while forkMigrationsPending (ForkMigrations.ts), since upstream skips runMigrations once its own ledger is current
+apps/server/src/server.ts  # identity: provides the persisted IdentityService layer
+apps/server/src/ws.ts  # identity: spreads identity.* handlers and wraps dispatch/launch so operate commands carry the session's source (identity/identityWsHandlers.ts)
 apps/web/package.json  # i18n: i18n:generate runs scripts/fork-i18n.ts, which keeps fork strings out of upstream catalogs
+apps/web/src/components/ChatView.tsx  # identity: passes message sender context to the timeline (chat/MessageSenderCaption.tsx)
 apps/web/src/components/Sidebar.browser.test.tsx  # tooling: withoutComposerDrafts() empties persisted composer drafts while the draft-row tests run, so drafts another suite left in shared browser storage do not shift the rows. Upstream candidate
+apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownership filter (ownershipFilter.ts)
+apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageSender into the row context
+apps/web/src/components/chat/TimelineUserMessageRow.tsx  # identity: user messages show the sender caption
+apps/web/src/components/chat/timelineRowContext.ts  # identity: row context carries messageSender
+apps/web/src/components/settings/AuthorizedClientsSettings.tsx  # identity: MCP client rows show and assign who the client acts as (McpClientIdentityControl.tsx)
+apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx)
+apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx)
 apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
+apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
 package.json  # tooling: prepare runs scripts/fork-prepare.mjs; pr:ready and dist:desktop:linux:dir scripts; i18n: i18n:check runs scripts/fork-i18n.ts
+packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender
+packages/contracts/src/clientRpcPermissions.ts  # identity: spreads IDENTITY_GUARDED_RPC_SCOPES (identityRpc.ts) into CLIENT_GUARDED_RPC_SCOPES
+packages/contracts/src/index.ts  # identity: exports identity.ts and identityRpc.ts
+packages/contracts/src/orchestrationV2.ts  # identity: spreads identity field sets (identity.ts) into thread/message/turn-item/command schemas and adds the internal thread.attribution.repair command; optional fields must live inside the upstream structs
+packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAttributionShellWirePolicy (identity.ts) into the thread shell wire policy so originSource/participantSummaries stay on the compact shell wire
+packages/contracts/src/rpc.ts  # identity: merges IdentityRpcGroup (identityRpc.ts) into WsRpcGroup
+packages/shared/package.json  # identity: subpath exports for identityAvatar, identityMap, sourceAttribution
 scripts/install.test.ts  # tooling: SHELL "" instead of unset; where /bin/sh is bash (Arch), bash refills an unset SHELL from the login shell. Upstream candidate, drop once upstream has it

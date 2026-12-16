@@ -104,6 +104,7 @@ import {
   resolvePreviewAnnotationImage,
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
+import { MessageSenderCaption } from "./MessageSenderCaption";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
@@ -1079,7 +1080,9 @@ function UserTimelineRow({
         >
           <T>Sent by T3 Code</T>
         </p>
-      ) : null}
+      ) : (
+        <MessageSenderCaption message={row.message} />
+      )}
       {/* The row's heading already names the guest for screen readers. */}
       {userMessage.guestName !== undefined ? (
         <div aria-hidden>

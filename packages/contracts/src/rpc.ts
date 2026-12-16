@@ -52,6 +52,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
+import { IdentityRpcGroup } from "./identityRpc.ts";
 import {
   EnvironmentId,
   IsoDateTime,
@@ -3026,4 +3027,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-).middleware(RpcScopeAuthorization);
+)
+  .merge(IdentityRpcGroup)
+  .middleware(RpcScopeAuthorization);
