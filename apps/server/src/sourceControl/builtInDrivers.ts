@@ -12,6 +12,8 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 
+import { appAuthLayer } from "../github/GitHubAppAuthLayer.ts";
+import { withRepositoryAppCredentials } from "../github/GitHubRepositoryAppDrivers.ts";
 import * as ServerSourceControlHost from "./ServerSourceControlHost.ts";
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 
@@ -77,6 +79,7 @@ export const make = Effect.gen(function* () {
     const scope = yield* Scope.fork(serverScope);
     const instance = yield* driver.make.pipe(
       Scope.provide(scope),
+      Effect.flatMap((made) => withRepositoryAppCredentials(kind, made)),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
     loaded.set(kind, instance);
@@ -113,4 +116,5 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(SourceControlDrivers, make).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
   Layer.provideMerge(SourceControlRateLimit.layer),
+  Layer.provide(appAuthLayer),
 );

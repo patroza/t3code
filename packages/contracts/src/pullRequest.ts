@@ -342,6 +342,8 @@ export const PullRequestViewerPermissions = Schema.Struct({
   maintainerEdits: Schema.optional(Schema.Boolean),
   /** The host records the viewer's approval without counting it toward required reviews. Absent means unknown. */
   approvalAdvisory: Schema.optional(Schema.Boolean),
+  /** Fork: who submits reviews when it is not the viewer, such as a reviewer GitHub App. */
+  verdictsAs: Schema.optional(TrimmedNonEmptyString),
 });
 export type PullRequestViewerPermissions = typeof PullRequestViewerPermissions.Type;
 
