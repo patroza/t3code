@@ -1,3 +1,4 @@
+import { resolveCurrentProviderEnvironment } from "@t3tools/provider-core/server/DirenvEnvironment";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -15845,7 +15846,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
-              adapterOptions.environment,
+              yield* resolveCurrentProviderEnvironment(
+                turnInput.runtimePolicy.cwd ?? process.cwd(),
+                adapterOptions.environment,
+              ),
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === "subagent"
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)

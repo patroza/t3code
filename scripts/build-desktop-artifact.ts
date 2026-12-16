@@ -3361,6 +3361,7 @@ function collectUnpackedAsarFiles(
 const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const compileCacheDir = path.join(root, "resources", "server-compile-cache");
   const pendingDirectories = [root];
   let count = 0;
 
@@ -3370,6 +3371,8 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
     const entries = yield* fs.readDirectoryEntries(directory);
     for (const { name, type } of entries) {
       const entryPath = path.join(directory, name);
+      // Native Windows builds generate one V8 bytecode cache file per server chunk here.
+      if (entryPath === compileCacheDir) continue;
       const kind = yield* resolveEntryType(fs, entryPath, type);
       if (kind === "Directory") {
         pendingDirectories.push(entryPath);
@@ -4407,7 +4410,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
     stageDistDir,
     options.outputDir,
-    options.target === "dir",
+    // Fork: Windows keeps win-unpacked beside the installer for the directory deploy's swaps.
+    options.target === "dir" || options.platform === "win",
   );
 
   if (copiedArtifacts.length === 0) {

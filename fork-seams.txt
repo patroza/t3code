@@ -9,6 +9,8 @@
 .github/workflows/pr-size.yml  # tooling: deleted; upstream's PR size labeler (pull_request_target) is not wanted on fork PRs
 .github/workflows/pr-vouch.yml  # tooling: deleted; upstream's contributor vouch gate (pull_request_target) would act on fork PRs
 AGENTS.md  # tooling: one line importing AGENTS.fork.md
+apps/desktop/src/main.ts  # dir-install-updates: provides updates/DesktopDirInstallUpdates.ts's updater to DesktopUpdates
+apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
 apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate
@@ -31,21 +33,25 @@ apps/server/src/mcp/toolkits/project/handlers.ts  # identity: t3_thread_launch s
 apps/server/src/mcp/toolkits/pullRequests/handlers.ts  # github-app-auth: routes GitHub PR MCP reads/writes through GitHubAgentPrRouting (github/GitHubAgentPrRouting.ts) and reports acting identity
 apps/server/src/mcp/toolkits/pullRequests/tools.ts  # github-app-auth: spreads PullRequestActorResultFields and uses opener/reviewer routing descriptions (github/GitHubAgentPrRouting.ts) on pull_request_review and pull_request_merge
 apps/server/src/observability/RpcInstrumentation.ts  # identity: spreads identity RPC aggregates; bot-browser: spreads previewAutomationHostRpcAggregates
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts  # direnv: resolve the query environment through resolveCurrentProviderEnvironment
+apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts  # direnv: resolve the app-server environment through resolveCurrentProviderEnvironment (error mapped to open-session error)
 apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps command source on events, dispatch records participants, delegated children inherit the person, thread.attribution.repair case (sourceAttribution.ts)
 apps/server/src/orchestration-v2/ProjectionStore.ts  # identity: thread decode resolves stored attribution against the map; shells carry attribution fields
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
 apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source
 apps/server/src/persistence/Migrations.ts  # migrations: runMigrations takes the fork ledger hook (ForkMigrations.ts)
 apps/server/src/persistence/Sqlite.ts  # migrations: setup also migrates while forkMigrationsPending (ForkMigrations.ts), since upstream skips runMigrations once its own ledger is current
+apps/server/src/processRunner.ts  # direnv: optional extendEnv so direnv runs with exactly the provider environment
 apps/server/src/pullRequest/PullRequestService.ts  # github-app-auth: pinnedHead prefers optional getChangeRequestHeadSha so review/merge head pinning avoids reading checks/actions; upstream candidate
-apps/server/src/server.ts  # identity: provides the persisted IdentityService layer; pr-quota: BackgroundPolicy comes from background/settledWorktreeFreeze.ts (settled worktrees skip background PR polling); jira: adds the /api/jira/webhook route layer (jira/JiraServerLayers.ts); github: adds the /api/github/webhook route layer (github/GitHubServerLayers.ts); discord: the command-readiness middleware lets the bot's token exchange and discovery through (discord/commandReadinessExemption.ts); bot-browser: provides preview/forkPreviewAutomationHost.ts layer in place of PreviewAutomationBroker.layer (same broker plus external hosts and thread claims)
+apps/server/src/server.ts  # identity: provides the persisted IdentityService layer; pr-quota: BackgroundPolicy comes from background/settledWorktreeFreeze.ts (settled worktrees skip background PR polling); direnv: DirenvEnvironment.layerLive in the runtime core layer merge; jira: adds the /api/jira/webhook route layer (jira/JiraServerLayers.ts); github: adds the /api/github/webhook route layer (github/GitHubServerLayers.ts); discord: the command-readiness middleware lets the bot's token exchange and discovery through (discord/commandReadinessExemption.ts); bot-browser: provides preview/forkPreviewAutomationHost.ts layer in place of PreviewAutomationBroker.layer (same broker plus external hosts and thread claims)
 apps/server/src/sourceControl/builtInDrivers.ts  # github-app-auth: passes driver instances through github/GitHubRepositoryAppDrivers.ts and provides github/GitHubAppAuthLayer.ts, so every GitHub source control and pull request call that names or is bound to a repository uses its App installation token
 apps/server/src/ws.ts  # identity: spreads identity.* handlers and wraps dispatch/launch so operate commands carry the session's source (identity/identityWsHandlers.ts); bot-browser: spreads the previewAutomation.* external host handlers (preview/forkPreviewAutomationHost.ts)
 apps/web/package.json  # i18n: i18n:generate runs scripts/fork-i18n.ts, which keeps fork strings out of upstream catalogs
-apps/web/src/components/ChatView.tsx  # identity: passes message sender context to the timeline (chat/MessageSenderCaption.tsx)
+apps/web/src/components/ChatView.tsx  # identity: passes message sender context to the timeline (chat/MessageSenderCaption.tsx); desktop: passes reachedOverLoopback (remoteOpenFork.ts) so Open in stays for a loopback-reached environment
 apps/web/src/components/Sidebar.browser.test.tsx  # tooling: withoutComposerDrafts() empties persisted composer drafts while the draft-row tests run, so drafts another suite left in shared browser storage do not shift the rows. Upstream candidate
 apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownership filter (ownershipFilter.ts)
 apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageSender into the row context
+apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate
 apps/web/src/components/chat/TimelineUserMessageRow.tsx  # identity: user messages show the sender caption
 apps/web/src/components/chat/timelineRowContext.ts  # identity: row context carries messageSender
 apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-auth: the approve state compares against viewerPermissions.verdictsAs (the reviewer App) before the host viewer
@@ -53,6 +59,7 @@ apps/web/src/components/settings/AuthorizedClientsSettings.tsx  # identity: MCP 
 apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx)
 apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx)
 apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
+apps/web/src/remoteOpen.ts  # desktop: a paired environment reached over its loopback route opens editors locally instead of an SSH link back to this machine (remoteOpenFork.ts); upstream candidate
 apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
 package.json  # tooling: prepare runs scripts/fork-prepare.mjs; pr:ready and dist:desktop:linux:dir scripts; i18n: i18n:check runs scripts/fork-i18n.ts
@@ -66,6 +73,9 @@ packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAt
 packages/contracts/src/pullRequest.ts  # github-app-auth: optional PullRequestViewerPermissions.verdictsAs names the reviewer App that submits the panel's reviews (github/GitHubReviewerVerdicts.ts)
 packages/contracts/src/rpc.ts  # identity: merges IdentityRpcGroup (identityRpc.ts) into WsRpcGroup; bot-browser: merges PreviewAutomationHostRpcGroup in the same .merge(...) call
 packages/contracts/src/t3ProjectFile.ts  # jira: spreads the jiraProjects key (t3ProjectFileJira.ts); a t3.json key must live inside the upstream struct
+packages/provider-acp/src/server/adapter.ts  # direnv: wrap the flavor with withDirenvRuntime (direnvRuntime.ts) so every ACP runtime starts with the direnv environment
+packages/provider-core/package.json  # direnv: export ./server/DirenvEnvironment
+packages/provider-opencode/src/server/adapter.ts  # direnv: resolve the OpenCode server environment through resolveCurrentProviderEnvironment
 packages/shared/package.json  # identity: subpath exports for identityAvatar, identityMap, sourceAttribution; jira: subpath exports for integrationThreadView, jiraBareKeyProjects, turnResponseStats (server, bot, extension); discord + vscode: discordProjectTopic, integrationPendingInteractions, integrationTasks, sessionWake exports shared by the bot, the extension and the server MCP tool; github + discord: providerModelSelection, shared by the bot and the GitHub PR bridge
 packages/source-control-core/src/server/PullRequestProvider.ts  # github-app-auth: optional getChangeRequestHeadSha on PullRequestProviderApi for lightweight head-SHA pinning; upstream candidate
 packages/source-control-github/package.json  # github-app-auth: subpath export ./server/appInstallationAuth for GitHubAppInstallationAuth.ts
@@ -73,7 +83,9 @@ packages/source-control-github/src/server/GitHubPullRequestApi.ts  # github-app-
 packages/source-control-github/src/server/GitHubPullRequestProvider.ts  # github-app-auth: exposes getChangeRequestHeadSha via GitHubPullRequestApi.getPullRequestHeadSha; upstream candidate
 packages/source-control-github/src/server/GitHubRequestPolicy.ts  # github-app-auth: credential choice takes the repository's App installation token (GitHubRepositoryAppCredential.ts) after a deliberate pin or a Settings-saved credential; a pin of the host's own credential steps aside for it (outrankingPin)
 packages/source-control-github/src/server/gitHubGraphQlClient.ts  # github-app-auth: batchKey adds GitHubRepositoryAppCredential.batchKey so repositories with different App tokens never share a GraphQL batch
-pnpm-lock.yaml  # vscode + discord: importers for the fork-only apps/vscode and apps/discord-bot, and the patched dfx catalog entry; regenerate with CI= pnpm install --no-frozen-lockfile, never take a side; bot-browser: playwright-core for apps/discord-bot
+patches/app-builder-lib@26.16.1.patch  # windows-build: retry transient EBUSY/EPERM/EACCES writes in resEdit.js on Windows (Defender scan race after fuses); upstream candidate
+pnpm-lock.yaml  # vscode + discord: importers for the fork-only apps/vscode and apps/discord-bot, and the patched dfx catalog entry; regenerate with CI= pnpm install --no-frozen-lockfile, never take a side; bot-browser: playwright-core for apps/discord-bot; windows-build: patched app-builder-lib@26.16.1 hash
 pnpm-workspace.yaml  # discord: dfx catalog entry and its patchedDependencies line (patches/dfx@1.0.16.patch)
+scripts/build-desktop-artifact.ts  # dir-install-updates: Windows builds keep win-unpacked for the directory deploy; windows-build: exclude generated resources/server-compile-cache from Windows payload file count so native Windows builds stay within the 80-file budget (upstream candidate)
 scripts/install.test.ts  # tooling: SHELL "" instead of unset; where /bin/sh is bash (Arch), bash refills an unset SHELL from the login shell. Upstream candidate, drop once upstream has it
 scripts/release-smoke.ts  # discord: adds apps/discord-bot/package.json to the smoke workspace so the dfx patch in pnpm-workspace.yaml is used

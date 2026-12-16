@@ -1,3 +1,4 @@
+import { resolveCurrentProviderEnvironment } from "@t3tools/provider-core/server/DirenvEnvironment";
 import type {
   Event as OpenCodeEvent,
   Message as OpenCodeMessage,
@@ -1298,7 +1299,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           ...(settingsSecretLiteral(options.settings.serverPassword)
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
-          environment: options.environment,
+          environment: yield* resolveCurrentProviderEnvironment(cwd, options.environment),
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
