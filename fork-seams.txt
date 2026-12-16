@@ -63,6 +63,7 @@ apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownersh
 apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageSender into the row context
 apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate
 apps/web/src/components/chat/TimelineUserMessageRow.tsx  # identity: user messages show the sender caption
+apps/web/src/components/chat/minimapAudioSync.ts  # desktop: minimap system audio defaults off on Linux, where the request only opens the screen-share portal (chat/minimapAudioSyncFork.ts); upstream candidate
 apps/web/src/components/chat/timelineRowContext.ts  # identity: row context carries messageSender
 apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-auth: the approve state compares against viewerPermissions.verdictsAs (the reviewer App) before the host viewer
 apps/web/src/components/settings/AuthorizedClientsSettings.tsx  # identity: MCP client rows show and assign who the client acts as (McpClientIdentityControl.tsx)
