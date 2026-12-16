@@ -44,8 +44,10 @@ apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts  # direnv: resolve th
 apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts  # direnv: resolve the app-server environment through resolveCurrentProviderEnvironment (error mapped to open-session error)
 apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps command source on events, dispatch records participants, delegated children inherit the person, thread.attribution.repair case (sourceAttribution.ts)
 apps/server/src/orchestration-v2/ProjectionStore.ts  # identity: thread decode resolves stored attribution against the map; shells carry attribution fields
+apps/server/src/orchestration-v2/PullRequestWatchReactor.ts  # local proof: keep proof-only notifications tied to the watched head (forkLocalProofWatch.ts)
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
 apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source
+apps/server/src/orchestration-v2/pullRequestWatch.ts  # local proof: filter superseded proof comments before counting wakes (forkLocalProofWatch.ts)
 apps/server/src/persistence/Migrations.ts  # migrations: runMigrations takes the fork ledger hook (ForkMigrations.ts)
 apps/server/src/persistence/Sqlite.ts  # migrations: setup also migrates while forkMigrationsPending (ForkMigrations.ts), since upstream skips runMigrations once its own ledger is current
 apps/server/src/preview/ServerBrowser.ts  # webauthn: streamed contexts install the no-authenticator script (preview/ServerBrowserAuthentication.ts)

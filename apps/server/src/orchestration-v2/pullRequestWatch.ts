@@ -6,6 +6,7 @@ import type {
   ThreadPullRequestWatch,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { watchRemarkChanges } from "./forkLocalProofWatch.ts";
 
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
@@ -243,7 +244,7 @@ export function evaluatePullRequestWatch(
     );
   });
   const actionable = fresh.filter((remark) => !isReviewAcknowledgement(remark));
-  if (actionable.length > 0) changes.push({ kind: "remarks", remarks: actionable });
+  changes.push(...watchRemarkChanges(actionable, detail.headSha));
   const latest = Math.max(through, ...fresh.map((remark) => Date.parse(activeAt(remark))));
   const atLatest = fresh.filter((remark) => Date.parse(activeAt(remark)) === latest);
   const remarksThrough = latest === through ? watch.remarksThrough : activeAt(atLatest[0]!);
