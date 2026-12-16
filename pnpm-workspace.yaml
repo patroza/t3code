@@ -32,6 +32,7 @@ allowBuilds:
   workerd: false
 
 catalog:
+  dfx: 1.0.16
   "@alchemy.run/axiom": 2.0.0-beta.88
   "@alchemy.run/cloudflare": 2.0.0-beta.88
   "@alchemy.run/drizzle": 2.0.0-beta.88
@@ -255,6 +256,7 @@ patchedDependencies:
   # Mobile's GB18030 TextDecoder polyfill imports these typings; their unused Node reference would
   # give the React Native program Node's globals.
   "@exodus/bytes@1.15.1": patches/@exodus__bytes@1.15.1.patch
+  dfx@1.0.16: patches/dfx@1.0.16.patch
   react-native-image-viewing@0.2.2: patches/react-native-image-viewing@0.2.2.patch
   mdast-util-math@3.0.0: patches/mdast-util-math@3.0.0.patch
   micromark-extension-llm-math@3.1.0: patches/micromark-extension-llm-math@3.1.0.patch
