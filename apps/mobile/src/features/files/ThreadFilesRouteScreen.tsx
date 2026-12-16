@@ -76,6 +76,7 @@ import { useReviewCommentSelectionController } from "../review/useReviewCommentS
 import { ThreadFileNavigatorPane } from "./thread-file-navigator-pane";
 import { AppBar } from "../../components/ui/AppBar";
 import { Toast } from "../../components/ui/Toast";
+import { fileDownloadSource, forkFileMenuActions, ForkFileHeaderBar } from "./fileDownloadFork";
 import { useContentTopInset, useUnadjustedBottomInset } from "../../components/ui/useBarInset";
 import { WorkspaceFileImagePreview } from "./WorkspaceFileImagePreview";
 import { WorkspaceFilePreviewError } from "./WorkspaceFilePreviewError";
@@ -143,7 +144,8 @@ function FileHeader(props: {
   const { panes } = useWorkspacePaneState();
   const modes = props.actions.filter(({ inline }) => inline);
   return (
-    <AppBar
+    <ForkFileHeaderBar
+      fileActions={props.actions}
       title={props.title}
       subtitle={props.subtitle}
       onBack={props.onBack}
@@ -825,7 +827,10 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           resource: assetPreview.resource,
         }
       : undefined;
-  const mediaActions = useMediaActions(mediaSource);
+  const mediaActions = useMediaActions(
+    mediaSource ??
+      fileDownloadSource({ environmentId, threadId, cwd, relativePath, targetPath, directoryPath }),
+  );
   const videoSource: MediaVideoPreviewSource | null =
     environmentId !== null &&
     relativePath !== null &&
@@ -1200,7 +1205,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         fileInspectorSupported={fileInspector.supported}
         onBack={handleBack}
         onReturnToThread={handleReturnToThread}
-        actions={fileMenuActions}
+        actions={forkFileMenuActions(fileMenuActions, mediaActions)}
       />
       <ScreenContent>
         <FileContent

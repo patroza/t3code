@@ -70,6 +70,8 @@ interface Options {
   readonly onContextClose?: (context: BrowserContext) => void;
   readonly browserType?: Pick<BrowserType, "launch" | "launchPersistentContext">;
   readonly fs?: Pick<typeof NodeFSP, "mkdir" | "rm">;
+  /** Runs before a profile or isolated context is handed out. */
+  readonly prepareContext?: (context: BrowserContext) => Promise<void>;
 }
 
 const UA_PLATFORMS: Partial<Record<NodeJS.Platform, string>> = {
@@ -263,6 +265,7 @@ export class ServerBrowserContexts {
           await context.close().catch(constVoid);
           throw new Error("The preview browser is closed.");
         }
+        await this.options.prepareContext?.(context);
         return context;
       });
     this.contexts.set(key, pending);
