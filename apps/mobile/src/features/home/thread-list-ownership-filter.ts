@@ -1,5 +1,5 @@
-import { msg } from "gt-react-native";
-import { m as resolveCopy } from "../../i18n/messages";
+import { mSource, msg } from "gt-react-native";
+import type { MessageResolver } from "../../i18n/messages";
 import type { MenuAction } from "@react-native-menu/menu";
 import {
   DEFAULT_OWNERSHIP_RELATION,
@@ -21,14 +21,15 @@ import {
 export function ownershipFilterChipLabel(
   filter: OwnershipFilter,
   relation: OwnershipRelation,
+  resolve: MessageResolver = mSource,
 ): string {
   if (
     (filter === "mine" || filter === "mine-only" || filter === "theirs") &&
     relation !== DEFAULT_OWNERSHIP_RELATION
   ) {
-    return `${ownershipFilterLabel(filter)} · ${ownershipRelationLabel(relation)}`;
+    return `${ownershipFilterLabel(filter, resolve)} · ${ownershipRelationLabel(relation, resolve)}`;
   }
-  return ownershipFilterLabel(filter);
+  return ownershipFilterLabel(filter, resolve);
 }
 
 /** True when ownership differs from the persisted default (Mine, created or participated). */
@@ -43,14 +44,15 @@ export function ownershipFilterIsCustom(
 export function ownershipFilterMenuActions(
   filter: OwnershipFilter,
   relation: OwnershipRelation,
+  resolve: MessageResolver = mSource,
 ): MenuAction[] {
   const actions: MenuAction[] = [
     {
       id: "ownership",
-      title: resolveCopy(msg("Ownership")),
+      title: resolve(msg("Ownership")),
       subactions: OWNERSHIP_FILTERS.map((value) => ({
         id: `ownership:${value}`,
-        title: ownershipFilterLabel(value),
+        title: ownershipFilterLabel(value, resolve),
         state: filter === value ? "on" : "off",
       })),
     },
@@ -58,13 +60,10 @@ export function ownershipFilterMenuActions(
   if (filter === "mine" || filter === "mine-only" || filter === "theirs") {
     actions.push({
       id: "relation",
-      title:
-        filter !== "theirs"
-          ? resolveCopy(msg("Mine includes"))
-          : resolveCopy(msg("Theirs includes")),
+      title: filter !== "theirs" ? resolve(msg("Mine includes")) : resolve(msg("Theirs includes")),
       subactions: OWNERSHIP_RELATIONS.map((value) => ({
         id: `relation:${value}`,
-        title: ownershipRelationLabel(value),
+        title: ownershipRelationLabel(value, resolve),
         state: relation === value ? "on" : "off",
       })),
     });

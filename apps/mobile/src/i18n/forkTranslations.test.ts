@@ -13,7 +13,7 @@ vi.mock("../state/preferences", () => ({}));
 
 describe("fork translations", () => {
   it("loads fork strings alongside upstream's through the app's catalog loader", async () => {
-    await import("./I18nProvider");
+    await import("./initializeI18n");
     const loadTranslations = vi.mocked(initializeGT).mock.calls[0]?.[0].loadTranslations;
     const catalog = Object.values(Object(await loadTranslations?.("de")));
     // The mobile ownership-filter title from the fork catalog, and upstream's "Side chat".

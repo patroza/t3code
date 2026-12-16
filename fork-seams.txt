@@ -26,8 +26,8 @@ apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx  # mobile-download:
 apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx  # identity: useOwnershipThreadList filters the sidebar thread list and wraps its filter menu
 apps/mobile/src/features/threads/fileChipMenu.test.ts  # mobile-download: file-chip save covers files the preview endpoint will not inline
 apps/mobile/src/features/threads/fileChipMenu.ts  # mobile-download: every file chip offers Save or share through an attachment asset URL
-apps/mobile/src/features/threads/thread-list-v2-items.tsx  # identity: thread rows show the creator/participant mark (features/identity/ParticipantStack.tsx), counted in hasTopTrailing
-apps/mobile/src/i18n/I18nProvider.tsx  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
+apps/mobile/src/features/threads/thread-list-items.tsx  # identity: thread rows show the creator/participant mark (features/identity/ParticipantStack.tsx), counted in hasTopTrailing
+apps/mobile/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine/Theirs ownership choice (features/identity/ownershipFilterOptions.ts)
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
 apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES; bot-browser: spreads PREVIEW_AUTOMATION_HOST_RPC_SCOPES (previewAutomationHostRpc.ts)
@@ -40,8 +40,8 @@ apps/server/src/mcp/toolkits/project/handlers.ts  # identity: t3_thread_launch s
 apps/server/src/mcp/toolkits/pullRequests/handlers.ts  # github-app-auth: routes GitHub PR MCP reads/writes through GitHubAgentPrRouting (github/GitHubAgentPrRouting.ts) and reports acting identity
 apps/server/src/mcp/toolkits/pullRequests/tools.ts  # github-app-auth: spreads PullRequestActorResultFields and uses opener/reviewer routing descriptions (github/GitHubAgentPrRouting.ts) on pull_request_review and pull_request_merge
 apps/server/src/observability/RpcInstrumentation.ts  # identity: spreads identity RPC aggregates; bot-browser: spreads previewAutomationHostRpcAggregates
-apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts  # direnv: resolve the query environment through resolveCurrentProviderEnvironment
-apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts  # direnv: resolve the app-server environment through resolveCurrentProviderEnvironment (error mapped to open-session error)
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts  # direnv: resolve the query environment through resolveCurrentProviderEnvironment
+apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts  # direnv: resolve the app-server environment through resolveCurrentProviderEnvironment (error mapped to open-session error)
 apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps command source on events, dispatch records participants, delegated children inherit the person, thread.attribution.repair case (sourceAttribution.ts)
 apps/server/src/orchestration-v2/ProjectionStore.ts  # identity: thread decode resolves stored attribution against the map; shells carry attribution fields
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source

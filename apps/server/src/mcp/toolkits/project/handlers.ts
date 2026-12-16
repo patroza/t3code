@@ -651,6 +651,10 @@ const launchesThread = McpToolAccess.startsThreads(
                 messageId,
                 ...(caller === undefined ? {} : { senderThreadId: caller.id }),
                 ...(source && { source }),
+                // A linked environment's agent has no thread here; the link names it.
+                ...(caller === undefined && scope.client?.senderThread !== undefined
+                  ? { linkedSender: scope.client.senderThread }
+                  : {}),
                 text: input.message ?? "",
                 attachments,
                 ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),

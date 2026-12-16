@@ -1,7 +1,7 @@
 import type { OwnershipRelation } from "@t3tools/client-runtime/state/identity";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m as resolveCopy } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export type { OwnershipRelation } from "@t3tools/client-runtime/state/identity";
 
@@ -23,27 +23,33 @@ export const OWNERSHIP_RELATIONS = [
 /** Default ownership filter: Mine (created or participated, plus unattributed). */
 export const DEFAULT_OWNERSHIP_FILTER: OwnershipFilter = "mine";
 
-export function ownershipFilterLabel(filter: OwnershipFilter): string {
+export function ownershipFilterLabel(
+  filter: OwnershipFilter,
+  resolve: MessageResolver = mSource,
+): string {
   switch (filter) {
     case "any":
-      return resolveCopy(msg("Anyone"));
+      return resolve(msg("Anyone"));
     case "mine":
-      return resolveCopy(msg("Mine + unattributed"));
+      return resolve(msg("Mine + unattributed"));
     case "mine-only":
-      return resolveCopy(msg("Only mine"));
+      return resolve(msg("Only mine"));
     case "theirs":
-      return resolveCopy(msg("Theirs"));
+      return resolve(msg("Theirs"));
   }
 }
 
-export function ownershipRelationLabel(relation: OwnershipRelation): string {
+export function ownershipRelationLabel(
+  relation: OwnershipRelation,
+  resolve: MessageResolver = mSource,
+): string {
   switch (relation) {
     case "both":
-      return resolveCopy(msg("Created or participated"));
+      return resolve(msg("Created or participated"));
     case "created":
-      return resolveCopy(msg("Created"));
+      return resolve(msg("Created"));
     case "participated":
-      return resolveCopy(msg("Participated"));
+      return resolve(msg("Participated"));
   }
 }
 

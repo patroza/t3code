@@ -4,12 +4,11 @@ import {
   DEFAULT_OWNERSHIP_RELATION,
   threadMatchesMine,
 } from "@t3tools/client-runtime/state/identity";
-import { msg, useGT } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
 import { useMemo } from "react";
 
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
-import { m as resolveCopy } from "../../i18n/messages";
 import { identityClaimPersonIdByEnvironmentAtom } from "../../state/identity";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -75,6 +74,7 @@ export function useOwnershipFilteredThreads<Thread extends EnvironmentThreadShel
 /** Adds the ownership sections to an app-bar list filter while identity is on. */
 export function useOwnershipFilterMenu() {
   const ownership = useOwnershipFilter();
+  const resolve = useMessages();
   return <Filter extends { readonly customized: boolean; readonly items: AppBarMenuItem[] }>(
     base: Filter,
   ): Filter => {
@@ -82,10 +82,10 @@ export function useOwnershipFilterMenu() {
     const items: AppBarMenuItem[] = [
       {
         id: "ownership",
-        title: resolveCopy(msg("Ownership")),
+        title: resolve(msg("Ownership")),
         items: OWNERSHIP_FILTERS.map((value) => ({
           id: `ownership:${value}`,
-          title: ownershipFilterLabel(value),
+          title: ownershipFilterLabel(value, resolve),
           selected: ownership.filter === value,
           onPress: () => ownership.setFilter(value),
         })),
@@ -96,11 +96,11 @@ export function useOwnershipFilterMenu() {
         id: "relation",
         title:
           ownership.filter === "theirs"
-            ? resolveCopy(msg("Theirs includes"))
-            : resolveCopy(msg("Mine includes")),
+            ? resolve(msg("Theirs includes"))
+            : resolve(msg("Mine includes")),
         items: OWNERSHIP_RELATIONS.map((value) => ({
           id: `relation:${value}`,
-          title: ownershipRelationLabel(value),
+          title: ownershipRelationLabel(value, resolve),
           selected: ownership.relation === value,
           onPress: () => ownership.setRelation(value),
         })),
@@ -127,14 +127,15 @@ export function useOwnershipThreadList<Thread extends EnvironmentThreadShell>(
 /** Mine/Theirs chip beside the environment and project chips. */
 export function OwnershipFilterChip() {
   const gt = useGT();
+  const resolve = useMessages();
   const ownership = useOwnershipFilter();
   if (!ownership.enabled) return null;
   return (
     <ListFilterMenu
-      label={ownershipFilterChipLabel(ownership.filter, ownership.relation)}
+      label={ownershipFilterChipLabel(ownership.filter, ownership.relation, resolve)}
       accessibilityLabel={gt`Filter threads by ownership`}
       active={ownershipFilterIsCustom(ownership.filter, ownership.relation)}
-      actions={ownershipFilterMenuActions(ownership.filter, ownership.relation)}
+      actions={ownershipFilterMenuActions(ownership.filter, ownership.relation, resolve)}
       onSelect={(id) =>
         selectOwnershipFilterMenuAction(id, {
           onOwnershipFilterChange: ownership.setFilter,

@@ -48,7 +48,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
-} from "../orchestration-v2/testkit/pullRequestFixtures.ts";
+} from "../../testkit/PullRequestFixtures.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -200,6 +200,8 @@ const makeToolkitHarness = Effect.fn("makeGitHubAgentPrRoutingHarness")(function
     }),
     Layer.mock(PullRequestService.PullRequestService)({
       addressedProject: () => Effect.succeed(project),
+      mergeLandsStack: () => Effect.succeed(false),
+      linkStack: () => Effect.succeed(null),
       ...options.pullRequests,
     }),
     Layer.mock(GitManager.GitManager)(options.git ?? {}),
