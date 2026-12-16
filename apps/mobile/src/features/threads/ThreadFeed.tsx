@@ -363,7 +363,7 @@ import {
   resolveThreadLink,
   useEnvironmentPreviewTunnelOff,
   useLiveThreadLinkLabels,
-  useQuietThreadShell,
+  useQuietThreadShellSelector,
   useThreadChipIcons,
 } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
@@ -1787,6 +1787,9 @@ function useMarkdownStyles(): MarkdownStyleSets {
   };
 }
 
+const selectShellTitle = (shell: { readonly title: string } | null) =>
+  shell === null ? null : shell.title.trim();
+
 /** Messages from other agents fold to one line so the user's own messages stay easy to find. */
 function AgentMessageFoldHeader(props: {
   readonly environmentId: EnvironmentId;
@@ -1798,11 +1801,12 @@ function AgentMessageFoldHeader(props: {
   readonly onToggle: () => void;
   readonly iconSubtleColor: ColorValue;
 }) {
-  const senderShell = useQuietThreadShell(
+  const senderShellTitle = useQuietThreadShellSelector(
     props.senderThreadId ? scopeThreadRef(props.environmentId, props.senderThreadId) : null,
+    selectShellTitle,
   );
   const gt = useGT();
-  const label = senderShell?.title.trim() || props.senderTitle?.trim() || gt`Agent`;
+  const label = senderShellTitle || props.senderTitle?.trim() || gt`Agent`;
   return (
     <Pressable
       accessibilityRole="button"
