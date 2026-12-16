@@ -1,3 +1,4 @@
+import "./initializeI18n.ts";
 import {
   decodeShellSnapshotText,
   decodeThreadSnapshotText,

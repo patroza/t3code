@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/unsafe-effect-type-assertion -- plain wall-clock timestamps outside the Effect clock; talks HTTP through the platform fetch; plain timers outside the Effect runtime; fork integration code written against the earlier Effect diagnostics; parses and writes untyped JSON payloads directly
+import "./initializeI18n.ts";
 import { NodeRuntime } from "@effect/platform-node";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";

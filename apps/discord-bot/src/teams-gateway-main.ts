@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/effect-try-without-catch -- uses Node built-ins at the process boundary; plain wall-clock timestamps outside the Effect clock; bridges Promise-based SDK and platform APIs; fork integration code written against the earlier Effect diagnostics
+import "./initializeI18n.ts";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { ApiClient } from "@microsoft/teams.apps/dist/api.js";
