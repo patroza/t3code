@@ -165,6 +165,7 @@ describe("linkJiraIssuesToThread", () => {
       }).pipe(
         Effect.provideService(
           ThreadIssueService,
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- linkJiraIssuesToThread only calls link
           ThreadIssueService.of({
             link: (input) =>
               Effect.sync(() => linked.push(input)).pipe(Effect.as({ alreadyLinked: false })),

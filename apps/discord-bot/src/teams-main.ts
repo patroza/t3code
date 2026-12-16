@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/multiple-effect-provide -- fork integration code written against the earlier Effect diagnostics
+import "./initializeI18n.ts";
 import { NodeRuntime } from "@effect/platform-node";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

@@ -5,21 +5,21 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type { AcpAdapterV2Flavor, AcpAdapterV2RuntimeInput } from "./adapter.ts";
+import type { AcpAdapterFlavor, AcpAdapterRuntimeInput } from "./adapter.ts";
 import { withDirenvRuntime } from "./direnvRuntime.ts";
 
 const captureFlavor = () => {
-  const inputs: Array<AcpAdapterV2RuntimeInput> = [];
+  const inputs: Array<AcpAdapterRuntimeInput> = [];
   const flavor = {
     driver: "test-acp",
-    makeRuntime: (input: AcpAdapterV2RuntimeInput) =>
+    makeRuntime: (input: AcpAdapterRuntimeInput) =>
       Effect.sync(() => {
         inputs.push(input);
         return {};
       }),
-  } as unknown as AcpAdapterV2Flavor;
+  } as unknown as AcpAdapterFlavor;
   const wrapped = withDirenvRuntime(flavor);
-  const start = (input: AcpAdapterV2RuntimeInput) =>
+  const start = (input: AcpAdapterRuntimeInput) =>
     wrapped
       .makeRuntime(input)
       .pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
@@ -27,7 +27,7 @@ const captureFlavor = () => {
 };
 
 const runtimeInput = (processEnvironment: NodeJS.ProcessEnv) =>
-  ({ cwd: "/project", processEnvironment }) as unknown as AcpAdapterV2RuntimeInput;
+  ({ cwd: "/project", processEnvironment }) as unknown as AcpAdapterRuntimeInput;
 
 describe("withDirenvRuntime", () => {
   it.effect("passes only the keys direnv changed on top of the instance environment", () => {

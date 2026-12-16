@@ -23,6 +23,7 @@
     "@t3tools/shared": "workspace:*",
     "dompurify": "^3.4.17",
     "effect": "catalog:",
+    "gt-i18n": "12.0.0-samsara.21",
     "marked": "^15.0.12"
   },
   "devDependencies": {

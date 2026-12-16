@@ -113,6 +113,8 @@ const makeDirInstallUpdater = Effect.fn("DesktopDirInstallUpdates.makeUpdater")(
     downloadUpdate: Effect.sync(() => {
       emit("update-downloaded", info);
     }),
+    // The new build is already in the install directory; nothing to stage before relaunch.
+    prepareInstall: Effect.void,
     quitAndInstall: Effect.fn("DesktopDirInstallUpdates.quitAndInstall")(function* () {
       yield* logInfo("relaunching into the build in the install directory");
       yield* options.relaunch;
