@@ -11,6 +11,7 @@ import {
   type StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
 
+import * as JiraIssueDriver from "../jira/JiraIssueDriver.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as IssueTrackerHostLive from "./IssueTrackerHostLive.ts";
 
@@ -48,7 +49,12 @@ const make = Effect.gen(function* () {
   const standaloneKinds = [...STANDALONE_TRACKERS.keys()];
   const trackers = yield* Cache.makeWith(
     (kind: IssueTrackerKind) =>
-      Effect.promise(STANDALONE_TRACKERS.get(kind)!).pipe(Effect.flatMap((module) => module.make)),
+      JiraIssueDriver.withStandalone(
+        kind,
+        Effect.promise(STANDALONE_TRACKERS.get(kind)!).pipe(
+          Effect.flatMap((module) => module.make),
+        ),
+      ),
     {
       capacity: Number.POSITIVE_INFINITY,
       // A failed import is retried by the next request instead of lasting until restart.

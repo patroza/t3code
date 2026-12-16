@@ -23,6 +23,7 @@ apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
 apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES
 apps/server/src/cli/auth.ts  # mcp-tokens: --runtime-mode-ceiling flag on auth session issue (cli/mcpClientTokenCeiling.ts)
+apps/server/src/issue/IssueTrackerRegistry.ts  # jira: when a fork Jira site URL is configured, its tracker replaces upstream's jira standalone tracker (jira/JiraIssueDriver.ts withStandalone)
 apps/server/src/mcp/McpToolAccess.ts  # identity: writing tools require an identity claim on outside MCP clients (identity/mcpClientClaim.ts)
 apps/server/src/mcp/OrchestratorMcpService.ts  # identity: MCP-created threads and sends carry the caller's source (sourceRefForMcpCaller)
 apps/server/src/mcp/toolkits/project/handlers.ts  # identity: t3_thread_launch stamps the MCP caller's person on the initial message (identity/stampSource.ts sourceRefForMcpCaller), which becomes the thread's origin
@@ -33,7 +34,7 @@ apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's 
 apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source
 apps/server/src/persistence/Migrations.ts  # migrations: runMigrations takes the fork ledger hook (ForkMigrations.ts)
 apps/server/src/persistence/Sqlite.ts  # migrations: setup also migrates while forkMigrationsPending (ForkMigrations.ts), since upstream skips runMigrations once its own ledger is current
-apps/server/src/server.ts  # identity: provides the persisted IdentityService layer
+apps/server/src/server.ts  # identity: provides the persisted IdentityService layer; jira: adds the /api/jira/webhook route layer (jira/JiraServerLayers.ts)
 apps/server/src/ws.ts  # identity: spreads identity.* handlers and wraps dispatch/launch so operate commands carry the session's source (identity/identityWsHandlers.ts)
 apps/web/package.json  # i18n: i18n:generate runs scripts/fork-i18n.ts, which keeps fork strings out of upstream catalogs
 apps/web/src/components/ChatView.tsx  # identity: passes message sender context to the timeline (chat/MessageSenderCaption.tsx)
@@ -55,5 +56,6 @@ packages/contracts/src/index.ts  # identity: exports identity.ts and identityRpc
 packages/contracts/src/orchestrationV2.ts  # identity: spreads identity field sets (identity.ts) into thread/message/turn-item/command schemas and adds the internal thread.attribution.repair command; optional fields must live inside the upstream structs
 packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAttributionShellWirePolicy (identity.ts) into the thread shell wire policy so originSource/participantSummaries stay on the compact shell wire
 packages/contracts/src/rpc.ts  # identity: merges IdentityRpcGroup (identityRpc.ts) into WsRpcGroup
-packages/shared/package.json  # identity: subpath exports for identityAvatar, identityMap, sourceAttribution
+packages/contracts/src/t3ProjectFile.ts  # jira: spreads the jiraProjects key (t3ProjectFileJira.ts); a t3.json key must live inside the upstream struct
+packages/shared/package.json  # identity: subpath exports for identityAvatar, identityMap, sourceAttribution; jira: subpath exports for integrationThreadView, jiraBareKeyProjects, turnResponseStats (server, bot, extension); github + discord: providerModelSelection, shared by the bot and the GitHub PR bridge
 scripts/install.test.ts  # tooling: SHELL "" instead of unset; where /bin/sh is bash (Arch), bash refills an unset SHELL from the login shell. Upstream candidate, drop once upstream has it
