@@ -203,6 +203,7 @@ import * as AuthHttp from "./auth/http.ts";
 import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as IdentityService from "./identity/IdentityService.ts";
+import * as ThreadGitCommitterLive from "./identity/threadGitCommitter.ts";
 import * as JiraServerLayers from "./jira/JiraServerLayers.ts";
 import * as GitHubServerLayers from "./github/GitHubServerLayers.ts";
 import { exemptBootstrapPaths } from "./discord/commandReadinessExemption.ts";
@@ -918,6 +919,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
     Layer.mergeAll(
       layerProviderEventLoggers,
       DirenvEnvironment.layerLive,
+      ThreadGitCommitterLive.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
       ModelManifest.layerModelCatalog.pipe(Layer.provideMerge(ModelManifest.layer)),
       ResetCreditCoordinator.layer,
       ProviderLatestVersions.layer,

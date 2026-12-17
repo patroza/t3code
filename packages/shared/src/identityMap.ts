@@ -34,6 +34,8 @@ export type IdentityMapPerson = {
   readonly personId: string;
   readonly username: string;
   readonly name?: string | undefined;
+  /** The address this person commits with. */
+  readonly email?: string | undefined;
   readonly discord?: IdentityMapDiscordRef | undefined;
   readonly github?: IdentityMapGitHubRef | undefined;
   readonly jira?: IdentityMapJiraRef | undefined;
@@ -172,6 +174,7 @@ function parsePerson(raw: unknown, indexLabel: string, keyHint?: string): Identi
   const personId = normalizeHandle(personIdRaw, "personId", indexLabel);
 
   const name = asNonEmptyString(raw.name);
+  const email = asNonEmptyString(raw.email);
 
   const discordId =
     asDiscordSnowflake(discordNested?.id) ??
@@ -220,6 +223,7 @@ function parsePerson(raw: unknown, indexLabel: string, keyHint?: string): Identi
     personId,
     username,
     ...(name !== undefined ? { name } : {}),
+    ...(email !== undefined ? { email } : {}),
     ...(discordId !== undefined
       ? {
           discord: {
@@ -299,6 +303,27 @@ export function parseIdentityMapDocument(document: unknown): ReadonlyArray<Ident
   }
 
   return people;
+}
+
+/**
+ * The name and email a person's commits carry. GitHub credits a commit to an account by its
+ * email, so a person with only a GitHub id still gets their account's no-reply address.
+ */
+export function gitCommitterForPerson(
+  person: IdentityMapPerson,
+): { readonly name: string; readonly email: string } | undefined {
+  const email =
+    person.email ??
+    person.github?.email ??
+    (person.github?.id === undefined
+      ? undefined
+      : `${person.github.id}+${person.github.login}@users.noreply.github.com`) ??
+    person.jira?.email;
+  if (email === undefined) return undefined;
+  return {
+    name: person.name ?? person.github?.name ?? person.jira?.displayName ?? person.username,
+    email,
+  };
 }
 
 export function toIdentityPersonPublic(person: IdentityMapPerson) {

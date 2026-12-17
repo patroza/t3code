@@ -2440,6 +2440,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           environment: yield* resolveCurrentProviderEnvironment(
             input.runtimePolicy.cwd ?? process.cwd(),
             resolvedRuntime?.environment ?? adapterOptions.environment,
+            input.threadId,
           ).pipe(
             Effect.mapError(
               (cause) =>

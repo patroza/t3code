@@ -88,6 +88,7 @@ import {
   customTextGenerationPolicy,
   repositoryConventionsTextGenerationPolicy,
 } from "../textGeneration/TextGenerationPresets.ts";
+import { withThreadGitCommitter } from "../identity/gitCommitterEnv.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -5035,7 +5036,7 @@ export const make = Effect.gen(function* () {
                   options?.progressReporter,
                   progress.actionId,
                   stepBranch,
-                ),
+                ).pipe(withThreadGitCommitter(input.threadId)),
               ),
             )
           : { status: "skipped_not_requested" as const };
