@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   IdentityMapParseError,
+  gitCommitterForPerson,
   normalizeJiraAccountId,
   findPersonByTeamsActor,
   parseIdentityMapDocument,
@@ -83,5 +84,36 @@ describe("parseIdentityMapDocument", () => {
     ).toBe("patroza");
     expect(findPersonByTeamsActor(people, { userId: "29:patroza" })?.username).toBe("patroza");
     expect(findPersonByTeamsActor(people, { aadObjectId: "nope" })).toBeNull();
+  });
+});
+
+describe("gitCommitterForPerson", () => {
+  const person = (raw: Record<string, unknown>) => {
+    const [parsed] = parseIdentityMapDocument({ people: [{ username: "pat", ...raw }] });
+    return gitCommitterForPerson(parsed!);
+  };
+
+  it("prefers the person's own email and name", () => {
+    expect(
+      person({
+        name: "Patrick Roza",
+        email: "pat@example.com",
+        github: { login: "patroza", id: "42661", email: "gh@example.com" },
+      }),
+    ).toEqual({ name: "Patrick Roza", email: "pat@example.com" });
+  });
+
+  it("falls back to the GitHub email, then the account's no-reply address", () => {
+    expect(person({ github: { login: "patroza", email: "gh@example.com" } })?.email).toBe(
+      "gh@example.com",
+    );
+    expect(person({ github: { login: "patroza", id: "42661" } })).toEqual({
+      name: "pat",
+      email: "42661+patroza@users.noreply.github.com",
+    });
+  });
+
+  it("is undefined for a person with no address", () => {
+    expect(person({ name: "Pat", github: { login: "patroza" } })).toBeUndefined();
   });
 });

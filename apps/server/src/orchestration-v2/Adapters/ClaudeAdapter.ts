@@ -15523,6 +15523,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               yield* resolveCurrentProviderEnvironment(
                 turnInput.runtimePolicy.cwd ?? process.cwd(),
                 adapterOptions.environment,
+                turnInput.appThread.id,
               ),
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === "subagent"

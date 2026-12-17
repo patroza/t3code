@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { applyThreadGitCommitter } from "./ThreadGitCommitter.ts";
+
 export class DirenvEnvironmentError extends Schema.TaggedError<DirenvEnvironmentError>()(
   "DirenvEnvironmentError",
   {
@@ -29,11 +31,14 @@ export class DirenvEnvironment extends Context.Service<
 /**
  * Applies the project's direnv environment when the server provides the service. Adapters
  * built without it (tests, isolated runtimes) keep their configured environment unchanged.
+ * A thread whose person is known then commits as that person, over anything direnv set.
  */
 export const resolveCurrentProviderEnvironment = Effect.fn("resolveCurrentProviderEnvironment")(
-  function* (cwd: string, environment: NodeJS.ProcessEnv) {
+  function* (cwd: string, environment: NodeJS.ProcessEnv, threadId?: string) {
     const resolver = yield* Effect.serviceOption(DirenvEnvironment);
-    if (Option.isNone(resolver)) return environment;
-    return yield* resolver.value.resolve({ cwd, environment });
+    const resolved = Option.isNone(resolver)
+      ? environment
+      : yield* resolver.value.resolve({ cwd, environment });
+    return yield* applyThreadGitCommitter(resolved, threadId);
   },
 );
