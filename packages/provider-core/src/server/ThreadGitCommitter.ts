@@ -19,7 +19,7 @@ export class ThreadGitCommitter extends Context.Service<
  * Git reads the committer from these variables before `user.name` / `user.email`, so the
  * author stays whatever the checkout configures.
  */
-export const withGitCommitter = (
+const withGitCommitter = (
   environment: NodeJS.ProcessEnv,
   committer: GitCommitter | undefined,
 ): NodeJS.ProcessEnv =>
