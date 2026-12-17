@@ -17,7 +17,7 @@ describe("mobile identity surfaces", () => {
     ["../home/ThreadListFilters.tsx", "<OwnershipFilterChip />"],
     ["../threads/thread-list-items.tsx", "<ThreadShellIdentityMark thread={thread} />"],
     ["../threads/ThreadFeed.tsx", "props.renderMessageSender?.(message.id)"],
-    ["../threads/ThreadDetailScreen.tsx", "renderMessageSender={renderMessageSender("],
+    ["../threads/ThreadDetailScreen.tsx", "renderMessageSender: renderMessageSender("],
     ["../../persistence/mobile-preferences.ts", "sanitizeOwnershipPreferences(parsed)"],
   ])("%s keeps %s", (file, hook) => {
     expect(readSource(file)).toContain(hook);

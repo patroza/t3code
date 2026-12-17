@@ -174,18 +174,23 @@ let storedAttributionPeople: ReturnType<typeof makeIdentityMapPeopleReader> | un
 export const withStoredThreadAttribution =
   <E, R>(decode: (payload: unknown) => Effect.Effect<OrchestrationV2AppThread, E, R>) =>
   (payload: unknown) =>
-    Effect.zipWith(
+    Effect.filterOrElse(
       decode(payload),
-      Effect.suspend(() => (storedAttributionPeople ??= makeIdentityMapPeopleReader())),
-      (thread, people) => ({
-        ...thread,
-        ...applyStoredThreadAttribution(
-          {
-            originSource: thread.originSource,
-            participantSummaries: thread.participantSummaries,
-            createdAt: DateTime.formatIso(thread.createdAt),
-          },
-          people,
+      // Every projection read decodes a thread; unattributed ones skip the identity map read.
+      (thread) => thread.originSource == null && (thread.participantSummaries?.length ?? 0) === 0,
+      (thread) =>
+        Effect.map(
+          Effect.suspend(() => (storedAttributionPeople ??= makeIdentityMapPeopleReader())),
+          (people) => ({
+            ...thread,
+            ...applyStoredThreadAttribution(
+              {
+                originSource: thread.originSource,
+                participantSummaries: thread.participantSummaries,
+                createdAt: DateTime.formatIso(thread.createdAt),
+              },
+              people,
+            ),
+          }),
         ),
-      }),
     );
