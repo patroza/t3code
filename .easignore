@@ -41,6 +41,9 @@ infra/relay/*
 !infra/task-cache
 infra/task-cache/*
 !infra/task-cache/package.json
+!infra/state-key
+infra/state-key/*
+!infra/state-key/package.json
 artifacts/
 .showcase/
 apps/mobile/.showcase/
