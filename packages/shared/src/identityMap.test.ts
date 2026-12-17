@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   IdentityMapParseError,
-  gitCommitterForPerson,
+  gitAuthorForPerson,
   normalizeJiraAccountId,
   findPersonByTeamsActor,
   parseIdentityMapDocument,
@@ -87,10 +87,10 @@ describe("parseIdentityMapDocument", () => {
   });
 });
 
-describe("gitCommitterForPerson", () => {
+describe("gitAuthorForPerson", () => {
   const person = (raw: Record<string, unknown>) => {
     const [parsed] = parseIdentityMapDocument({ people: [{ username: "pat", ...raw }] });
-    return gitCommitterForPerson(parsed!);
+    return gitAuthorForPerson(parsed!);
   };
 
   it("prefers the person's own email and name", () => {
