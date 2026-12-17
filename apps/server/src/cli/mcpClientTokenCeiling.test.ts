@@ -11,11 +11,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command, CliError } from "effect/cli";
+import { CliError } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import { cli } from "../binCli.ts";
+import { runCliWith } from "../binCli.ts";
 import * as ServerConfig from "../config.ts";
 import { resolveCliAuthConfig } from "./config.ts";
 
@@ -26,7 +26,7 @@ const layerCliRuntime = Layer.mergeAll(
   FetchHttpClient.layer,
 );
 
-const runCli = (args: ReadonlyArray<string>) => Command.runWith(cli, { version: "0.0.0" })(args);
+const runCli = (args: ReadonlyArray<string>) => runCliWith(args, { version: "0.0.0" });
 
 const provideCliTestLayers = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.provide(effect, Layer.mergeAll(layerCliRuntime, TestConsole.layer));
