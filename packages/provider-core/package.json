@@ -203,9 +203,9 @@
       "types": "./src/server/DirenvEnvironment.ts",
       "import": "./src/server/DirenvEnvironment.ts"
     },
-    "./server/ThreadGitCommitter": {
-      "types": "./src/server/ThreadGitCommitter.ts",
-      "import": "./src/server/ThreadGitCommitter.ts"
+    "./server/ThreadGitAuthor": {
+      "types": "./src/server/ThreadGitAuthor.ts",
+      "import": "./src/server/ThreadGitAuthor.ts"
     }
   },
   "scripts": {

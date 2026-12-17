@@ -309,7 +309,7 @@ export function parseIdentityMapDocument(document: unknown): ReadonlyArray<Ident
  * The name and email a person's commits carry. GitHub credits a commit to an account by its
  * email, so a person with only a GitHub id still gets their account's no-reply address.
  */
-export function gitCommitterForPerson(
+export function gitAuthorForPerson(
   person: IdentityMapPerson,
 ): { readonly name: string; readonly email: string } | undefined {
   const email =

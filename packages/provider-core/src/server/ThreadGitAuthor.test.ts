@@ -2,9 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { resolveCurrentProviderEnvironment } from "./DirenvEnvironment.ts";
-import { ThreadGitCommitter } from "./ThreadGitCommitter.ts";
+import { ThreadGitAuthor } from "./ThreadGitAuthor.ts";
 
-const committers = ThreadGitCommitter.of({
+const authors = ThreadGitAuthor.of({
   resolve: (threadId) =>
     Effect.succeed(
       threadId === "mapped" ? { name: "Pat Roza", email: "pat@example.com" } : undefined,
@@ -13,16 +13,16 @@ const committers = ThreadGitCommitter.of({
 
 const resolve = (threadId: string | undefined) =>
   resolveCurrentProviderEnvironment("/repo", { PATH: "/bin" }, threadId).pipe(
-    Effect.provideService(ThreadGitCommitter, committers),
+    Effect.provideService(ThreadGitAuthor, authors),
   );
 
-describe("resolveCurrentProviderEnvironment git committer", () => {
-  it.effect("sets the committer of a thread whose person is known", () =>
+describe("resolveCurrentProviderEnvironment git author", () => {
+  it.effect("sets the author of a thread whose person is known", () =>
     Effect.gen(function* () {
       expect(yield* resolve("mapped")).toEqual({
         PATH: "/bin",
-        GIT_COMMITTER_NAME: "Pat Roza",
-        GIT_COMMITTER_EMAIL: "pat@example.com",
+        GIT_AUTHOR_NAME: "Pat Roza",
+        GIT_AUTHOR_EMAIL: "pat@example.com",
       });
     }),
   );
