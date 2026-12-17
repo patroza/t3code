@@ -1,13 +1,13 @@
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 import { useSyncExternalStore } from "react";
+import { isElectron } from "~/env";
 import {
   readLocalStorageValue,
   useLocalStorage,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
 import { toastManager } from "../ui/toast";
-import { minimapAudioSyncDefault } from "./minimapAudioSyncFork";
 
 // System output can include private calls. Permission belongs to this device only.
 const key = "t3code.minimapSystemAudio";
@@ -18,20 +18,17 @@ const subscribeUnsaved = (listener: () => void) => {
   unsavedListeners.add(listener);
   return () => void unsavedListeners.delete(listener);
 };
-const isSyncEnabled = () =>
-  unsaved ?? readLocalStorageValue(key, minimapAudioSyncDefault, Schema.Boolean);
+const isSyncEnabled = () => unsaved ?? readLocalStorageValue(key, isElectron, Schema.Boolean);
 
 function setMinimapAudioSync(enabled: boolean) {
-  writeLocalStorageValue(key, enabled, minimapAudioSyncDefault, Schema.Boolean);
+  writeLocalStorageValue(key, enabled, isElectron, Schema.Boolean);
   unsaved =
-    readLocalStorageValue(key, minimapAudioSyncDefault, Schema.Boolean) === enabled
-      ? undefined
-      : enabled;
+    readLocalStorageValue(key, isElectron, Schema.Boolean) === enabled ? undefined : enabled;
   for (const listener of unsavedListeners) listener();
 }
 
 export function useMinimapAudioSync() {
-  const [stored] = useLocalStorage(key, minimapAudioSyncDefault, Schema.Boolean);
+  const [stored] = useLocalStorage(key, isElectron, Schema.Boolean);
   const pending = useSyncExternalStore(subscribeUnsaved, () => unsaved);
   return [pending ?? stored, setMinimapAudioSync] as const;
 }
