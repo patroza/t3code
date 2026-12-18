@@ -13,3 +13,16 @@ export const withThreadGitAuthor =
   (threadId: string | undefined) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideServiceEffect(effect, GitAuthorEnv, applyThreadGitAuthor({}, threadId));
+
+// Codex shares one app-server across people. Only the thread shell may inherit
+// its person's author. Leave the committer and unmapped threads at host defaults.
+export const codexAuthorConfig = Effect.fn("codexAuthorConfig")(function* (
+  threadId: string | null,
+) {
+  const author = yield* applyThreadGitAuthor({}, threadId ?? undefined);
+  return Object.fromEntries(
+    Object.entries(author).flatMap(([key, value]) =>
+      value === undefined ? [] : [[`shell_environment_policy.set.${key}`, value]],
+    ),
+  );
+});

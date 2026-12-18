@@ -42,7 +42,7 @@ apps/server/src/mcp/toolkits/pullRequests/handlers.ts  # github-app-auth: routes
 apps/server/src/mcp/toolkits/pullRequests/tools.ts  # github-app-auth: spreads PullRequestActorResultFields and uses opener/reviewer routing descriptions (github/GitHubAgentPrRouting.ts) on pull_request_review and pull_request_merge
 apps/server/src/observability/RpcInstrumentation.ts  # identity: spreads identity RPC aggregates; bot-browser: spreads previewAutomationHostRpcAggregates
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts  # direnv: resolve the query environment through resolveCurrentProviderEnvironment, passing the thread id so the agent's commits are authored by the thread's person (identity)
-apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts  # direnv: resolve the app-server environment through resolveCurrentProviderEnvironment (error mapped to open-session error), passing the thread id so the agent's commits are authored by the thread's person (identity)
+apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts  # direnv: resolve the shared app-server environment without a person; identity: pass codexAuthorConfig at each thread start, resume and fork so shell commits use that thread's person
 apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps command source on events, dispatch records participants, delegated children inherit the person, thread.attribution.repair case (sourceAttribution.ts)
 apps/server/src/orchestration-v2/ProjectionStore.ts  # identity: thread decode resolves stored attribution against the map; shells carry attribution fields
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
