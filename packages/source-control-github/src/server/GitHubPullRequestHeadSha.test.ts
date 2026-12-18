@@ -82,7 +82,7 @@ const makeProviderWithHttp = (
       Effect.provide(
         GitHubPullRequestApi.layer.pipe(
           Layer.provideMerge(GitHubAppAccess.layer),
-          Layer.provide(
+          Layer.provideMerge(
             GitHubRest.layer.pipe(
               Layer.provideMerge(Layer.mergeAll(credentials, http, appSignedOut)),
               Layer.provideMerge(GitHubQuota.layer),

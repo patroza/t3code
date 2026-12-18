@@ -58,6 +58,7 @@ import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
+import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -189,6 +190,7 @@ const makeToolkitHarness = Effect.fn("makeGitHubAgentPrRoutingHarness")(function
   const layerDependencies = Layer.mergeAll(
     options.authLayer,
     Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
+    Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeedSome(project),
       listShells: () => Effect.succeed([project]),
@@ -1221,6 +1223,7 @@ describe("GitHubAgentPrRouting", () => {
     const layerDependencies = Layer.mergeAll(
       options.authLayer,
       Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
+      Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
       projectServiceLayer,
       Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
       Layer.mock(Orchestrator.OrchestratorV2)({
