@@ -1203,11 +1203,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           ...(settingsSecretLiteral(options.settings.serverPassword)
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
-          environment: yield* resolveCurrentProviderEnvironment(
-            cwd,
-            options.environment,
-            input.threadId,
-          ),
+          // An external server keeps the environment it was started with.
+          environment: {
+            ...(yield* resolveCurrentProviderEnvironment(cwd, options.environment, input.threadId)),
+            ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
+          },
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
