@@ -27,5 +27,10 @@
   "b71a331e44fbecbd": "Sendet dein Token für PR-Aktionen und Berechtigungen auf GitHub.com an den ausgewählten Server. Hintergrundprüfungen verwenden das Serverkonto.",
   "93feeede8aa09e82": "Persönliches Zugriffstoken",
   "b599bc1ac49dd940": "Das GitHub-Token auf diesem Gerät konnte nicht gelesen werden.",
-  "9be82608fe3bdf9e": "Aktualisiere diesen Server, um ein persönliches GitHub-Token für PR-Aktionen zu verwenden."
+  "9be82608fe3bdf9e": "Aktualisiere diesen Server, um ein persönliches GitHub-Token für PR-Aktionen zu verwenden.",
+  "531d1efc7bb0340b": "GitHub-OAuth-Client-ID",
+  "f3884f4e29e50718": "Mit GitHub anmelden",
+  "21acacd3d18b43a5": "Code kopieren und GitHub öffnen",
+  "e0c923ae93cca5ea": "GitHub verbunden",
+  "48be401745fb3b69": "GitHub-Anmeldung fehlgeschlagen. Prüfe die Client-ID und versuche es erneut."
 }

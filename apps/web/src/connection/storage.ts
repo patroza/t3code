@@ -1252,7 +1252,10 @@ export const layer = Layer.effectContext(
     };
 
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
-      Context.add(GitHubActionToken, makeGitHubActionToken(catalog)),
+      Context.add(
+        GitHubActionToken,
+        makeGitHubActionToken(catalog, { cli: window.desktopBridge?.getGitHubActionToken }),
+      ),
       Context.add(PullRequestRoutingPermissions, pullRequestRoutingPermissions),
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),

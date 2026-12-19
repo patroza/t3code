@@ -9,7 +9,10 @@
 .github/workflows/pr-size.yml  # tooling: deleted; upstream's PR size labeler (pull_request_target) is not wanted on fork PRs
 .github/workflows/pr-vouch.yml  # tooling: deleted; upstream's contributor vouch gate (pull_request_target) would act on fork PRs
 AGENTS.md  # tooling: one line importing AGENTS.fork.md
+apps/desktop/src/ipc/DesktopIpcHandlers.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions
+apps/desktop/src/ipc/channels.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions
 apps/desktop/src/main.ts  # dir-install-updates: provides updates/DesktopDirInstallUpdates.ts's updater to DesktopUpdates
+apps/desktop/src/preload.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions
 apps/desktop/src/preview/Manager.ts  # webauthn: popup window options and browser sessions go through the fork WebAuthn policy (preview/WebAuthnPolicy.ts)
 apps/desktop/src/preview/Passkeys.ts  # webauthn: registers the service's WebAuthn availability (bridge, platform, Touch ID configured) with preview/WebAuthnPolicy.ts
 apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
@@ -95,6 +98,7 @@ packages/client-runtime/src/state/pullRequests.ts  # github-pr-actions: overlay 
 packages/contracts/src/clientRpcPermissions.ts  # identity: spreads IDENTITY_GUARDED_RPC_SCOPES (identityRpc.ts) into CLIENT_GUARDED_RPC_SCOPES
 packages/contracts/src/environment.ts  # github-pr-actions: declare support for device GitHub tokens
 packages/contracts/src/index.ts  # identity: exports identity.ts and identityRpc.ts; bot-browser: exports previewAutomationHostRpc.ts; github-pr-actions: export the PR credential policy
+packages/contracts/src/ipc.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions
 packages/contracts/src/orchestrationV2.ts  # identity: spreads identity field sets (identity.ts) into thread/message/turn-item/command schemas and adds the internal thread.attribution.repair command; optional fields must live inside the upstream structs
 packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAttributionShellWirePolicy (identity.ts) into the thread shell wire policy so originSource/participantSummaries stay on the compact shell wire
 packages/contracts/src/pullRequest.ts  # github-app-auth: optional PullRequestViewerPermissions.verdictsAs names the reviewer App that submits the panel's reviews (github/GitHubReviewerVerdicts.ts); github-pr-actions: optional admin merge capability and explicit opt-in

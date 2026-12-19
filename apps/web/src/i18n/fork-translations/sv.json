@@ -56,5 +56,7 @@
     " som administratör med ",
     ["method"],
     "? Detta kan kringgå obligatoriska granskningar, kontroller och sammanslagningskön."
-  ]
+  ],
+  "e9475d20a782ee07": "Använder lokalt GitHub CLI",
+  "3bd2f62f5af04e64": "Använd lokalt GitHub CLI"
 }

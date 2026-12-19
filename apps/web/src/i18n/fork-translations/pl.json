@@ -56,5 +56,7 @@
     " jako administrator metodą ",
     ["method"],
     "? Może to pominąć wymagane recenzje, kontrole i kolejkę scalania."
-  ]
+  ],
+  "e9475d20a782ee07": "Lokalny GitHub CLI jest aktywny",
+  "3bd2f62f5af04e64": "Użyj lokalnego GitHub CLI"
 }

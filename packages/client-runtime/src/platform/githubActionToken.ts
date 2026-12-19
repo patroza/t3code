@@ -1,30 +1,90 @@
+import * as Clock from "effect/Clock";
+import * as Semaphore from "effect/Semaphore";
+import { authorizeGitHub, renewGitHub } from "./githubDeviceFlow.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import type { ConnectionTransientError } from "../connection/model.ts";
 import type { ConnectionCatalogDocument } from "./storageDocument.ts";
 
-export function makeGitHubActionToken(catalog: {
-  readonly read: Effect.Effect<ConnectionCatalogDocument, ConnectionTransientError>;
-  readonly readStored?: Effect.Effect<ConnectionCatalogDocument, ConnectionTransientError>;
-  readonly update: (
-    transform: (document: ConnectionCatalogDocument) => ConnectionCatalogDocument,
-  ) => Effect.Effect<void, ConnectionTransientError>;
-}) {
+export function makeGitHubActionToken(
+  catalog: {
+    readonly read: Effect.Effect<ConnectionCatalogDocument, ConnectionTransientError>;
+    readonly readStored?: Effect.Effect<ConnectionCatalogDocument, ConnectionTransientError>;
+    readonly update: (
+      transform: (document: ConnectionCatalogDocument) => ConnectionCatalogDocument,
+    ) => Effect.Effect<void, ConnectionTransientError>;
+  },
+  options: { request?: typeof fetch; cli?: (() => Promise<string | null>) | undefined } = {},
+) {
+  const stored = catalog.readStored ?? catalog.read;
+  const replace = (fields: Partial<ConnectionCatalogDocument>) =>
+    catalog.update(({ githubActionToken: _, githubOAuth: _oauth, githubCli: _cli, ...rest }) => ({
+      ...rest,
+      ...fields,
+    }));
+  const save = (value: string) => replace(value.trim() ? { githubActionToken: value.trim() } : {});
+  const cliToken = Effect.tryPromise({
+    try: async () => {
+      const token = await options.cli?.();
+      if (!token) throw new Error("GitHub CLI unavailable");
+      return token;
+    },
+    catch: () => "GitHubCliUnavailable" as const,
+  });
+  const lock = Semaphore.makeUnsafe(1);
   let current: Redacted.Redacted<string> | null = null;
-  const read = (catalog.readStored ?? catalog.read).pipe(
-    Effect.map(({ githubActionToken }) => {
-      if (!githubActionToken) current = null;
-      else if (!current || Redacted.value(current) !== githubActionToken)
-        current = Redacted.make(githubActionToken);
+  let fromCli = false;
+  const cached = stored.pipe(
+    Effect.map((doc) =>
+      current &&
+      (doc.githubCli ? fromCli : !fromCli && doc.githubActionToken === Redacted.value(current))
+        ? current
+        : null,
+    ),
+  );
+  const read = Semaphore.withPermits(
+    lock,
+    1,
+  )(
+    Effect.gen(function* () {
+      const doc = yield* stored;
+      let token = doc.githubActionToken;
+      const oauth = doc.githubOAuth;
+      if (doc.githubCli) token = yield* cliToken;
+      else if (oauth && (!token || oauth.expiresAt <= (yield* Clock.currentTimeMillis) + 120000)) {
+        const fresh = yield* Effect.tryPromise({
+          try: () => renewGitHub(options.request ?? fetch, oauth.clientId, oauth.refreshToken),
+          catch: () => "GitHubRenewalFailed" as const,
+        });
+        yield* catalog.update((latest) =>
+          latest.githubOAuth?.refreshToken === oauth.refreshToken
+            ? { ...latest, ...fresh }
+            : latest,
+        );
+        if ((yield* stored).githubOAuth?.refreshToken !== fresh.githubOAuth.refreshToken)
+          return yield* Effect.fail("GitHubAccountChanged" as const);
+        token = fresh.githubActionToken;
+      }
+      fromCli = Boolean(doc.githubCli);
+      if (!token) current = null;
+      else if (!current || Redacted.value(current) !== token) current = Redacted.make(token);
       return current;
     }),
   );
-  const save = (value: string) =>
-    catalog.update(({ githubActionToken: _, ...document }) =>
-      value.trim() ? { ...document, githubActionToken: value.trim() } : document,
-    );
-  return { read, save };
+  return {
+    read,
+    cached,
+    save,
+    stored,
+    useCli: options.cli
+      ? () => Effect.runPromise(cliToken.pipe(Effect.flatMap(() => replace({ githubCli: true }))))
+      : undefined,
+    signIn: async (clientId: string, show: (code: string) => void, signal: AbortSignal) => {
+      const fresh = await authorizeGitHub(options.request ?? fetch, clientId.trim(), show, signal);
+      if (!signal.aborted) await Effect.runPromise(replace(fresh));
+    },
+  };
 }
 
 export const GitHubActionToken = Context.Reference<ReturnType<typeof makeGitHubActionToken> | null>(
@@ -38,8 +98,13 @@ const saveToken = (store: ReturnType<typeof makeGitHubActionToken>, value: strin
 export const githubActionTokenSettings = Effect.gen(function* () {
   const store = yield* GitHubActionToken;
   if (!store) return null;
+  const doc = yield* store.stored;
   return {
-    saved: (yield* store.read) !== null,
+    saved: Boolean(doc.githubActionToken || doc.githubCli || doc.githubOAuth),
+    cli: doc.githubCli,
+    useCli: store.useCli,
+    clientId: doc.githubOAuth?.clientId,
+    signIn: store.signIn,
     save: (value: string) => saveToken(store, value),
   };
 });

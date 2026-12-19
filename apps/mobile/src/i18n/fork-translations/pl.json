@@ -27,5 +27,10 @@
   "b71a331e44fbecbd": "Wysyła Twój token do wybranego serwera przy działaniach na PR-ach i sprawdzaniu uprawnień na GitHub.com. Kontrole w tle używają konta serwera.",
   "93feeede8aa09e82": "Osobisty token dostępu",
   "b599bc1ac49dd940": "Nie udało się odczytać tokenu GitHub na tym urządzeniu.",
-  "9be82608fe3bdf9e": "Zaktualizuj ten serwer, aby używać osobistego tokenu GitHub do działań na PR-ach."
+  "9be82608fe3bdf9e": "Zaktualizuj ten serwer, aby używać osobistego tokenu GitHub do działań na PR-ach.",
+  "531d1efc7bb0340b": "Identyfikator klienta OAuth GitHub",
+  "f3884f4e29e50718": "Zaloguj przez GitHub",
+  "21acacd3d18b43a5": "Skopiuj kod i otwórz GitHub",
+  "e0c923ae93cca5ea": "Połączono z GitHub",
+  "48be401745fb3b69": "Logowanie do GitHub nie powiodło się. Sprawdź identyfikator klienta i spróbuj ponownie."
 }

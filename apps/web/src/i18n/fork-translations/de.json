@@ -62,5 +62,7 @@
     " als Admin mit ",
     ["method"],
     " zusammenführen? Dadurch können erforderliche Reviews, Prüfungen und die Merge-Warteschlange umgangen werden."
-  ]
+  ],
+  "e9475d20a782ee07": "Lokale GitHub CLI aktiv",
+  "3bd2f62f5af04e64": "Lokale GitHub CLI verwenden"
 }

@@ -27,5 +27,10 @@
   "b71a331e44fbecbd": "执行 GitHub.com PR 操作和查询权限时，将你的令牌发送到选定的服务器。后台检查使用服务器账号。",
   "93feeede8aa09e82": "个人访问令牌",
   "b599bc1ac49dd940": "无法读取此设备上的 GitHub 令牌。",
-  "9be82608fe3bdf9e": "请更新此服务器，以便使用个人 GitHub 令牌执行 PR 操作。"
+  "9be82608fe3bdf9e": "请更新此服务器，以便使用个人 GitHub 令牌执行 PR 操作。",
+  "531d1efc7bb0340b": "GitHub OAuth 客户端 ID",
+  "f3884f4e29e50718": "使用 GitHub 登录",
+  "21acacd3d18b43a5": "复制验证码并打开 GitHub",
+  "e0c923ae93cca5ea": "已连接 GitHub",
+  "48be401745fb3b69": "GitHub 登录失败。请检查客户端 ID 后重试。"
 }
