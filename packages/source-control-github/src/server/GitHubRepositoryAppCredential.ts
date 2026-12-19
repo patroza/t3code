@@ -44,15 +44,17 @@ export const outrankingPin = <E>(
   pinnedFingerprint: string,
   hostCredential: Effect.Effect<{ readonly fingerprint: string; readonly source: string }, E>,
 ) =>
-  Effect.flatMap(forHost(host), (forRepository) =>
-    Option.isNone(forRepository)
-      ? Effect.succeedNone
-      : hostCredential.pipe(
-          Effect.map((held) =>
-            held.source !== "settings" && held.fingerprint === pinnedFingerprint
-              ? forRepository
-              : Option.none(),
-          ),
-          Effect.orElseSucceed(() => Option.none()),
-        ),
-  );
+  pinnedFingerprint.startsWith("client:")
+    ? Effect.succeedNone
+    : Effect.flatMap(forHost(host), (forRepository) =>
+        Option.isNone(forRepository)
+          ? Effect.succeedNone
+          : hostCredential.pipe(
+              Effect.map((held) =>
+                held.source !== "settings" && held.fingerprint === pinnedFingerprint
+                  ? forRepository
+                  : Option.none(),
+              ),
+              Effect.orElseSucceed(() => Option.none()),
+            ),
+      );

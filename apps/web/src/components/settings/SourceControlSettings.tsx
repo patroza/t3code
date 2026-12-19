@@ -1,3 +1,4 @@
+import { PersonalGitHubToken } from "./PersonalGitHubToken";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { ChevronDownIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -513,6 +514,7 @@ export function SourceControlSettingsPanel() {
       return (
         <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
           <div className="grid gap-6">
+            {definition.kind === "github" ? <PersonalGitHubToken /> : null}
             {credentials.appSignIn && item.appSignIn === true ? (
               <SourceControlAppSignInSettings
                 key={`sign-in-${environmentId}`}

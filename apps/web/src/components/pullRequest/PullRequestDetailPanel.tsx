@@ -1,3 +1,4 @@
+import { AdminMergeButton } from "./AdminMergeButton";
 import {
   parsePullRequestAnchor,
   pullRequestLinkCommit,
@@ -1004,6 +1005,7 @@ export function PullRequestDetailPanel({
     action: PullRequestAction,
     method?: PullRequestMergeMethod,
     updateMethod?: PullRequestUpdateMethod,
+    adminMerge = false,
   ) => {
     onActed?.(action, "sent");
     const result = await runAction({
@@ -1012,6 +1014,7 @@ export function PullRequestDetailPanel({
         ...reference,
         action,
         ...mergeHeadPin(action, shownHeadSha),
+        ...(adminMerge ? { adminMerge: true } : {}),
         ...(method ? { mergeMethod: method } : {}),
         ...(updateMethod ? { updateMethod } : {}),
       },
@@ -1896,6 +1899,23 @@ export function PullRequestDetailPanel({
                   onApproved={refreshDetail}
                 />
               ) : null}
+              <AdminMergeButton
+                detail={detail}
+                method={selectedMergeMethodLabel}
+                disabled={actionPending}
+                available={Boolean(
+                  canWriteSourceControl &&
+                  canMergeSinglePullRequest &&
+                  !stackOwnsMerge &&
+                  can("merge") &&
+                  shownHeadSha &&
+                  allowedMergeMethods.length,
+                )}
+                onConfirm={() => {
+                  setPendingAction("merge");
+                  void finishAction("merge", selectedMergeMethod, undefined, true);
+                }}
+              />
               <PullRequestPrimaryAction
                 mergeBlockedReason={mergeBlockedReason}
                 pullRequestKey={pullRequestKey}

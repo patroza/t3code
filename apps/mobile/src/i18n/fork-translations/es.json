@@ -19,5 +19,13 @@
   "87509e21a5f20a61": "Suyos",
   "2b08f4ae07f780a7": "Creados o con participación",
   "e99415bce01b1962": "Creados",
-  "9ed48a7311f97650": "Con participación"
+  "9ed48a7311f97650": "Con participación",
+  "ebb4217c774f2306": "Credenciales del servidor",
+  "d9f2026c04e5dde9": "Fusionar como administrador",
+  "d0bd49a7b51ea82d": "¿Omitir las revisiones, las comprobaciones y la cola de fusión obligatorias?",
+  "f3e1b519bac6935c": "Acciones de PR de GitHub en este dispositivo",
+  "b71a331e44fbecbd": "Envía tu token al servidor seleccionado para acciones y permisos de PR en GitHub.com. Las comprobaciones en segundo plano usan la cuenta del servidor.",
+  "93feeede8aa09e82": "Token de acceso personal",
+  "b599bc1ac49dd940": "No se pudo leer el token de GitHub en este dispositivo.",
+  "9be82608fe3bdf9e": "Actualiza este servidor para usar un token personal de GitHub en las acciones de PR."
 }

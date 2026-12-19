@@ -1003,6 +1003,17 @@ export const layer = Layer.effect(GitHubAppInstallationAuth, make);
 
 export const PinnedGitHubCredential = GitHubRequestPolicy.PinnedGitHubCredential;
 
+export const clientPin = (token: Redacted.Redacted<string>) => ({
+  host: "github.com",
+  token,
+  credentialFingerprint:
+    "client:" + NodeCrypto.createHash("sha256").update(Redacted.value(token)).digest("hex"),
+});
+
+export const usesClientPin = PinnedGitHubCredential.pipe(
+  Effect.map((pin) => pin?.credentialFingerprint.startsWith("client:") === true),
+);
+
 // Installing the App on another repository shows up this soon; until then a sweep does not re-ask.
 const UNREACHED_TTL = Duration.minutes(2);
 

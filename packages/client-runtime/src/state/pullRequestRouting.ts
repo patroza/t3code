@@ -1,7 +1,13 @@
+import {
+  personalReads,
+  githubActionCredential,
+  permissions as personalPermissions,
+} from "./githubActionRouting.ts";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import {
   WS_METHODS,
+  githubActionWrites,
   PullRequestRef,
   PullRequestInvalidateInput,
   PullRequestState,
@@ -29,6 +35,7 @@ import * as ConnectionProfileStore from "../connection/profileStore.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
   requestGuarded as request,
+  requestInSession,
   EnvironmentRpcUnavailableError,
   type EnvironmentRpcInput,
   type EnvironmentUnaryRpcTag,
@@ -51,19 +58,7 @@ const reads = new Set<string>([
 ]);
 // Review guides are not routed: each server keeps its own, so another server answering would
 // report none, or start a run nobody on the pull request's own server can see.
-const writes = new Set<string>([
-  WS_METHODS.pullRequestsSetFilesViewed,
-  WS_METHODS.pullRequestsRunAction,
-  WS_METHODS.pullRequestsUpdate,
-  WS_METHODS.pullRequestsComment,
-  WS_METHODS.pullRequestsUpdateComment,
-  WS_METHODS.pullRequestsSubmitReview,
-  WS_METHODS.pullRequestsReplyToThread,
-  WS_METHODS.pullRequestsSetReaction,
-  WS_METHODS.pullRequestsSetThreadResolution,
-  WS_METHODS.pullRequestsRequestReviewers,
-  WS_METHODS.pullRequestsSetLabels,
-]);
+const writes = new Set<string>(githubActionWrites);
 const isRef = Schema.is(PullRequestRef);
 const hasState = Schema.is(
   Schema.Struct({ state: PullRequestState, isDraft: Schema.optional(Schema.Boolean) }),
@@ -251,7 +246,7 @@ export interface PullRequestRouterOptions {
   ) => void;
 }
 
-/** Credentials stay on their environments. Only a verified host and account cross the wire. */
+/** Only the origin receives a device credential. Alternate environments verify their own account. */
 export function createPullRequestRouter(options?: PullRequestRouterOptions) {
   const reportServingProject = (
     environmentId: EnvironmentId,
@@ -353,6 +348,15 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
       tag === WS_METHODS.pullRequestsSetFilesViewed
         ? operation.pipe(Effect.ensuring(invalidateReaders))
         : operation.pipe(Effect.tap(() => invalidateReaders));
+    if (writes.has(tag)) {
+      const credential = yield* githubActionCredential(ref);
+      if (credential) {
+        personalPermissions.delete(credential.fields.githubActionToken);
+        return yield* finish(
+          requestInSession(credential.session, tag, { ...input, ...credential.fields }),
+        );
+      }
+    }
     const alternatives = [];
     for (const [id, entry] of entries) {
       if (id === origin.target.environmentId) continue;
@@ -532,6 +536,11 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
     input: EnvironmentRpcInput<T>,
   ) {
     if (!reads.has(tag) || !isRef(input)) return yield* routedRequest(tag, input);
+    if (personalReads.has(tag)) {
+      const credential = yield* githubActionCredential(input);
+      if (credential)
+        return yield* requestInSession(credential.session, tag, { ...input, ...credential.fields });
+    }
     const origin = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const observeOrigin = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(

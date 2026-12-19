@@ -1,3 +1,4 @@
+import { useAdminMerge } from "./useAdminMerge.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -659,6 +660,7 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
   const perform = async (
     action: "merge" | "enable-auto-merge" | "disable-auto-merge",
     shownHeadSha: string | undefined,
+    adminMerge = false,
   ) => {
     if (
       pending.current ||
@@ -677,6 +679,7 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
         input: {
           ...target.input,
           action,
+          ...(adminMerge ? { adminMerge: true } : {}),
           // A merge lands the head on screen and refuses one that moved.
           ...(action !== "disable-auto-merge" && shownHeadSha
             ? { expectedHeadSha: shownHeadSha }
@@ -729,6 +732,12 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
     const failure = commandError(result);
     if (failure !== null) showAlert(mNow(msg("Couldn't complete the merge action")), failure);
   };
+  const admin = useAdminMerge(
+    pr,
+    canMerge && !scope,
+    label,
+    (head) => void perform("merge", head, true),
+  );
   const confirm = (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
     // The alert merges the head it was opened on.
     const shownHeadSha = pr.headSha;
@@ -794,6 +803,7 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
           on: id === method,
           disabled: !canMerge && !canAutoMerge,
         })),
+        ...admin.items,
         ...(canAutoMerge
           ? [
               {
@@ -883,7 +893,8 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
                   if (selected) {
                     setSelectedMethod(selected);
                     void savePreferences({ pullRequestMergeMethod: selected });
-                  } else if (id === autoAction && canAutoMerge) confirm(autoAction);
+                  } else if (id === admin.id) admin.confirm();
+                  else if (id === autoAction && canAutoMerge) confirm(autoAction);
                 }}
               />
             ) : null}

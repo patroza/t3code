@@ -19,5 +19,13 @@
   "87509e21a5f20a61": "Les leurs",
   "2b08f4ae07f780a7": "Créés ou avec participation",
   "e99415bce01b1962": "Créés",
-  "9ed48a7311f97650": "Avec participation"
+  "9ed48a7311f97650": "Avec participation",
+  "ebb4217c774f2306": "Identifiants du serveur",
+  "d9f2026c04e5dde9": "Fusionner en tant qu’administrateur",
+  "d0bd49a7b51ea82d": "Ignorer les revues, les vérifications et la file de fusion obligatoires ?",
+  "f3e1b519bac6935c": "Actions sur les PR GitHub sur cet appareil",
+  "b71a331e44fbecbd": "Envoie votre jeton au serveur sélectionné pour les actions et autorisations des PR sur GitHub.com. Les vérifications en arrière-plan utilisent le compte du serveur.",
+  "93feeede8aa09e82": "Jeton d’accès personnel",
+  "b599bc1ac49dd940": "Impossible de lire le jeton GitHub sur cet appareil.",
+  "9be82608fe3bdf9e": "Mettez à jour ce serveur pour utiliser un jeton GitHub personnel pour les actions sur les PR."
 }

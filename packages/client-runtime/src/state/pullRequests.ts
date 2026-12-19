@@ -58,6 +58,7 @@ import {
   queryPersistenceKey,
   type QueryAnswerHandler,
 } from "./runtime.ts";
+import { withGitHubActionPermissions } from "./githubActionRouting.ts";
 import { createPullRequestRouter } from "./pullRequestRouting.ts";
 import { resendAfterSocketLoss } from "../operations/commands.ts";
 import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
@@ -1592,7 +1593,10 @@ export function createPullRequestEnvironmentAtoms<R, E>(
         label: detailLabel,
         persistence: detailPersistence,
         tag: WS_METHODS.pullRequestsDetail,
-        execute: (input) => routedRequest(WS_METHODS.pullRequestsDetail, input),
+        execute: (input) =>
+          routedRequest(WS_METHODS.pullRequestsDetail, input).pipe(
+            Effect.flatMap((detail) => withGitHubActionPermissions(input, detail)),
+          ),
         staleTimeMs: 60_000,
         // No server event reports an edit made on the host, and never final: a merged pull
         // request's title and description stay editable. Longer than the server's 60 s detail
@@ -1819,7 +1823,9 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     if (actionInput.action === "merge" && resolveMergeMethod !== undefined) {
       const { projectId, host, repository, number } = actionInput;
       const reference = { projectId, host, repository, number, allowStale: false };
-      const detail = yield* routedRequest(WS_METHODS.pullRequestsDetail, reference);
+      const detail = yield* routedRequest(WS_METHODS.pullRequestsDetail, reference).pipe(
+        Effect.flatMap((value) => withGitHubActionPermissions(reference, value)),
+      );
       if (
         detail.state !== "open" ||
         detail.isDraft ||

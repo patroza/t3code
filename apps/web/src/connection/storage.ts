@@ -6,6 +6,8 @@ import {
   StoredOrchestrationShellSnapshot,
   StoredOrchestrationThreadSnapshot,
   decodeOrDiscardOrchestrationCache,
+  GitHubActionToken,
+  makeGitHubActionToken,
   lastConnectedRoutesFromCatalog,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
@@ -1192,6 +1194,7 @@ export const layer = Layer.effectContext(
     };
 
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
+      Context.add(GitHubActionToken, makeGitHubActionToken(catalog)),
       Context.add(PullRequestRoutingPermissions, pullRequestRoutingPermissions),
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),

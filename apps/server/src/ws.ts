@@ -1,3 +1,4 @@
+import { withGitHubActionHandlers } from "./github/GitHubActionHandlers.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -3620,7 +3621,7 @@ const layerWsRpc = (
         });
 
         const identitySession = yield* makeIdentityWsSession(currentSessionId);
-        const handlers = RemainingWsRpcGroup.of({
+        const rawHandlers = RemainingWsRpcGroup.of({
           ...identitySession.handlers,
           ...(yield* makePreviewAutomationHostWsHandlers()),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
@@ -5030,6 +5031,7 @@ const layerWsRpc = (
               }),
             ),
         });
+        const handlers = withGitHubActionHandlers(rawHandlers);
         const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
         const otherHandlers: Pick<typeof handlers, Exclude<RemainingWsRpc, SplitWsRpc>["_tag"]> =
           handlers;

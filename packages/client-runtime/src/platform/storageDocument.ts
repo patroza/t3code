@@ -26,6 +26,7 @@ export type StoredLastConnectedRoute = typeof StoredLastConnectedRoute.Type;
 
 export const ConnectionCatalogDocument = Schema.Struct({
   schemaVersion: Schema.Literal(1),
+  githubActionToken: Schema.optionalKey(Schema.String),
   targets: Schema.Array(PersistedConnectionTarget),
   profiles: Schema.Array(ConnectionProfile),
   credentials: Schema.Array(StoredConnectionCredential),

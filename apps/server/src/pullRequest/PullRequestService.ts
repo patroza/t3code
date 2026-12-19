@@ -1,3 +1,5 @@
+import * as GitHubAuth from "@t3tools/source-control-github/server/appInstallationAuth";
+import { actionToken, checkAdminMerge } from "../github/GitHubActionHandlers.ts";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { parseDiffFilePaths } from "@t3tools/source-control-core/server/diffFileRevisions";
 import * as Cache from "effect/Cache";
@@ -2204,7 +2206,8 @@ const make = Effect.gen(function* () {
   const withRoutingCredential: PullRequestService["Service"]["withRoutingCredential"] = Effect.fn(
     "PullRequestService.withRoutingCredential",
   )(function* (input, operation) {
-    if (input.expectedAccountId === undefined) return yield* operation;
+    const personal = yield* actionToken;
+    if (input.expectedAccountId === undefined && personal === undefined) return yield* operation;
     const rejected = () =>
       new PullRequestOperationError({
         operation: "routeIdentity",
@@ -2214,19 +2217,29 @@ const make = Effect.gen(function* () {
     const api = yield* registry.get(project.api.kind);
     if (
       api?.withVerifiedCredential === undefined ||
-      input.host?.toLowerCase() !== project.host.toLowerCase()
+      (personal === undefined
+        ? input.host?.toLowerCase() !== project.host.toLowerCase()
+        : project.api.kind !== "github" || project.host.toLowerCase() !== "github.com")
     ) {
       return yield* rejected();
     }
-    const result = yield* api
+    const pin = personal === undefined ? undefined : GitHubAuth.clientPin(personal);
+    const verified = api
       .withVerifiedCredential(
         { cwd: project.project.workspaceRoot, host: project.host, repository: project.repository },
         (identity) =>
-          identity.accountId === input.expectedAccountId
+          (
+            pin
+              ? identity.credentialFingerprint === pin.credentialFingerprint
+              : identity.accountId === input.expectedAccountId
+          )
             ? operation.pipe(Effect.provideService(routingCredential, identity), Effect.result)
             : Effect.fail(rejected()),
       )
       .pipe(Effect.catchTags({ PullRequestProviderError: () => Effect.fail(rejected()) }));
+    const result = yield* pin === undefined
+      ? verified
+      : verified.pipe(Effect.provideService(GitHubAuth.PinnedGitHubCredential, pin));
     return yield* Effect.fromResult(result);
   });
 
@@ -2714,6 +2727,7 @@ const make = Effect.gen(function* () {
           "runAction",
           input.action === "update-branch",
         ).pipe(
+          Effect.tap(checkAdminMerge(input, project.api.kind)),
           Effect.flatMap((viewer): Effect.Effect<ActionOutcome, PullRequestError> => {
             const stackRebase = input.stackNumber !== undefined && input.action === "update-branch";
             if (
@@ -2777,6 +2791,7 @@ const make = Effect.gen(function* () {
                       ? {}
                       : { expectedStackHeads: input.expectedStackHeads }),
                     ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
+                    ...(input.adminMerge ? { adminMerge: true } : {}),
                     ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
                     ...(input.updateMethod === undefined
                       ? {}

@@ -19,5 +19,13 @@
   "87509e21a5f20a61": "Theirs",
   "2b08f4ae07f780a7": "Created or participated",
   "e99415bce01b1962": "Created",
-  "9ed48a7311f97650": "Participated"
+  "9ed48a7311f97650": "Participated",
+  "ebb4217c774f2306": "Server credentials",
+  "d9f2026c04e5dde9": "Merge as admin",
+  "d0bd49a7b51ea82d": "Bypass required reviews, checks and the merge queue?",
+  "f3e1b519bac6935c": "GitHub PR actions on this device",
+  "b71a331e44fbecbd": "Sends your token to the selected server for GitHub.com PR actions and permissions. Background checks use the server account.",
+  "93feeede8aa09e82": "Personal access token",
+  "b599bc1ac49dd940": "Could not read the GitHub token on this device.",
+  "9be82608fe3bdf9e": "Update this server to use a personal GitHub token for PR actions."
 }

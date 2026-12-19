@@ -39,5 +39,22 @@
   "2b08f4ae07f780a7": "Created or participated",
   "e99415bce01b1962": "Created",
   "9ed48a7311f97650": "Participated",
-  "72938170c3291408": ["Filter threads by owner: ", ["owner"]]
+  "72938170c3291408": ["Filter threads by owner: ", ["owner"]],
+  "ebb4217c774f2306": "Server credentials",
+  "d9f2026c04e5dde9": "Merge as admin",
+  "f3e1b519bac6935c": "GitHub PR actions on this device",
+  "b71a331e44fbecbd": "Sends your token to the selected server for GitHub.com PR actions and permissions. Background checks use the server account.",
+  "93feeede8aa09e82": "Personal access token",
+  "b599bc1ac49dd940": "Could not read the GitHub token on this device.",
+  "9be82608fe3bdf9e": "Update this server to use a personal GitHub token for PR actions.",
+  "c6ccd6adb1eecab8": "Saved. Enter a new token to replace it",
+  "4167f1bf8f061fad": "The settings could not be saved.",
+  "795f6b613f378165": "Remove",
+  "a15e5b4ba0192b0e": [
+    "Merge #",
+    ["number"],
+    " as admin using ",
+    ["method"],
+    "? This may bypass required reviews, checks and the merge queue."
+  ]
 }

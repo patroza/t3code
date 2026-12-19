@@ -75,6 +75,27 @@ function provider() {
 }
 
 describe("withReviewerVerdicts", () => {
+  it.effect(
+    "keeps a personal review and its permissions separate from the configured reviewer",
+    () =>
+      Effect.gen(function* () {
+        const { auth, resolved } = authFor(true);
+        const { api, submittedWith } = provider();
+        const scoped = yield* withReviewerVerdicts(api, auth);
+        const submit = scoped.submitReview({ ...ref, verdict: "approve", body: "", comments: [] });
+        const personal = Effect.provideService(
+          GitHubAppInstallationAuth.PinnedGitHubCredential,
+          GitHubAppInstallationAuth.clientPin(Redacted.make("personal")),
+        );
+        const permissions = yield* scoped.getViewerPermissions(ref).pipe(personal);
+        expect(permissions.verdictsAs).toBeUndefined();
+        expect(permissions.verdicts).toEqual(["comment"]);
+        yield* submit.pipe(personal);
+        expect(resolved).toEqual([]);
+        yield* submit;
+        expect(submittedWith).toEqual(["personal", "reviewer-token"]);
+      }),
+  );
   it.effect("offers the reviewer App's verdicts on a PR the opener App authored", () =>
     Effect.gen(function* () {
       const { auth } = authFor(true);

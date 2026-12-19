@@ -39,5 +39,22 @@
   "2b08f4ae07f780a7": "Criado ou participou",
   "e99415bce01b1962": "Criado",
   "9ed48a7311f97650": "Participou",
-  "72938170c3291408": ["Filtrar threads por dono: ", ["owner"]]
+  "72938170c3291408": ["Filtrar threads por dono: ", ["owner"]],
+  "ebb4217c774f2306": "Credenciais do servidor",
+  "d9f2026c04e5dde9": "Mesclar como administrador",
+  "f3e1b519bac6935c": "Ações de PR do GitHub neste dispositivo",
+  "b71a331e44fbecbd": "Envia seu token ao servidor selecionado para ações e permissões de PR no GitHub.com. As verificações em segundo plano usam a conta do servidor.",
+  "93feeede8aa09e82": "Token de acesso pessoal",
+  "b599bc1ac49dd940": "Não foi possível ler o token do GitHub neste dispositivo.",
+  "9be82608fe3bdf9e": "Atualize este servidor para usar um token pessoal do GitHub nas ações de PR.",
+  "c6ccd6adb1eecab8": "Salvo. Digite um novo token para substituí-lo.",
+  "4167f1bf8f061fad": "Não foi possível salvar as configurações.",
+  "795f6b613f378165": "Remover",
+  "a15e5b4ba0192b0e": [
+    "Mesclar #",
+    ["number"],
+    " como administrador usando ",
+    ["method"],
+    "? Isso pode ignorar revisões, verificações e a fila de mesclagem obrigatórias."
+  ]
 }
