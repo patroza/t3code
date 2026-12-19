@@ -204,6 +204,7 @@ const makeToolkitHarness = Effect.fn("makeGitHubAgentPrRoutingHarness")(function
       addressedProject: () => Effect.succeed(project),
       mergeLandsStack: () => Effect.succeed(false),
       linkStack: () => Effect.succeed(null),
+      pollsChecks: () => false,
       ...options.pullRequests,
     }),
     Layer.mock(GitManager.GitManager)(options.git ?? {}),
