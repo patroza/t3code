@@ -103,51 +103,71 @@ export const withReviewerVerdicts = Effect.fn("GitHubReviewerVerdicts.withReview
           )
         : Effect.succeedNone;
 
+    const asViewer = <A, E, R>(
+      direct: () => Effect.Effect<A, E, R>,
+      configured: () => Effect.Effect<A, E, R>,
+    ) =>
+      Effect.flatMap(GitHubAppInstallationAuth.usesClientPin, (personal) =>
+        personal ? direct() : configured(),
+      );
+
     return {
       ...api,
       getViewerPermissions: (input) =>
-        Effect.all([api.getViewerPermissions(input), reviewerVerdicts(input)], {
-          concurrency: 2,
-        }).pipe(
-          Effect.map(([permissions, reviewer]) =>
-            Option.isNone(reviewer) ? permissions : { ...permissions, ...reviewer.value },
-          ),
+        asViewer(
+          () => api.getViewerPermissions(input),
+          () =>
+            Effect.all([api.getViewerPermissions(input), reviewerVerdicts(input)], {
+              concurrency: 2,
+            }).pipe(
+              Effect.map(([permissions, reviewer]) =>
+                Option.isNone(reviewer) ? permissions : { ...permissions, ...reviewer.value },
+              ),
+            ),
         ),
       getChangeRequest: (input) =>
-        Effect.all([api.getChangeRequest(input), reviewerVerdicts(input)], {
-          concurrency: 2,
-        }).pipe(
-          Effect.map(([detail, reviewer]) =>
-            Option.isNone(reviewer)
-              ? detail
-              : {
-                  ...detail,
-                  viewerPermissions: { ...detail.viewerPermissions, ...reviewer.value },
-                },
-          ),
+        asViewer(
+          () => api.getChangeRequest(input),
+          () =>
+            Effect.all([api.getChangeRequest(input), reviewerVerdicts(input)], {
+              concurrency: 2,
+            }).pipe(
+              Effect.map(([detail, reviewer]) =>
+                Option.isNone(reviewer)
+                  ? detail
+                  : {
+                      ...detail,
+                      viewerPermissions: { ...detail.viewerPermissions, ...reviewer.value },
+                    },
+              ),
+            ),
         ),
       // Fails closed like the agent's review tool: never posts as the opener when a reviewer is set.
       submitReview: (input) =>
-        (hasReviewer(auth.config, input.repository)
-          ? resolveReviewer(input.host, input.repository, "write")
-          : Effect.succeedNone
-        ).pipe(
-          Effect.mapError(
-            (error) =>
-              new PullRequestProviderError({
-                provider: SourceControlProviderKind.make("github"),
-                operation: "submitReview",
-                reason: "failed",
-                detail: error.detail,
-                cause: error,
-              }),
-          ),
-          Effect.flatMap(
-            Option.match({
-              onNone: () => api.submitReview(input),
-              onSome: (decision) => pinned(decision, api.submitReview(input)),
-            }),
-          ),
+        asViewer(
+          () => api.submitReview(input),
+          () =>
+            (hasReviewer(auth.config, input.repository)
+              ? resolveReviewer(input.host, input.repository, "write")
+              : Effect.succeedNone
+            ).pipe(
+              Effect.mapError(
+                (error) =>
+                  new PullRequestProviderError({
+                    provider: SourceControlProviderKind.make("github"),
+                    operation: "submitReview",
+                    reason: "failed",
+                    detail: error.detail,
+                    cause: error,
+                  }),
+              ),
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => api.submitReview(input),
+                  onSome: (decision) => pinned(decision, api.submitReview(input)),
+                }),
+              ),
+            ),
         ),
     } satisfies PullRequestProviderApi;
   },

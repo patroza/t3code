@@ -1,3 +1,4 @@
+import { PersonalGitHubToken } from "./PersonalGitHubToken";
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import {
@@ -142,12 +143,15 @@ export function SettingsSourceControlProviderRouteScreen({
               />
             </SettingsSection>
           ) : null}
+          {definition.kind === "github" ? <PersonalGitHubToken /> : null}
           {credentials ? (
             <SettingsSection
               title={
-                appSignIn
-                  ? gt`Or use your own credentials`
-                  : gt({ context: "access token field" })`Token`
+                definition.kind === "github"
+                  ? gt`Server credentials`
+                  : appSignIn
+                    ? gt`Or use your own credentials`
+                    : gt({ context: "access token field" })`Token`
               }
             >
               <SourceControlTokenForm

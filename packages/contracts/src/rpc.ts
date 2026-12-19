@@ -1436,8 +1436,12 @@ const WsPullRequestsLinkedThreadsRpc = Rpc.make(WS_METHODS.pullRequestsLinkedThr
   error: PullRequestRpcError,
 });
 
+const personalGitHubFields = {
+  githubActionToken: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
+};
+
 const WsPullRequestsDetailRpc = Rpc.make(WS_METHODS.pullRequestsDetail, {
-  payload: PullRequestRef,
+  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
   success: PullRequestDetail,
   error: PullRequestRpcError,
 });
@@ -1455,7 +1459,7 @@ const WsPullRequestsChecksRpc = Rpc.make(WS_METHODS.pullRequestsChecks, {
 });
 
 const WsPullRequestsActivityRpc = Rpc.make(WS_METHODS.pullRequestsActivity, {
-  payload: PullRequestRef,
+  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
   success: PullRequestActivity,
   error: PullRequestRpcError,
 });
@@ -1479,7 +1483,7 @@ const WsPullRequestsGenerateReviewGuideRpc = Rpc.make(WS_METHODS.pullRequestsGen
 });
 
 const WsPullRequestsThreadCommentsRpc = Rpc.make(WS_METHODS.pullRequestsThreadComments, {
-  payload: PullRequestThreadCommentsInput,
+  payload: Schema.Struct({ ...PullRequestThreadCommentsInput.fields, ...personalGitHubFields }),
   success: PullRequestThreadCommentsResult,
   error: PullRequestRpcError,
 });
@@ -1491,7 +1495,7 @@ const WsPullRequestsDiffFileContentsRpc = Rpc.make(WS_METHODS.pullRequestsDiffFi
 });
 
 const WsPullRequestsFilesViewedRpc = Rpc.make(WS_METHODS.pullRequestsFilesViewed, {
-  payload: PullRequestRef,
+  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
   success: PullRequestFilesViewedResult,
   error: PullRequestRpcError,
 });
@@ -1503,56 +1507,56 @@ const WsPullRequestsChangeBreakdownRpc = Rpc.make(WS_METHODS.pullRequestsChangeB
 });
 
 const WsPullRequestsSetFilesViewedRpc = Rpc.make(WS_METHODS.pullRequestsSetFilesViewed, {
-  payload: PullRequestSetFilesViewedInput,
+  payload: Schema.Struct({ ...PullRequestSetFilesViewedInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsRunActionRpc = Rpc.make(WS_METHODS.pullRequestsRunAction, {
-  payload: PullRequestActionInput,
+  payload: Schema.Struct({ ...PullRequestActionInput.fields, ...personalGitHubFields }),
   // Undefined unless asked for with replyWithSummary, or when the host's reply lacked it.
   success: Schema.UndefinedOr(PullRequestSummary),
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsUpdateRpc = Rpc.make(WS_METHODS.pullRequestsUpdate, {
-  payload: PullRequestUpdateInput,
+  payload: Schema.Struct({ ...PullRequestUpdateInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsCommentRpc = Rpc.make(WS_METHODS.pullRequestsComment, {
-  payload: PullRequestCommentInput,
+  payload: Schema.Struct({ ...PullRequestCommentInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsUpdateCommentRpc = Rpc.make(WS_METHODS.pullRequestsUpdateComment, {
-  payload: PullRequestCommentUpdateInput,
+  payload: Schema.Struct({ ...PullRequestCommentUpdateInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSubmitReviewRpc = Rpc.make(WS_METHODS.pullRequestsSubmitReview, {
-  payload: PullRequestSubmitReviewInput,
+  payload: Schema.Struct({ ...PullRequestSubmitReviewInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsReplyToThreadRpc = Rpc.make(WS_METHODS.pullRequestsReplyToThread, {
-  payload: PullRequestThreadReplyInput,
+  payload: Schema.Struct({ ...PullRequestThreadReplyInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSetThreadResolutionRpc = Rpc.make(WS_METHODS.pullRequestsSetThreadResolution, {
-  payload: PullRequestThreadResolutionInput,
+  payload: Schema.Struct({ ...PullRequestThreadResolutionInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSetReactionRpc = Rpc.make(WS_METHODS.pullRequestsSetReaction, {
-  payload: PullRequestReactionInput,
+  payload: Schema.Struct({ ...PullRequestReactionInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
@@ -1589,25 +1593,25 @@ const WsPullRequestsSubscribeLinkedThreadRefreshesRpc = Rpc.make(
 
 // Fetch reviewer candidates only when the menu opens to avoid unused host requests.
 const WsPullRequestsReviewerCandidatesRpc = Rpc.make(WS_METHODS.pullRequestsReviewerCandidates, {
-  payload: PullRequestReviewerCandidatesInput,
+  payload: Schema.Struct({ ...PullRequestReviewerCandidatesInput.fields, ...personalGitHubFields }),
   success: PullRequestReviewerCandidateList,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsRequestReviewersRpc = Rpc.make(WS_METHODS.pullRequestsRequestReviewers, {
-  payload: PullRequestReviewerRequestInput,
+  payload: Schema.Struct({ ...PullRequestReviewerRequestInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsLabelCandidatesRpc = Rpc.make(WS_METHODS.pullRequestsLabelCandidates, {
-  payload: PullRequestRef,
+  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
   success: PullRequestLabelCandidateList,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSetLabelsRpc = Rpc.make(WS_METHODS.pullRequestsSetLabels, {
-  payload: PullRequestLabelChangeInput,
+  payload: Schema.Struct({ ...PullRequestLabelChangeInput.fields, ...personalGitHubFields }),
   success: Schema.Void,
   error: PullRequestRpcError,
 });

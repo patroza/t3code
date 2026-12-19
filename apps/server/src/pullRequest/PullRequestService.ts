@@ -1,3 +1,5 @@
+import * as GitHubAuth from "@t3tools/source-control-github/server/appInstallationAuth";
+import type * as Redacted from "effect/Redacted";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { parseDiffFilePaths } from "@t3tools/source-control-core/server/diffFileRevisions";
 import * as Cache from "effect/Cache";
@@ -207,7 +209,9 @@ export class PullRequestService extends Context.Service<
       input: PullRequestRoutingIdentityInput,
     ) => Effect.Effect<PullRequestRoutingIdentityResult, PullRequestError>;
     readonly withRoutingCredential: <A, E, R>(
-      input: PullRequestRef,
+      input: PullRequestRef & {
+        readonly githubActionToken?: Redacted.Redacted<string> | undefined;
+      },
       operation: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | PullRequestError, R>;
     readonly summary: (
@@ -2202,29 +2206,41 @@ const make = Effect.gen(function* () {
   const withRoutingCredential: PullRequestService["Service"]["withRoutingCredential"] = Effect.fn(
     "PullRequestService.withRoutingCredential",
   )(function* (input, operation) {
-    if (input.expectedAccountId === undefined) return yield* operation;
+    const personal = input.githubActionToken;
+    if (input.expectedAccountId === undefined && personal === undefined) return yield* operation;
     const rejected = () =>
       new PullRequestOperationError({
         operation: "routeIdentity",
         detail: "The signed-in account could not be verified before starting the operation.",
       });
-    const project = yield* requireProject(input).pipe(Effect.mapError(rejected));
+    const { githubActionToken: _, ...reference } = input;
+    const project = yield* requireProject(reference).pipe(Effect.mapError(rejected));
     const api = yield* registry.get(project.api.kind);
     if (
       api?.withVerifiedCredential === undefined ||
-      input.host?.toLowerCase() !== project.host.toLowerCase()
+      (personal === undefined
+        ? input.host?.toLowerCase() !== project.host.toLowerCase()
+        : project.api.kind !== "github" || project.host.toLowerCase() !== "github.com")
     ) {
       return yield* rejected();
     }
-    const result = yield* api
+    const pin = personal === undefined ? undefined : GitHubAuth.clientPin(personal);
+    const verified = api
       .withVerifiedCredential(
         { cwd: project.project.workspaceRoot, host: project.host, repository: project.repository },
         (identity) =>
-          identity.accountId === input.expectedAccountId
+          (
+            pin
+              ? identity.credentialFingerprint === pin.credentialFingerprint
+              : identity.accountId === input.expectedAccountId
+          )
             ? operation.pipe(Effect.provideService(routingCredential, identity), Effect.result)
             : Effect.fail(rejected()),
       )
       .pipe(Effect.catchTags({ PullRequestProviderError: () => Effect.fail(rejected()) }));
+    const result = yield* pin === undefined
+      ? verified
+      : verified.pipe(Effect.provideService(GitHubAuth.PinnedGitHubCredential, pin));
     return yield* Effect.fromResult(result);
   });
 
@@ -2712,7 +2728,25 @@ const make = Effect.gen(function* () {
           "runAction",
           input.action === "update-branch",
         ).pipe(
-          Effect.flatMap((viewer): Effect.Effect<ActionOutcome, PullRequestError> => {
+          Effect.zipWith(GitHubAuth.usesClientPin, (viewer, personal) => ({ viewer, personal })),
+          Effect.flatMap(({ viewer, personal }): Effect.Effect<ActionOutcome, PullRequestError> => {
+            if (
+              input.adminMerge &&
+              (input.action !== "merge" ||
+                input.stackNumber !== undefined ||
+                !input.expectedHeadSha ||
+                !viewer.adminMerge ||
+                project.api.kind !== "github" ||
+                !personal)
+            ) {
+              return Effect.fail(
+                new PullRequestOperationError({
+                  operation: "runAction",
+                  detail:
+                    "Admin merge requires a personal GitHub administrator account and a confirmed head commit.",
+                }),
+              );
+            }
             const stackRebase = input.stackNumber !== undefined && input.action === "update-branch";
             if (
               stackRebase ? viewer.stackRebase !== true : !viewer.actions.includes(input.action)
@@ -2775,6 +2809,7 @@ const make = Effect.gen(function* () {
                       ? {}
                       : { expectedStackHeads: input.expectedStackHeads }),
                     ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
+                    ...(input.adminMerge ? { adminMerge: true } : {}),
                     ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
                     ...(input.updateMethod === undefined
                       ? {}

@@ -19,5 +19,13 @@
   "87509e21a5f20a61": "Deles",
   "2b08f4ae07f780a7": "Criados ou com participação",
   "e99415bce01b1962": "Criados",
-  "9ed48a7311f97650": "Com participação"
+  "9ed48a7311f97650": "Com participação",
+  "ebb4217c774f2306": "Credenciais do servidor",
+  "d9f2026c04e5dde9": "Mesclar como administrador",
+  "d0bd49a7b51ea82d": "Ignorar revisões, verificações e a fila de mesclagem obrigatórias?",
+  "f3e1b519bac6935c": "Ações de PR do GitHub neste dispositivo",
+  "b71a331e44fbecbd": "Envia seu token ao servidor selecionado para ações e permissões de PR no GitHub.com. As verificações em segundo plano usam a conta do servidor.",
+  "93feeede8aa09e82": "Token de acesso pessoal",
+  "b599bc1ac49dd940": "Não foi possível ler o token do GitHub neste dispositivo.",
+  "9be82608fe3bdf9e": "Atualize este servidor para usar um token pessoal do GitHub nas ações de PR."
 }

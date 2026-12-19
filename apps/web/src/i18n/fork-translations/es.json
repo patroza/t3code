@@ -39,5 +39,22 @@
   "2b08f4ae07f780a7": "Creado o con participación",
   "e99415bce01b1962": "Creado",
   "9ed48a7311f97650": "Participado",
-  "72938170c3291408": ["Filtrar hilos por propietario: ", ["owner"]]
+  "72938170c3291408": ["Filtrar hilos por propietario: ", ["owner"]],
+  "ebb4217c774f2306": "Credenciales del servidor",
+  "d9f2026c04e5dde9": "Fusionar como administrador",
+  "f3e1b519bac6935c": "Acciones de PR de GitHub en este dispositivo",
+  "b71a331e44fbecbd": "Envía tu token al servidor seleccionado para acciones y permisos de PR en GitHub.com. Las comprobaciones en segundo plano usan la cuenta del servidor.",
+  "93feeede8aa09e82": "Token de acceso personal",
+  "b599bc1ac49dd940": "No se pudo leer el token de GitHub en este dispositivo.",
+  "9be82608fe3bdf9e": "Actualiza este servidor para usar un token personal de GitHub en las acciones de PR.",
+  "c6ccd6adb1eecab8": "Guardado. Introduce otro token para sustituirlo.",
+  "4167f1bf8f061fad": "No se pudieron guardar los ajustes.",
+  "795f6b613f378165": "Eliminar",
+  "a15e5b4ba0192b0e": [
+    "¿Fusionar #",
+    ["number"],
+    " como administrador con ",
+    ["method"],
+    "? Esto puede omitir las revisiones, las comprobaciones y la cola de fusión obligatorias."
+  ]
 }

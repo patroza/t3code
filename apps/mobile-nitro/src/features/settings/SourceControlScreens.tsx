@@ -1,3 +1,4 @@
+import { PersonalGitHubToken } from "./PersonalGitHubToken.tsx";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operations/projects";
 import {
@@ -216,7 +217,7 @@ function LabeledField(props: {
 }
 
 /** A row that collects a secret through a secure prompt; the value itself is never shown. */
-function SecretRow(props: {
+export function SecretRow(props: {
   readonly title: string;
   readonly promptTitle?: string;
   readonly subtitle?: string;
@@ -249,7 +250,7 @@ function SecretRow(props: {
   );
 }
 
-function ActionLine(props: {
+export function ActionLine(props: {
   readonly icon: string;
   readonly title: string;
   readonly disabled?: boolean;
@@ -445,6 +446,9 @@ export function SourceControlProviderScreen() {
             .join(" · ")}
         </Note>
       ) : null}
+      {definition.kind === "github" ? (
+        <PersonalGitHubToken SecretRow={SecretRow} ActionLine={ActionLine} />
+      ) : null}
       {appSignIn ? (
         <GroupedSection
           title={m(msg({ context: "settings section title" })`Sign in`)}
@@ -470,9 +474,11 @@ export function SourceControlProviderScreen() {
       {credentials ? (
         <SourceControlTokenForm
           title={
-            appSignIn
-              ? m(msg("Or use your own credentials"))
-              : m(msg({ context: "access token field" })`Token`)
+            definition.kind === "github"
+              ? m(msg("Server credentials"))
+              : appSignIn
+                ? m(msg("Or use your own credentials"))
+                : m(msg({ context: "access token field" })`Token`)
           }
           environment={environment}
           definition={definition}

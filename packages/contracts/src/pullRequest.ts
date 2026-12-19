@@ -331,6 +331,7 @@ export type PullRequestCapabilities = typeof PullRequestCapabilities.Type;
 
 /** Unreported host permissions are granted. */
 export const PullRequestViewerPermissions = Schema.Struct({
+  adminMerge: Schema.optional(Schema.Boolean),
   stackRebase: Schema.optional(Schema.Boolean),
   actions: ForwardCompatibleArray(PullRequestAction),
   comment: Schema.Boolean,
@@ -905,6 +906,7 @@ export const PullRequestStackHead = Schema.Struct({
 export type PullRequestStackHead = typeof PullRequestStackHead.Type;
 
 export const PullRequestActionInput = Schema.Struct({
+  adminMerge: Schema.optional(Schema.Boolean),
   /** Native stack scope; only send to environments advertising pullRequestStackActions. */
   stackNumber: Schema.optional(PositiveInt),
   expectedStackHeads: Schema.optional(Schema.Array(PullRequestStackHead)),

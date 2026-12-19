@@ -185,6 +185,7 @@ export function PullRequestMergeControls(props: {
   const perform = async (
     action: "merge" | "enable-auto-merge" | "disable-auto-merge",
     shownHeadSha: string | undefined,
+    adminMerge = false,
   ) => {
     if (
       pending.current ||
@@ -199,6 +200,7 @@ export function PullRequestMergeControls(props: {
       input: {
         ...target.input,
         action,
+        ...(adminMerge ? { adminMerge: true } : {}),
         // A merge lands the head on screen and refuses one that moved; a stack pins its other layers.
         ...(action !== "disable-auto-merge" && shownHeadSha
           ? { expectedHeadSha: shownHeadSha }
@@ -259,11 +261,17 @@ export function PullRequestMergeControls(props: {
       );
     }
   };
-  const confirm = (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
+  const adminLabel = gt`Merge as admin`;
+  const canAdminMerge = canMerge && !scope && pr.viewerPermissions.adminMerge && pr.headSha;
+  const confirm = (
+    action: "merge" | "enable-auto-merge" | "disable-auto-merge",
+    adminMerge = false,
+  ) => {
     // The overview refreshes on focus, so the alert merges the head it was opened on.
     const shownHeadSha = pr.headSha;
-    const title =
-      action === "merge"
+    const title = adminMerge
+      ? gt`Bypass required reviews, checks and the merge queue?`
+      : action === "merge"
         ? scope && scope.layers.length > 1
           ? gt`${plural(
               { count: scope.layers.length },
@@ -347,7 +355,7 @@ export function PullRequestMergeControls(props: {
             : action === "enable-auto-merge"
               ? gt`Enable auto-merge`
               : cancelLabel,
-        onPress: () => void perform(action, shownHeadSha),
+        onPress: () => void perform(action, shownHeadSha, adminMerge),
       },
     ]);
   };
@@ -385,6 +393,9 @@ export function PullRequestMergeControls(props: {
                   state: id === method ? ("on" as const) : ("off" as const),
                   attributes: { disabled: !canMerge && !canAutoMerge },
                 })),
+                ...(canAdminMerge
+                  ? [{ id: "admin-merge", title: adminLabel, image: "exclamationmark.triangle" }]
+                  : []),
                 ...(canAutoMerge
                   ? [
                       {
@@ -401,7 +412,8 @@ export function PullRequestMergeControls(props: {
           if (selected) {
             setSelectedMethod(selected);
             void savePreferences({ pullRequestMergeMethod: selected });
-          } else if (id === autoAction && canAutoMerge) confirm(autoAction);
+          } else if (id === "admin-merge" && canAdminMerge) confirm("merge", true);
+          else if (id === autoAction && canAutoMerge) confirm(autoAction);
         }}
       />
       {permissions.connected && !status && reason ? (

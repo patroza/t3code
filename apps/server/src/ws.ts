@@ -4428,14 +4428,20 @@ const layerWsRpc = (
                     ),
               ),
             ),
-          [WS_METHODS.pullRequestsDetail]: (input) =>
-            withPullRequestViewer(input, openedPullRequestRead(pullRequests.detail(input))),
+          [WS_METHODS.pullRequestsDetail]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              openedPullRequestRead(pullRequests.detail(input)),
+            ),
           [WS_METHODS.pullRequestsPreview]: (input) =>
             withPullRequestViewer(input, pullRequests.preview(input)),
           [WS_METHODS.pullRequestsChecks]: (input) =>
             withPullRequestViewer(input, pullRequests.checks(input)),
-          [WS_METHODS.pullRequestsActivity]: (input) =>
-            withPullRequestViewer(input, openedPullRequestRead(pullRequests.activity(input))),
+          [WS_METHODS.pullRequestsActivity]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              openedPullRequestRead(pullRequests.activity(input)),
+            ),
           [WS_METHODS.pullRequestsArtifacts]: (input) =>
             withPullRequestViewer(input, pullRequests.artifacts(input)).pipe(
               Effect.map(({ items, hasNextPage }) => {
@@ -4466,18 +4472,27 @@ const layerWsRpc = (
             withPullRequestViewer(input, reviewGuides.get(input)),
           [WS_METHODS.pullRequestsGenerateReviewGuide]: (input) =>
             withPullRequestViewer(input, reviewGuides.generate(input)),
-          [WS_METHODS.pullRequestsThreadComments]: (input) =>
-            withPullRequestViewer(input, pullRequests.threadComments(input)),
+          [WS_METHODS.pullRequestsThreadComments]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.threadComments(input),
+            ),
           [WS_METHODS.pullRequestsDiffFileContents]: (input) =>
             withPullRequestViewer(input, pullRequests.diffFileContents(input)),
-          [WS_METHODS.pullRequestsFilesViewed]: (input) =>
-            withPullRequestViewer(input, pullRequests.filesViewed(input)),
+          [WS_METHODS.pullRequestsFilesViewed]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer({ ...input, githubActionToken }, pullRequests.filesViewed(input)),
           [WS_METHODS.pullRequestsChangeBreakdown]: (input) =>
             withPullRequestViewer(input, pullRequests.changeBreakdown(input)),
-          [WS_METHODS.pullRequestsSetFilesViewed]: (input) =>
-            withPullRequestViewer(input, pullRequests.setFilesViewed(input)),
-          [WS_METHODS.pullRequestsRunAction]: (input) =>
-            withPullRequestViewer(input, pullRequests.runAction(input)).pipe(
+          [WS_METHODS.pullRequestsSetFilesViewed]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.setFilesViewed(input),
+            ),
+          [WS_METHODS.pullRequestsRunAction]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.runAction(input),
+            ).pipe(
               Effect.tap(() =>
                 resolvePullRequestSyncKey(input).pipe(
                   Effect.flatMap((key) =>
@@ -4486,20 +4501,32 @@ const layerWsRpc = (
                 ),
               ),
             ),
-          [WS_METHODS.pullRequestsUpdate]: (input) =>
-            withPullRequestViewer(input, pullRequests.update(input)),
-          [WS_METHODS.pullRequestsComment]: (input) =>
-            withPullRequestViewer(input, pullRequests.comment(input)),
-          [WS_METHODS.pullRequestsUpdateComment]: (input) =>
-            withPullRequestViewer(input, pullRequests.updateComment(input)),
-          [WS_METHODS.pullRequestsSubmitReview]: (input) =>
-            withPullRequestViewer(input, pullRequests.submitReview(input)),
-          [WS_METHODS.pullRequestsReplyToThread]: (input) =>
-            withPullRequestViewer(input, pullRequests.replyToThread(input)),
-          [WS_METHODS.pullRequestsSetThreadResolution]: (input) =>
-            withPullRequestViewer(input, pullRequests.setThreadResolution(input)),
-          [WS_METHODS.pullRequestsSetReaction]: (input) =>
-            withPullRequestViewer(input, pullRequests.setReaction(input)),
+          [WS_METHODS.pullRequestsUpdate]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer({ ...input, githubActionToken }, pullRequests.update(input)),
+          [WS_METHODS.pullRequestsComment]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer({ ...input, githubActionToken }, pullRequests.comment(input)),
+          [WS_METHODS.pullRequestsUpdateComment]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.updateComment(input),
+            ),
+          [WS_METHODS.pullRequestsSubmitReview]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.submitReview(input),
+            ),
+          [WS_METHODS.pullRequestsReplyToThread]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.replyToThread(input),
+            ),
+          [WS_METHODS.pullRequestsSetThreadResolution]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.setThreadResolution(input),
+            ),
+          [WS_METHODS.pullRequestsSetReaction]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer({ ...input, githubActionToken }, pullRequests.setReaction(input)),
           [WS_METHODS.pullRequestsReportState]: (input) => pullRequests.reportState(input),
           [WS_METHODS.pullRequestsInvalidate]: (input) =>
             pullRequests
@@ -4521,14 +4548,23 @@ const layerWsRpc = (
               : pullRequests.subscribeRefreshes,
           [WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes]: () =>
             pullRequests.subscribeLinkedThreadRefreshes,
-          [WS_METHODS.pullRequestsReviewerCandidates]: (input) =>
-            withPullRequestViewer(input, pullRequests.reviewerCandidates(input)),
-          [WS_METHODS.pullRequestsRequestReviewers]: (input) =>
-            withPullRequestViewer(input, pullRequests.requestReviewers(input)),
-          [WS_METHODS.pullRequestsLabelCandidates]: (input) =>
-            withPullRequestViewer(input, pullRequests.labelCandidates(input)),
-          [WS_METHODS.pullRequestsSetLabels]: (input) =>
-            withPullRequestViewer(input, pullRequests.setLabels(input)),
+          [WS_METHODS.pullRequestsReviewerCandidates]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.reviewerCandidates(input),
+            ),
+          [WS_METHODS.pullRequestsRequestReviewers]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.requestReviewers(input),
+            ),
+          [WS_METHODS.pullRequestsLabelCandidates]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer(
+              { ...input, githubActionToken },
+              pullRequests.labelCandidates(input),
+            ),
+          [WS_METHODS.pullRequestsSetLabels]: ({ githubActionToken, ...input }) =>
+            withPullRequestViewer({ ...input, githubActionToken }, pullRequests.setLabels(input)),
           [WS_METHODS.sourceControlLookupRepository]: (input) =>
             sourceControlRepositories.lookupRepository(input),
           [WS_METHODS.sourceControlCloneRepository]: (input) =>

@@ -19,5 +19,13 @@
   "87509e21a5f20a61": "Andras",
   "2b08f4ae07f780a7": "Skapade eller deltagit",
   "e99415bce01b1962": "Skapade",
-  "9ed48a7311f97650": "Deltagit"
+  "9ed48a7311f97650": "Deltagit",
+  "ebb4217c774f2306": "Serverns inloggningsuppgifter",
+  "d9f2026c04e5dde9": "Slå ihop som administratör",
+  "d0bd49a7b51ea82d": "Hoppa över obligatoriska granskningar, kontroller och sammanslagningskön?",
+  "f3e1b519bac6935c": "GitHub-åtgärder för PR på den här enheten",
+  "b71a331e44fbecbd": "Skickar din token till den valda servern för PR-åtgärder och behörigheter på GitHub.com. Bakgrundskontroller använder serverkontot.",
+  "93feeede8aa09e82": "Personlig åtkomsttoken",
+  "b599bc1ac49dd940": "Det gick inte att läsa GitHub-token på den här enheten.",
+  "9be82608fe3bdf9e": "Uppdatera servern för att använda en personlig GitHub-token för PR-åtgärder."
 }

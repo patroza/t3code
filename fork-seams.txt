@@ -14,12 +14,18 @@ apps/desktop/src/preview/Manager.ts  # webauthn: popup window options and browse
 apps/desktop/src/preview/Passkeys.ts  # webauthn: registers the service's WebAuthn availability (bridge, platform, Touch ID configured) with preview/WebAuthnPolicy.ts
 apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
 apps/desktop/src/window/DesktopWindow.ts  # webauthn: preview guests disable the WebAuth blink feature when no authenticator works (preview/WebAuthnPolicy.ts)
+apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
+apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
+apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
 apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate
+apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx  # mobile-download: FileHeader renders ForkFileHeaderBar, media actions fall back to fileDownloadSource, and File actions pass through forkFileMenuActions, so header and menu save any workspace file (files/fileDownloadFork.tsx)
 apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThreadList filters the home thread list and wraps its filter menu (features/identity/OwnershipFilter.tsx)
 apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
+apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
+apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
 apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed
 apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code; mobile-download: file attachments show the download button (FORK_FILE_ATTACHMENTS_DOWNLOAD) and audio cards get onDownload (threads/fileDownloadFork.tsx)
 apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx  # mobile-download: optional onDownload prop; FileCardHeader is upstream's header wrapped by withForkDownloadButton (threads/fileDownloadFork.tsx)
@@ -32,6 +38,7 @@ apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
 apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES; bot-browser: spreads PREVIEW_AUTOMATION_HOST_RPC_SCOPES (previewAutomationHostRpc.ts)
 apps/server/src/cli/auth.ts  # mcp-tokens: --runtime-mode-ceiling flag on auth session issue (cli/mcpClientTokenCeiling.ts)
+apps/server/src/environment/ServerEnvironment.ts  # github-pr-actions: advertise request-scoped GitHub tokens
 apps/server/src/git/GitManager.ts  # identity: the commit step runs inside withThreadGitAuthor (identity/gitAuthorEnv.ts) so the Commit action's commit is authored by the thread's person
 apps/server/src/issue/IssueTrackerRegistry.ts  # jira: when a fork Jira site URL is configured, its tracker replaces upstream's jira standalone tracker (jira/JiraIssueDriver.ts withStandalone)
 apps/server/src/mcp/McpHttpServer.ts  # mcp-tools: merges fork-registered toolkits (mcp/forkMcpTools.ts) into the served MCP layer, beside layerTools so upstream budget/mock tests do not see them
@@ -52,12 +59,12 @@ apps/server/src/persistence/Sqlite.ts  # migrations: setup also migrates while f
 apps/server/src/preview/ServerBrowser.ts  # webauthn: streamed contexts install the no-authenticator script (preview/ServerBrowserAuthentication.ts)
 apps/server/src/preview/ServerBrowserContexts.ts  # webauthn: optional prepareContext option, awaited before a context is handed out; upstream callers and tests leave it unset
 apps/server/src/processRunner.ts  # direnv: optional extendEnv so direnv runs with exactly the provider environment
-apps/server/src/pullRequest/PullRequestService.ts  # github-app-auth: pinnedHead prefers optional getChangeRequestHeadSha so review/merge head pinning avoids reading checks/actions; upstream candidate
+apps/server/src/pullRequest/PullRequestService.ts  # github-app-auth: pinnedHead prefers optional getChangeRequestHeadSha so review/merge head pinning avoids reading checks/actions; upstream candidate github-pr-actions: verify and scope the device credential and recheck admin merge permission
 apps/server/src/server.ts  # identity: provides the persisted IdentityService layer and identity/threadGitAuthor.ts beside DirenvEnvironment; pr-quota: BackgroundPolicy comes from background/settledWorktreeFreeze.ts (settled worktrees skip background PR polling); direnv: DirenvEnvironment.layerLive in the runtime core layer merge; jira: adds the /api/jira/webhook route layer (jira/JiraServerLayers.ts); github: adds the /api/github/webhook route layer (github/GitHubServerLayers.ts); discord: the command-readiness middleware lets the bot's token exchange and discovery through (discord/commandReadinessExemption.ts); bot-browser: provides preview/forkPreviewAutomationHost.ts layer in place of PreviewAutomationBroker.layer (same broker plus external hosts and thread claims)
 apps/server/src/sourceControl/builtInDrivers.ts  # github-app-auth: passes driver instances through github/GitHubRepositoryAppDrivers.ts and provides github/GitHubAppAuthLayer.ts, so every GitHub source control and pull request call that names or is bound to a repository uses its App installation token
 apps/server/src/terminal/Manager.ts  # identity: the terminal spawn environment goes through applyThreadGitAuthor so commits from a thread's terminal are authored by its person
 apps/server/src/vcs/GitVcsDriverCore.ts  # identity: the git process environment spreads GitAuthorEnv (identity/gitAuthorEnv.ts), empty unless a thread's action set it
-apps/server/src/ws.ts  # identity: spreads identity.* handlers and wraps dispatch/launch so operate commands carry the session's source (identity/identityWsHandlers.ts); bot-browser: spreads the previewAutomation.* external host handlers (preview/forkPreviewAutomationHost.ts)
+apps/server/src/ws.ts  # identity: spreads identity.* handlers and wraps dispatch/launch so operate commands carry the session's source (identity/identityWsHandlers.ts); bot-browser: spreads the previewAutomation.* external host handlers (preview/forkPreviewAutomationHost.ts) github-pr-actions: strip device credentials before PR inputs reach service caches and sync
 apps/web/package.json  # i18n: i18n:generate runs scripts/fork-i18n.ts, which keeps fork strings out of upstream catalogs
 apps/web/src/browser/browserSurfaceStore.ts  # browser: release removes the surface entry so closed tabs do not accumulate; in-place fix, upstream candidate
 apps/web/src/components/ChatView.tsx  # identity: passes message sender context to the timeline (chat/MessageSenderCaption.tsx); desktop: passes reachedOverLoopback (remoteOpenFork.ts) so Open in stays for a loopback-reached environment
@@ -67,10 +74,12 @@ apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageS
 apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate
 apps/web/src/components/chat/TimelineUserMessageRow.tsx  # identity: user messages show the sender caption
 apps/web/src/components/chat/timelineRowContext.ts  # identity: row context carries messageSender
-apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-auth: the approve state compares against viewerPermissions.verdictsAs (the reviewer App) before the host viewer
+apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-auth: the approve state compares against viewerPermissions.verdictsAs (the reviewer App) before the host viewer github-pr-actions: confirm a direct administrator merge against the displayed head
 apps/web/src/components/settings/AuthorizedClientsSettings.tsx  # identity: MCP client rows show and assign who the client acts as (McpClientIdentityControl.tsx)
+apps/web/src/components/settings/SourceControlSettings.tsx  # github-pr-actions: mount the device GitHub token field
 apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx)
 apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx)
+apps/web/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/web/src/remoteOpen.ts  # desktop: a paired environment reached over its loopback route opens editors locally instead of an SSH link back to this machine (remoteOpenFork.ts); upstream candidate
 apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate
@@ -78,24 +87,30 @@ knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated 
 package.json  # tooling: prepare runs scripts/fork-prepare.mjs; pr:ready and dist:desktop:linux:dir scripts; i18n: i18n:check runs scripts/fork-i18n.ts
 packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender
 packages/client-runtime/src/connection/index.ts  # vscode: re-exports appendOrchestrationProtocol so headless clients append the orchestration protocol and client capabilities to their WebSocket URL
+packages/client-runtime/src/platform/index.ts  # github-pr-actions: expose the device GitHub token store
+packages/client-runtime/src/platform/storageDocument.ts  # github-pr-actions: persist optional device token in the connection catalog
 packages/client-runtime/src/rpc/index.ts  # vscode + discord: re-exports RpcSessionFactory/rpcSessionFactoryLayer and applyServerConfigProjection so headless clients (extension, bot) open and follow their own RPC session
+packages/client-runtime/src/state/pullRequestRouting.ts  # github-pr-actions: keep personal requests on the selected connection
+packages/client-runtime/src/state/pullRequests.ts  # github-pr-actions: overlay personal permissions on host detail and merge preflight
 packages/contracts/src/clientRpcPermissions.ts  # identity: spreads IDENTITY_GUARDED_RPC_SCOPES (identityRpc.ts) into CLIENT_GUARDED_RPC_SCOPES
+packages/contracts/src/environment.ts  # github-pr-actions: declare support for device GitHub tokens
 packages/contracts/src/index.ts  # identity: exports identity.ts and identityRpc.ts; bot-browser: exports previewAutomationHostRpc.ts
 packages/contracts/src/orchestrationV2.ts  # identity: spreads identity field sets (identity.ts) into thread/message/turn-item/command schemas and adds the internal thread.attribution.repair command; optional fields must live inside the upstream structs
 packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAttributionShellWirePolicy (identity.ts) into the thread shell wire policy so originSource/participantSummaries stay on the compact shell wire
-packages/contracts/src/pullRequest.ts  # github-app-auth: optional PullRequestViewerPermissions.verdictsAs names the reviewer App that submits the panel's reviews (github/GitHubReviewerVerdicts.ts)
-packages/contracts/src/rpc.ts  # identity: merges IdentityRpcGroup (identityRpc.ts) into WsRpcGroup; bot-browser: merges PreviewAutomationHostRpcGroup in the same .merge(...) call
+packages/contracts/src/pullRequest.ts  # github-app-auth: optional PullRequestViewerPermissions.verdictsAs names the reviewer App that submits the panel's reviews (github/GitHubReviewerVerdicts.ts) github-pr-actions: optional admin merge capability and explicit opt-in
+packages/contracts/src/rpc.ts  # identity: merges IdentityRpcGroup (identityRpc.ts) into WsRpcGroup; bot-browser: merges PreviewAutomationHostRpcGroup in the same .merge(...) call github-pr-actions: accept redacted device tokens only on PR writes and viewer-specific reads
 packages/contracts/src/t3ProjectFile.ts  # jira: spreads the jiraProjects key (t3ProjectFileJira.ts); a t3.json key must live inside the upstream struct
 packages/provider-acp/src/server/adapter.ts  # direnv: wrap the flavor with withDirenvRuntime (direnvRuntime.ts) so every ACP runtime starts with the direnv environment
 packages/provider-core/package.json  # direnv: export ./server/DirenvEnvironment; identity: export ./server/ThreadGitAuthor (agent commits are authored by the thread's person)
 packages/provider-opencode/src/server/adapter.ts  # direnv: resolve the OpenCode server environment through resolveCurrentProviderEnvironment, passing the thread id so the agent's commits are authored by the thread's person (identity)
 packages/shared/package.json  # identity: subpath exports for identityAvatar, identityMap, sourceAttribution; jira: subpath exports for integrationThreadView, jiraBareKeyProjects, turnResponseStats (server, bot, extension); discord + vscode: discordProjectTopic, integrationPendingInteractions, integrationTasks, sessionWake exports shared by the bot, the extension and the server MCP tool; github + discord: providerModelSelection, shared by the bot and the GitHub PR bridge
-packages/source-control-core/src/server/PullRequestProvider.ts  # github-app-auth: optional getChangeRequestHeadSha on PullRequestProviderApi for lightweight head-SHA pinning; upstream candidate
+packages/source-control-core/src/server/PullRequestProvider.ts  # github-app-auth: optional getChangeRequestHeadSha on PullRequestProviderApi for lightweight head-SHA pinning; upstream candidate github-pr-actions: pass explicit admin merge intent to the provider
 packages/source-control-github/package.json  # github-app-auth: subpath export ./server/appInstallationAuth for GitHubAppInstallationAuth.ts
-packages/source-control-github/src/server/GitHubPullRequestApi.ts  # github-app-auth: getPullRequestHeadSha reads only REST pulls/{number} for head-SHA pinning without statusCheckRollup/actions; upstream candidate
-packages/source-control-github/src/server/GitHubPullRequestProvider.ts  # github-app-auth: exposes getChangeRequestHeadSha via GitHubPullRequestApi.getPullRequestHeadSha; upstream candidate
+packages/source-control-github/src/server/GitHubPullRequestApi.ts  # github-app-auth: getPullRequestHeadSha reads only REST pulls/{number} for head-SHA pinning without statusCheckRollup/actions; upstream candidate github-pr-actions: direct merge instead of queue on explicit admin request
+packages/source-control-github/src/server/GitHubPullRequestProvider.ts  # github-app-auth: exposes getChangeRequestHeadSha via GitHubPullRequestApi.getPullRequestHeadSha; upstream candidate github-pr-actions: map admin permission and forward explicit merge intent
 packages/source-control-github/src/server/GitHubRequestPolicy.ts  # github-app-auth: credential choice takes the repository's App installation token (GitHubRepositoryAppCredential.ts) after a deliberate pin or a Settings-saved credential; a pin of the host's own credential steps aside for it (outrankingPin)
 packages/source-control-github/src/server/gitHubGraphQlClient.ts  # github-app-auth: batchKey adds GitHubRepositoryAppCredential.batchKey so repositories with different App tokens never share a GraphQL batch
+packages/source-control-github/src/server/gitHubPullRequestJson.ts  # github-pr-actions: read admin status from repository viewer permission
 patches/app-builder-lib@26.16.1.patch  # windows-build: retry transient EBUSY/EPERM/EACCES writes in resEdit.js on Windows (Defender scan race after fuses); upstream candidate
 pnpm-lock.yaml  # vscode + discord: importers for the fork-only apps/vscode and apps/discord-bot, and the patched dfx catalog entry; regenerate with CI= pnpm install --no-frozen-lockfile, never take a side; bot-browser: playwright-core for apps/discord-bot; windows-build: patched app-builder-lib@26.16.1 hash
 pnpm-workspace.yaml  # discord: dfx catalog entry and its patchedDependencies line (patches/dfx@1.0.16.patch)
