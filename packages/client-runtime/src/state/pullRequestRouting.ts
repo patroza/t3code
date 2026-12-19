@@ -7,6 +7,7 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import {
   WS_METHODS,
+  githubActionWrites,
   PullRequestRef,
   PullRequestInvalidateInput,
   PullRequestState,
@@ -57,19 +58,7 @@ const reads = new Set<string>([
 ]);
 // Review guides are not routed: each server keeps its own, so another server answering would
 // report none, or start a run nobody on the pull request's own server can see.
-const writes = new Set<string>([
-  WS_METHODS.pullRequestsSetFilesViewed,
-  WS_METHODS.pullRequestsRunAction,
-  WS_METHODS.pullRequestsUpdate,
-  WS_METHODS.pullRequestsComment,
-  WS_METHODS.pullRequestsUpdateComment,
-  WS_METHODS.pullRequestsSubmitReview,
-  WS_METHODS.pullRequestsReplyToThread,
-  WS_METHODS.pullRequestsSetReaction,
-  WS_METHODS.pullRequestsSetThreadResolution,
-  WS_METHODS.pullRequestsRequestReviewers,
-  WS_METHODS.pullRequestsSetLabels,
-]);
+const writes = new Set<string>(githubActionWrites);
 const isRef = Schema.is(PullRequestRef);
 const hasState = Schema.is(
   Schema.Struct({ state: PullRequestState, isDraft: Schema.optional(Schema.Boolean) }),

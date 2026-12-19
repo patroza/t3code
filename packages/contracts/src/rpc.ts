@@ -50,7 +50,7 @@ import {
 } from "./providerSetup.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
-import * as RpcGroup from "effect/rpc/RpcGroup";
+import { makeGitHubAwareGroup } from "./githubActionRpc.ts";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { IdentityRpcGroup } from "./identityRpc.ts";
 import { PreviewAutomationHostRpcGroup } from "./previewAutomationHostRpc.ts";
@@ -1436,12 +1436,8 @@ const WsPullRequestsLinkedThreadsRpc = Rpc.make(WS_METHODS.pullRequestsLinkedThr
   error: PullRequestRpcError,
 });
 
-const personalGitHubFields = {
-  githubActionToken: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
-};
-
 const WsPullRequestsDetailRpc = Rpc.make(WS_METHODS.pullRequestsDetail, {
-  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
+  payload: PullRequestRef,
   success: PullRequestDetail,
   error: PullRequestRpcError,
 });
@@ -1459,7 +1455,7 @@ const WsPullRequestsChecksRpc = Rpc.make(WS_METHODS.pullRequestsChecks, {
 });
 
 const WsPullRequestsActivityRpc = Rpc.make(WS_METHODS.pullRequestsActivity, {
-  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
+  payload: PullRequestRef,
   success: PullRequestActivity,
   error: PullRequestRpcError,
 });
@@ -1483,7 +1479,7 @@ const WsPullRequestsGenerateReviewGuideRpc = Rpc.make(WS_METHODS.pullRequestsGen
 });
 
 const WsPullRequestsThreadCommentsRpc = Rpc.make(WS_METHODS.pullRequestsThreadComments, {
-  payload: Schema.Struct({ ...PullRequestThreadCommentsInput.fields, ...personalGitHubFields }),
+  payload: PullRequestThreadCommentsInput,
   success: PullRequestThreadCommentsResult,
   error: PullRequestRpcError,
 });
@@ -1495,7 +1491,7 @@ const WsPullRequestsDiffFileContentsRpc = Rpc.make(WS_METHODS.pullRequestsDiffFi
 });
 
 const WsPullRequestsFilesViewedRpc = Rpc.make(WS_METHODS.pullRequestsFilesViewed, {
-  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
+  payload: PullRequestRef,
   success: PullRequestFilesViewedResult,
   error: PullRequestRpcError,
 });
@@ -1507,56 +1503,56 @@ const WsPullRequestsChangeBreakdownRpc = Rpc.make(WS_METHODS.pullRequestsChangeB
 });
 
 const WsPullRequestsSetFilesViewedRpc = Rpc.make(WS_METHODS.pullRequestsSetFilesViewed, {
-  payload: Schema.Struct({ ...PullRequestSetFilesViewedInput.fields, ...personalGitHubFields }),
+  payload: PullRequestSetFilesViewedInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsRunActionRpc = Rpc.make(WS_METHODS.pullRequestsRunAction, {
-  payload: Schema.Struct({ ...PullRequestActionInput.fields, ...personalGitHubFields }),
+  payload: PullRequestActionInput,
   // Undefined unless asked for with replyWithSummary, or when the host's reply lacked it.
   success: Schema.UndefinedOr(PullRequestSummary),
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsUpdateRpc = Rpc.make(WS_METHODS.pullRequestsUpdate, {
-  payload: Schema.Struct({ ...PullRequestUpdateInput.fields, ...personalGitHubFields }),
+  payload: PullRequestUpdateInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsCommentRpc = Rpc.make(WS_METHODS.pullRequestsComment, {
-  payload: Schema.Struct({ ...PullRequestCommentInput.fields, ...personalGitHubFields }),
+  payload: PullRequestCommentInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsUpdateCommentRpc = Rpc.make(WS_METHODS.pullRequestsUpdateComment, {
-  payload: Schema.Struct({ ...PullRequestCommentUpdateInput.fields, ...personalGitHubFields }),
+  payload: PullRequestCommentUpdateInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSubmitReviewRpc = Rpc.make(WS_METHODS.pullRequestsSubmitReview, {
-  payload: Schema.Struct({ ...PullRequestSubmitReviewInput.fields, ...personalGitHubFields }),
+  payload: PullRequestSubmitReviewInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsReplyToThreadRpc = Rpc.make(WS_METHODS.pullRequestsReplyToThread, {
-  payload: Schema.Struct({ ...PullRequestThreadReplyInput.fields, ...personalGitHubFields }),
+  payload: PullRequestThreadReplyInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSetThreadResolutionRpc = Rpc.make(WS_METHODS.pullRequestsSetThreadResolution, {
-  payload: Schema.Struct({ ...PullRequestThreadResolutionInput.fields, ...personalGitHubFields }),
+  payload: PullRequestThreadResolutionInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSetReactionRpc = Rpc.make(WS_METHODS.pullRequestsSetReaction, {
-  payload: Schema.Struct({ ...PullRequestReactionInput.fields, ...personalGitHubFields }),
+  payload: PullRequestReactionInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
@@ -1593,25 +1589,25 @@ const WsPullRequestsSubscribeLinkedThreadRefreshesRpc = Rpc.make(
 
 // Fetch reviewer candidates only when the menu opens to avoid unused host requests.
 const WsPullRequestsReviewerCandidatesRpc = Rpc.make(WS_METHODS.pullRequestsReviewerCandidates, {
-  payload: Schema.Struct({ ...PullRequestReviewerCandidatesInput.fields, ...personalGitHubFields }),
+  payload: PullRequestReviewerCandidatesInput,
   success: PullRequestReviewerCandidateList,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsRequestReviewersRpc = Rpc.make(WS_METHODS.pullRequestsRequestReviewers, {
-  payload: Schema.Struct({ ...PullRequestReviewerRequestInput.fields, ...personalGitHubFields }),
+  payload: PullRequestReviewerRequestInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsLabelCandidatesRpc = Rpc.make(WS_METHODS.pullRequestsLabelCandidates, {
-  payload: Schema.Struct({ ...PullRequestRef.fields, ...personalGitHubFields }),
+  payload: PullRequestRef,
   success: PullRequestLabelCandidateList,
   error: PullRequestRpcError,
 });
 
 const WsPullRequestsSetLabelsRpc = Rpc.make(WS_METHODS.pullRequestsSetLabels, {
-  payload: Schema.Struct({ ...PullRequestLabelChangeInput.fields, ...personalGitHubFields }),
+  payload: PullRequestLabelChangeInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
@@ -2776,7 +2772,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
-export const WsRpcGroup = RpcGroup.make(
+export const WsRpcGroup = makeGitHubAwareGroup(
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,

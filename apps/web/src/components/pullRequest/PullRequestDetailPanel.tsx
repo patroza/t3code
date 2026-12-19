@@ -1,3 +1,4 @@
+import { AdminMergeButton } from "./AdminMergeButton";
 import {
   parsePullRequestAnchor,
   pullRequestLinkCommit,
@@ -1695,18 +1696,6 @@ export function PullRequestDetailPanel({
     (environment) =>
       environment.environmentId === environmentId && environment.connection.phase === "connected",
   );
-  const confirmAdminMerge = async () => {
-    if (!detail || !shownHeadSha || actionPending || !canWriteSourceControl) return;
-    if (
-      await readLocalApi()?.dialogs.confirm(
-        gt`Merge #${{ number: detail.number }} as admin using ${{ method: selectedMergeMethodLabel }}? This may bypass required reviews, checks and the merge queue.`,
-        { variant: "destructive" },
-      )
-    ) {
-      setPendingAction("merge");
-      await finishAction("merge", selectedMergeMethod, undefined, true);
-    }
-  };
   const confirmDeleteBranch = async () => {
     if (detail === null) return;
     const confirmed = await readLocalApi()?.dialogs.confirm(
@@ -1910,22 +1899,23 @@ export function PullRequestDetailPanel({
                   onApproved={refreshDetail}
                 />
               ) : null}
-              {detail?.viewerPermissions.adminMerge &&
-              canMergeSinglePullRequest &&
-              !stackOwnsMerge &&
-              can("merge") &&
-              shownHeadSha &&
-              !detail.isDraft &&
-              detail.state === "open" &&
-              detail.mergeability !== "conflicting" &&
-              allowedMergeMethods.length > 0 ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={actionPending}
-                  onClick={() => void confirmAdminMerge()}
-                >{gt`Merge as admin`}</Button>
-              ) : null}
+              <AdminMergeButton
+                detail={detail}
+                method={selectedMergeMethodLabel}
+                disabled={actionPending}
+                available={Boolean(
+                  canWriteSourceControl &&
+                  canMergeSinglePullRequest &&
+                  !stackOwnsMerge &&
+                  can("merge") &&
+                  shownHeadSha &&
+                  allowedMergeMethods.length,
+                )}
+                onConfirm={() => {
+                  setPendingAction("merge");
+                  void finishAction("merge", selectedMergeMethod, undefined, true);
+                }}
+              />
               <PullRequestPrimaryAction
                 mergeBlockedReason={mergeBlockedReason}
                 pullRequestKey={pullRequestKey}

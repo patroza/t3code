@@ -1,3 +1,4 @@
+import { useAdminMerge } from "./useAdminMerge.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -731,19 +732,19 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
     const failure = commandError(result);
     if (failure !== null) showAlert(mNow(msg("Couldn't complete the merge action")), failure);
   };
-  const adminLabel = m(msg("Merge as admin"));
-  const canAdminMerge = canMerge && !scope && pr.viewerPermissions.adminMerge && pr.headSha;
-  const confirm = (
-    action: "merge" | "enable-auto-merge" | "disable-auto-merge",
-    adminMerge = false,
-  ) => {
+  const admin = useAdminMerge(
+    pr,
+    canMerge && !scope,
+    label,
+    (head) => void perform("merge", head, true),
+  );
+  const confirm = (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
     // The alert merges the head it was opened on.
     const shownHeadSha = pr.headSha;
     const layers = scope?.layers.map((layer) => `#${layer.number}`).join(" → ") ?? "";
     const kind = mergeMethodKind(method);
-    const title = adminMerge
-      ? m(msg("Bypass required reviews, checks and the merge queue?"))
-      : action === "merge"
+    const title =
+      action === "merge"
         ? scope && scope.layers.length > 1
           ? m(
               msg`${plural({ count: scope.layers.length }, { one: part`Merge ${{ count: scope.layers.length }} stack layers?`, other: part`Merge ${{ count: scope.layers.length }} stack layers?` })}`,
@@ -786,7 +787,7 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
             ? m(msg("Enable auto-merge"))
             : cancelLabel,
     }).then((confirmed) => {
-      if (confirmed) void perform(action, shownHeadSha, adminMerge);
+      if (confirmed) void perform(action, shownHeadSha);
     });
   };
   const working = busy || stateAction.busy;
@@ -802,9 +803,7 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
           on: id === method,
           disabled: !canMerge && !canAutoMerge,
         })),
-        ...(canAdminMerge
-          ? [{ id: "admin-merge", title: adminLabel, group: "", on: false, disabled: false }]
-          : []),
+        ...admin.items,
         ...(canAutoMerge
           ? [
               {
@@ -894,7 +893,7 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
                   if (selected) {
                     setSelectedMethod(selected);
                     void savePreferences({ pullRequestMergeMethod: selected });
-                  } else if (id === "admin-merge" && canAdminMerge) confirm("merge", true);
+                  } else if (id === admin.id) admin.confirm();
                   else if (id === autoAction && canAutoMerge) confirm(autoAction);
                 }}
               />

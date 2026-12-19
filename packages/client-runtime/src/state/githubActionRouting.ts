@@ -2,7 +2,12 @@ import { GitHubActionToken } from "../platform/githubActionToken.ts";
 import type * as Redacted from "effect/Redacted";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
-import { WS_METHODS, type PullRequestRef, type PullRequestDetail } from "@t3tools/contracts";
+import {
+  githubViewerReads,
+  WS_METHODS,
+  type PullRequestRef,
+  type PullRequestDetail,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -10,14 +15,7 @@ import { currentSession, requestInSession, EnvironmentRpcUnavailableError } from
 const encodeKey = Schema.encodeSync(
   Schema.fromJsonString(Schema.Array(Schema.NullOr(Schema.String))),
 );
-export const personalReads = new Set<string>([
-  WS_METHODS.pullRequestsActivity,
-  WS_METHODS.pullRequestsFilesViewed,
-  WS_METHODS.pullRequestsThreadComments,
-  WS_METHODS.pullRequestsReviewerCandidates,
-  WS_METHODS.pullRequestsLabelCandidates,
-]);
-
+export const personalReads = new Set<string>(githubViewerReads);
 export const githubActionCredential = Effect.fnUntraced(function* (ref: PullRequestRef) {
   if (ref.host !== undefined && ref.host.toLowerCase() !== "github.com") return null;
   const store = yield* GitHubActionToken;
