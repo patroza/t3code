@@ -1,6 +1,7 @@
+import { copyText, openUrl } from "../../platform/native.ts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { msg } from "gt-i18n";
 import { useMessages } from "../../i18n/messages.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
@@ -34,9 +35,50 @@ export function PersonalGitHubToken({
   const remove = m(msg("Remove"));
   const saveLabel = m(msg("Save"));
   const empty = m(msg("Personal access token"));
-  const locked = !settings || saving;
+  const client = m(msg("GitHub OAuth client ID"));
+  const login = m(msg("Sign in with GitHub"));
+  const cancel = m(msg("Cancel"));
+  const verify = m(msg("Copy code and open GitHub"));
+  const active = m(msg("GitHub connected"));
+  const loginError = m(msg("GitHub sign-in failed. Check the client ID and try again."));
+  const [code, setCode] = useState("");
+  const [signing, setSigning] = useState(false);
+  const [signInFailed, setSignInFailed] = useState(false);
+  const attempt = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      attempt.current?.abort();
+    },
+    [],
+  );
+  const cancelLogin = () => {
+    attempt.current?.abort();
+    setSigning(false);
+    setCode("");
+  };
+  const start = async (id: string) => {
+    if (!settings || !id.trim() || (attempt.current && !attempt.current.signal.aborted)) return;
+    const controller = new AbortController();
+    attempt.current = controller;
+    setSigning(true);
+    setFailed(false);
+    setSignInFailed(false);
+    try {
+      await settings.signIn(id, setCode, controller.signal);
+      if (!controller.signal.aborted) refresh();
+    } catch {
+      if (!controller.signal.aborted) setSignInFailed(true);
+    }
+    if (!controller.signal.aborted) cancelLogin();
+  };
+  const verifyCode = () => {
+    copyText(code);
+    openUrl("https://github.com/login/device");
+  };
+  const locked = !settings || saving || signing;
   const save = async (value: string) => {
     if (!settings || saving) return;
+    setSignInFailed(false);
     setSaving(true);
     setFailed(false);
     try {
@@ -47,9 +89,28 @@ export function PersonalGitHubToken({
     }
     setSaving(false);
   };
-  const description = failed || AsyncResult.isFailure(result) ? error : help;
+  const description = signInFailed
+    ? loginError
+    : failed || AsyncResult.isFailure(result)
+      ? error
+      : help;
   return (
     <GroupedSection title={title} footer={description}>
+      {code ? (
+        <ActionLine icon="arrow.up.right" title={verify + " · " + code} onPress={verifyCode} />
+      ) : null}
+      {signing ? (
+        <ActionLine icon="trash" title={cancel} onPress={cancelLogin} />
+      ) : (
+        <SecretRow
+          title={settings?.clientId ? active : login}
+          placeholder={client}
+          subtitle={client}
+          confirmText={login}
+          disabled={locked}
+          onEntered={(id) => void start(id)}
+        />
+      )}
       <SecretRow
         title={empty}
         {...(settings?.saved ? { subtitle: placeholder } : {})}

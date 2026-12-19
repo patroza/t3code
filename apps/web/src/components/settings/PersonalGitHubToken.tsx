@@ -26,12 +26,12 @@ export function PersonalGitHubToken() {
   const saveLabel = gt`Save`;
   const empty = gt`Personal access token`;
   const locked = !settings || saving;
-  const save = async (value: string) => {
+  const save = async (value: string | (() => Promise<void>)) => {
     if (!settings || saving) return;
     setSaving(true);
     setFailed(false);
     try {
-      await settings.save(value);
+      await (typeof value === "string" ? settings.save(value) : value());
       setDraft("");
       refresh();
     } catch {
@@ -45,13 +45,25 @@ export function PersonalGitHubToken() {
       <div className="grid gap-2">
         <Label htmlFor="personal-github-token">{title}</Label>
         <p className="text-xs text-muted-foreground">{description}</p>
+        {settings?.useCli ? (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={locked || settings.cli}
+            onClick={() => {
+              if (settings.useCli) void save(settings.useCli);
+            }}
+          >
+            {settings.cli ? gt`Using local GitHub CLI` : gt`Use local GitHub CLI`}
+          </Button>
+        ) : null}
         <div className="flex items-center gap-2">
           <Input
             id="personal-github-token"
             type="password"
             autoComplete="off"
             disabled={locked}
-            placeholder={settings?.saved ? placeholder : empty}
+            placeholder={settings?.saved && !settings.cli ? placeholder : empty}
             value={draft}
             onChange={(event) => setDraft(event.currentTarget.value)}
           />

@@ -27,5 +27,10 @@
   "b71a331e44fbecbd": "GitHub.com PR 작업 및 권한 확인 시 선택한 서버로 토큰을 보냅니다. 백그라운드 검사에는 서버 계정을 사용합니다.",
   "93feeede8aa09e82": "개인 액세스 토큰",
   "b599bc1ac49dd940": "이 기기에서 GitHub 토큰을 읽을 수 없습니다.",
-  "9be82608fe3bdf9e": "PR 작업에 개인 GitHub 토큰을 사용하려면 이 서버를 업데이트하세요."
+  "9be82608fe3bdf9e": "PR 작업에 개인 GitHub 토큰을 사용하려면 이 서버를 업데이트하세요.",
+  "531d1efc7bb0340b": "GitHub OAuth 클라이언트 ID",
+  "f3884f4e29e50718": "GitHub로 로그인",
+  "21acacd3d18b43a5": "코드 복사 후 GitHub 열기",
+  "e0c923ae93cca5ea": "GitHub 연결됨",
+  "48be401745fb3b69": "GitHub 로그인 실패. 클라이언트 ID를 확인하고 다시 시도하세요."
 }

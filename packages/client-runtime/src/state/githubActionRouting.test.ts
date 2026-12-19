@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, WS_METHODS, type PullRequestDetail } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -117,3 +118,118 @@ it.effect("uses the device token for writes and controls only, and rejects an ol
     );
   }),
 );
+
+it.effect(
+  "rotates the mobile refresh token once for concurrent actions and clears it on replacement",
+  () =>
+    Effect.gen(function* () {
+      let document: ConnectionCatalogDocument = {
+        ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
+        githubActionToken: "old",
+        githubOAuth: { clientId: "id", refreshToken: "refresh", expiresAt: 0 },
+      };
+      let requests = 0;
+      const store = makeGitHubActionToken(
+        {
+          read: Effect.sync(() => document),
+          update: (transform) =>
+            Effect.sync(() => {
+              document = transform(document);
+            }),
+        },
+        {
+          request: async (url, init) => {
+            expect(url).toBe("https://github.com/login/oauth/access_token");
+            expect(init?.body).toContain("refresh_token=refresh");
+            requests++;
+            return Response.json({
+              access_token: "fresh",
+              refresh_token: "rotated",
+              expires_in: 28800,
+            });
+          },
+        },
+      );
+      const tokens = yield* Effect.all([store.read, store.read], { concurrency: "unbounded" });
+      expect(requests).toBe(1);
+      expect(tokens.map((token) => token && Redacted.value(token))).toEqual(["fresh", "fresh"]);
+      expect(document.githubOAuth?.refreshToken).toBe("rotated");
+      yield* store.save("manual");
+      expect(document.githubOAuth).toBeUndefined();
+      expect(document.githubActionToken).toBe("manual");
+    }),
+);
+
+it.effect("uses the current CLI account on writes and fails closed if it signs out", () =>
+  Effect.gen(function* () {
+    let document: ConnectionCatalogDocument = {
+      ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      githubCli: true,
+    };
+    let token: string | null = "first";
+    const store = makeGitHubActionToken(
+      {
+        read: Effect.sync(() => document),
+        update: (transform) =>
+          Effect.sync(() => {
+            document = transform(document);
+          }),
+      },
+      { cli: async () => token },
+    );
+    const first = yield* store.read;
+    token = "second";
+    expect(yield* store.cached).toBe(first);
+    const next = yield* store.read;
+    expect(next && Redacted.value(next)).toBe("second");
+    token = null;
+    expect(yield* Effect.flip(store.read)).toBe("GitHubCliUnavailable");
+    expect(document.githubActionToken).toBeUndefined();
+  }),
+);
+
+it("handles pending and slow-down device grants without sending refresh credentials to a server", async () => {
+  vi.useFakeTimers();
+  try {
+    const responses = [
+      { device_code: "private", user_code: "COPY-ME", interval: 2, expires_in: 900 },
+      { error: "authorization_pending" },
+      { error: "slow_down" },
+      { access_token: "access", refresh_token: "renew", expires_in: 28800 },
+    ];
+    let document: ConnectionCatalogDocument = EMPTY_CONNECTION_CATALOG_DOCUMENT;
+    const store = makeGitHubActionToken(
+      {
+        read: Effect.sync(() => document),
+        update: (transform) =>
+          Effect.sync(() => {
+            document = transform(document);
+          }),
+      },
+      {
+        request: async (url, init) => {
+          expect(url).toBe(
+            responses.length === 4
+              ? "https://github.com/login/device/code"
+              : "https://github.com/login/oauth/access_token",
+          );
+          expect(init?.body).toContain(
+            responses.length === 4 ? "offline_access" : "device_code=private",
+          );
+          return Response.json(responses.shift());
+        },
+      },
+    );
+    const show = vi.fn();
+    const signIn = store.signIn("client", show, new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(10999);
+    expect(show).toHaveBeenCalledWith("COPY-ME");
+    expect(responses).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await signIn;
+    expect(document.githubOAuth?.refreshToken).toBe("renew");
+    expect(document.githubActionToken).toBe("access");
+  } finally {
+    vi.useRealTimers();
+  }
+});

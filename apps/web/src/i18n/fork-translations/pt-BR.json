@@ -56,5 +56,7 @@
     " como administrador usando ",
     ["method"],
     "? Isso pode ignorar revisões, verificações e a fila de mesclagem obrigatórias."
-  ]
+  ],
+  "e9475d20a782ee07": "Usando o GitHub CLI local",
+  "3bd2f62f5af04e64": "Usar o GitHub CLI local"
 }

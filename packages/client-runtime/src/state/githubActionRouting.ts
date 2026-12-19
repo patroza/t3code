@@ -61,12 +61,6 @@ export const withGitHubActionPermissions = Effect.fnUntraced(function* (
   detail: PullRequestDetail,
 ) {
   if (detail.provider !== "github" || !detail.url.startsWith("https://github.com/")) return detail;
-  const credential = yield* githubActionCredential({ ...ref, host: "github.com" });
-  if (!credential)
-    return detail.viewerPermissions.adminMerge
-      ? { ...detail, viewerPermissions: { ...detail.viewerPermissions, adminMerge: false } }
-      : detail;
-  const { githubActionToken } = credential.fields;
   const origin = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const key = encodeKey([
     origin.target.environmentId,
@@ -77,6 +71,16 @@ export const withGitHubActionPermissions = Effect.fnUntraced(function* (
     String(detail.autoMergeEnabled),
     detail.mergeability,
   ]);
+  const store = yield* GitHubActionToken;
+  const previous = store ? yield* store.cached.pipe(Effect.orElseSucceed(() => null)) : null;
+  const known = previous && permissions.get(previous)?.get(key);
+  if (known) return { ...detail, ...known };
+  const credential = yield* githubActionCredential({ ...ref, host: "github.com" });
+  if (!credential)
+    return detail.viewerPermissions.adminMerge
+      ? { ...detail, viewerPermissions: { ...detail.viewerPermissions, adminMerge: false } }
+      : detail;
+  const { githubActionToken } = credential.fields;
   const cache = permissions.get(githubActionToken) ?? new Map<string, Controls>();
   const cached = cache.get(key);
   if (cached) return { ...detail, ...cached };

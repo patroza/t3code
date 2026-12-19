@@ -56,5 +56,7 @@
     " as admin using ",
     ["method"],
     "? This may bypass required reviews, checks and the merge queue."
-  ]
+  ],
+  "e9475d20a782ee07": "Using local GitHub CLI",
+  "3bd2f62f5af04e64": "Use local GitHub CLI"
 }

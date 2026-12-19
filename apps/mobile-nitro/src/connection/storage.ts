@@ -1,3 +1,4 @@
+import { platformFetch } from "../platform/globals.ts";
 import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
   ConnectionTransientError,
@@ -259,7 +260,7 @@ export const layer = Layer.effectContext(
 
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
-      Context.add(GitHubActionToken, makeGitHubActionToken(catalog)),
+      Context.add(GitHubActionToken, makeGitHubActionToken(catalog, { request: platformFetch })),
       Context.add(PullRequestRoutingPermissions, routingPermissions),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),
       Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),

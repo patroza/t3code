@@ -56,5 +56,7 @@
     " como administrador con ",
     ["method"],
     "? Esto puede omitir las revisiones, las comprobaciones y la cola de fusión obligatorias."
-  ]
+  ],
+  "e9475d20a782ee07": "Usando GitHub CLI local",
+  "3bd2f62f5af04e64": "Usar GitHub CLI local"
 }

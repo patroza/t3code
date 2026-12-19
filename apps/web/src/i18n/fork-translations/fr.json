@@ -56,5 +56,7 @@
     " en tant qu’administrateur avec ",
     ["method"],
     " ? Les revues, les vérifications et la file de fusion obligatoires peuvent être ignorées."
-  ]
+  ],
+  "e9475d20a782ee07": "GitHub CLI local actif",
+  "3bd2f62f5af04e64": "Utiliser GitHub CLI local"
 }
