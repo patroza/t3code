@@ -95,6 +95,9 @@ export const GitHubActionToken = Context.Reference<ReturnType<typeof makeGitHubA
 const saveToken = (store: ReturnType<typeof makeGitHubActionToken>, value: string) =>
   Effect.runPromise(store.save(value));
 
+// Public OAuth App identifier shared by native builds and OTA updates.
+const forkGitHubClientId = "Ov23liiyNXfqiK5rYaqs";
+
 export const githubActionTokenSettings = Effect.gen(function* () {
   const store = yield* GitHubActionToken;
   if (!store) return null;
@@ -103,8 +106,9 @@ export const githubActionTokenSettings = Effect.gen(function* () {
     saved: Boolean(doc.githubActionToken || doc.githubCli || doc.githubOAuth),
     cli: doc.githubCli,
     useCli: store.useCli,
-    clientId: doc.githubOAuth?.clientId,
-    signIn: store.signIn,
+    connected: Boolean(doc.githubOAuth),
+    signIn: (show: (code: string) => void, signal: AbortSignal) =>
+      store.signIn(forkGitHubClientId, show, signal),
     save: (value: string) => saveToken(store, value),
   };
 });

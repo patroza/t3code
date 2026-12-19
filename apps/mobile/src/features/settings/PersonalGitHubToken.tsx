@@ -27,13 +27,11 @@ export function PersonalGitHubToken() {
   const remove = gt`Remove`;
   const saveLabel = gt`Save`;
   const empty = gt`Personal access token`;
-  const client = gt`GitHub OAuth client ID`;
   const login = gt`Sign in with GitHub`;
   const cancel = gt`Cancel`;
   const verify = gt`Copy code and open GitHub`;
   const active = gt`GitHub connected`;
-  const loginError = gt`GitHub sign-in failed. Check the client ID and try again.`;
-  const [id, setId] = useState<string | null>(null);
+  const loginError = gt`GitHub sign-in failed. Please try again.`;
   const [code, setCode] = useState("");
   const [signing, setSigning] = useState(false);
   const [signInFailed, setSignInFailed] = useState(false);
@@ -50,25 +48,30 @@ export function PersonalGitHubToken() {
     setSigning(false);
     setCode("");
   };
-  const start = async (id: string) => {
-    if (!settings || !id.trim() || (attempt.current && !attempt.current.signal.aborted)) return;
+  const verifyCode = (value: string) => {
+    void Clipboard.setStringAsync(value)
+      .catch(() => false)
+      .then(() => tryOpenExternalUrl("https://github.com/login/device", "provider-auth"));
+  };
+  const start = async () => {
+    if (!settings || (attempt.current && !attempt.current.signal.aborted)) return;
     const controller = new AbortController();
     attempt.current = controller;
     setSigning(true);
     setFailed(false);
     setSignInFailed(false);
     try {
-      await settings.signIn(id, setCode, controller.signal);
+      await settings.signIn((value) => {
+        if (!controller.signal.aborted) {
+          setCode(value);
+          verifyCode(value);
+        }
+      }, controller.signal);
       if (!controller.signal.aborted) refresh();
     } catch {
       if (!controller.signal.aborted) setSignInFailed(true);
     }
     if (!controller.signal.aborted) cancelLogin();
-  };
-  const verifyCode = () => {
-    void Clipboard.setStringAsync(code)
-      .catch(() => false)
-      .then(() => tryOpenExternalUrl("https://github.com/login/device", "provider-auth"));
   };
   const locked = !settings || saving || signing;
   const save = async (value: string) => {
@@ -92,27 +95,16 @@ export function PersonalGitHubToken() {
       : help;
   return (
     <SettingsSection title={title} footer={description}>
-      {code ? <Button label={verify + " · " + code} onPress={verifyCode} /> : null}
+      {code ? <Button label={verify + " · " + code} onPress={() => verifyCode(code)} /> : null}
       {signing ? (
         <Button label={cancel} onPress={cancelLogin} />
-      ) : (
-        <>
-          <SecretTextInput
-            accessibilityLabel={client}
-            secret={false}
-            placeholder={client}
-            value={id ?? settings?.clientId ?? ""}
-            onChangeText={setId}
-            onSubmitEditing={(value) => void start(value)}
-            editable={!locked}
-          />
-          <Button
-            label={settings?.clientId ? active : login}
-            disabled={locked || !(id ?? settings?.clientId)?.trim()}
-            onPress={() => void start(id ?? settings?.clientId ?? "")}
-          />
-        </>
-      )}
+      ) : settings ? (
+        <Button
+          label={settings.connected ? active : login}
+          disabled={locked}
+          onPress={() => void start()}
+        />
+      ) : null}
       <SecretTextInput
         accessibilityLabel={title}
         placeholder={settings?.saved ? placeholder : empty}

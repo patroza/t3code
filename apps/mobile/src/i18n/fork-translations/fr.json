@@ -28,9 +28,8 @@
   "93feeede8aa09e82": "Jeton d’accès personnel",
   "b599bc1ac49dd940": "Impossible de lire le jeton GitHub sur cet appareil.",
   "9be82608fe3bdf9e": "Mettez à jour ce serveur pour utiliser un jeton GitHub personnel pour les actions sur les PR.",
-  "531d1efc7bb0340b": "ID client OAuth GitHub",
   "f3884f4e29e50718": "Se connecter avec GitHub",
   "21acacd3d18b43a5": "Copier le code et ouvrir GitHub",
   "e0c923ae93cca5ea": "GitHub connecté",
-  "48be401745fb3b69": "Échec de la connexion à GitHub. Vérifiez l’identifiant client et réessayez."
+  "863b77e7fe9c78c6": "Échec de la connexion à GitHub. Veuillez réessayer."
 }
