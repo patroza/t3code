@@ -2874,8 +2874,10 @@ const make = Effect.gen(function* () {
       host: project.host,
     };
     // A low quota or a pause refuses the full read and so stops the write. Keep it that way.
+    // Fork (github-app-auth): only a full commit OID may skip the head read.
     const seen =
       typeof seenHead === "string" &&
+      /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(seenHead) &&
       project.api.admitsRead !== undefined &&
       (yield* project.api.admitsRead(ref));
     const head = seen

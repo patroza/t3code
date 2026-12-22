@@ -1588,6 +1588,7 @@ describe("GitHubAgentPrRouting", () => {
                       pullRequest: {
                         viewerCanUpdate: true,
                         viewerDidAuthor: false,
+                        headRefOid: restHeadSha,
                         headRepository: { viewerPermission: null },
                       },
                     },
