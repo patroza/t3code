@@ -3,6 +3,7 @@ import * as Semaphore from "effect/Semaphore";
 import { authorizeGitHub, renewGitHub } from "./githubDeviceFlow.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import type { ConnectionTransientError } from "../connection/model.ts";
 import type { ConnectionCatalogDocument } from "./storageDocument.ts";
@@ -35,6 +36,7 @@ export function makeGitHubActionToken(
   const lock = Semaphore.makeUnsafe(1);
   let current: Redacted.Redacted<string> | null = null;
   let fromCli = false;
+  let renewed: { from: string; fresh: Awaited<ReturnType<typeof renewGitHub>> } | null = null;
   const cached = stored.pipe(
     Effect.map((doc) =>
       current &&
@@ -43,7 +45,7 @@ export function makeGitHubActionToken(
         : null,
     ),
   );
-  const read = Semaphore.withPermits(
+  const readLocked = Semaphore.withPermits(
     lock,
     1,
   )(
@@ -53,10 +55,17 @@ export function makeGitHubActionToken(
       const oauth = doc.githubOAuth;
       if (doc.githubCli) token = yield* cliToken;
       else if (oauth && (!token || oauth.expiresAt <= (yield* Clock.currentTimeMillis) + 120000)) {
-        const fresh = yield* Effect.tryPromise({
-          try: () => renewGitHub(options.request ?? fetch, oauth.clientId, oauth.refreshToken),
-          catch: () => "GitHubRenewalFailed" as const,
-        });
+        // The old refresh token is already dead, so a pair that failed to save must be reused.
+        if (renewed?.from !== oauth.refreshToken)
+          renewed = {
+            from: oauth.refreshToken,
+            fresh: yield* Effect.tryPromise({
+              try: (signal) =>
+                renewGitHub(options.request ?? fetch, oauth.clientId, oauth.refreshToken, signal),
+              catch: () => "GitHubRenewalFailed" as const,
+            }).pipe(Effect.timeout("30 seconds")),
+          };
+        const { fresh } = renewed;
         yield* catalog.update((latest) =>
           latest.githubOAuth?.refreshToken === oauth.refreshToken
             ? { ...latest, ...fresh }
@@ -64,6 +73,7 @@ export function makeGitHubActionToken(
         );
         if ((yield* stored).githubOAuth?.refreshToken !== fresh.githubOAuth.refreshToken)
           return yield* Effect.fail("GitHubAccountChanged" as const);
+        renewed = null;
         token = fresh.githubActionToken;
       }
       fromCli = Boolean(doc.githubCli);
@@ -72,6 +82,9 @@ export function makeGitHubActionToken(
       return current;
     }),
   );
+  // GitHub invalidates the refresh token when it answers, so a caller that goes away (a closed
+  // PR panel) must not stop the new pair from being saved.
+  const read = Effect.forkDetach(readLocked).pipe(Effect.flatMap(Fiber.join));
   return {
     read,
     cached,

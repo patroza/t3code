@@ -1,10 +1,13 @@
 import { vi } from "vite-plus/test";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, WS_METHODS, type PullRequestDetail } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { ConnectionTransientError } from "../connection/model.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { GitHubActionToken, makeGitHubActionToken } from "../platform/githubActionToken.ts";
@@ -158,6 +161,58 @@ it.effect(
       expect(document.githubOAuth).toBeUndefined();
       expect(document.githubActionToken).toBe("manual");
     }),
+);
+
+it.effect("keeps a rotated refresh token when the caller leaves and the first save fails", () =>
+  Effect.gen(function* () {
+    let document: ConnectionCatalogDocument = {
+      ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      githubActionToken: "old",
+      githubOAuth: { clientId: "id", refreshToken: "refresh", expiresAt: 0 },
+    };
+    const started = yield* Deferred.make<void>();
+    const answer = Promise.withResolvers<void>();
+    const saveFailed = yield* Deferred.make<void>();
+    let requests = 0;
+    let saves = 0;
+    const store = makeGitHubActionToken(
+      {
+        read: Effect.sync(() => document),
+        update: (transform) =>
+          Effect.gen(function* () {
+            if (++saves === 1) {
+              yield* Deferred.succeed(saveFailed, undefined);
+              return yield* new ConnectionTransientError({
+                reason: "remote-unavailable",
+                detail: "Keychain locked",
+              });
+            }
+            document = transform(document);
+          }),
+      },
+      {
+        request: async () => {
+          requests++;
+          Deferred.doneUnsafe(started, Effect.void);
+          await answer.promise;
+          return Response.json({
+            access_token: "fresh",
+            refresh_token: "rotated",
+            expires_in: 28800,
+          });
+        },
+      },
+    );
+    const panel = yield* Effect.forkChild(store.read);
+    yield* Deferred.await(started);
+    yield* Fiber.interrupt(panel);
+    answer.resolve();
+    yield* Deferred.await(saveFailed);
+    const token = yield* store.read;
+    expect(token && Redacted.value(token)).toBe("fresh");
+    expect(document.githubOAuth?.refreshToken).toBe("rotated");
+    expect(requests).toBe(1);
+  }),
 );
 
 it.effect("uses the current CLI account on writes and fails closed if it signs out", () =>
