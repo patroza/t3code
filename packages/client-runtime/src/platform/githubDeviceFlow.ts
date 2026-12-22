@@ -35,14 +35,20 @@ function credentials(clientId: string, data: Record<string, unknown>) {
     },
   };
 }
-export async function renewGitHub(request: typeof fetch, clientId: string, refreshToken: string) {
+export async function renewGitHub(
+  request: typeof fetch,
+  clientId: string,
+  refreshToken: string,
+  signal: AbortSignal,
+) {
   return credentials(
     clientId,
-    await post(request, "oauth/access_token", {
-      client_id: clientId,
-      grant_type: "refresh_token",
-      refresh_token: refreshToken,
-    }),
+    await post(
+      request,
+      "oauth/access_token",
+      { client_id: clientId, grant_type: "refresh_token", refresh_token: refreshToken },
+      signal,
+    ),
   );
 }
 export async function authorizeGitHub(
