@@ -232,6 +232,7 @@ it.effect(
                     pullRequest: {
                       viewerCanUpdate: true,
                       viewerDidAuthor: false,
+                      headRefOid: headSha,
                       headRepository: { viewerPermission: null },
                     },
                   },

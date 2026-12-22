@@ -10,6 +10,8 @@ import * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
+import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopDirInstallUpdates from "./DesktopDirInstallUpdates.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
@@ -49,7 +51,18 @@ const dirInstall = () => {
         }),
       }),
     ),
-    Layer.provide(Layer.mergeAll(fileSystem(), DesktopUpdatePolicy.layerTest())),
+    Layer.provide(
+      Layer.mergeAll(
+        fileSystem(),
+        DesktopUpdatePolicy.layerTest(),
+        Layer.succeed(DesktopAlwaysOn.DesktopAlwaysOn, {
+          isAlwaysOn: () => Effect.succeed(true),
+        }),
+        Layer.succeed(DesktopNetworkCost.DesktopNetworkCost, {
+          isMetered: () => Effect.succeed(false),
+        }),
+      ),
+    ),
     Layer.provide(makeHarness({ platform: "linux", env: noFeed }).layer),
   );
   return { installDirectory, layer };
