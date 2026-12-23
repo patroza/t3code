@@ -15,7 +15,7 @@ import * as SqliteClient from "./nodeSqliteClient.ts";
 it.effect("configures the writer backstop to the fork 64 MiB checkpoint policy", () =>
   Effect.gen(function* () {
     assert.equal(FORK_CHECKPOINT_FRAMES, 16_000);
-    assert.equal(FORK_CHECKPOINT_MAX_AGE_MS, 120_000);
+    assert.equal(FORK_CHECKPOINT_MAX_AGE_MS, 30_000);
     assert.equal(FORK_WRITER_BACKSTOP_FRAMES, 32_000);
 
     const fs = yield* FileSystem.FileSystem;
