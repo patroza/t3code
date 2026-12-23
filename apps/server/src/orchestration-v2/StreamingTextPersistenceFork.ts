@@ -24,14 +24,14 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import { extendsPrefix } from "./assistantStreaming.ts";
 
-export const DEFAULT_STREAMING_TEXT_FLUSH_INTERVAL_MS = 200;
+const DEFAULT_STREAMING_TEXT_FLUSH_INTERVAL_MS = 200;
 
-export interface StreamingTextPersistenceOptions {
+interface StreamingTextPersistenceOptions {
   /** 0 disables deferred delta persistence (default for bare upstream unit tests). */
   readonly flushIntervalMs: number;
 }
 
-export const StreamingTextPersistenceConfig = Context.Reference<StreamingTextPersistenceOptions>(
+const StreamingTextPersistenceConfig = Context.Reference<StreamingTextPersistenceOptions>(
   "t3/orchestration-v2/StreamingTextPersistenceFork/Config",
   { defaultValue: () => ({ flushIntervalMs: 0 }) },
 );
@@ -60,9 +60,7 @@ function entityKeyForEvent(event: OrchestrationV2DomainEvent): string | null {
   return null;
 }
 
-export function isStreamableTextEvent(
-  event: OrchestrationV2DomainEvent,
-): event is StreamableTextEvent {
+function isStreamableTextEvent(event: OrchestrationV2DomainEvent): event is StreamableTextEvent {
   if (event.type === "message.updated") {
     return event.payload.role === "assistant" && event.payload.streaming === true;
   }
