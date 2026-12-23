@@ -44,6 +44,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { makeStreamingTextPersistence } from "./StreamingTextPersistenceFork.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
@@ -405,17 +406,24 @@ const layerBase: Layer.Layer<
         .getThread(threadId)
         .pipe(Effect.map((thread) => thread.lineage.relationshipToParent === "subagent")),
     );
+    const streamingPersistence = yield* makeStreamingTextPersistence({
+      sql,
+      latestSequence: () => eventStore.latestSequence().pipe(Effect.orElseSucceed(() => 0)),
+      publishLive: publishLiveEvents,
+    });
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
     const publishStoredEvents = (
       events: ReadonlyArray<OrchestrationV2StoredEvent>,
       outcomes: ReadonlyArray<RunOutcome>,
-    ) =>
-      runOutcomes
+    ) => {
+      streamingPersistence.observeCommitted(events);
+      return runOutcomes
         .record(outcomes)
         .pipe(
           Effect.andThen(eventStore.publishCommitted(events)),
           Effect.andThen(publishLiveEvents(events)),
         );
+    };
 
     // Serialize commit and publish; reordered publication makes clients drop earlier sequences.
     const publishLane = yield* Semaphore.make(1);
@@ -448,10 +456,25 @@ const layerBase: Layer.Layer<
     const commitThenPublishNow = <A, E, R>(
       transaction: Effect.Effect<A, E, R>,
       publish: (committed: A) => Effect.Effect<void>,
+      pendingCleanupKeys: ReadonlyArray<string> = [],
     ) =>
       publishInOrder(
         (takeLane, restore) =>
-          sql.withTransaction(Effect.tap(restore(transaction), () => takeLane)),
+          sql.withTransaction(
+            Effect.gen(function* () {
+              if (streamingPersistence.enabled) {
+                const { cleanupKeys, minSequenceFloor } = yield* streamingPersistence.beforeCommit(
+                  [],
+                );
+                const keys =
+                  pendingCleanupKeys.length > 0
+                    ? [...new Set([...pendingCleanupKeys, ...cleanupKeys])]
+                    : cleanupKeys;
+                yield* streamingPersistence.alignSequenceInTransaction(minSequenceFloor, keys);
+              }
+              return yield* Effect.tap(restore(transaction), () => takeLane);
+            }),
+          ),
         publish,
       );
 
@@ -768,10 +791,29 @@ const layerBase: Layer.Layer<
 
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) batch.eventCount += input.events.length;
+      const inExternalTx = Option.isSome(yield* Effect.serviceOption(sql.transactionService));
+      if (
+        streamingPersistence.enabled &&
+        batch === undefined &&
+        !inExternalTx &&
+        input.effects.length === 0 &&
+        input.onlyIf === undefined &&
+        input.replaceProviderSessionSequences === undefined &&
+        input.commandId === undefined &&
+        input.unlessNativeThreadOwned === undefined
+      ) {
+        const buffered = yield* streamingPersistence.tryBuffer(input.events);
+        if (buffered !== undefined) return buffered;
+      }
+      const streamingPrep = streamingPersistence.enabled
+        ? yield* streamingPersistence.beforeCommit(input.events)
+        : { cleanupKeys: [] as ReadonlyArray<string>, minSequenceFloor: undefined };
       const event = input.events[0];
       const prepareInsert = eventStore.prepareProgressInsert;
       if (
         batch === undefined &&
+        streamingPrep.cleanupKeys.length === 0 &&
+        streamingPrep.minSequenceFloor === undefined &&
         event !== undefined &&
         input.events.length === 1 &&
         input.effects.length === 0 &&
@@ -781,7 +823,7 @@ const layerBase: Layer.Layer<
         input.unlessNativeThreadOwned === undefined &&
         prepareInsert &&
         projectionStore.prepareProgress &&
-        Option.isNone(yield* Effect.serviceOption(sql.transactionService))
+        !inExternalTx
       ) {
         const position =
           event.type === "turn-item.updated" &&
@@ -868,6 +910,12 @@ const layerBase: Layer.Layer<
             input.moveTurnItemToEnd,
             input.keepStoredContextUsage,
           );
+          if (streamingPersistence.enabled) {
+            yield* streamingPersistence.alignSequenceInTransaction(
+              streamingPrep.minSequenceFloor,
+              streamingPrep.cleanupKeys,
+            );
+          }
           const committed = yield* eventStore.append({
             ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
             events: normalized,

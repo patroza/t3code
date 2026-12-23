@@ -85,6 +85,7 @@ import * as DelegatedTaskAnalytics from "./telemetry/DelegatedTaskAnalytics.ts";
 import * as ProviderUsageAnalytics from "./telemetry/ProviderUsageAnalytics.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as DirenvEnvironment from "./provider/DirenvEnvironment.ts";
+import * as StreamingTextPersistenceFork from "./orchestration-v2/StreamingTextPersistenceFork.ts";
 import * as ResetCreditCoordinator from "./provider/resetCreditCoordinator.ts";
 import * as EventNdjsonLogger from "./provider/EventNdjsonLogger.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -931,6 +932,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
     Layer.mergeAll(
       layerProviderEventLoggers,
       DirenvEnvironment.layerLive,
+      StreamingTextPersistenceFork.layerLive(),
       ThreadGitAuthorLive.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
       ModelManifest.layerModelCatalog.pipe(Layer.provideMerge(ModelManifest.layer)),
       ResetCreditCoordinator.layer,

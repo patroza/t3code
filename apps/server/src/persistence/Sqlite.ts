@@ -20,6 +20,7 @@ import {
 import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import { forkMigrationsPending } from "./ForkMigrations.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
+import { reconcileStreamingTextDeltas } from "../orchestration-v2/StreamingTextPersistenceFork.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
@@ -135,6 +136,7 @@ const makeLayerSetup = <E, R>(
           yield* migrate;
         }
         yield* sql`PRAGMA temp_store = MEMORY;`;
+        yield* reconcileStreamingTextDeltas();
         // Collecting stats scans every page, and stale small-table stats cause scans after growth; use indexes by default.
         // Connections cache stats; reload after deleting them.
         const statTables = yield* sql`SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'`;

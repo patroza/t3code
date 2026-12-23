@@ -9,6 +9,7 @@ import {
 } from "./MigrationBootstrap.ts";
 import Migration0002 from "./ForkMigrations/002_SessionIdentityClaims.ts";
 import Migration0003 from "./ForkMigrations/003_ProjectionThreadSourceAttribution.ts";
+import Migration0004 from "./ForkMigrations/004_StreamingTextDeltas.ts";
 
 export { forkMigrationTable };
 
@@ -20,6 +21,7 @@ export { forkMigrationTable };
 const forkMigrationEntries = [
   [2, "SessionIdentityClaims", Migration0002],
   [3, "ProjectionThreadSourceAttribution", Migration0003],
+  [4, "StreamingTextDeltas", Migration0004],
 ] as const;
 
 export const forkMigrationManifest = forkMigrationEntries.map(([id, name]) => [id, name] as const);
