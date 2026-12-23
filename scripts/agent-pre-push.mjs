@@ -68,7 +68,14 @@ export const TEST_STEPS = Object.freeze([
     // Not for the server: in bubblewrap's user namespace /tmp is not root's, which its tests check.
     { isolateHost: true, hideHostTools: true },
   ],
-  ["test server", ["vp", "run", "--filter", "t3", "test"], ".", { isolateHost: true }],
+  [
+    "test server",
+    ["vp", "run", "--filter", "t3", "test"],
+    // Vitest's directory, so a rerun's file paths resolve.
+    "apps/server",
+    // Under load a different story each time misses its 5s real-time limit per step.
+    { isolateHost: true, rerunFlaky: true },
+  ],
   ["test web unit", ["vp", "test", "run", "--passWithNoTests", "--project", "unit"], "apps/web"],
   [
     "test web browser",
@@ -239,12 +246,15 @@ export const runAgentShipGate = async (opts = {}) => {
       "ms-playwright",
     );
     for (const [label, args, cwd, options] of TEST_STEPS) {
+      const env = options?.isolateHost
+        ? withoutHostAntigravity(testEnvironment, { home: NodePath.join(xdgRoot, "home") })
+        : testEnvironment;
       if (options?.rerunFlaky) {
         const status = runWithFlakyRerun({
           label,
           args,
           cwd: NodePath.join(root, cwd),
-          env: testEnvironment,
+          env,
           reportPath: NodePath.join(xdgRoot, "vitest-report.json"),
         });
         if (status !== 0) {
@@ -253,9 +263,6 @@ export const runAgentShipGate = async (opts = {}) => {
         }
         continue;
       }
-      const env = options?.isolateHost
-        ? withoutHostAntigravity(testEnvironment, { home: NodePath.join(xdgRoot, "home") })
-        : testEnvironment;
       const command = options?.hideHostTools ? [...hideHostToolsPrefix(env), ...args] : args;
       run(label, command, { cwd: NodePath.join(root, cwd), env, shell: false });
     }

@@ -143,7 +143,7 @@ for humans.
   (`bwrap`). The gate also installs Playwright's headless Chromium when it is missing. When
   a test fails only on a developer machine because it finds an installed tool, add the tool there
   instead of editing the upstream test.
-- The web browser step reruns what failed, up to twice (the whole step when a crash named no
+- The server and web browser steps rerun what failed, up to twice (the whole step when a crash named no
   file); a pass on rerun prints the flaky files. Fix them. CI never retries.
 - `pnpm pr:ready` requires HEAD to contain the latest `fork/dev`, runs the full gate, then marks the
   draft ready. Raw `gh pr ready` reaches the same place: the `.tools/bin/gh` shim (installed by
