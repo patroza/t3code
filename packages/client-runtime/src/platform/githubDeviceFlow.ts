@@ -60,7 +60,7 @@ export async function authorizeGitHub(
   const { device_code, user_code, expires_in, interval } = await post(
     request,
     "device/code",
-    { client_id: clientId, scope: "repo read:org offline_access" },
+    { client_id: clientId, scope: "repo read:org workflow offline_access" },
     signal,
   );
   if (

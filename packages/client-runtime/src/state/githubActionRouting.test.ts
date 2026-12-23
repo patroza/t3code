@@ -269,7 +269,7 @@ it("handles pending and slow-down device grants without sending refresh credenti
               : "https://github.com/login/oauth/access_token",
           );
           expect(init?.body).toContain(
-            responses.length === 4 ? "offline_access" : "device_code=private",
+            responses.length === 4 ? "workflow%20offline_access" : "device_code=private",
           );
           return Response.json(responses.shift());
         },
