@@ -22,19 +22,31 @@ export interface CollectWindowStreamView {
   }>;
 }
 
-/** Only actively streaming/running snapshots may wait in the collection window; finished answers and settled items flush immediately. */
+/**
+ * Only actively streaming text/output snapshots may wait in the collection window.
+ * Lifecycle transitions (node.updated, tool/subagent starts, finished answers, settled items)
+ * flush immediately (0 ms).
+ */
 export function isDeferrableSnapshot(event: { readonly type: string }): boolean {
   if (event.type === "message.updated" && "message" in event) {
     const message = event.message as { readonly streaming?: boolean };
     return message.streaming === true;
   }
   if (event.type === "turn_item.updated" && "turnItem" in event) {
-    const turnItem = event.turnItem as { readonly status?: string; readonly streaming?: boolean };
-    return turnItem.status === "running" || turnItem.streaming === true;
-  }
-  if (event.type === "node.updated" && "node" in event) {
-    const node = event.node as { readonly status?: string };
-    return node.status === "running";
+    const turnItem = event.turnItem as {
+      readonly type?: string;
+      readonly status?: string;
+      readonly streaming?: boolean;
+      readonly output?: unknown;
+    };
+    if (turnItem.status !== "running") return false;
+    if (turnItem.type === "assistant_message" || turnItem.type === "reasoning") {
+      return turnItem.streaming === true;
+    }
+    if (turnItem.type === "command_execution") {
+      return typeof turnItem.output === "string" && turnItem.output.length > 0;
+    }
+    return false;
   }
   return false;
 }
