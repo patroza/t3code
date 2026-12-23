@@ -635,8 +635,8 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=d4ec8893d28ee89bb884a206b9585a610945b518118e7d2bf764007994cbf0ea)
       gt-i18n:
-        specifier: 12.0.0-samsara.21
-        version: 12.0.0-samsara.21(typescript@6.0.3)
+        specifier: 12.0.0
+        version: 12.0.0(typescript@6.0.3)
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
@@ -1423,8 +1423,8 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=d4ec8893d28ee89bb884a206b9585a610945b518118e7d2bf764007994cbf0ea)
       gt-i18n:
-        specifier: 12.0.0-samsara.21
-        version: 12.0.0-samsara.21(typescript@6.0.3)
+        specifier: 12.0.0
+        version: 12.0.0(typescript@6.0.3)
       marked:
         specifier: ^15.0.12
         version: 15.0.12
@@ -5408,9 +5408,6 @@ packages:
   '@generaltranslation/api@12.0.0':
     resolution: {integrity: sha512-eVzApw3dZxCErBjck84l+t6UqYbub8GeRDpOhO380TbFllISiVIllC/fcvMRq1wr1y+zdFzBYzEhanBJAwD5FQ==}
 
-  '@generaltranslation/api@12.0.0-samsara.21':
-    resolution: {integrity: sha512-vLFRrRR440WTlkMa24oR7R9WFoh/p5ZvFvcn7n9zCYB8Fetqk4Y22GHunLtOso8cXHE4i1OLeOwAHfk9WCCbxQ==}
-
   '@generaltranslation/auth@12.0.0':
     resolution: {integrity: sha512-09bPiF6o/y2Ba2fBVwE7nwdrhLrJ96kq+zKETN5z6hGANzTj8UH2TwFwOayXvYwg3ck5d+55m58jANhDalHejg==}
     engines: {node: '>=20.19.0'}
@@ -5422,14 +5419,8 @@ packages:
   '@generaltranslation/format@12.0.0':
     resolution: {integrity: sha512-iuMTBpEDvbGKzXedQWYzrNkw2Gzfi2q0eePmnER1WwmxyZLPApKR63Qlq44yHGEdRRAVASew6+SRZv+UqYeSMw==}
 
-  '@generaltranslation/format@12.0.0-samsara.21':
-    resolution: {integrity: sha512-NkXPgssCCjvvmI8I3It+KK/uHaOxRQ6GTB0yZ9IlU87HiD5wsgH9E9x99SNNP/nG7RdrVm3w2OpNfhB+4BfxMQ==}
-
   '@generaltranslation/icu@12.0.0':
     resolution: {integrity: sha512-OYO7hZP0htJolM6X8kJh5H/l3T+X3Gz0+gXizvAdpJWlulUccZ+LeCdQRQncOeqnG4zxFxlSXETkiMYE+YBLjg==}
-
-  '@generaltranslation/icu@12.0.0-samsara.21':
-    resolution: {integrity: sha512-28XqReLasmL47wufYfRrQotpTM85eec58dbTJZWg7y7LjyHWC060VaFlWZBGZ060lU7SCCLeShZwSKQ21vLzVw==}
 
   '@generaltranslation/python-extractor@12.0.0':
     resolution: {integrity: sha512-Zb5epjvDAX6HWwijcdLFSx75T/G3IeZplYRkTEU7Pu5OZpDSwV69/UwELTdr7yaTN09bjpMQ04aWIcsIfh5VBA==}
@@ -11851,9 +11842,6 @@ packages:
   generaltranslation@12.0.0:
     resolution: {integrity: sha512-+dUoedFsoN/kEfrtGIs5mI0zpNM6ZMiJwXVczImNIBHaz2oI9ED7meLvBbH8h5Ky/AoKZf2+r7SPgOiBwC4uzQ==}
 
-  generaltranslation@12.0.0-samsara.21:
-    resolution: {integrity: sha512-nY1g3orrvLiAAm8RCYRebZfeVC3LE03TdS/IUEN5/sDU724s5bKOyjtXYA/m5xHC1TqMzGeUG47j0Eyrsqg5fA==}
-
   gensync@1.0.0-beta.2:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
     engines: {node: '>=6.9.0'}
@@ -11965,9 +11953,6 @@ packages:
 
   gt-i18n@12.0.0:
     resolution: {integrity: sha512-KU+FkdLqXbZ5JRr7rl9FuSYKk2AXZAeS9jO8bIurG6P7MlscuKOofByLtujZC1x9z/HG7IuD17LUj/YmTlQH9w==}
-
-  gt-i18n@12.0.0-samsara.21:
-    resolution: {integrity: sha512-iY4crSJyqJyhGT0SBq/d7Tn6r3pQuiu8tB5g1mQxqSK4AhftduDXB6QO18kDGyT00tcU7Ok2fC/NoB60/dMsLA==}
 
   gt-react-native@12.0.0:
     resolution: {integrity: sha512-wmQLmgSXraFCmdadmg09YUmMGCzUX2p6q2522iiqe9AO0yb0QBY4T6Vw2rrhpMq4rxuWKz3w/tZOabXh2m4jIw==}
@@ -18728,8 +18713,6 @@ snapshots:
 
   '@generaltranslation/api@12.0.0': {}
 
-  '@generaltranslation/api@12.0.0-samsara.21': {}
-
   '@generaltranslation/auth@12.0.0(typescript@6.0.3)':
     dependencies:
       '@generaltranslation/api': 12.0.0
@@ -18761,13 +18744,7 @@ snapshots:
     dependencies:
       '@generaltranslation/icu': 12.0.0
 
-  '@generaltranslation/format@12.0.0-samsara.21':
-    dependencies:
-      '@generaltranslation/icu': 12.0.0-samsara.21
-
   '@generaltranslation/icu@12.0.0': {}
-
-  '@generaltranslation/icu@12.0.0-samsara.21': {}
 
   '@generaltranslation/python-extractor@12.0.0(typescript@6.0.3)':
     dependencies:
@@ -25024,16 +25001,6 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  generaltranslation@12.0.0-samsara.21(typescript@6.0.3):
-    dependencies:
-      '@generaltranslation/api': 12.0.0-samsara.21
-      '@generaltranslation/format': 12.0.0-samsara.21
-      '@generaltranslation/icu': 12.0.0-samsara.21
-      '@noble/hashes': 2.4.0
-      valibot: 1.5.0(typescript@6.0.3)
-    transitivePeerDependencies:
-      - typescript
-
   gensync@1.0.0-beta.2: {}
 
   get-caller-file@2.0.5: {}
@@ -25176,14 +25143,6 @@ snapshots:
       '@generaltranslation/format': 12.0.0
       '@generaltranslation/icu': 12.0.0
       generaltranslation: 12.0.0(typescript@6.0.3)
-    transitivePeerDependencies:
-      - typescript
-
-  gt-i18n@12.0.0-samsara.21(typescript@6.0.3):
-    dependencies:
-      '@generaltranslation/format': 12.0.0-samsara.21
-      '@generaltranslation/icu': 12.0.0-samsara.21
-      generaltranslation: 12.0.0-samsara.21(typescript@6.0.3)
     transitivePeerDependencies:
       - typescript
 
