@@ -79,6 +79,10 @@ export const TEST_STEPS = Object.freeze([
   ],
 ]);
 
+// Provider tests fake the CLIs they start, then hang when the code also finds one of these. On Arch
+// they share /usr/bin with everything else, so dropping the PATH entry is not an option.
+const HIDDEN_HOST_TOOLS = ["mise"];
+
 export const CI_PARITY_STEPS = Object.freeze([
   ["ensure electron", ["vp", "run", "--filter", "@t3tools/desktop", "ensure:electron"]],
   ["knip", ["vp", "run", "knip:check"]],
@@ -412,10 +416,6 @@ export function withoutHostAntigravity(
       .join(NodePath.delimiter),
   };
 }
-
-// Provider tests fake the CLIs they start, then hang when the code also finds one of these. On Arch
-// they share /usr/bin with everything else, so dropping the PATH entry is not an option.
-const HIDDEN_HOST_TOOLS = ["mise"];
 
 /** A bubblewrap command prefix that covers HIDDEN_HOST_TOOLS on PATH with a non-executable file. */
 export function hideHostToolsPrefix(
