@@ -54,9 +54,8 @@ const withRepoBin = (root, env) => {
  */
 /**
  * Fork CI's test jobs (a test keeps them in step with fork-ci.yml), run one after another: all at
- * once, web browser tests miss their 15s timeout on a loaded machine. `isolateHost` steps would
- * find the developer's provider logins and tools, which CI lacks, so they get an empty home and no
- * HIDDEN_HOST_TOOLS.
+ * once, web browser tests miss their 15s timeout on a loaded machine. `isolateHost` steps get an
+ * empty home: they would find the developer's provider logins, which CI lacks.
  */
 export const TEST_STEPS = Object.freeze([
   [
@@ -66,7 +65,8 @@ export const TEST_STEPS = Object.freeze([
       ["--filter", "!@t3tools/monorepo", "--filter", "!@t3tools/web", "test"],
     ].flat(),
     ".",
-    { isolateHost: true },
+    // Not for the server: in bubblewrap's user namespace /tmp is not root's, which its tests check.
+    { isolateHost: true, hideHostTools: true },
   ],
   ["test server", ["vp", "run", "--filter", "t3", "test"], ".", { isolateHost: true }],
   ["test web unit", ["vp", "test", "run", "--passWithNoTests", "--project", "unit"], "apps/web"],
@@ -82,6 +82,12 @@ export const TEST_STEPS = Object.freeze([
 // Provider tests fake the CLIs they start, then hang when the code also finds one of these. On Arch
 // they share /usr/bin with everything else, so dropping the PATH entry is not an option.
 const HIDDEN_HOST_TOOLS = ["mise"];
+
+// Fork CI installs these before its server and web tests. A no-op once the version is present.
+const PLAYWRIGHT_CLIS = [
+  "apps/server/node_modules/playwright-core/cli.js",
+  "apps/web/node_modules/playwright/cli.js",
+];
 
 export const CI_PARITY_STEPS = Object.freeze([
   ["ensure electron", ["vp", "run", "--filter", "@t3tools/desktop", "ensure:electron"]],
@@ -215,9 +221,23 @@ export const runAgentShipGate = async (opts = {}) => {
     run(label, args, { cwd: root, env, shell: false });
   }
 
+  for (const cli of PLAYWRIGHT_CLIS) {
+    run("playwright browser", ["node", cli, "install", "--only-shell", "chromium"], {
+      cwd: root,
+      env,
+      shell: false,
+    });
+  }
+
   const xdgRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-gate-xdg-"));
   try {
     const testEnvironment = testEnv(env, { xdgRoot });
+    // Steps with an empty home still need the browsers installed above.
+    testEnvironment.PLAYWRIGHT_BROWSERS_PATH ??= NodePath.join(
+      NodeOS.homedir(),
+      NodeProcess.platform === "darwin" ? "Library/Caches" : ".cache",
+      "ms-playwright",
+    );
     for (const [label, args, cwd, options] of TEST_STEPS) {
       if (options?.rerunFlaky) {
         const status = runWithFlakyRerun({
@@ -236,7 +256,7 @@ export const runAgentShipGate = async (opts = {}) => {
       const env = options?.isolateHost
         ? withoutHostAntigravity(testEnvironment, { home: NodePath.join(xdgRoot, "home") })
         : testEnvironment;
-      const command = options?.isolateHost ? [...hideHostToolsPrefix(env), ...args] : args;
+      const command = options?.hideHostTools ? [...hideHostToolsPrefix(env), ...args] : args;
       run(label, command, { cwd: NodePath.join(root, cwd), env, shell: false });
     }
   } finally {
@@ -454,6 +474,8 @@ export function testEnv(
 ) {
   const next = { ...env };
   delete next.GH_REPO;
+  // T3 Code's GitHub App routing puts url.insteadOf rewrites here; git ignores the rest without it.
+  delete next.GIT_CONFIG_COUNT;
   next.GIT_CONFIG_GLOBAL ??= platform === "win32" ? "NUL" : "/dev/null";
   next.VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB ??= "Infinity";
   next.VITEST_MAX_WORKERS ??= "2";
