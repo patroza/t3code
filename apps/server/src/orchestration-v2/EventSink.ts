@@ -17,6 +17,7 @@ import {
   ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
+import * as ProviderCommitBatchWindowFork from "./ProviderCommitBatchWindowFork.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1625,6 +1626,7 @@ const layerBase: Layer.Layer<
         );
       }),
       threadViewers.isViewed,
+      yield* ProviderCommitBatchWindowFork.collectWindowMs,
     );
 
     return EventSinkV2.of({

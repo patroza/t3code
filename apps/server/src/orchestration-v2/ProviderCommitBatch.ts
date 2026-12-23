@@ -4,6 +4,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Exit from "effect/Exit";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -12,6 +13,7 @@ import * as Stream from "effect/Stream";
 
 import { withoutParentSpan } from "../serverActivation.ts";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
+import { computeCollectDelayMs } from "./ProviderCommitBatchWindowFork.ts";
 
 const MAX_EVENTS = 64;
 const MAX_BYTES = 1024 * 1024;
@@ -159,6 +161,8 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   ) => Effect.Effect<void, CommitBatchError> = (work) => work,
   /** Whether a client has the thread open; its streams rank first. */
   isViewed: (threadId: string) => boolean = () => false,
+  /** Optional collection window in ms before committing queued snapshots (fork SHOP-1605). */
+  collectWindowMs = 0,
 ) {
   const wake = yield* Queue.sliding<void>(1);
   const backlog = yield* Semaphore.make(MAX_QUEUED);
@@ -166,6 +170,9 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   const pending = new Set<Job>();
   let closed = false;
   let servings = 0;
+  let queuedCount = 0;
+  let queuedBytes = 0;
+  let lastCommittedAt = Number.NEGATIVE_INFINITY;
   // The snapshots each unfinished `barrier` write waits on.
   const waitingWrites = new Map<ReadonlySet<Job>, "command" | "background">();
   const shutdown = Effect.gen(function* () {
@@ -235,7 +242,11 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
       cancel: Effect.suspend(() => {
         release();
         const dequeued = job.queued;
-        job.queued = false;
+        if (dequeued) {
+          job.queued = false;
+          queuedCount--;
+          queuedBytes -= job.bytes;
+        }
         return Deferred.interrupt(reply).pipe(
           Effect.andThen(dequeued ? backlog.release(1) : Effect.void),
         );
@@ -251,10 +262,19 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
           return yield* Deferred.interrupt(reply);
         }
         job.queued = true;
+        queuedCount++;
+        queuedBytes += job.bytes;
         pending.add(job);
         stream.unsettled++;
         stream.jobs.push(job);
-        yield* Queue.offer(wake, undefined);
+        if (
+          collectWindowMs <= 0 ||
+          queuedCount === 1 ||
+          queuedCount >= MAX_EVENTS ||
+          queuedBytes >= MAX_BYTES
+        ) {
+          yield* Queue.offer(wake, undefined);
+        }
       }),
     );
     return Deferred.await(reply);
@@ -307,7 +327,11 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
       if (take < stream.jobs.length) reason = "limit";
       if (take === 0) break;
       const taken = stream.jobs.splice(0, take);
-      for (const job of taken) job.queued = false;
+      for (const job of taken) {
+        job.queued = false;
+        queuedCount--;
+        queuedBytes -= job.bytes;
+      }
       dequeued += take;
       units.push(...coalesce(taken));
       stream.servedAt = ++servings;
@@ -393,9 +417,28 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   if (enabled) {
     yield* Effect.forever(
       Effect.gen(function* () {
+        if (collectWindowMs > 0) {
+          const now = yield* Clock.currentTimeMillis;
+          yield* Queue.clear(wake);
+          const delay = computeCollectDelayMs({
+            collectWindowMs,
+            now,
+            lastCommittedAt,
+            hasWaitingWrites: waitingWrites.size > 0,
+            maxEvents: MAX_EVENTS,
+            maxBytes: MAX_BYTES,
+            streams,
+          });
+          if (delay < 0) return yield* Queue.take(wake);
+          if (delay > 0) {
+            yield* Effect.raceFirst(Effect.sleep(Duration.millis(delay)), Queue.take(wake));
+            return;
+          }
+        }
         const batch = nextBatch(yield* Clock.currentTimeMillis);
         if (batch === undefined) return yield* Queue.take(wake);
         const taken = yield* commitPrefix(batch.units, batch.reason);
+        lastCommittedAt = yield* Clock.currentTimeMillis;
         let released = batch.dequeued;
         if (taken < batch.units.length) {
           // A command may now need a different stream. Restore the unfinished jobs
@@ -407,6 +450,8 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
               continue;
             }
             job.queued = true;
+            queuedCount++;
+            queuedBytes += job.bytes;
             job.stream.jobs.unshift(job);
             released--;
           }
@@ -434,13 +479,16 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     );
     return yield* Effect.uninterruptibleMask((restore) => {
       waitingWrites.set(jobs, priority);
-      return restore(
-        Effect.gen(function* () {
-          for (const job of jobs) yield* job.settled;
-          if (closed) return yield* Effect.interrupt;
-          return yield* effect;
-        }),
-      ).pipe(
+      return Queue.offer(wake, undefined).pipe(
+        Effect.andThen(
+          restore(
+            Effect.gen(function* () {
+              for (const job of jobs) yield* job.settled;
+              if (closed) return yield* Effect.interrupt;
+              return yield* effect;
+            }),
+          ),
+        ),
         Effect.ensuring(
           Effect.sync(() => {
             waitingWrites.delete(jobs);
@@ -504,7 +552,10 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
               false,
             );
           } else {
-            if (stream.unsettled > 0) stream.finishing = true;
+            if (stream.unsettled > 0) {
+              stream.finishing = true;
+              yield* Queue.offer(wake, undefined);
+            }
             if (signal._tag === "End") reply = Effect.succeed(true);
             else if (signal._tag === "Failure") reply = Effect.failCause(signal.cause);
             else {
