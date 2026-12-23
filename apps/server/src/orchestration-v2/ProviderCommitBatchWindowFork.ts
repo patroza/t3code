@@ -15,7 +15,28 @@ export const collectWindowMs = Config.Int("T3CODE_PROVIDER_COMMIT_BATCH_WINDOW_M
 
 export interface CollectWindowStreamView {
   readonly finishing: boolean;
-  readonly jobs: ReadonlyArray<{ readonly queuedAt: number; readonly bytes: number }>;
+  readonly jobs: ReadonlyArray<{
+    readonly queuedAt: number;
+    readonly bytes: number;
+    readonly deferrable: boolean;
+  }>;
+}
+
+/** Only actively streaming/running snapshots may wait in the collection window; finished answers and settled items flush immediately. */
+export function isDeferrableSnapshot(event: { readonly type: string }): boolean {
+  if (event.type === "message.updated" && "message" in event) {
+    const message = event.message as { readonly streaming?: boolean };
+    return message.streaming === true;
+  }
+  if (event.type === "turn_item.updated" && "turnItem" in event) {
+    const turnItem = event.turnItem as { readonly status?: string; readonly streaming?: boolean };
+    return turnItem.status === "running" || turnItem.streaming === true;
+  }
+  if (event.type === "node.updated" && "node" in event) {
+    const node = event.node as { readonly status?: string };
+    return node.status === "running";
+  }
+  return false;
 }
 
 /**
@@ -35,20 +56,23 @@ export function computeCollectDelayMs(input: {
 }): number {
   let queuedCount = 0;
   let queuedBytes = 0;
-  let anyFinishing = false;
+  let anyImmediate = false;
 
   for (const stream of input.streams) {
     if (stream.jobs.length === 0) continue;
-    if (stream.finishing) anyFinishing = true;
+    if (stream.finishing) anyImmediate = true;
     queuedCount += stream.jobs.length;
-    for (const job of stream.jobs) queuedBytes += job.bytes;
+    for (const job of stream.jobs) {
+      queuedBytes += job.bytes;
+      if (!job.deferrable) anyImmediate = true;
+    }
   }
 
   if (queuedCount === 0) return -1;
   if (
     input.collectWindowMs <= 0 ||
     input.hasWaitingWrites ||
-    anyFinishing ||
+    anyImmediate ||
     queuedCount >= input.maxEvents ||
     queuedBytes >= input.maxBytes
   ) {

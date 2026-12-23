@@ -13,7 +13,7 @@ import * as Stream from "effect/Stream";
 
 import { withoutParentSpan } from "../serverActivation.ts";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
-import { computeCollectDelayMs } from "./ProviderCommitBatchWindowFork.ts";
+import { computeCollectDelayMs, isDeferrableSnapshot } from "./ProviderCommitBatchWindowFork.ts";
 
 const MAX_EVENTS = 64;
 const MAX_BYTES = 1024 * 1024;
@@ -93,6 +93,7 @@ interface Job {
   readonly threadId: string;
   readonly queuedAt: number;
   readonly bytes: number;
+  readonly deferrable: boolean;
   readonly execute: Effect.Effect<void, CommitBatchError>;
   readonly settle: (
     exit: Exit.Exit<void, CommitBatchError>,
@@ -188,6 +189,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     stream: StreamState,
     entity: { readonly key: string; readonly threadId: string },
     bytes: number,
+    deferrable: boolean,
     skipped: A,
   ) {
     const caller = yield* Effect.context<R>();
@@ -204,6 +206,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
       threadId: entity.threadId,
       queuedAt: yield* Clock.currentTimeMillis,
       bytes,
+      deferrable,
       execute: effect.pipe(
         Effect.tapCause((cause) =>
           Effect.sync(() => {
@@ -269,6 +272,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
         stream.jobs.push(job);
         if (
           collectWindowMs <= 0 ||
+          !deferrable ||
           queuedCount === 1 ||
           queuedCount >= MAX_EVENTS ||
           queuedBytes >= MAX_BYTES
@@ -549,6 +553,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
               stream,
               snapshotEntity(snapshot),
               bytes,
+              isDeferrableSnapshot(snapshot),
               false,
             );
           } else {

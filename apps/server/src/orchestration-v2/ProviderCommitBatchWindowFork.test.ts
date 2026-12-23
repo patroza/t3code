@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
+  makeMessage,
   makeNode,
   makeProviderThread,
   makeRun,
@@ -192,6 +193,7 @@ describe("ProviderCommitBatchWindowFork", () => {
         const primed = yield* Deferred.make<void>();
         const toolDone = yield* Deferred.make<void>();
         const approvalDone = yield* Deferred.make<void>();
+        const finishedMsgDone = yield* Deferred.make<void>();
 
         const consumer = yield* coordinator
           .consume(
@@ -205,13 +207,20 @@ describe("ProviderCommitBatchWindowFork", () => {
                     yield* Deferred.succeed(toolDone, undefined);
                 } else {
                   order.push(`control:${ev.type}`);
-                  yield* Deferred.succeed(approvalDone, undefined);
+                  if (ev.type === "message.updated") {
+                    yield* Deferred.succeed(finishedMsgDone, undefined);
+                  } else {
+                    yield* Deferred.succeed(approvalDone, undefined);
+                  }
                 }
               }),
             Effect.succeed(false),
-            // Completed tool results are non-batchable controls, just like RunExecutionService.
+            // Completed tool results are non-batchable controls; finished assistant messages are batchable snapshots.
             (ev) =>
-              Effect.succeed(ev.type === "turn_item.updated" && ev.turnItem.status === "running"),
+              Effect.succeed(
+                ev.type === "message.updated" ||
+                  (ev.type === "turn_item.updated" && ev.turnItem.status === "running"),
+              ),
             { threadId, delegated: false },
           )
           .pipe(Effect.forkScoped({ startImmediately: true }));
@@ -250,10 +259,30 @@ describe("ProviderCommitBatchWindowFork", () => {
           "control:runtime_request.updated",
         ]);
 
-        // 3. Mid-window user message command (barrier): flushes immediately at t+40 ms, in order.
-        yield* Queue.offer(q, makeSnapshotEvent(threadId, "tool-3", "before-user-msg", "running"));
+        // 3. Mid-window finished answer (batchable snapshot with status="completed"): flushes immediately at t+40 ms.
+        yield* Queue.offer(q, makeSnapshotEvent(threadId, "tool-2b", "streaming-half", "running"));
         yield* TestClock.adjust(Duration.millis(40));
         assert.equal(order.length, 5);
+
+        const finishedMsg: ProviderAdapter.ProviderAdapterEvent = {
+          type: "message.updated",
+          driver,
+          message: makeMessage(threadId, MessageId.make("msg-finished"), baseNow, {
+            role: "assistant",
+            runId: RunId.make(`run:${threadId}`),
+            nodeId: NodeId.make(`node:${threadId}`),
+            text: "final answer",
+            streaming: false,
+          }),
+        };
+        yield* Queue.offer(q, finishedMsg);
+        yield* Deferred.await(finishedMsgDone);
+        assert.equal(order.at(-1), "control:message.updated");
+
+        // 4. Mid-window user message command (barrier): flushes immediately at t+40 ms, in order.
+        yield* Queue.offer(q, makeSnapshotEvent(threadId, "tool-3", "before-user-msg", "running"));
+        yield* TestClock.adjust(Duration.millis(40));
+        assert.equal(order.length, 7);
 
         yield* coordinator.barrier(
           Effect.sync(() => {
@@ -268,6 +297,8 @@ describe("ProviderCommitBatchWindowFork", () => {
           "tool:completed:done",
           "tool:running:before-approval",
           "control:runtime_request.updated",
+          "tool:running:streaming-half",
+          "control:message.updated",
           "tool:running:before-user-msg",
           "command:user-message",
         ]);
