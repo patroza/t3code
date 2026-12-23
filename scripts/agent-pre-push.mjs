@@ -53,9 +53,10 @@ const withRepoBin = (root, env) => {
  * enforces it) and bump LOCAL_PROOF_VERSION when the gate stops covering them.
  */
 /**
- * Fork CI's test jobs, run one after another (without --shard). Running the whole workspace at
- * once makes web browser tests compete with every other suite; on a loaded machine a test that
- * takes ~1s alone then misses its 15s timeout. The test keeps these in step with fork-ci.yml.
+ * Fork CI's test jobs (a test keeps them in step with fork-ci.yml), run one after another: all at
+ * once, web browser tests miss their 15s timeout on a loaded machine. `isolateHost` steps would
+ * find the developer's provider logins and tools, which CI lacks, so they get an empty home and no
+ * HIDDEN_HOST_TOOLS.
  */
 export const TEST_STEPS = Object.freeze([
   [
@@ -65,9 +66,9 @@ export const TEST_STEPS = Object.freeze([
       ["--filter", "!@t3tools/monorepo", "--filter", "!@t3tools/web", "test"],
     ].flat(),
     ".",
+    { isolateHost: true },
   ],
-  // The server's Antigravity tests find a CLI the developer installed; CI has none.
-  ["test server", ["vp", "run", "--filter", "t3", "test"], ".", { hideHostAntigravity: true }],
+  ["test server", ["vp", "run", "--filter", "t3", "test"], ".", { isolateHost: true }],
   ["test web unit", ["vp", "test", "run", "--passWithNoTests", "--project", "unit"], "apps/web"],
   [
     "test web browser",
@@ -228,10 +229,11 @@ export const runAgentShipGate = async (opts = {}) => {
         }
         continue;
       }
-      const env = options?.hideHostAntigravity
+      const env = options?.isolateHost
         ? withoutHostAntigravity(testEnvironment, { home: NodePath.join(xdgRoot, "home") })
         : testEnvironment;
-      run(label, args, { cwd: NodePath.join(root, cwd), env, shell: false });
+      const command = options?.isolateHost ? [...hideHostToolsPrefix(env), ...args] : args;
+      run(label, command, { cwd: NodePath.join(root, cwd), env, shell: false });
     }
   } finally {
     NodeFS.rmSync(xdgRoot, { recursive: true, force: true });
@@ -409,6 +411,38 @@ export function withoutHostAntigravity(
       .filter((dir) => dir !== "" && !hasCli(dir))
       .join(NodePath.delimiter),
   };
+}
+
+// Provider tests fake the CLIs they start, then hang when the code also finds one of these. On Arch
+// they share /usr/bin with everything else, so dropping the PATH entry is not an option.
+const HIDDEN_HOST_TOOLS = ["mise"];
+
+/** A bubblewrap command prefix that covers HIDDEN_HOST_TOOLS on PATH with a non-executable file. */
+export function hideHostToolsPrefix(
+  env,
+  { platform = NodeProcess.platform, tools = HIDDEN_HOST_TOOLS } = {},
+) {
+  if (platform !== "linux") return [];
+  const dirs = (env.PATH ?? "").split(NodePath.delimiter).filter(Boolean);
+  const find = (name) =>
+    dirs.map((dir) => NodePath.join(dir, name)).filter((path) => NodeFS.existsSync(path));
+  const files = new Set(tools.flatMap(find).map((path) => NodeFS.realpathSync(path)));
+  if (files.size === 0) return [];
+  if (find("bwrap").length === 0) {
+    console.error(
+      `agent ship-gate: install bubblewrap to hide ${[...files].join(", ")}; provider tests may hang`,
+    );
+    return [];
+  }
+  return [
+    "bwrap",
+    "--die-with-parent",
+    "--dev-bind",
+    "/",
+    "/",
+    ...[...files].flatMap((file) => ["--ro-bind", "/dev/null", file]),
+    "--",
+  ];
 }
 
 // Tests run as CI does: no .envrc GH_REPO, no global git config, a TMPDIR asar accepts (no

@@ -2,7 +2,12 @@ import { assert, it } from "@effect/vitest";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { isCodingAgent, testEnv, withoutHostAntigravity } from "./agent-pre-push.mjs";
+import {
+  hideHostToolsPrefix,
+  isCodingAgent,
+  testEnv,
+  withoutHostAntigravity,
+} from "./agent-pre-push.mjs";
 import {
   findRealGh,
   isInsideCheckout,
@@ -460,6 +465,30 @@ it("finds the Antigravity CLI on disk when hiding it", () => {
     );
     assert.strictEqual(env.PATH, without);
     assert.isTrue(NodeFS.statSync(home).isDirectory());
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("hides a host tool behind its symlinks, once, when bubblewrap is there", () => {
+  const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-gate-")));
+  try {
+    const bin = NodePath.join(root, "bin");
+    const shims = NodePath.join(root, "shims");
+    NodeFS.mkdirSync(bin);
+    NodeFS.mkdirSync(shims);
+    const tool = NodePath.join(bin, "mise");
+    NodeFS.writeFileSync(tool, "");
+    NodeFS.symlinkSync(tool, NodePath.join(shims, "mise"));
+    const env = { PATH: [shims, bin].join(NodePath.delimiter) };
+    const options = { platform: "linux", tools: ["mise"] };
+    assert.deepEqual(hideHostToolsPrefix(env, options), []);
+    NodeFS.writeFileSync(NodePath.join(bin, "bwrap"), "");
+    const prefix = hideHostToolsPrefix(env, options);
+    assert.strictEqual(prefix[0], "bwrap");
+    assert.deepEqual(prefix.slice(-4), ["--ro-bind", "/dev/null", tool, "--"]);
+    assert.strictEqual(prefix.filter((arg) => arg === tool).length, 1);
+    assert.deepEqual(hideHostToolsPrefix(env, { ...options, platform: "darwin" }), []);
   } finally {
     NodeFS.rmSync(root, { recursive: true, force: true });
   }

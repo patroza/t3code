@@ -138,6 +138,10 @@ for humans.
   waiting process. Run the push or `pnpm pr:ready` again: it attaches to the running unit or reads
   the cached pass. This is the intended exception to "do not detach with `systemd-run`".
   `AGENT_SHIP_GATE_INLINE=1` runs it in the foreground.
+- The package and server test steps run isolated from the host, like CI: an empty home, and the
+  tools in `HIDDEN_HOST_TOOLS` (`scripts/agent-pre-push.mjs`) hidden with bubblewrap (`bwrap`). When
+  a test fails only on a developer machine because it finds an installed tool, add the tool there
+  instead of editing the upstream test.
 - The web browser step reruns what failed, up to twice (the whole step when a crash named no
   file); a pass on rerun prints the flaky files. Fix them. CI never retries.
 - `pnpm pr:ready` requires HEAD to contain the latest `fork/dev`, runs the full gate, then marks the
