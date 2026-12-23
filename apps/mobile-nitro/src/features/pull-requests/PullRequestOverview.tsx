@@ -427,7 +427,7 @@ function ReviewersRow(props: {
               >
                 {review.author?.login ?? m(msg("Unknown reviewer"))}
               </Text>
-              {review.outdated ? (
+              {review.reviewState === "APPROVED" && review.outdated ? (
                 <Text fontSize={14} color={theme.secondary}>
                   {m(msg("Outdated"))}
                 </Text>
@@ -437,7 +437,9 @@ function ReviewersRow(props: {
           {props.pr.reviewers
             .filter(
               (reviewer) =>
-                !summary.reviews.some((review) => review.author?.login === reviewer.login),
+                !summary.reviews.some(
+                  (review) => review.author?.login.toLowerCase() === reviewer.login.toLowerCase(),
+                ),
             )
             .map((reviewer) => (
               <View

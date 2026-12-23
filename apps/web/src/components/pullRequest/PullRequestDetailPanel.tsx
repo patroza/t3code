@@ -20,6 +20,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   type EnvironmentId,
+  type ProjectId,
   type PullRequestAction,
   type PullRequestDetail,
   type PullRequestMergeMethod,
@@ -358,6 +359,7 @@ function pullRequestMarkdownContext(
   url: string | null,
   repository: string | null,
   threadRef: ScopedThreadRef | null,
+  projectId: ProjectId,
 ) {
   return {
     extensions: pullRequestMarkdownExtensions(
@@ -366,6 +368,7 @@ function pullRequestMarkdownContext(
     lineBreaks: sourceControlClients.find(provider ?? "")?.hardLineBreaks ?? false,
     threadRef,
     repository,
+    projectId,
   };
 }
 
@@ -773,6 +776,7 @@ export function PullRequestDetailPanel({
     detail?.url ?? null,
     detail?.repository ?? null,
     threadRef,
+    reference.projectId,
   );
   const authorProfileUrl =
     detail?.author && repositoryUrl !== null
@@ -1699,8 +1703,10 @@ export function PullRequestDetailPanel({
       ? summarizePullRequestChecks(detail.checks, resolve)
       : null;
   const reviewOutcomes =
-    detail && activity !== null && !detail.commentsTruncated
-      ? latestPullRequestReviewOutcomes(detail.comments, detail.commits)
+    detail &&
+    activity !== null &&
+    (!detail.commentsTruncated || detail.currentApprovers !== undefined)
+      ? latestPullRequestReviewOutcomes(detail)
       : null;
   const approvalCount =
     reviewOutcomes?.filter((entry) => entry.outcome === "approved" && !entry.stale).length ?? 0;
