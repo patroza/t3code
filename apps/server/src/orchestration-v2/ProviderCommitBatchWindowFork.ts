@@ -51,16 +51,11 @@ export function isDeferrableSnapshot(event: { readonly type: string }): boolean 
   return false;
 }
 
-/**
- * Returns:
- * - `-1` when no snapshot is queued across any stream (worker should wait for a wake signal)
- * - `0` when the worker should flush immediately
- * - `> 0` milliseconds to sleep while waiting for more snapshots or an urgent wake signal
- */
+/** Returns `-1` when idle, `0` to flush immediately, or `1..collectWindowMs` ms to wait. */
 export function computeCollectDelayMs(input: {
   readonly collectWindowMs: number;
-  readonly now: number;
-  readonly lastCommittedAt: number;
+  readonly nowNanos: bigint;
+  readonly lastCommittedAtNanos: bigint | null;
   readonly hasWaitingWrites: boolean;
   readonly maxEvents: number;
   readonly maxBytes: number;
@@ -83,6 +78,7 @@ export function computeCollectDelayMs(input: {
   if (queuedCount === 0) return -1;
   if (
     input.collectWindowMs <= 0 ||
+    input.lastCommittedAtNanos === null ||
     input.hasWaitingWrites ||
     anyImmediate ||
     queuedCount >= input.maxEvents ||
@@ -90,5 +86,6 @@ export function computeCollectDelayMs(input: {
   ) {
     return 0;
   }
-  return Math.max(0, input.lastCommittedAt + input.collectWindowMs - input.now);
+  const elapsedMs = Number(input.nowNanos - input.lastCommittedAtNanos) / 1_000_000;
+  return Math.min(input.collectWindowMs, Math.max(0, Math.ceil(input.collectWindowMs - elapsedMs)));
 }

@@ -1,11 +1,17 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  CommandId,
+  EventId,
   MessageId,
   NodeId,
   ProjectId,
   ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderSessionId,
   ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -13,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -37,14 +44,20 @@ import {
   threadCreatedEvent,
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
+import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
-import { FORK_DEFAULT_COLLECT_WINDOW_MS } from "./ProviderCommitBatchWindowFork.ts";
+import {
+  computeCollectDelayMs,
+  FORK_DEFAULT_COLLECT_WINDOW_MS,
+} from "./ProviderCommitBatchWindowFork.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
@@ -588,6 +601,239 @@ describe("ProviderCommitBatchWindowFork", () => {
 
           yield* Fiber.interrupt(consumer);
         }).pipe(Effect.provide(fullLayer));
+      }),
+  );
+
+  it.effect(
+    "caps collection delay at collectWindowMs when the clock steps backward by an hour",
+    () =>
+      Effect.sync(() => {
+        const lastCommittedAtNanos = 10_000_000_000_000n;
+        const oneHourBackwardNanos = lastCommittedAtNanos - 3_600_000_000_000n;
+        const delay = computeCollectDelayMs({
+          collectWindowMs: FORK_DEFAULT_COLLECT_WINDOW_MS,
+          nowNanos: oneHourBackwardNanos,
+          lastCommittedAtNanos,
+          hasWaitingWrites: false,
+          maxEvents: 64,
+          maxBytes: 1024 * 1024,
+          streams: [
+            {
+              finishing: false,
+              jobs: [{ queuedAt: 1, bytes: 100, deferrable: true }],
+            },
+          ],
+        });
+        assert.equal(delay, FORK_DEFAULT_COLLECT_WINDOW_MS);
+      }),
+  );
+
+  it.effect(
+    "real Orchestrator thread.stop flushes buffered streaming output before reading so newer text is never overwritten",
+    () =>
+      Effect.gen(function* () {
+        const layerDatabase = SqlitePersistence.layerMemory;
+        const runtime = yield* Layer.build(
+          Layer.merge(
+            layerDatabase,
+            ProviderReplayHarness.layerWithRegistry(
+              { name: "stop-window-flush" },
+              ProviderAdapterRegistry.layerFromAdapters([]),
+              { databaseLayer: layerDatabase, runEffectWorker: false },
+            ),
+          ),
+        );
+        const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
+        const sink = Context.get(runtime, EventSink.EventSinkV2);
+        const projections = Context.get(runtime, ProjectionStore.ProjectionStoreV2);
+
+        const threadId = ThreadId.make("stop-flush-thread");
+        const ptId = ProviderThreadId.make("stop-flush-pt");
+        const runId = RunId.make("stop-flush-run");
+        const attemptId = RunAttemptId.make("stop-flush-attempt");
+        const providerTurnId = ProviderTurnId.make("stop-flush-turn");
+        const rootNodeId = NodeId.make("stop-flush-root");
+        const cmdNodeId = NodeId.make("stop-flush-cmd-node");
+        const itemId = TurnItemId.make("stop-flush-cmd-item");
+        const userMsgId = MessageId.make("stop-flush-umsg");
+
+        yield* sink.write({
+          events: [
+            threadCreatedEvent(
+              "sf-th",
+              makeThread(threadId, baseNow, {
+                projectId: ProjectId.make("proj-sf"),
+                activeProviderThreadId: ptId,
+              }),
+            ),
+            providerThreadUpdatedEvent(
+              "sf-pt",
+              makeProviderThread(threadId, ptId, baseNow, {
+                providerSessionId: ProviderSessionId.make("sf-missing-session"),
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                status: "active",
+                lastRunOrdinal: 1,
+              }),
+              baseNow,
+            ),
+            runEvent(
+              "sf-run",
+              "run.created",
+              makeRun(threadId, runId, baseNow, {
+                providerThreadId: ptId,
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                userMessageId: userMsgId,
+                rootNodeId,
+                activeAttemptId: attemptId,
+                status: "running",
+                ordinal: 1,
+              }),
+              baseNow,
+            ),
+            {
+              id: EventId.make("sf-att"),
+              type: "run-attempt.created",
+              threadId,
+              runId,
+              nodeId: rootNodeId,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              occurredAt: baseNow,
+              payload: {
+                id: attemptId,
+                runId,
+                attemptOrdinal: 1,
+                rootNodeId,
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                providerThreadId: ptId,
+                providerTurnId,
+                reason: "initial",
+                status: "running",
+                startedAt: baseNow,
+                completedAt: null,
+              },
+            },
+            {
+              id: EventId.make("sf-turn"),
+              type: "provider-turn.updated",
+              threadId,
+              runId,
+              nodeId: rootNodeId,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              occurredAt: baseNow,
+              payload: {
+                id: providerTurnId,
+                providerThreadId: ptId,
+                nodeId: rootNodeId,
+                runAttemptId: attemptId,
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: "running",
+                startedAt: baseNow,
+                completedAt: null,
+              },
+            },
+            nodeUpdatedEvent(
+              "sf-rnode",
+              makeNode(threadId, rootNodeId, baseNow, {
+                runId,
+                providerThreadId: ptId,
+                status: "running",
+              }),
+              baseNow,
+            ),
+            nodeUpdatedEvent(
+              "sf-cnode",
+              makeNode(threadId, cmdNodeId, baseNow, {
+                runId,
+                parentNodeId: rootNodeId,
+                rootNodeId,
+                kind: "tool_call",
+                providerThreadId: ptId,
+                status: "running",
+              }),
+              baseNow,
+            ),
+          ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>,
+        });
+
+        const q = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+        const firstCommitted = yield* Deferred.make<void>();
+        const secondEnqueued = yield* Deferred.make<void>();
+
+        const makeCmdSnap = (output: string): ProviderAdapter.ProviderAdapterEvent => ({
+          type: "turn_item.updated",
+          driver,
+          turnItem: makeTurnItem(threadId, itemId, baseNow, {
+            type: "command_execution",
+            runId,
+            nodeId: cmdNodeId,
+            providerThreadId: ptId,
+            ordinal: 1,
+            status: "running",
+            input: "echo one two",
+            output,
+          }),
+        });
+
+        let seq = 0;
+        const consumer = yield* sink
+          .consumeProviderEvents(
+            Stream.fromQueue(q).pipe(
+              Stream.tap((ev) =>
+                ev.type === "turn_item.updated" &&
+                ev.turnItem.type === "command_execution" &&
+                ev.turnItem.output === "one two"
+                  ? Deferred.succeed(secondEnqueued, undefined)
+                  : Effect.void,
+              ),
+            ),
+            (ev) =>
+              Effect.gen(function* () {
+                if (ev.type !== "turn_item.updated") return;
+                yield* sink.write({
+                  events: [turnItemUpdatedEvent(`sf-ti-${++seq}`, ev.turnItem, baseNow)],
+                });
+                if (ev.turnItem.type === "command_execution" && ev.turnItem.output === "one") {
+                  yield* Deferred.succeed(firstCommitted, undefined);
+                }
+              }),
+            Effect.succeed(false),
+            Effect.succeed(true),
+            { threadId, delegated: false },
+          )
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+
+        // 1. Leading edge: "one" commits immediately.
+        yield* Queue.offer(q, makeCmdSnap("one"));
+        yield* Deferred.await(firstCommitted);
+        yield* sink.flushThreadSnapshots!(threadId);
+
+        // 2. Inside the 150 ms window: "one two" is buffered, ProjectionStore still has "one".
+        yield* Queue.offer(q, makeCmdSnap("one two"));
+        yield* Deferred.await(secondEnqueued);
+        yield* TestClock.adjust(Duration.millis(20));
+        const beforeStop = yield* projections.getTurnItem({ threadId, itemId });
+        assert.equal(
+          beforeStop?.type === "command_execution" ? beforeStop.output : undefined,
+          "one",
+        );
+
+        // 3. Real Orchestrator thread.stop flushes "one two" BEFORE reading and interrupts it.
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("cmd-stop-flush"),
+          threadId,
+        });
+
+        const afterStop = yield* projections.getTurnItem({ threadId, itemId });
+        assert.isNotNull(afterStop);
+        assert.equal(afterStop?.status, "interrupted");
+        assert.equal(
+          afterStop?.type === "command_execution" ? afterStop.output : undefined,
+          "one two",
+        );
+
+        yield* Fiber.interrupt(consumer);
       }),
   );
 });

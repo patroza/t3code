@@ -173,7 +173,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   let servings = 0;
   let queuedCount = 0;
   let queuedBytes = 0;
-  let lastCommittedAt = Number.NEGATIVE_INFINITY;
+  let lastCommittedAtNanos: bigint | null = null;
   // The snapshots each unfinished `barrier` write waits on.
   const waitingWrites = new Map<ReadonlySet<Job>, "command" | "background">();
   const shutdown = Effect.gen(function* () {
@@ -422,12 +422,12 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     yield* Effect.forever(
       Effect.gen(function* () {
         if (collectWindowMs > 0) {
-          const now = yield* Clock.currentTimeMillis;
+          const nowNanos = yield* Clock.monotonicTimeNanos;
           yield* Queue.clear(wake);
           const delay = computeCollectDelayMs({
             collectWindowMs,
-            now,
-            lastCommittedAt,
+            nowNanos,
+            lastCommittedAtNanos,
             hasWaitingWrites: waitingWrites.size > 0,
             maxEvents: MAX_EVENTS,
             maxBytes: MAX_BYTES,
@@ -442,7 +442,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
         const batch = nextBatch(yield* Clock.currentTimeMillis);
         if (batch === undefined) return yield* Queue.take(wake);
         const taken = yield* commitPrefix(batch.units, batch.reason);
-        lastCommittedAt = yield* Clock.currentTimeMillis;
+        lastCommittedAtNanos = yield* Clock.monotonicTimeNanos;
         let released = batch.dequeued;
         if (taken < batch.units.length) {
           // A command may now need a different stream. Restore the unfinished jobs

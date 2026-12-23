@@ -15027,13 +15027,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) =>
-    projectionStore
-      .getThreadRecords(commandThreadId(command), fields, filter)
-      .pipe(
-        Effect.mapError(
-          (cause) => new OrchestratorProjectionError({ threadId: commandThreadId(command), cause }),
-        ),
-      );
+    (eventSink.flushThreadSnapshots?.(commandThreadId(command)) ?? Effect.void).pipe(
+      Effect.andThen(projectionStore.getThreadRecords(commandThreadId(command), fields, filter)),
+      Effect.mapError(
+        (cause) => new OrchestratorProjectionError({ threadId: commandThreadId(command), cause }),
+      ),
+    );
 
   /** The records `snoozeBlocker` reads: queued runs, the last executed run and open requests. */
   const loadSnoozeRecords = (command: OrchestrationV2ServerCommand) =>
