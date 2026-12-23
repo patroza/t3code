@@ -27,6 +27,12 @@ import type { Borrower, Connection } from "effect/sql/SqlConnection";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
 
+import {
+  FORK_CHECKPOINT_FRAMES,
+  FORK_CHECKPOINT_MAX_AGE_MS,
+  FORK_WRITER_BACKSTOP_FRAMES,
+} from "./nodeSqliteCheckpointFork.ts";
+
 const ATTR_DB_SYSTEM_NAME = "db.system.name";
 
 export interface SqliteClientConfig {
@@ -822,16 +828,16 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
 
 // A checkpoint copies WAL pages into the database and syncs it. On the writer's thread every
 // write would wait for that sync, so a second connection checkpoints beside the writes.
-const CHECKPOINT_FRAMES = 4_000;
+const CHECKPOINT_FRAMES = FORK_CHECKPOINT_FRAMES;
 // Under synchronous=NORMAL, app crashes lose nothing (WAL stays in the OS page cache), while
 // power loss or a kernel panic can roll back commits since the last completed checkpoint without
-// corruption. This targets a 30 s sync attempt; a pinned reader can delay sync indefinitely.
-const CHECKPOINT_MAX_AGE_MS = 30_000;
+// corruption. This targets a periodic sync attempt; a pinned reader can delay sync indefinitely.
+const CHECKPOINT_MAX_AGE_MS = FORK_CHECKPOINT_MAX_AGE_MS;
 const CHECKPOINT_NOTIFY_MS = 50;
 // If checkpoints fall behind constant writes, the writer checkpoints itself, delaying writes only.
 // Sized well above CHECKPOINT_FRAMES because PASSIVE runs during active writes leave a tail that
 // grows the WAL across passes until a quiet gap lets it reset.
-const WRITER_BACKSTOP_FRAMES = 20_000;
+const WRITER_BACKSTOP_FRAMES = FORK_WRITER_BACKSTOP_FRAMES;
 
 const checkpointWorkerSource = `
 const { parentPort, workerData } = require("node:worker_threads");

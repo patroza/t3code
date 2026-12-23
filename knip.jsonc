@@ -65,7 +65,9 @@
         "src/claude-history-worker.ts!",
         // The server reads these scripts as text and embeds them in the CLI bundle.
         "src/**/*.raw.{js,mjs,cjs}!",
+        "scripts/bench-sqlite-writes.ts",
         "scripts/cli.ts",
+        "scripts/crash-test-worker.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
