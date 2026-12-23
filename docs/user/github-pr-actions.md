@@ -13,7 +13,9 @@ account the server uses for routine work.
   that computer. Signing out of the CLI blocks personal actions until you sign in again.
 - **Any client** — Save a personal access token. Saving one replaces the previous method.
 
-GitHub sign-in requests `repo`, `read:org` and `offline_access`. Organizations may require approval.
+GitHub sign-in requests `repo`, `read:org`, `workflow` and `offline_access`. Organizations may require
+approval. GitHub needs `workflow` to merge a pull request that changes a GitHub Actions workflow. If a
+merge fails because that scope is missing, sign in again. A classic personal access token needs it too.
 
 Your device sends the token to the selected T3 server when you open viewer-specific controls
 or conversations and when you act on a GitHub.com pull request. Only use this with servers you
