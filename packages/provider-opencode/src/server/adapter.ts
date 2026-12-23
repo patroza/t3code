@@ -2323,9 +2323,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   part.state.status === "completed" ? part.state.metadata : undefined,
               });
           yield* emitProviderEvent({
-            type: "node.updated",
+            type: "turn_item.updated",
             driver: OPENCODE_PROVIDER,
-            node: {
+            toolNode: {
               id: nodeId,
               threadId: turn.threadId,
               runId: turn.runId,
@@ -2342,10 +2342,6 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               startedAt,
               completedAt,
             },
-          });
-          yield* emitProviderEvent({
-            type: "turn_item.updated",
-            driver: OPENCODE_PROVIDER,
             turnItem,
           });
         });
