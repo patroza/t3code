@@ -1,5 +1,5 @@
 import type { IntegrationActivity as OrchestrationThreadActivity } from "./integrationThreadView.ts";
-import type { TurnId } from "@t3tools/contracts";
+import type { TurnId } from "@t3tools/contracts/baseSchemas";
 
 export interface PresentedTask {
   readonly step: string;

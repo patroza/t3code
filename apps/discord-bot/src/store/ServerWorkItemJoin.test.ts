@@ -1,4 +1,5 @@
-import { IssueTrackerKind, ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

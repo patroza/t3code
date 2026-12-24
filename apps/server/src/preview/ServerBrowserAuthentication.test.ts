@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Owns Playwright fixture resources outside the Effect runtime.
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

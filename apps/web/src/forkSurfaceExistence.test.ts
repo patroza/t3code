@@ -20,7 +20,7 @@ const identityHooks: ReadonlyArray<readonly [file: string, hook: string]> = [
   ["components/chat/TimelineUserMessageRow.tsx", "<MessageSenderCaption message={row.message} />"],
   ["components/chat/MessagesTimeline.tsx", "messageSender,"],
   ["components/ChatView.tsx", "messageSender={messageSender}"],
-  ["components/settings/AuthorizedClientsSettings.tsx", "<McpClientIdentityControl"],
+  ["components/settings/AccessClientsSettings.tsx", "<McpClientPlaceIdentity place={place} />"],
 ];
 
 describe("fork identity surfaces", () => {

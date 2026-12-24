@@ -1,17 +1,17 @@
+import { type AuthSessionId, CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type AuthSessionId,
-  CommandId,
-  IDENTITY_WS_METHODS,
   type IdentityClaimInput,
   IdentityError,
   type IdentitySetClientClaimInput,
+  type SourceRef,
+} from "@t3tools/contracts/identity";
+import { IDENTITY_WS_METHODS } from "@t3tools/contracts/identityRpc";
+import {
   type OrchestrationV2Command,
   OrchestrationV2DispatchCommandError,
   OrchestrationV2ThreadLaunchError,
   type OrchestrationV2ThreadLaunchInput,
-  type SourceRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

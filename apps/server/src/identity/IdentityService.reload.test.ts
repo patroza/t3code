@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 // Staging a real file on disk is the point of these tests: they cover the
 // fs-backed reload path, so they use node:fs directly like IdentityService does.
-import { AuthSessionId, IdentityUsername } from "@t3tools/contracts";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername } from "@t3tools/contracts/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

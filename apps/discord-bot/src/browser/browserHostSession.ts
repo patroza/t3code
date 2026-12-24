@@ -1,4 +1,5 @@
-import { PREVIEW_AUTOMATION_HOST_WS_METHODS, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PREVIEW_AUTOMATION_HOST_WS_METHODS } from "@t3tools/contracts/previewAutomationHostRpc";
 import type { RpcSession } from "@t3tools/client-runtime/rpc";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

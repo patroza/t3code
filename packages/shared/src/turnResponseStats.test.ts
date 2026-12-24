@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ModelSelection } from "@t3tools/contracts";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
   appendStatsToMessageChunks,

@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ThreadGitAuthor } from "@t3tools/provider-core/server/ThreadGitAuthor";
 import { gitAuthorForPerson } from "@t3tools/shared/identityMap";
 import * as Effect from "effect/Effect";

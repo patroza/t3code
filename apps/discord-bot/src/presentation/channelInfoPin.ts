@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- uses Node built-ins at the process boundary
 import * as NodePath from "node:path";
-import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 export { resolveGitHubUrlForWorkspace } from "./githubLinks.ts";
 

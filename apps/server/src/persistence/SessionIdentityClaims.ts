@@ -5,12 +5,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
   IdentityUsername,
   PersonId,
   SessionIdentityClaimMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/identity";
 
 import {
   PersistenceDecodeError,

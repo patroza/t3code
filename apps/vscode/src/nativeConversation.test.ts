@@ -1,11 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 import * as NodeFS from "node:fs";
 import { expect, it } from "vite-plus/test";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import {
-  MessageId,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ShellSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import {

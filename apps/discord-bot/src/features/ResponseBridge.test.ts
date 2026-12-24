@@ -1,4 +1,5 @@
-import { MessageId, TurnId, type VcsStatusResult } from "@t3tools/contracts";
+import { MessageId, TurnId } from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { describe, expect, it } from "vite-plus/test";
 import { buildGroupChatPrompt } from "../teams/groupChats.ts";
 import { buildTeamsPrompt } from "../teams/presentation.ts";

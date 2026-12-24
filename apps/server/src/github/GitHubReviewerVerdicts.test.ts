@@ -1,7 +1,7 @@
 import * as GitHubAppInstallationAuth from "@t3tools/source-control-github/server/appInstallationAuth";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import { describe, expect, it } from "@effect/vitest";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";

@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 
 import { parseT3ProjectFile } from "./t3ProjectFile.ts";
 

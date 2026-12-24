@@ -1,16 +1,16 @@
 /**
  * Per-environment session identity (closed-set claim against the server map).
  */
-import {
-  IDENTITY_WS_METHODS,
-  type IdentityClaimInput,
-  type IdentitySnapshot,
-  type IdentitySessionClaimResult,
-  type SessionIdentityClaim,
-  type ThreadParticipantSummary,
-} from "@t3tools/contracts";
+import type {
+  IdentityClaimInput,
+  IdentitySnapshot,
+  IdentitySessionClaimResult,
+  SessionIdentityClaim,
+  ThreadParticipantSummary,
+} from "@t3tools/contracts/identity";
+import { IDENTITY_WS_METHODS } from "@t3tools/contracts/identityRpc";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
 export function createIdentityEnvironmentAtoms<R, E>(

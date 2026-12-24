@@ -1,14 +1,10 @@
-import {
-  CommandId,
-  IdentityUsername,
-  MessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
-  PersonId,
-  type SourceRef,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername, PersonId, type SourceRef } from "@t3tools/contracts/identity";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "@effect/vitest";

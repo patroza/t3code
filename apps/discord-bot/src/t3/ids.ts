@@ -1,10 +1,5 @@
-import {
-  type ClientSourceHint,
-  CommandId,
-  MessageId,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ClientSourceHint } from "@t3tools/contracts/identity";
 
 function randomUuid(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));

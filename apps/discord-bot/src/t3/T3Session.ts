@@ -6,31 +6,33 @@ import {
 } from "@t3tools/shared/integrationThreadView";
 // oxlint-disable effecttsgo/global-fetch, effecttsgo/global-fetch-in-effect, effecttsgo/global-error-in-effect-catch, effecttsgo/global-error-in-effect-failure, effecttsgo/any-unknown-in-error-context, effecttsgo/try-catch-in-effect-gen, effecttsgo/extends-native-error -- plain wall-clock timestamps outside the Effect clock; talks HTTP through the platform fetch; plain timers outside the Effect runtime; fork integration code written against the earlier Effect diagnostics; parses and writes untyped JSON payloads directly
 import {
-  type ClientSourceHint,
   EnvironmentId,
+  RuntimeRequestId,
+  ProjectId,
+  type MessageId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { VcsListRefsResult, VcsStatusStreamEvent } from "@t3tools/contracts/git";
+import type { ClientSourceHint } from "@t3tools/contracts/identity";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ThreadDetailSnapshot,
   type OrchestrationV2ThreadProjection,
-  RuntimeRequestId,
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-  ProjectId,
-  WS_METHODS,
   type OrchestrationV2Command,
-  type MessageId,
-  type ModelSelection,
-  type OrchestrationProjectShell,
   type OrchestrationV2ShellSnapshot,
-  type ProviderApprovalDecision,
-  type ProviderInteractionMode,
-  type ProviderUserInputAnswers,
-  type RuntimeMode,
-  type ServerConfig,
-  type ServerProvider,
-  type ThreadId,
-  type UploadChatAttachment,
-  type VcsListRefsResult,
-  type VcsStatusStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  ProviderApprovalDecision,
+  ProviderInteractionMode,
+  ProviderUserInputAnswers,
+  RuntimeMode,
+} from "@t3tools/contracts/providerPolicy";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import { applyFastModeSelection } from "../presentation/fastMode.ts";
 import {
   PrimaryConnectionTarget,

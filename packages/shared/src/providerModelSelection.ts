@@ -1,4 +1,5 @@
-import { type ModelSelection, type ProviderInstanceId } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 export interface ParsedProviderModelFlags {
   readonly provider?: string;

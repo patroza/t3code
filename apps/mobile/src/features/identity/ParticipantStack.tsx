@@ -5,7 +5,7 @@ import {
   isClaimedNonStarterParticipant,
 } from "@t3tools/client-runtime/state/identity";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ThreadParticipantSummary } from "@t3tools/contracts";
+import type { ThreadParticipantSummary } from "@t3tools/contracts/identity";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";

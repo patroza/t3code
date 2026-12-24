@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { CodexSettings, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ThreadGitAuthor } from "@t3tools/provider-core/server/ThreadGitAuthor";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";

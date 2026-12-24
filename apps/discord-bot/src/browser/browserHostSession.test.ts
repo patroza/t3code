@@ -1,11 +1,8 @@
 import { it } from "@effect/vitest";
 import { describe, expect } from "vite-plus/test";
-import {
-  EnvironmentId,
-  type PreviewAutomationHostClaim,
-  type PreviewAutomationStreamEvent,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewAutomationStreamEvent } from "@t3tools/contracts/previewAutomation";
+import type { PreviewAutomationHostClaim } from "@t3tools/contracts/previewAutomationHostRpc";
 import type { RpcSession } from "@t3tools/client-runtime/rpc";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

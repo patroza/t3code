@@ -1,4 +1,4 @@
-import type { RepositoryIdentity } from "@t3tools/contracts";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 
 /** Prefer `omegent-link-github:<org>/<repo>` resolved by repository identity.
  * Keep `omegent-link-<shortName>` and legacy `t3-<shortName>` aliases working for existing channels.

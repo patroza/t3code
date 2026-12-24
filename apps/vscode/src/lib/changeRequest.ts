@@ -1,4 +1,5 @@
-import type { SourceControlProviderInfo, VcsStatusResult } from "@t3tools/contracts";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
+import type { SourceControlProviderInfo } from "@t3tools/contracts/sourceControl";
 
 type VcsStatusChangeRequest = NonNullable<VcsStatusResult["pr"]>;
 

@@ -1,9 +1,7 @@
-import {
-  DEFAULT_MODEL,
-  type ModelSelection,
-  type ProviderInstanceId,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { resolveProviderModelSelection } from "@t3tools/shared/providerModelSelection";
 import { jiraSiteHostFromUrl } from "./store/ServerWorkItemJoin.ts";
 import * as Config from "effect/Config";

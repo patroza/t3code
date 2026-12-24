@@ -1,10 +1,9 @@
-import {
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
 const v2Now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
@@ -90,6 +89,7 @@ const v2Projection: OrchestrationV2ThreadProjection = {
 
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
+import { SourceRef, ThreadParticipantSummary } from "@t3tools/contracts/identity";
 import {
   OrchestrationV2ConversationMessage,
   OrchestrationV2Run,
@@ -97,9 +97,7 @@ import {
   OrchestrationV2ProviderTurn,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
-  SourceRef,
-  ThreadParticipantSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   integrationLatestRun,
   integrationThreadShellView,

@@ -1,12 +1,7 @@
-import { Schema } from "effect";
-import {
-  AuthSessionId,
-  IdentityUsername,
-  MessageId,
-  OrchestrationV2Command,
-  PersonId,
-  ThreadId,
-} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { AuthSessionId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername, PersonId } from "@t3tools/contracts/identity";
+import { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
 import {
   hasMcpSessionProvenance,

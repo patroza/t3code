@@ -59,7 +59,6 @@ function loadAppBuilderModules() {
 }
 
 const APP_EXECUTABLE_NAME = "T3 Code (Beta).exe";
-const APP_VERSION = "0.1.13-dir.1";
 
 it.layer(NodeServices.layer)("build-desktop-artifact (fork)", (it) => {
   it.effect(
@@ -113,7 +112,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact (fork)", (it) => {
             stageDistDir,
             appExecutableName: APP_EXECUTABLE_NAME,
             targetArch: "x64",
-            appVersion: APP_VERSION,
             fileLimit: 10,
           });
           assert.isAtMost(result.fileCount, 10);
@@ -126,7 +124,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact (fork)", (it) => {
             stageDistDir,
             appExecutableName: APP_EXECUTABLE_NAME,
             targetArch: "x64",
-            appVersion: APP_VERSION,
             fileLimit: 10,
           }).pipe(Effect.flip);
 

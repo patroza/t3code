@@ -1,4 +1,4 @@
-import type { SourceControlProviderKind } from "@t3tools/contracts";
+import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { SourceControlDriverInstance } from "@t3tools/source-control-core/server/driver";
 import * as GitHubAppInstallationAuth from "@t3tools/source-control-github/server/appInstallationAuth";
 import * as Effect from "effect/Effect";

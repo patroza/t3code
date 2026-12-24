@@ -1,14 +1,15 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PreviewAutomationConnectionId,
+  PreviewAutomationError,
+  PreviewAutomationHost,
+  PreviewAutomationResponse,
+  PreviewAutomationStreamEvent,
+} from "@t3tools/contracts/previewAutomation";
 import {
-  type EnvironmentId,
   PREVIEW_AUTOMATION_HOST_WS_METHODS,
-  type PreviewAutomationConnectionId,
-  type PreviewAutomationError,
-  type PreviewAutomationHost,
   type PreviewAutomationHostClaim,
-  type PreviewAutomationResponse,
-  type PreviewAutomationStreamEvent,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewAutomationHostRpc";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

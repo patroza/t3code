@@ -1,4 +1,5 @@
-import type { OrchestrationV2ShellSnapshot, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import type {
   IntegrationThreadShellView as OrchestrationThreadShell,
   IntegrationThreadView as OrchestrationThread,

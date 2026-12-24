@@ -2,12 +2,9 @@ import { GitHubActionToken } from "../platform/githubActionToken.ts";
 import type * as Redacted from "effect/Redacted";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
-import {
-  githubViewerReads,
-  WS_METHODS,
-  type PullRequestRef,
-  type PullRequestDetail,
-} from "@t3tools/contracts";
+import { githubViewerReads } from "@t3tools/contracts/githubActionRpc";
+import type { PullRequestRef, PullRequestDetail } from "@t3tools/contracts/pullRequest";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";

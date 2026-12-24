@@ -3,7 +3,7 @@
  * issue bridge behind it. The issue tracker read path registers in `IssueTrackerRegistry` instead.
  */
 import * as Layer from "effect/Layer";
-import { HttpRouter } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as JiraAppClient from "./JiraAppClient.ts";
 import * as JiraAppConfig from "./JiraAppConfig.ts";

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { EventId, type OrchestrationV2ThreadStreamItem } from "@t3tools/contracts";
+import { EventId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
 import { v2Projection, v2Now, v2ThreadId } from "./nativeThreadTestFixtures.ts";
 import {
   applyDiscordThreadStreamItem,

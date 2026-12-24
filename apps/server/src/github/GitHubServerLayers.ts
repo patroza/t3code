@@ -3,7 +3,7 @@
  * handler and the pull request bridge behind it.
  */
 import * as Layer from "effect/Layer";
-import { HttpRouter } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as WebhookDebugLog from "../webhooks/WebhookDebugLog.ts";
 import * as GitHubAppClient from "./GitHubAppClient.ts";

@@ -5,13 +5,12 @@ import type {
 } from "@t3tools/shared/integrationThreadView";
 /* oxlint-disable unicorn/require-post-message-target-origin -- VS Code Webview.postMessage is not Window.postMessage. */
 // oxlint-disable effecttsgo/global-timers, effecttsgo/global-date, effecttsgo/crypto-random-uuid -- plain timers outside the Effect runtime; plain wall-clock timestamps outside the Effect clock; fork integration code written against the earlier Effect diagnostics
-import type {
-  ModelSelection,
-  RuntimeMode,
-  ThreadId,
-  UploadChatAttachment,
-} from "@t3tools/contracts";
-import { ApprovalRequestId, MessageId, ProviderInstanceId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ApprovalRequestId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as vscode from "vscode";
 
 import {

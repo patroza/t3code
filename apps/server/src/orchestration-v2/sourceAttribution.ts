@@ -1,12 +1,14 @@
 import {
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
   type SourceRef,
   type ThreadAttributionRepairCommand,
   ThreadParticipantSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/identity";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   mergeParticipantSummaries,
   originParticipantSummary,

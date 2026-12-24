@@ -1,5 +1,5 @@
 // Fork-only (mobile-download): the file screen saves any workspace file, not only images and video.
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarProps } from "../../components/ui/AppBar.types";

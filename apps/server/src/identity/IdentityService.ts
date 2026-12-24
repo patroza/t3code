@@ -12,9 +12,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import type { AuthClientMetadataDeviceType } from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
-  type AuthClientMetadataDeviceType,
   IdentityClaimInput,
   IdentityError,
   IdentitySessionClaimResult,
@@ -23,7 +23,7 @@ import {
   PersonId,
   SessionIdentityClaim,
   type SessionIdentityClaimMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/identity";
 import {
   parseIdentityMapDocument,
   resolvePersonByJiraAccountId,

@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as GitHubAppInstallationAuth from "@t3tools/source-control-github/server/appInstallationAuth";
 import {
   PullRequestProviderError,

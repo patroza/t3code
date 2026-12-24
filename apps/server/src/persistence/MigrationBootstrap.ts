@@ -1,7 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { MigrationError } from "effect/sql/Migrator";
+import * as Migrator from "effect/sql/Migrator";
 
 import Migration0035 from "./Migrations/035_ProjectionThreadTitleRegeneration.ts";
 import Migration0036 from "./Migrations/036_ProjectionThreadsPinned.ts";
@@ -70,7 +70,7 @@ interface LedgerRow {
 }
 
 const failBadState = (message: string) =>
-  Effect.fail(new MigrationError({ kind: "BadState", message }));
+  Effect.fail(new Migrator.MigrationError({ kind: "BadState", message }));
 
 const createLedger = (sql: SqlClient.SqlClient, table: string) =>
   sql`CREATE TABLE IF NOT EXISTS ${sql(table)} (

@@ -1,19 +1,19 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/extends-native-error -- uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 import * as NodeCrypto from "node:crypto";
 
-import {
-  PreviewTabId,
-  type PreviewAutomationClickInput,
-  type PreviewAutomationEvaluateInput,
-  type PreviewAutomationNavigateInput,
-  type PreviewAutomationOpenInput,
-  type PreviewAutomationPressInput,
-  type PreviewAutomationRequest,
-  type PreviewAutomationScrollInput,
-  type PreviewAutomationSnapshot,
-  type PreviewAutomationTypeInput,
-  type PreviewAutomationWaitForInput,
-} from "@t3tools/contracts";
+import { PreviewTabId } from "@t3tools/contracts/preview";
+import type {
+  PreviewAutomationClickInput,
+  PreviewAutomationEvaluateInput,
+  PreviewAutomationNavigateInput,
+  PreviewAutomationOpenInput,
+  PreviewAutomationPressInput,
+  PreviewAutomationRequest,
+  PreviewAutomationScrollInput,
+  PreviewAutomationSnapshot,
+  PreviewAutomationTypeInput,
+  PreviewAutomationWaitForInput,
+} from "@t3tools/contracts/previewAutomation";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
 
 import { BrowserRecording } from "./BrowserRecording.ts";

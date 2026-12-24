@@ -1,10 +1,10 @@
+#
+#   <path>  # <feature>: <why>
+# Fork logic belongs in fork-only files. An upstream file gets at most a hook (an import plus a
 # Upstream files this fork modifies or deletes. Everything else that exists upstream stays
 # byte-identical to the upstream merge base; scripts/check-fork-seams.mjs (Fork CI: Fork Seams)
 # fails on any unlisted difference and warns about entries that no longer differ.
-#
-# Fork logic belongs in fork-only files. An upstream file gets at most a hook (an import plus a
 # single call, spread, registration, or layer entry). One line per file, sorted:
-#   <path>  # <feature>: <why>
 .github/workflows/mobile-fingerprint-check.yml  # tooling: runs-on ubuntu-24.04; the fork has no Blacksmith runners, so upstream's job would queue forever
 .github/workflows/pr-size.yml  # tooling: deleted; upstream's PR size labeler (pull_request_target) is not wanted on fork PRs
 .github/workflows/pr-vouch.yml  # tooling: deleted; upstream's contributor vouch gate (pull_request_target) would act on fork PRs
@@ -82,7 +82,7 @@ apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for
 apps/web/src/components/chat/TimelineUserMessageRow.tsx  # identity: user messages show the sender caption
 apps/web/src/components/chat/timelineRowContext.ts  # identity: row context carries messageSender
 apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-auth: the approve state compares against viewerPermissions.verdictsAs (the reviewer App) before the host viewer github-pr-actions: confirm a direct administrator merge against the displayed head
-apps/web/src/components/settings/AuthorizedClientsSettings.tsx  # identity: MCP client rows show and assign who the client acts as (McpClientIdentityControl.tsx)
+apps/web/src/components/settings/AccessClientsSettings.tsx  # identity: each environment row of a client shows who its MCP client sessions act as (McpClientIdentityControl.tsx McpClientPlaceIdentity)
 apps/web/src/components/settings/SourceControlSettings.tsx  # github-pr-actions: mount the device GitHub token field
 apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx)
 apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx)
@@ -100,9 +100,9 @@ packages/client-runtime/src/platform/storageDocument.ts  # github-pr-actions: pe
 packages/client-runtime/src/rpc/index.ts  # vscode + discord: re-exports RpcSessionFactory/rpcSessionFactoryLayer and applyServerConfigProjection so headless clients (extension, bot) open and follow their own RPC session
 packages/client-runtime/src/state/pullRequestRouting.ts  # github-pr-actions: keep personal requests on the selected connection
 packages/client-runtime/src/state/pullRequests.ts  # github-pr-actions: overlay personal permissions on host detail and merge preflight
+packages/contracts/package.json  # identity + bot-browser + github-pr-actions: subpath exports for the fork-only contract modules (identity.ts, identityRpc.ts, previewAutomationHostRpc.ts, githubActionRpc.ts); upstream removed the barrel
 packages/contracts/src/clientRpcPermissions.ts  # identity: spreads IDENTITY_GUARDED_RPC_SCOPES (identityRpc.ts) into CLIENT_GUARDED_RPC_SCOPES
 packages/contracts/src/environment.ts  # github-pr-actions: declare support for device GitHub tokens
-packages/contracts/src/index.ts  # identity: exports identity.ts and identityRpc.ts; bot-browser: exports previewAutomationHostRpc.ts; github-pr-actions: export the PR credential policy
 packages/contracts/src/ipc.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions
 packages/contracts/src/orchestrationV2.ts  # identity: spreads identity field sets (identity.ts) into thread/message/turn-item/command schemas and adds the internal thread.attribution.repair command; optional fields must live inside the upstream structs
 packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAttributionShellWirePolicy (identity.ts) into the thread shell wire policy so originSource/participantSummaries stay on the compact shell wire

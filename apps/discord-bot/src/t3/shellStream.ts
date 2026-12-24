@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellStreamItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   applyShellStreamEvent,
   mergeShellSnapshotProjects,

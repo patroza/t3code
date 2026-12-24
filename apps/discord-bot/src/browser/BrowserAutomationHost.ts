@@ -1,14 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/extends-native-error -- abortable delay uses Node's timers/promises. BrowserOperationTimeoutError is a thrown timeout, not an Effect tagged error.
 import * as NodeTimersPromises from "node:timers/promises";
 
-import {
-  type EnvironmentId,
-  type PreviewAutomationHost,
-  type PreviewAutomationHostClaim,
-  type PreviewAutomationResponse,
-  type PreviewAutomationStreamEvent,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PreviewAutomationHost,
+  PreviewAutomationResponse,
+  PreviewAutomationStreamEvent,
+} from "@t3tools/contracts/previewAutomation";
+import type { PreviewAutomationHostClaim } from "@t3tools/contracts/previewAutomationHostRpc";
 
 import type { DiscordBotConfig } from "../config.ts";
 import { BrowserRuntime, BrowserRuntimeError } from "./BrowserRuntime.ts";

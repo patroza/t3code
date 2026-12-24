@@ -4,11 +4,11 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import type { PreviewTabId } from "@t3tools/contracts/preview";
 import type {
   PreviewAutomationRecordingArtifact,
   PreviewAutomationRecordingStatus,
-  PreviewTabId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewAutomation";
 import type { CDPSession, Page } from "playwright-core";
 
 import { expandHome } from "./ProfileStore.ts";

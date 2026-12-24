@@ -1,4 +1,4 @@
-import { constVoid } from "effect/Function";
+import * as Function from "effect/Function";
 import type { BrowserContext } from "playwright-core";
 
 /**
@@ -31,7 +31,7 @@ export const installServerBrowserAuthentication = async (context: BrowserContext
   try {
     await context.addInitScript(SERVER_BROWSER_AUTHENTICATION_SCRIPT);
   } catch (cause) {
-    await context.close().catch(constVoid);
+    await context.close().catch(Function.constVoid);
     throw cause;
   }
 };

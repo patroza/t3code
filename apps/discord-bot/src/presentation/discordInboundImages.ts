@@ -3,11 +3,11 @@
  * Convert Discord message attachments into T3 UploadChatAttachment images
  * (data URLs) so providers receive the same shape as the web composer.
  */
-import type { UploadChatAttachment } from "@t3tools/contracts";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 
 /** Minimal Discord attachment shape (gateway or REST). */
 export interface DiscordInboundAttachment {

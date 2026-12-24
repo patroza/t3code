@@ -1,11 +1,8 @@
 // oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/global-error-in-effect-failure, effecttsgo/global-error-in-effect-catch -- fork integration code written against the earlier Effect diagnostics; plain wall-clock timestamps outside the Effect clock; talks HTTP through the platform fetch
-import {
-  MessageId,
-  type ModelSelection,
-  type ServerProvider,
-  type ThreadId,
-  type UploadChatAttachment,
-} from "@t3tools/contracts";
+import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { readJiraBareKeyProjects } from "@t3tools/shared/jiraBareKeyProjects";
 import { runGitHubDiscordLinkWatcher } from "./GitHubDiscordLinkWatcher.ts";
 import { makeKeyedDrainableWorker } from "../shared/KeyedDrainableWorker.ts";

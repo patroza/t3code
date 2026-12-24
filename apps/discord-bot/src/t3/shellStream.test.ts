@@ -1,8 +1,6 @@
-import {
-  ProjectId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ShellSnapshot,
-} from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyIntegrationShellStreamItem } from "./shellStream.ts";

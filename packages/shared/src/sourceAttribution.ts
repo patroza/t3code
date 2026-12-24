@@ -1,13 +1,13 @@
 /** Server helpers for SourceRef and thread participants; clients cannot invent personId/username.
  * Identity comes from session claims or platform maps, and channel from client type or integration source.
  */
+import type { AuthClientMetadataDeviceType } from "@t3tools/contracts/auth";
 import {
   IdentityUsername,
   PersonId,
-  type AuthClientMetadataDeviceType,
   type SourceChannel,
   type SourceRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/identity";
 import {
   findPersonByDiscordId,
   findPersonByGithubId,

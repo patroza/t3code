@@ -5,15 +5,16 @@
  */
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type { AuthClientMetadataDeviceType } from "@t3tools/contracts/auth";
 import type {
-  AuthClientMetadataDeviceType,
   ClientSourceHint,
-  OrchestrationV2Command,
   SessionIdentityClaim,
   SourceChannel,
   SourceRef,
-} from "@t3tools/contracts";
-import { AuthSessionId, IdentityUsername, PersonId } from "@t3tools/contracts";
+} from "@t3tools/contracts/identity";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername, PersonId } from "@t3tools/contracts/identity";
 import {
   findPersonByDiscordId,
   findPersonByGithubId,

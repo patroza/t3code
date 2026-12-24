@@ -1,11 +1,5 @@
-import {
-  IdentityUsername,
-  MessageId,
-  PersonId,
-  ProjectId,
-  ThreadId,
-  TurnId,
-} from "@t3tools/contracts";
+import { MessageId, ProjectId, ThreadId, TurnId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername, PersonId } from "@t3tools/contracts/identity";
 import {
   integrationThreadShellView,
   integrationThreadView,

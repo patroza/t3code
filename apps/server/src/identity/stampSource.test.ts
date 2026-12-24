@@ -1,12 +1,5 @@
-import {
-  AuthSessionId,
-  CommandId,
-  IdentityUsername,
-  MessageId,
-  PersonId,
-  ThreadId,
-  type SessionIdentityClaim,
-} from "@t3tools/contracts";
+import { AuthSessionId, CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername, PersonId, type SessionIdentityClaim } from "@t3tools/contracts/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

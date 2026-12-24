@@ -17,35 +17,43 @@ import {
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-fetch -- plain wall-clock timestamps outside the Effect clock; talks HTTP through the platform fetch
 import {
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-  DEFAULT_MODEL,
-  DEFAULT_RUNTIME_MODE,
-  EnvironmentAuthInvalidError,
-  EnvironmentResourceNotFoundError,
-  type ExecutionEnvironmentDescriptor,
-  ORCHESTRATION_V2_WS_METHODS,
-  ProviderInstanceId,
-  type OrchestrationV2Command,
-  type ModelSelection,
-  type OrchestrationProjectShell,
-  OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadProjection,
   RuntimeRequestId,
   PlanId,
   type MessageId,
+  type ApprovalRequestId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import {
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+  type ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts/environment";
+import {
+  EnvironmentAuthInvalidError,
+  EnvironmentResourceNotFoundError,
+} from "@t3tools/contracts/environmentHttp";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
+  OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  DEFAULT_RUNTIME_MODE,
   type RuntimeMode,
   type ProviderInteractionMode,
-  type ApprovalRequestId,
   type ProviderApprovalDecision,
   type ProviderUserInputAnswers,
-  type HostResourcesSnapshot,
-  type ServerConfig,
-  type ThreadId,
-  type UploadChatAttachment,
-  type VcsStatusResult,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
+import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { applyVcsStatusStreamEvent } from "./lib/gitStatus.ts";
 import {
   appendOrchestrationProtocol,

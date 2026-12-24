@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-error-in-effect-catch, effecttsgo/global-error-in-effect-failure, effecttsgo/global-json-in-effect, effecttsgo/effect-try-without-catch -- fork integration code written against the earlier Effect diagnostics; bridges Promise-based SDK and platform APIs; parses and writes untyped JSON payloads directly
 import { App } from "@microsoft/teams.apps";
 import type * as Context from "effect/Context";
-import { ProviderUserInputAnswers } from "@t3tools/contracts";
+import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

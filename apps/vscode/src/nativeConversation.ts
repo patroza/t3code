@@ -1,9 +1,9 @@
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import {
-  type MessageId,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadDetailSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 export const decodeShellSnapshotText = Schema.decodeUnknownSync(

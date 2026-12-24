@@ -1,7 +1,9 @@
-import { AuthOrchestrationOperateScope, RuntimeMode } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { CliError, Flag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
+import * as Flag from "effect/cli/Flag";
 
 import { MCP_CLIENT_SUBJECT } from "../auth/EnvironmentAuth.ts";
 

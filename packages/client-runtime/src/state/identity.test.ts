@@ -1,4 +1,8 @@
-import { IdentityUsername, PersonId, type ThreadParticipantSummary } from "@t3tools/contracts";
+import {
+  IdentityUsername,
+  PersonId,
+  type ThreadParticipantSummary,
+} from "@t3tools/contracts/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

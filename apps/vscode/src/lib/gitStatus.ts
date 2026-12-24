@@ -1,4 +1,4 @@
-import type { VcsStatusResult, VcsStatusStreamEvent } from "@t3tools/contracts";
+import type { VcsStatusResult, VcsStatusStreamEvent } from "@t3tools/contracts/git";
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 
 /** A snapshot emitted while the remote poller is still cold carries `remote: null`; keep the

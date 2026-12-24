@@ -1,4 +1,5 @@
-import { AuthSessionId, IdentityError, IdentityUsername } from "@t3tools/contracts";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { IdentityError, IdentityUsername } from "@t3tools/contracts/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

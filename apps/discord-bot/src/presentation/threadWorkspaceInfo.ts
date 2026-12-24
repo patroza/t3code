@@ -1,4 +1,4 @@
-import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
 import type { IntegrationThreadView } from "@t3tools/shared/integrationThreadView";
 
 /** A missing path during preparation is not evidence that the thread runs locally. */
