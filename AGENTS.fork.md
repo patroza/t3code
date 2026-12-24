@@ -72,7 +72,8 @@ The rules:
   change only while upstream has nothing equivalent. Name every drop in the merge PR body.
 - Resolve conflicts as a 3-way merge, never a whole-file `--ours`/`--theirs`. In a seam file, take
   upstream's version and re-apply the fork's hook.
-- After the merge, the seams check is green, the build compiles, and the tests pass before it lands.
+- After the merge, the seams check is green, the build compiles, and the full suite (Fork CI on a
+  `sync/upstream*` branch) passes before it lands.
   Never land red.
 - After a merge that touches dependencies, regenerate the lockfile
   (`CI= pnpm install --no-frozen-lockfile`) instead of taking either side of `pnpm-lock.yaml`.
@@ -81,8 +82,21 @@ The rules:
 
 - Fork CI (`fork-ci.yml`) runs the required checks on GitHub-hosted runners. Upstream's `ci.yml`
   runs on Blacksmith runners the fork does not have. When upstream adds a CI gate, mirror it in
-  Fork CI.
-- Fork Release (`fork-release.yml`) runs after a green Fork CI push to `fork/dev`. It classifies the
+  Fork CI. A pull request gets the quick checks and the tests beside its changes; an upstream sync
+  pull request gets the full suite.
+- A merge is not a release. **Fork Candidate** (`fork-candidate.yml`) runs the full suite on the
+  `fork/dev` tip, and only its green run approves a commit. Fork Candidate Plan starts one right
+  after a merged PR labeled `release:now` or an upstream sync, otherwise every 4 hours when
+  something deployable changed. Merges made meanwhile share one candidate. Label a PR
+  `release:now` only when a person asked for it to go out now. By hand:
+  `gh workflow run fork-candidate.yml --ref fork/dev`.
+- A red candidate releases nothing, and its run summary names the merges since the last green one
+  with the command that halves the range. Fix or revert on `fork/dev` with a `release:now` PR.
+  Nothing can be released around a red merge, because a release contains every earlier merge.
+- A dispatched `fork-ci.yml` run can test any ref, so it must never approve a release.
+- Never register our machines as runners for this repository: it is public, and a stranger's pull
+  request would run code on them.
+- Fork Release (`fork-release.yml`) runs after a green Fork Candidate. It classifies the
   range with `scripts/classify-deployment-diff.sh` and dispatches `fork-mobile-eas-production.yml`.
   Server, Discord, desktop, and VS Code are promoted by the private operations repository's
   poller, which keeps machine topology and deployment. They do not belong in this repo.
@@ -121,23 +135,20 @@ done (code, docs, config; not pure Q&A):
 via `GROK_AGENT`, `T3_AGENT`, `AI_AGENT`, `CLAUDECODE`, Cursor, or Codex env markers) and is a no-op
 for humans.
 
-| Branch PR state        | Agent push                                                       |
-| ---------------------- | ---------------------------------------------------------------- |
-| No open PR / draft PR  | `vp check` on files changed against `fork/dev`, then `vpr check` |
-| Ready PR               | full gate: `vpr check`, `vp run test`                            |
-| PR state can't resolve | full gate (fails closed)                                         |
+Pushes, `pnpm pr:ready` and `gh pr ready` run the same quick gate: format and lint of the files
+changed against `fork/dev`, then `vpr check`. Fork CI runs the tests. The full suite is not a
+per-PR cost, locally or on GitHub.
 
-- The full gate runs `vpr check` (format, lint, and type errors in one pass), every other command of Fork CI's `Check` and
+- The full gate (`node scripts/agent-pre-push.mjs --prove`) runs `vpr check` (format, lint, and type errors in one pass), every other command of Fork CI's `Check` and
   `Test Packages` jobs (`CI_PARITY_STEPS` in `scripts/agent-pre-push.mjs`;
   `scripts/fork-ci-local-proof.test.mjs` fails when the workflow gains a step the gate lacks), then
-  Fork CI's test jobs one after another (`TEST_STEPS`). A pass on a clean worktree is cached per
-  HEAD **tree** in `.run/agent-ship-gate.json`, so a rebase or merge that lands on the same tree
-  reuses it. Force a rerun with `AGENT_SHIP_GATE_FORCE=1` or `--no-cache`.
+  Fork CI's test jobs one after another (`TEST_STEPS`). It is for a machine that proves a release
+  candidate, not for publishing a PR. A pass on a clean worktree is cached per HEAD **tree** in
+  `.run/agent-ship-gate.json`. Force a rerun with `AGENT_SHIP_GATE_FORCE=1` or `--no-cache`.
 - On a Linux host with a systemd user manager the full gate runs in its own transient unit
   (`agent-gate-<tree>`, log in `.run/`), so a deploy that restarts the T3 server kills only the
-  waiting process. Run the push or `pnpm pr:ready` again: it attaches to the running unit or reads
-  the cached pass. This is the intended exception to "do not detach with `systemd-run`".
-  `AGENT_SHIP_GATE_INLINE=1` runs it in the foreground.
+  waiting process. Run it again: it attaches to the running unit or reads the cached pass. This is
+  the intended exception to "do not detach with `systemd-run`". `AGENT_SHIP_GATE_INLINE=1` runs it in the foreground.
 - The package and server test steps run isolated from the host, like CI: an empty home, and for
   packages the tools in `HIDDEN_HOST_TOOLS` (`scripts/agent-pre-push.mjs`) hidden with bubblewrap
   (`bwrap`). The gate also installs Playwright's headless Chromium when it is missing. When
@@ -145,38 +156,26 @@ for humans.
   instead of editing the upstream test.
 - The server and web browser steps rerun what failed, up to twice (the whole step when a crash named no
   file); a pass on rerun prints the flaky files. Fix them. CI never retries.
-- `pnpm pr:ready` requires HEAD to contain the latest `fork/dev`, runs the full gate, then marks the
+- `pnpm pr:ready` requires HEAD to contain the latest `fork/dev`, runs the quick gate, then marks the
   draft ready. Raw `gh pr ready` reaches the same place: the `.tools/bin/gh` shim (installed by
   `scripts/fork-prepare.mjs`, put first on `PATH` by `.envrc`) runs the gate first. `.envrc` also
   sets `GH_REPO` to the fork so bare `gh pr` commands do not target upstream.
-- **Local proof.** A green full gate posts a `Local proof` commit status (`v1 tree <tree> workflow
-  <fork-ci.yml blob> <host>`) on the commit: `pnpm pr:ready` and the `gh pr ready` shim post it on
-  the pushed HEAD before undrafting, the ready-PR pre-push hook posts it from a short-lived child
-  once the push lands (log: `.run/local-proof.log`), and `node scripts/agent-pre-push.mjs --prove`
-  runs the gate and posts it on an already pushed HEAD. Failed, changed-file, and dirty-worktree
-  gates post nothing.
-- On a `pull_request` run, `Verify tree evidence` reads that status. When the newest one from a
-  trusted creator is `success` for this run's tree (the PR merge commit's tree, so the PR must
-  contain the latest base) and `fork-ci.yml` blob, `Check`, `Test Packages`, `Test Server *`, and
-  `Test Web *` skip and `Test` counts them as passed. `Fork Seams`, `Release Smoke`, and `Mobile
-  Native Static Analysis` still run. A `fork/dev` push never skips on a local proof: such a PR run
-  records no tree evidence, so the merge runs everything on GitHub and CI-only regressions still
-  surface there.
-- Trusted creators are the repository owner plus the logins in the repository variable
-  `LOCAL_PROOF_TRUSTED_ACTORS` (comma separated, e.g. the GitHub App bot agents push as).
-  `github-actions[bot]` never counts, since any workflow's token posts as it. A trusted creator
-  revokes a proof by posting a newer non-success `Local proof` status. Bump
-  `LOCAL_PROOF_VERSION` (`scripts/lib/fork-ci-local-proof.mjs`) when the gate stops covering
-  what the skipped jobs run.
-- `Mobile Native Static Analysis` runs only when the diff against the first parent touches
-  `apps/mobile/`, its script, `fork-ci.yml`, or the root manifests and lockfile; otherwise it
+- **Local proof.** `--prove` posts a `Local proof` commit status (`v2 tree <tree> workflow
+  <fork-ci.yml blob> <host>`) on HEAD, which must be on GitHub: `pending` when it starts, then
+  `success` or `failure`. A release candidate of that exact commit skips `Check` and every test job
+  when the newest status by `omegent-app[bot]` is a `success` for its tree and `fork-ci.yml` blob. No other login counts. Pull requests ignore proofs.
+- The repository variable `LOCAL_PROOF_WAIT_MINUTES` lets a candidate wait for a proof: 3 minutes
+  for a claim, then up to that many minutes in total. Unset, it looks once and GitHub's runners do
+  the work. Bump `LOCAL_PROOF_VERSION` (`scripts/lib/fork-ci-local-proof.mjs`) when the gate stops
+  covering what the skipped jobs run.
+- `Mobile Native Static Analysis` runs only when the diff (against the PR's base, or the last green
+  candidate) touches `apps/mobile/`, its script, `fork-ci.yml`, or the root manifests and lockfile; otherwise it
   skips, which satisfies the required check.
-- Do not hand-run the workspace suite as a pre-handoff ritual; the gate runs it on publish. While
+- Do not hand-run the workspace suite as a pre-handoff ritual; a candidate runs it. While
   iterating, focused `vp test run <files>` and `vpr check` are fine.
 - Cargo, mobile native, desktop packaging, and Release Smoke stay CI-only.
 - Forbidden: `git push --no-verify`, `git commit --no-verify`, setting `SKIP_AGENT_PREPUSH` (a human
-  escape hatch), publishing a PR that is behind `fork/dev`, and treating "CI will catch it" as a
-  substitute for the gate.
+  escape hatch), publishing a PR that is behind `fork/dev`, and merging with a red required check.
 
 ## Discord-originated work
 

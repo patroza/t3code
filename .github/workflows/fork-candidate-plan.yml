@@ -1,0 +1,35 @@
+name: Fork Candidate Plan
+
+# Decides when fork/dev is tested in full and released: right after a merge labeled release:now or
+# an upstream sync, otherwise every 4 hours when something deployable changed. Separate from Fork
+# Candidate because a green run there approves a release, and most of these runs start nothing.
+on:
+  push:
+    branches:
+      - fork/dev
+  schedule:
+    - cron: "23 */4 * * *"
+
+jobs:
+  plan:
+    name: Plan
+    if: github.repository == 'patroza/t3code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # The pushed range, and the diff since the last green candidate.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/fork-candidate.mjs plan

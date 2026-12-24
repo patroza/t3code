@@ -5,22 +5,17 @@ import * as NodeURL from "node:url";
 import { assert, describe, it } from "@effect/vitest";
 
 import { CI_PARITY_STEPS, TEST_STEPS } from "./agent-pre-push.mjs";
-import { postLocalProof, postLocalProofAfterPush, pushesHead } from "./lib/agent-local-proof.mjs";
+import { postLocalProof } from "./lib/agent-local-proof.mjs";
 import {
+  LOCAL_PROOF_ACTOR,
   LOCAL_PROOF_CONTEXT,
   LOCAL_PROOF_VERSION,
+  awaitLocalProof,
   formatLocalProof,
   localProofDecision,
   parseLocalProof,
-  trustedActors,
 } from "./lib/fork-ci-local-proof.mjs";
-import {
-  FORK_CI_WORKFLOW,
-  REQUIRED_FORK_CI_JOBS,
-  formatTreeEvidence,
-  mobileStaticAnalysisRequired,
-  shortCircuitReason,
-} from "./lib/fork-ci-tree-evidence.mjs";
+import { FORK_CI_WORKFLOW } from "./lib/fork-candidate.mjs";
 
 const TREE = "d77ff0e87b5b9335cd2008b27f19b78ac1fa2295";
 const OTHER_TREE = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -28,18 +23,16 @@ const BLOB = "9145e9bd028d6a07302c8f7a99d02cc33f528229";
 const OTHER_BLOB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const SHA = "27069e6cd29b922ac193f810deca35bf1157c349";
 
-const trusted = trustedActors("patroza", "t3-agent[bot]");
-
 const status = (patch = {}) => ({
   context: LOCAL_PROOF_CONTEXT,
   state: "success",
   description: formatLocalProof({ tree: TREE, workflowBlob: BLOB, machine: "devbox" }),
-  creator: { login: "patroza" },
+  creator: { login: LOCAL_PROOF_ACTOR },
   ...patch,
 });
 
 const decide = (statuses, patch = {}) =>
-  localProofDecision({ statuses, tree: TREE, workflowBlob: BLOB, trusted, ...patch });
+  localProofDecision({ statuses, tree: TREE, workflowBlob: BLOB, ...patch });
 
 describe("local proof", () => {
   it("round-trips tree, workflow blob, version, and a sanitized machine name", () => {
@@ -58,98 +51,58 @@ describe("local proof", () => {
     assert.equal(parseLocalProof(`tree ${TREE} workflow ${BLOB}`), null);
   });
 
-  it("skips only for a trusted proof of this tree, workflow, and format", () => {
-    assert.equal(decide([status()]).proven, true);
-    assert.equal(decide([status({ creator: { login: "T3-Agent[bot]" } })]).proven, true);
-    assert.deepStrictEqual(decide([status()], { tree: OTHER_TREE }), {
-      proven: false,
-      reason: "local proof is for another tree",
-    });
-    assert.deepStrictEqual(decide([status()], { workflowBlob: OTHER_BLOB }), {
-      proven: false,
-      reason: "local proof is for another fork-ci.yml",
-    });
-    const oldFormat = status({ description: `v0 tree ${TREE} workflow ${BLOB}` });
-    assert.equal(decide([oldFormat]).proven, false);
-    assert.deepStrictEqual(decide([]), { proven: false, reason: "no local proof" });
-    assert.deepStrictEqual(decide([{ ...status(), context: "fork-ci/tree" }]), {
-      proven: false,
-      reason: "no local proof",
-    });
-  });
+  const reason = (statuses, patch) => {
+    const decision = decide(statuses, patch);
+    return decision.proven ? null : decision.reason;
+  };
 
-  it("ignores untrusted creators, including the workflow token's bot", () => {
-    assert.deepStrictEqual(decide([status({ creator: { login: "mallory" } })]), {
-      proven: false,
-      reason: "local proof only from untrusted mallory",
-    });
-    const actionsTrusted = trustedActors("patroza", "github-actions[bot], t3-agent[bot]");
-    assert.equal(actionsTrusted.has("github-actions[bot]"), false);
+  it("counts only our App's proof of this tree, workflow, and format", () => {
+    assert.equal(reason([status()]), null);
+    assert.equal(reason([status()], { tree: OTHER_TREE }), "local proof is for another tree");
     assert.equal(
-      decide([status({ creator: { login: "github-actions[bot]" } })], { trusted: actionsTrusted })
-        .proven,
-      false,
+      reason([status()], { workflowBlob: OTHER_BLOB }),
+      "local proof is for another fork-ci.yml",
     );
-    // An untrusted status cannot shadow, or revoke, the trusted one beneath it.
-    const untrustedFailure = status({ state: "failure", creator: { login: "mallory" } });
-    assert.equal(decide([untrustedFailure, status()]).proven, true);
-  });
-
-  it("lets a trusted creator revoke a proof by posting a newer failure", () => {
-    assert.deepStrictEqual(decide([status({ state: "failure" }), status()]), {
-      proven: false,
-      reason: "latest local proof is failure",
-    });
-  });
-});
-
-describe("mobile static analysis path filter", () => {
-  it("runs only for diffs that touch what it lints", () => {
-    assert.equal(mobileStaticAnalysisRequired(["apps/web/src/a.ts", "docs/x.md"]), false);
-    assert.equal(mobileStaticAnalysisRequired([]), false);
-    for (const path of [
-      "apps/mobile/modules/foo/ios/Foo.swift",
-      "apps/mobile/Brewfile",
-      "scripts/mobile-native-static-check.ts",
-      FORK_CI_WORKFLOW,
-      "package.json",
-      "pnpm-lock.yaml",
-    ]) {
-      assert.equal(mobileStaticAnalysisRequired([path]), true, path);
+    assert.notEqual(reason([status({ description: `v1 tree ${TREE} workflow ${BLOB}` })]), null);
+    for (const login of ["patroza", "github-actions[bot]", "mallory"]) {
+      assert.equal(reason([status({ creator: { login } })]), "no local proof", login);
     }
-    assert.equal(mobileStaticAnalysisRequired(null), true);
   });
 
-  it("lets a push reuse tree evidence from a run that skipped mobile only when the push skips it too", () => {
-    const jobs = REQUIRED_FORK_CI_JOBS.map((name) => ({
-      name,
-      conclusion: name === "Mobile Native Static Analysis" ? "skipped" : "success",
-      run_attempt: 1,
-    }));
-    const input = {
-      pushTree: TREE,
-      pushWorkflowBlob: BLOB,
-      parentSha: SHA,
-      evidence: {
-        state: "success",
-        description: formatTreeEvidence(TREE, BLOB),
-        targetUrl: "https://github.com/patroza/t3code/actions/runs/1",
+  it("lets a newer failure revoke a proof, but nobody else's", () => {
+    assert.equal(reason([status({ state: "failure" }), status()]), "latest local proof is failure");
+    const stranger = status({ state: "failure", creator: { login: "mallory" } });
+    assert.equal(reason([stranger, status()]), null);
+  });
+
+  const waitFor = async (timeline, waitMinutes) => {
+    let minute = 0;
+    const decision = await awaitLocalProof({
+      statuses: async () => timeline(minute),
+      tree: TREE,
+      workflowBlob: BLOB,
+      waitMinutes,
+      now: () => minute * 60_000,
+      sleep: async (ms) => {
+        minute += ms / 60_000;
       },
-      run: {
-        id: 1,
-        conclusion: "success",
-        event: "pull_request",
-        path: FORK_CI_WORKFLOW,
-        headSha: SHA,
-        jobs,
-      },
-    };
-    assert.equal(shortCircuitReason({ ...input, mobileRequired: false }), null);
-    assert.equal(
-      shortCircuitReason({ ...input, mobileRequired: true }),
-      "job Mobile Native Static Analysis was skipped",
+    });
+    return { proven: decision.proven, minute };
+  };
+
+  it("waits long only for a machine that claimed the commit", async () => {
+    const pending = [status({ state: "pending" })];
+    assert.deepStrictEqual(await waitFor(() => [], 0), { proven: false, minute: 0 });
+    assert.deepStrictEqual(await waitFor(() => [], 20), { proven: false, minute: 3 });
+    assert.deepStrictEqual(await waitFor(() => pending, 20), { proven: false, minute: 20 });
+    assert.deepStrictEqual(await waitFor((at) => (at < 12 ? pending : [status()]), 20), {
+      proven: true,
+      minute: 12,
+    });
+    assert.deepStrictEqual(
+      await waitFor((at) => (at < 5 ? pending : [status({ state: "failure" })]), 20),
+      { proven: false, minute: 5 },
     );
-    assert.equal(shortCircuitReason(input), "job Mobile Native Static Analysis was skipped");
   });
 });
 
@@ -162,65 +115,39 @@ describe("posting a local proof", () => {
     if (key === `rev-parse ${SHA}:${FORK_CI_WORKFLOW}`) return { status: 0, stdout: `${BLOB}\n` };
     return { status: 1, stdout: "" };
   };
-  const fakeGh = ({ landsAfter = 0 } = {}) => {
+  const post = (known) => {
     const calls = [];
-    let lookups = 0;
-    const runGh = (args) => {
-      calls.push(args);
-      if (args.includes("POST")) return { status: 0, stdout: "" };
-      lookups += 1;
-      return { status: lookups > landsAfter ? 0 : 1, stdout: "" };
-    };
-    return { calls, runGh };
-  };
-
-  it("posts a success status on the pushed commit with tree and workflow", () => {
-    const gh = fakeGh();
     const result = postLocalProof({
       root: "/r",
       sha: SHA,
+      state: "pending",
       env: {},
       machine: "devbox",
       runGit,
-      runGh: gh.runGh,
+      runGh: (args) => {
+        calls.push(args);
+        return { status: known ? 0 : 1, stdout: "" };
+      },
     });
+    return { result, sent: calls.find((args) => args.includes("POST")) };
+  };
+
+  it("posts the state on the exact commit with tree and workflow", () => {
+    const { result, sent } = post(true);
     assert.equal(result.posted, true);
-    const post = gh.calls.find((args) => args.includes("POST"));
-    assert.include(post, `repos/patroza/t3code/statuses/${SHA}`);
-    assert.include(post, "state=success");
-    assert.include(post, `context=${LOCAL_PROOF_CONTEXT}`);
+    assert.include(sent, `repos/patroza/t3code/statuses/${SHA}`);
+    assert.include(sent, "state=pending");
+    assert.include(sent, `context=${LOCAL_PROOF_CONTEXT}`);
     assert.include(
-      post,
+      sent,
       `description=${formatLocalProof({ tree: TREE, workflowBlob: BLOB, machine: "devbox" })}`,
     );
   });
 
-  it("does not post on a commit GitHub does not have, and waits for a push to land", async () => {
-    const missing = fakeGh({ landsAfter: Infinity });
-    const result = postLocalProof({ root: "/r", sha: SHA, env: {}, runGit, runGh: missing.runGh });
+  it("does not post on a commit GitHub does not have", () => {
+    const { result, sent } = post(false);
     assert.equal(result.posted, false);
-    assert.equal(
-      missing.calls.some((args) => args.includes("POST")),
-      false,
-    );
-
-    const landing = fakeGh({ landsAfter: 2 });
-    const waited = await postLocalProofAfterPush({
-      root: "/r",
-      sha: SHA,
-      env: {},
-      runGit,
-      runGh: landing.runGh,
-      sleep: async () => {},
-    });
-    assert.equal(waited.posted, true);
-  });
-
-  it("recognizes the hook stdin line that pushes HEAD", () => {
-    const zero = "0".repeat(40);
-    assert.equal(pushesHead(`refs/heads/x ${SHA} refs/heads/x ${zero}\n`, SHA), true);
-    assert.equal(pushesHead(`refs/heads/x ${OTHER_TREE} refs/heads/x ${zero}\n`, SHA), false);
-    assert.equal(pushesHead("", SHA), false);
+    assert.equal(sent, undefined);
   });
 });
 
@@ -260,7 +187,7 @@ describe("local gate covers the jobs a proof skips", () => {
     }
   });
 
-  it.each(["test_server", "test_web"])("runs every %s suite unsharded", (jobId) => {
+  it.each(["test_mobile", "test_server", "test_web"])("runs every %s suite unsharded", (jobId) => {
     const suites = jobRuns(jobId)
       .filter((command) => command.startsWith("vp "))
       .map((command) => command.replace(/ --shard .*$/, ""));
@@ -276,6 +203,12 @@ describe("local gate covers the jobs a proof skips", () => {
         /\n {2}([a-z_]+):\n(?:(?!\n {2}[a-z_]+:\n)[\s\S])*?local_proof != 'true'/g,
       ),
     ].map((match) => match[1]);
-    assert.deepStrictEqual(gated, ["check", "test_packages", "test_server", "test_web"]);
+    assert.deepStrictEqual(gated, [
+      "check",
+      "test_packages",
+      "test_mobile",
+      "test_server",
+      "test_web",
+    ]);
   });
 });

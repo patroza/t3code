@@ -1,22 +1,23 @@
 name: Fork Release
+# The previous release is read back from this title: a workflow_run's own head_sha is the branch
+# tip, which can be newer than the candidate it releases.
+run-name: "Fork Release ${{ github.event.workflow_run.head_sha || inputs.sha }}"
 
-# Release actions, split out of Fork CI on purpose.
+# Release actions, split out of Fork Candidate on purpose.
 #
-# Fork CI answers exactly one question: "is this SHA valid?" Its conclusion is
-# what the deploy poller on the smart host promotes on, so a release action must
-# never be able to turn it red — a failed EAS dispatch would otherwise strand
-# server, Discord, desktop and VS Code deployment of a perfectly good commit.
+# Fork Candidate answers exactly one question: "is this SHA valid?" Its conclusion is what the
+# machines promote on, so a release action must never be able to turn it red: a failed EAS dispatch
+# would otherwise strand server, Discord, desktop and VS Code deployment of a perfectly good commit.
 #
-# workflow_run gives the ordering for free: this only starts after Fork CI has
-# already concluded success for a push to fork/dev, so nothing is released from a
-# SHA that is not green, and a failure here is recorded against this run alone.
+# workflow_run gives the ordering for free: this only starts after a candidate concluded success,
+# so nothing is released from a SHA that is not green.
 #
 # NOTE: workflow_run only fires for workflow files present on the repository
 # default branch. Until fork/dev is the default branch this workflow will not
 # trigger, and mobile releases must be dispatched manually below.
 on:
   workflow_run:
-    workflows: ["Fork CI"]
+    workflows: ["Fork Candidate"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -31,10 +32,7 @@ on:
         default: fork/dev
 
 concurrency:
-  # Per branch, superseding: back-to-back merges should release once, for the
-  # tip, not once per commit. Coalescing here rather than in Fork CI keeps every
-  # commit individually validated, so a red build still names the commit that
-  # broke it.
+  # Per branch, superseding: a newer candidate contains everything an older one does.
   #
   # Cancelling can only ever over-scope a later release, never under-scope it: a
   # cancelled run is not "successful", so the next release still measures from
@@ -46,12 +44,11 @@ concurrency:
 jobs:
   release:
     name: Release
-    # Only a green push run on fork/dev. Pull-request and workflow_dispatch runs
-    # of Fork CI validate a tip that was never merged and must not release.
+    # Only a green candidate of fork/dev.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
       github.event.workflow_run.head_branch == 'fork/dev')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -68,45 +65,22 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || inputs.sha }}
           fetch-depth: 0
 
-      - name: Cancel if superseded
-        # workflow_run ordering is not guaranteed, so an older release can still
-        # start after a newer one. Self-cancel rather than exit 0: a run that
-        # concludes success without dispatching would be picked up as the
-        # "previous released SHA" and silently shrink the next release's scope.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch --quiet origin "${RELEASE_REF}"
-          tip="$(git rev-parse FETCH_HEAD)"
-          if [[ "${tip}" != "${RELEASE_SHA}" ]]; then
-            echo "Superseded: ${RELEASE_REF} is now at ${tip}, this run is for ${RELEASE_SHA}."
-            gh run cancel "${GITHUB_RUN_ID}"
-            # Cancellation is asynchronous. Block so nothing dispatches while it
-            # lands, and fail if it never does -- either conclusion keeps this
-            # run out of the successful-release history.
-            sleep 60
-            exit 1
-          fi
-          echo "${RELEASE_SHA} is the current ${RELEASE_REF} tip."
-
       - name: Confirm the SHA is green
         # workflow_dispatch bypasses the workflow_run gate, so re-check it here.
-        # Releasing an unvalidated SHA by hand is the one thing this split must
-        # not make easier.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           green="$(
             gh api --method GET \
-              "repos/${GITHUB_REPOSITORY}/actions/workflows/fork-ci.yml/runs" \
-              -f branch="${RELEASE_REF}" -f event=push -f head_sha="${RELEASE_SHA}" -f per_page=30 \
-              --jq "[.workflow_runs[] | select(.head_sha == \"${RELEASE_SHA}\" and .head_branch == \"${RELEASE_REF}\" and .event == \"push\" and .status == \"completed\" and .conclusion == \"success\")] | length"
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/fork-candidate.yml/runs" \
+              -f branch="${RELEASE_REF}" -f event=workflow_dispatch -f head_sha="${RELEASE_SHA}" -f per_page=30 \
+              --jq "[.workflow_runs[] | select(.head_sha == \"${RELEASE_SHA}\" and .head_branch == \"${RELEASE_REF}\" and .event == \"workflow_dispatch\" and .status == \"completed\" and .conclusion == \"success\")] | length"
           )"
           if [[ "${green}" -lt 1 ]]; then
-            echo "error: no successful Fork CI push run for ${RELEASE_SHA} on ${RELEASE_REF}" >&2
+            echo "error: no successful Fork Candidate run for ${RELEASE_SHA} on ${RELEASE_REF}" >&2
             exit 1
           fi
-          echo "Fork CI is green for ${RELEASE_SHA}."
+          echo "Fork Candidate is green for ${RELEASE_SHA}."
 
       - id: previous
         name: Find previous released SHA
@@ -115,13 +89,20 @@ jobs:
         run: |
           # Compare against the last SHA this workflow released, not the last one
           # that merely passed CI: a commit whose release was skipped must still
-          # be represented in the next release's scope.
+          # be represented in the next release's scope. Runs from before the title
+          # carried the SHA released their own head_sha.
           previous_sha="$(
             gh api --method GET \
               "repos/${GITHUB_REPOSITORY}/actions/workflows/fork-release.yml/runs" \
               -f branch="${RELEASE_REF}" -f per_page=100 \
-              --jq "[.workflow_runs[] | select(.status == \"completed\" and .conclusion == \"success\" and .head_branch == \"${RELEASE_REF}\" and .head_sha != \"${RELEASE_SHA}\")] | first | .head_sha // \"\""
+              --jq "[.workflow_runs[] | select(.status == \"completed\" and .conclusion == \"success\" and .head_branch == \"${RELEASE_REF}\") | ([.display_title | scan(\"[0-9a-f]{40}\")][0] // .head_sha) | select(. != \"${RELEASE_SHA}\")] | first // \"\""
           )"
+          # An older candidate can be rerun, or finish, after a newer one was released. Fail rather
+          # than exit 0: a success would become the "previous" release and hide newer changes.
+          if [[ -n "${previous_sha}" ]] && ! git merge-base --is-ancestor "${previous_sha}" "${RELEASE_SHA}"; then
+            echo "error: ${previous_sha} is already released and ${RELEASE_SHA} does not contain it" >&2
+            exit 1
+          fi
           echo "sha=${previous_sha}" >>"${GITHUB_OUTPUT}"
 
       - id: classify

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Agent pushes enforce changed or full validation by PR state; humans pass through unchanged.
- * A green full gate on a clean tree is cached by tree and posted as a "Local proof" status that
- * lets Fork CI's pull_request run skip what it covered. `--prove` does that for a pushed HEAD;
- * `--no-cache` (or AGENT_SHIP_GATE_FORCE=1) re-runs a cached tree.
+ * Agent pushes check format, lint and types; humans pass through unchanged. `--prove` runs the full
+ * gate on a pushed HEAD and posts it as a "Local proof" status, which lets a release candidate of
+ * that commit skip what the gate covered. A green tree is cached; `--no-cache` (or
+ * AGENT_SHIP_GATE_FORCE=1) runs it again.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -12,7 +12,7 @@ import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
 import { isCodingAgent } from "./lib/agent-env.mjs";
-import { postLocalProof, postLocalProofAfterPush, pushesHead } from "./lib/agent-local-proof.mjs";
+import { postLocalProof } from "./lib/agent-local-proof.mjs";
 import { filesForChangedShipCheck } from "./lib/agent-fork-dev.mjs";
 import {
   enterDetachedGate,
@@ -20,7 +20,6 @@ import {
   runWithFlakyRerun,
   shouldDetachGate,
 } from "./lib/agent-gate-resilience.mjs";
-import { resolveOpenPrState, shipGateScopeForPush } from "./lib/agent-pr-state.mjs";
 import {
   isShipGateForce,
   isShipGateStaticCached,
@@ -62,10 +61,17 @@ export const TEST_STEPS = Object.freeze([
     "test packages",
     [
       ["vp", "run", "--parallel", "--concurrency-limit", "4", "--filter", "!t3"],
-      ["--filter", "!@t3tools/monorepo", "--filter", "!@t3tools/web", "test"],
+      ["--filter", "!@t3tools/monorepo", "--filter", "!@t3tools/web"],
+      ["--filter", "!@t3tools/mobile", "test"],
     ].flat(),
     ".",
     // Not for the server: in bubblewrap's user namespace /tmp is not root's, which its tests check.
+    { isolateHost: true, hideHostTools: true },
+  ],
+  [
+    "test mobile",
+    ["vp", "run", "--filter", "@t3tools/mobile", "test"],
+    ".",
     { isolateHost: true, hideHostTools: true },
   ],
   [
@@ -194,7 +200,7 @@ export const runAgentShipGate = async (opts = {}) => {
     }
     run("vpr check", ["vpr", "check"], { cwd: root, env });
     console.error(
-      `agent ship-gate: changed ok — ${files.length} file${files.length === 1 ? "" : "s"} + vpr check; full gate on publish`,
+      `agent ship-gate: changed ok — ${files.length} file${files.length === 1 ? "" : "s"} + vpr check`,
     );
     return { status: "ok", sha: headSha, tree, scope, proven: false };
   }
@@ -292,48 +298,16 @@ export const runAgentShipGate = async (opts = {}) => {
 };
 
 /**
- * Post the local proof for a green full gate on HEAD, which must already be on GitHub.
- * @param {string} root
- * @param {Awaited<ReturnType<typeof runAgentShipGate>>} gate
- */
-export const reportLocalProof = (root, gate) => {
-  if (!gate.proven || !gate.sha) return;
-  const result = postLocalProof({ root, sha: gate.sha });
-  console.error(
-    result.posted
-      ? `agent ship-gate: posted Local proof on ${gate.sha.slice(0, 12)} (${result.description})`
-      : `agent ship-gate: no Local proof posted: ${result.reason}`,
-  );
-};
-
-/** stdin of a pre-push hook; empty when run by hand. */
-const readHookStdin = () => {
-  if (NodeProcess.stdin.isTTY) return "";
-  try {
-    return NodeFS.readFileSync(0, "utf8");
-  } catch {
-    return "";
-  }
-};
-
-/**
- * Pre-push runs before GitHub has the commit, so a short-lived child waits for the push to land
- * and then posts. Its output goes to .run/local-proof.log.
  * @param {string} root
  * @param {string} sha
+ * @param {"pending" | "success" | "failure"} state
  */
-const deferLocalProof = (root, sha) => {
-  const logDir = NodePath.join(root, ".run");
-  NodeFS.mkdirSync(logDir, { recursive: true });
-  const log = NodeFS.openSync(NodePath.join(logDir, "local-proof.log"), "a");
-  const child = NodeChildProcess.spawn(
-    NodeProcess.execPath,
-    [thisFile, "--post-proof-after-push", sha],
-    { cwd: root, detached: true, stdio: ["ignore", log, log], env: NodeProcess.env },
-  );
-  child.unref();
+const reportLocalProof = (root, sha, state) => {
+  const result = postLocalProof({ root, sha, state });
   console.error(
-    `agent pre-push: Local proof for ${sha.slice(0, 12)} posts once the push lands (.run/local-proof.log)`,
+    result.posted
+      ? `agent ship-gate: posted Local proof ${state} on ${sha.slice(0, 12)} (${result.description})`
+      : `agent ship-gate: no Local proof posted: ${result.reason}`,
   );
 };
 
@@ -343,16 +317,6 @@ const invokedAs = NodeProcess.argv[1] ? NodePath.resolve(NodeProcess.argv[1]) : 
 const main = async () => {
   const args = NodeProcess.argv.slice(2);
   const root = NodeProcess.cwd();
-
-  const postIndex = args.indexOf("--post-proof-after-push");
-  if (postIndex !== -1) {
-    const sha = args[postIndex + 1] ?? "";
-    const result = await postLocalProofAfterPush({ root, sha });
-    console.error(
-      `${new Date().toISOString()} ${sha.slice(0, 12)}: ${result.posted ? `posted ${result.description}` : `not posted: ${result.reason}`}`,
-    );
-    return;
-  }
 
   const force = args.includes("--no-cache");
   const detachedIndex = args.indexOf("--detached-gate");
@@ -366,43 +330,21 @@ const main = async () => {
   }
 
   if (args.includes("--prove")) {
+    const sha = readHeadSha(root);
+    // The gate exits the process when a check fails, so "ok" is recorded only after it returns.
+    let state = /** @type {"failure" | "success"} */ ("failure");
+    if (sha) {
+      reportLocalProof(root, sha, "pending");
+      NodeProcess.on("exit", () => reportLocalProof(root, sha, state));
+    }
     const gate = await runAgentShipGate({ root, scope: "full", force });
-    reportLocalProof(root, gate);
+    if (!gate.proven || gate.sha !== sha) NodeProcess.exit(1);
+    state = "success";
     return;
   }
 
   if (!isCodingAgent()) return;
-
-  const prState = resolveOpenPrState({ cwd: root });
-  const scope = shipGateScopeForPush(prState.mode);
-
-  if (scope === "changed") {
-    const why =
-      prState.mode === "draft"
-        ? `draft PR${prState.pr?.number != null ? ` #${prState.pr.number}` : ""}`
-        : "no open PR";
-    console.error(
-      `agent pre-push: ${why} — changed-file check + vpr check (full gate on publish via pnpm pr:ready)`,
-    );
-  } else if (prState.mode === "unknown") {
-    console.error(
-      `agent pre-push: PR state unknown (${prState.detail ?? "gh failed"}) — fail closed, running full ship gate`,
-    );
-  } else {
-    console.error(
-      `agent pre-push: ready PR${prState.pr?.number != null ? ` #${prState.pr.number}` : ""} — running full ship gate`,
-    );
-  }
-
-  const gate = await runAgentShipGate({ root, scope, force });
-  if (
-    prState.mode === "ready" &&
-    gate.proven &&
-    gate.sha &&
-    pushesHead(readHookStdin(), gate.sha)
-  ) {
-    deferLocalProof(root, gate.sha);
-  }
+  await runAgentShipGate({ root, scope: "changed", force });
 };
 
 if (invokedAs === thisFile) {
