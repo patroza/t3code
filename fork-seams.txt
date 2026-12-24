@@ -54,8 +54,11 @@ apps/server/src/observability/Observability.ts  # sqlite-write-volume: passes fo
 apps/server/src/observability/RpcInstrumentation.ts  # identity: spreads identity RPC aggregates; bot-browser: spreads previewAutomationHostRpcAggregates
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts  # direnv: resolve the query environment through resolveCurrentProviderEnvironment, passing the thread id so the agent's commits are authored by the thread's person (identity)
 apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts  # direnv: resolve the shared app-server environment without a person; identity: pass codexAuthorConfig at each thread start, resume and fork so shell commits use that thread's person
-apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps command source on events, dispatch records participants, delegated children inherit the person, thread.attribution.repair case (sourceAttribution.ts)
+apps/server/src/orchestration-v2/EventSink.ts  # sqlite-write-volume: pass fork collectWindowMs (ProviderCommitBatchWindowFork.ts) to ProviderCommitBatch.make and expose flushThreadSnapshots for command reads
+apps/server/src/orchestration-v2/Orchestrator.ts  # identity: emit stamps command source on events, dispatch records participants, delegated children inherit the person, thread.attribution.repair case (sourceAttribution.ts); sqlite-write-volume: flushThreadSnapshots in loadProjectionForCommand, endNativeSubagentTrees, and thread.background-work.settle before reading projections
 apps/server/src/orchestration-v2/ProjectionStore.ts  # identity: thread decode resolves stored attribution against the map; shells carry attribution fields
+apps/server/src/orchestration-v2/ProviderCommitBatch.ts  # sqlite-write-volume: optional collectWindowMs parameter using ProviderCommitBatchWindowFork.computeCollectDelayMs, flushing immediately on finishing/barrier/full batch
+apps/server/src/orchestration-v2/ProviderSessionManager.ts  # sqlite-write-volume: flushThreadSnapshots before reading child thread projections in writeReleasedSubagentEvents
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
 apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source
 apps/server/src/persistence/DatabaseStorage.test.ts  # sqlite-write-volume: backport of upstream pingdotgg/t3code#63046 (batch incremental vacuum + 1024-page freelist reserve), drop on upstream merge
