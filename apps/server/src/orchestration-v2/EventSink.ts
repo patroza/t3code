@@ -17,6 +17,7 @@ import {
   ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
+import * as ProviderCommitBatchWindowFork from "./ProviderCommitBatchWindowFork.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -112,6 +113,9 @@ export interface EventSinkV2Shape {
     E | E2 | ProviderCommitBatch.CommitBatchError | Schema.SchemaError,
     R | R2
   >;
+
+  /** Flush any queued provider snapshots for `threadId` before a command reads projections. */
+  readonly flushThreadSnapshots?: (threadId: ThreadId) => Effect.Effect<void>;
 
   /** Normalize and persist an ordered group against one transaction; publish after its commit. */
   readonly withProviderBatch: <A, E, R>(
@@ -1625,10 +1629,12 @@ const layerBase: Layer.Layer<
         );
       }),
       threadViewers.isViewed,
+      yield* ProviderCommitBatchWindowFork.collectWindowMs,
     );
 
     return EventSinkV2.of({
       consumeProviderEvents: coordinator.consume,
+      flushThreadSnapshots: (threadId) => coordinator.barrier(Effect.void, [threadId], "command"),
       withProviderBatch,
       write: (input) =>
         writeEffect({ ...input, effects: [] }).pipe(

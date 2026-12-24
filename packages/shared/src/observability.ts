@@ -184,6 +184,8 @@ export interface TraceSink {
 
 export interface LocalFileTracerOptions extends TraceSinkOptions {
   readonly sampleRoutineSpans?: boolean;
+  /** Optional fork threshold: sample any fast, eventless, successful local span below this duration. */
+  readonly fastSpanSampleThresholdNanos?: bigint | undefined;
   readonly delegate?: Tracer.Tracer;
   readonly sink?: TraceSink;
 }
@@ -639,6 +641,7 @@ class LocalFileSpan implements Tracer.Span {
   events: Array<[name: string, startTime: bigint, attributes: Record<string, unknown>]>;
   private readonly delegate: Tracer.Span;
   private readonly sampleRoutineSpans: boolean;
+  private readonly fastSpanSampleThresholdNanos: bigint | undefined;
   private readonly push: (record: EffectTraceRecord) => void;
 
   constructor(
@@ -646,9 +649,11 @@ class LocalFileSpan implements Tracer.Span {
     delegate: Tracer.Span,
     push: (record: EffectTraceRecord) => void,
     sampleRoutineSpans: boolean,
+    fastSpanSampleThresholdNanos: bigint | undefined,
   ) {
     this.delegate = delegate;
     this.sampleRoutineSpans = sampleRoutineSpans;
+    this.fastSpanSampleThresholdNanos = fastSpanSampleThresholdNanos;
     this.push = push;
     this.name = delegate.name;
     this.spanId = delegate.spanId;
@@ -684,13 +689,20 @@ class LocalFileSpan implements Tracer.Span {
 
   // Keyed per span: background fibers share the boot trace, and recurring ticks reuse one parent span.
   private isDroppableRoutine(endTime: bigint, exit: Exit.Exit<unknown, unknown>): boolean {
+    if (!ExitRuntime.isSuccess(exit) || this.events.length > 0 || keepRoutineSample(this.spanId)) {
+      return false;
+    }
+    const durationNanos = endTime - this.status.startTime;
+    if (
+      this.fastSpanSampleThresholdNanos !== undefined &&
+      durationNanos < this.fastSpanSampleThresholdNanos
+    ) {
+      return true;
+    }
     return (
       (this.attributes.get("db.system.name") === "sqlite" ||
         this.attributes.get(ROUTINE_ATTRIBUTE) === true) &&
-      ExitRuntime.isSuccess(exit) &&
-      this.events.length === 0 &&
-      endTime - this.status.startTime < SLOW_ROUTINE_SPAN_NANOS &&
-      !keepRoutineSample(this.spanId)
+      durationNanos < SLOW_ROUTINE_SPAN_NANOS
     );
   }
 
@@ -745,6 +757,7 @@ export const makeLocalFileTracer = Effect.fn("makeLocalFileTracer")(function* (
         delegate.span(spanOptions),
         sink.push,
         options.sampleRoutineSpans === true,
+        options.fastSpanSampleThresholdNanos,
       );
     },
     ...(delegate.context ? { context: delegate.context } : {}),
