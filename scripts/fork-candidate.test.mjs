@@ -85,6 +85,7 @@ describe("the required Test check", () => {
           plan: { result: "success" },
           test_changed: { result: changed },
           test_packages: { result: suite },
+          test_mobile: { result: suite },
           test_server: { result: server },
           test_web: { result: suite },
         }),
