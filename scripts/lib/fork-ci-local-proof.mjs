@@ -1,17 +1,15 @@
 /**
- * A "Local proof" commit status says a trusted machine passed the full agent ship gate on one
- * tree. Fork CI's pull_request runs skip the locally provable jobs only when this matches.
- * Node builtins only: Fork CI runs it before dependencies are installed.
+ * A "Local proof" commit status says a trusted machine passed the full gate on one commit. A
+ * release candidate skips the jobs that gate covers only when this matches.
+ * Node builtins only: the workflow runs it before dependencies are installed.
  */
 
 export const LOCAL_PROOF_CONTEXT = "Local proof";
 /** Bump when the local gate stops covering what the skipped Fork CI jobs run. */
-export const LOCAL_PROOF_VERSION = 1;
+export const LOCAL_PROOF_VERSION = 2;
+/** The GitHub App our agents and machines post as. Nobody else's status counts. */
+export const LOCAL_PROOF_ACTOR = "omegent-app[bot]";
 const DESCRIPTION_LIMIT = 140;
-
-// A pull_request workflow with a write token posts as github-actions[bot], so that login can
-// never vouch for a local run, even when someone lists it.
-const NEVER_TRUSTED = new Set(["github-actions[bot]"]);
 
 /**
  * @param {{ tree: string, workflowBlob: string, machine?: string }} proof
@@ -42,60 +40,54 @@ export const parseLocalProof = (description) => {
 };
 
 /**
- * The repository owner plus `extra`, the comma separated LOCAL_PROOF_TRUSTED_ACTORS variable.
- * @param {string | null | undefined} owner
- * @param {string | null | undefined} extra
- * @returns {Set<string>} lowercase logins
- */
-export const trustedActors = (owner, extra) => {
-  const logins = [owner ?? "", ...String(extra ?? "").split(/[\s,]+/)]
-    .map((login) => login.trim().toLowerCase())
-    .filter((login) => login.length > 0 && !NEVER_TRUSTED.has(login));
-  return new Set(logins);
-};
-
-/**
- * @param {string | null | undefined} login
- * @param {Set<string>} trusted
- */
-export const isTrustedActor = (login, trusted) =>
-  typeof login === "string" && trusted.has(login.toLowerCase());
-
-/**
  * @typedef {{ context?: string, state?: string, description?: string | null, creator?: { login?: string } | null }} CommitStatus
  */
 
 /**
- * Statuses come newest first. Only the newest from a trusted creator counts: a trusted failure
- * revokes a proof, and untrusted statuses never decide either way.
- * @param {{ statuses: ReadonlyArray<CommitStatus>, tree: string, workflowBlob: string, trusted: Set<string> }} input
- * @returns {{ proven: true, proof: NonNullable<ReturnType<typeof parseLocalProof>>, creator: string } | { proven: false, reason: string }}
+ * Statuses come newest first. Only the newest trusted one counts: a failure revokes a proof, and
+ * `pending` is a machine's claim that it is running the gate now.
+ * @param {{ statuses: ReadonlyArray<CommitStatus>, tree: string, workflowBlob: string }} input
+ * @returns {{ proven: true, proof: NonNullable<ReturnType<typeof parseLocalProof>> } | { proven: false, claimed: boolean, reason: string }}
  */
-export const localProofDecision = ({ statuses, tree, workflowBlob, trusted }) => {
-  const proofs = statuses.filter((status) => status?.context === LOCAL_PROOF_CONTEXT);
-  if (proofs.length === 0) return { proven: false, reason: "no local proof" };
-  const latest = proofs.find((status) => isTrustedActor(status.creator?.login, trusted));
-  if (!latest) {
-    const creators = [...new Set(proofs.map((status) => status.creator?.login ?? "unknown"))];
-    return {
-      proven: false,
-      reason: `local proof only from untrusted ${creators.join(", ")}`,
-    };
-  }
-  if (latest.state !== "success") {
-    return { proven: false, reason: `latest local proof is ${latest.state ?? "unknown"}` };
-  }
+export const localProofDecision = ({ statuses, tree, workflowBlob }) => {
+  const no = (/** @type {string} */ reason, claimed = false) =>
+    /** @type {const} */ ({ proven: false, claimed, reason });
+  const latest = statuses.find(
+    (status) =>
+      status?.context === LOCAL_PROOF_CONTEXT && status.creator?.login === LOCAL_PROOF_ACTOR,
+  );
+  if (!latest) return no("no local proof");
   const proof = parseLocalProof(latest.description);
-  if (!proof) return { proven: false, reason: "local proof description is malformed" };
+  if (!proof) return no("local proof description is malformed");
   if (proof.version !== LOCAL_PROOF_VERSION) {
-    return {
-      proven: false,
-      reason: `local proof is format v${proof.version}, this workflow needs v${LOCAL_PROOF_VERSION}`,
-    };
+    return no(
+      `local proof is format v${proof.version}, this workflow needs v${LOCAL_PROOF_VERSION}`,
+    );
   }
-  if (proof.tree !== tree) return { proven: false, reason: "local proof is for another tree" };
-  if (proof.workflowBlob !== workflowBlob) {
-    return { proven: false, reason: "local proof is for another fork-ci.yml" };
+  if (proof.tree !== tree) return no("local proof is for another tree");
+  if (proof.workflowBlob !== workflowBlob) return no("local proof is for another fork-ci.yml");
+  if (latest.state === "pending") return no("the local gate did not finish in time", true);
+  if (latest.state !== "success") return no(`latest local proof is ${latest.state ?? "unknown"}`);
+  return { proven: true, proof };
+};
+
+const CLAIM_MINUTES = 3;
+
+/**
+ * Give a machine CLAIM_MINUTES to claim the commit and `waitMinutes` to finish it. Without a claim
+ * GitHub's runners start right after that. 0 checks once.
+ * @param {{ statuses: () => Promise<ReadonlyArray<CommitStatus>>, tree: string, workflowBlob: string, waitMinutes: number, now?: () => number, sleep?: (ms: number) => Promise<void> }} input
+ */
+export const awaitLocalProof = async (input) => {
+  const now = input.now ?? Date.now;
+  const sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const start = now();
+  for (;;) {
+    const decision = localProofDecision({ ...input, statuses: await input.statuses() });
+    const waiting = !decision.proven && (decision.claimed || decision.reason === "no local proof");
+    if (!waiting) return decision;
+    const limit = decision.claimed ? input.waitMinutes : Math.min(CLAIM_MINUTES, input.waitMinutes);
+    if (now() - start >= limit * 60_000) return decision;
+    await sleep(15_000);
   }
-  return { proven: true, proof, creator: String(latest.creator?.login) };
 };

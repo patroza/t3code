@@ -1,5 +1,5 @@
 /**
- * Resolve PR state against the explicit fork; ready or unknown state requires the full gate.
+ * Resolve PR state against the explicit fork.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeProcess from "node:process";
@@ -15,19 +15,6 @@ export const classifyPrPayload = (pr) => {
   if (pr.isDraft === true) return "draft";
   return "ready";
 };
-
-/**
- * @param {"none" | "draft" | "ready" | "unknown"} mode
- * @returns {boolean}
- */
-export const shouldRunShipGateOnPush = (mode) => mode === "ready" || mode === "unknown";
-
-/**
- * Draft/no-PR pushes check changed files and types; ready/unknown state runs the full gate.
- * @param {"none" | "draft" | "ready" | "unknown"} mode
- * @returns {"full" | "changed"}
- */
-export const shipGateScopeForPush = (mode) => (shouldRunShipGateOnPush(mode) ? "full" : "changed");
 
 /** Strip ANSI color codes so `gh --json` stays parseable when color is forced. */
 const stripAnsi = (text) => String(text).replace(/\u001b\[[0-9;]*m/g, "");
