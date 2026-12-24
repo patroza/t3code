@@ -50,6 +50,7 @@ apps/server/src/mcp/OrchestratorMcpService.ts  # identity: MCP-created threads a
 apps/server/src/mcp/toolkits/project/handlers.ts  # identity: t3_thread_launch stamps the MCP caller's person on the initial message (identity/stampSource.ts sourceRefForMcpCaller), which becomes the thread's origin
 apps/server/src/mcp/toolkits/pullRequests/handlers.ts  # github-app-auth: routes GitHub PR MCP reads/writes through GitHubAgentPrRouting (github/GitHubAgentPrRouting.ts) and reports acting identity
 apps/server/src/mcp/toolkits/pullRequests/tools.ts  # github-app-auth: spreads PullRequestActorResultFields and uses opener/reviewer routing descriptions (github/GitHubAgentPrRouting.ts) on pull_request_review and pull_request_merge
+apps/server/src/observability/Observability.ts  # sqlite-write-volume: passes forkFastSpanSampleThresholdNanos (LocalTraceSamplingFork.ts) to makeLocalFileTracer to sample fast (<50 ms) eventless local trace spans
 apps/server/src/observability/RpcInstrumentation.ts  # identity: spreads identity RPC aggregates; bot-browser: spreads previewAutomationHostRpcAggregates
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts  # direnv: resolve the query environment through resolveCurrentProviderEnvironment, passing the thread id so the agent's commits are authored by the thread's person (identity)
 apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts  # direnv: resolve the shared app-server environment without a person; identity: pass codexAuthorConfig at each thread start, resume and fork so shell commits use that thread's person
@@ -88,6 +89,7 @@ apps/web/src/connection/storage.ts  # github-pr-actions: mount the device token 
 apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/web/src/remoteOpen.ts  # desktop: a paired environment reached over its loopback route opens editors locally instead of an SSH link back to this machine (remoteOpenFork.ts); upstream candidate
 apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate
+docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms fast-span local trace sampling (including 10-50 ms SQLite/routine spans) and t3 trace summary / Diagnostics skew
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
 package.json  # tooling: prepare runs scripts/fork-prepare.mjs; pr:ready and dist:desktop:linux:dir scripts; i18n: i18n:check runs scripts/fork-i18n.ts
 packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender
@@ -111,6 +113,7 @@ packages/provider-core/package.json  # direnv: export ./server/DirenvEnvironment
 packages/provider-opencode/src/server/adapter.ts  # direnv: resolve the OpenCode server environment through resolveCurrentProviderEnvironment, passing the thread id so the agent's commits are authored by the thread's person (identity)
 packages/shared/package.json  # identity: subpath exports for identityAvatar, identityMap, sourceAttribution; jira: subpath exports for integrationThreadView, jiraBareKeyProjects, turnResponseStats (server, bot, extension); discord + vscode: discordProjectTopic, integrationPendingInteractions, integrationTasks, sessionWake exports shared by the bot, the extension and the server MCP tool; github + discord: providerModelSelection, shared by the bot and the GitHub PR bridge
 packages/shared/src/nodeSqliteClient.ts  # sqlite-write-volume: uses fork WAL checkpoint thresholds from nodeSqliteCheckpointFork.ts (64 MiB passive target, 30 s max age, 128 MiB writer backstop)
+packages/shared/src/observability.ts  # sqlite-write-volume: optional fastSpanSampleThresholdNanos on LocalFileTracerOptions for local-file fast span sampling
 packages/source-control-core/src/server/PullRequestProvider.ts  # github-app-auth: optional getChangeRequestHeadSha on PullRequestProviderApi for lightweight head-SHA pinning; upstream candidate github-pr-actions: pass explicit admin merge intent to the provider
 packages/source-control-github/package.json  # github-app-auth: subpath export ./server/appInstallationAuth for GitHubAppInstallationAuth.ts
 packages/source-control-github/src/server/GitHubPullRequestApi.ts  # github-app-auth: getPullRequestHeadSha reads only REST pulls/{number} for head-SHA pinning without statusCheckRollup/actions; upstream candidate github-pr-actions: direct merge instead of queue on explicit admin request

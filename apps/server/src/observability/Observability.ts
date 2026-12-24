@@ -17,6 +17,7 @@ import * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.t
 import * as ServerLogger from "../serverLogger.ts";
 import * as BrowserTraceCollector from "./BrowserTraceCollector.ts";
 import * as HeapAttribution from "./HeapAttribution.ts";
+import { forkFastSpanSampleThresholdNanos } from "./LocalTraceSamplingFork.ts";
 import * as OtlpExportFailures from "./OtlpExportFailures.ts";
 
 export const layer = Layer.unwrap(
@@ -72,6 +73,7 @@ export const layer = Layer.unwrap(
           batchWindowMs: config.traceBatchWindowMs,
           sink,
           sampleRoutineSpans,
+          fastSpanSampleThresholdNanos: forkFastSpanSampleThresholdNanos(config),
           ...(delegate ? { delegate } : {}),
         });
 
