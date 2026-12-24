@@ -142,6 +142,7 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
+import { leadThreadsEnabled } from "./orchestration-v2/LeadThreadTurnFork.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -2508,6 +2509,7 @@ export const layerServerConfigWsRpc = (options: {
           pastedSecretReferences: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
+            leadThreads: yield* leadThreadsEnabled,
           },
           ...Option.match(scratchWorkspaceRoot, {
             onNone: () => ({}),

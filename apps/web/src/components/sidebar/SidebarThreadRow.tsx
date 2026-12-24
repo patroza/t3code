@@ -168,6 +168,7 @@ import {
 } from "./sidebarRowLayout";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { SidebarThreadIdentityMark } from "../identity/ParticipantStack";
+import { LeadThreadStatusLine } from "../lead/LeadThreadStatusLine";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
@@ -2357,7 +2358,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {titleLineItems}
             </div>
           )}
-          {metaLine}
+          <LeadThreadStatusLine thread={thread}>{metaLine}</LeadThreadStatusLine>
         </div>
       </ThreadHoverCardTrigger>
     </li>
