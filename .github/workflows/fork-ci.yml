@@ -3,6 +3,10 @@ name: Fork CI
 # Fork-only. The fork's required checks (Check / Test / Mobile Native Static Analysis /
 # Release Smoke) on GitHub-hosted runners. Upstream's ci.yml runs on Blacksmith runners the fork
 # does not have and stays disabled_manually; mirror its steps here when upstream adds a gate.
+#
+# A pull request runs the quick checks and the tests beside its changes. The full suite runs once
+# per release candidate (fork-candidate.yml calls this workflow), on upstream sync pull requests,
+# and on a dispatch, which can test any commit and therefore never approves a release.
 
 env:
   # Install dependencies without downloading Electron in every job. The desktop jobs
@@ -17,6 +21,16 @@ on:
         required: false
         type: string
         default: ""
+  workflow_call:
+    inputs:
+      candidate:
+        description: "A release candidate: full suite, and the local proof may cover part of it"
+        required: true
+        type: boolean
+      candidate_base:
+        description: "Last green candidate, for the mobile path filter; empty lints anyway"
+        required: true
+        type: string
   pull_request:
     # Explicit, to add ready_for_review: a PR marked ready without a new commit
     # would otherwise sit forever on required checks that can never report.
@@ -30,74 +44,55 @@ on:
       - fork/dev
       # The rebuild branch that replaces fork/dev's tree.
       - fork/next
-  # Deployment promotes an exact green fork/dev SHA, so every merge still produces a run.
-  # When the pull request recorded tree evidence and this push is that same tree
-  # and the same workflow file, Verify tree evidence succeeds and the heavy jobs
-  # skip. A skipped heavy job is not evidence: only a pull_request run whose
-  # required jobs succeeded can satisfy the next push. A local proof never skips a
-  # push run: a PR that skipped its heavy jobs on a local proof records no tree
-  # evidence, so its merge runs them on GitHub and CI-only regressions still surface.
-  push:
-    branches:
-      - fork/dev
 
 concurrency:
-  # Push runs are keyed by SHA and never cancelled: the conclusion of a push run
-  # is what approves that exact commit for deployment, so cancelling one as
-  # superseded would leave that merge SHA permanently unapprovable.
-  #
-  # The "v2-" generation exists to escape a wedged run. A run that GitHub will
-  # not cancel ("Cannot cancel a workflow re-run that has not yet queued") keeps
-  # holding its group indefinitely, and no later run in that group can start.
-  # Bumping the generation puts every new run in a fresh namespace. Bump it
-  # again if this recurs; nothing depends on the literal value.
-  group: ci-v2-${{ github.event.pull_request.number || inputs.checkout_ref ||
-    (github.event_name == 'push' && github.sha) || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  # A new push replaces a pull request's run. Every other run stands alone.
+  group: ci-v3-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
-  # Always runs; a skipped gate would also skip the heavy jobs. When it cannot decide, every
-  # output falls back to running everything. Outputs:
-  # - short_circuit (fork/dev push): a pull request run already passed this tree and workflow
-  #   (tree evidence), so every heavy job skips.
-  # - local_proof (pull request): the head commit carries a "Local proof" status from a trusted
-  #   creator for this run's tree and workflow blob, so the jobs the local ship gate covers
-  #   (Check, Test Packages, Test Server, Test Web) skip. Trusted creators are the repository
-  #   owner plus the logins in the repository variable LOCAL_PROOF_TRUSTED_ACTORS (comma
-  #   separated, e.g. the GitHub App bot agents push as); github-actions[bot] never counts.
-  #   See scripts/lib/fork-ci-local-proof.mjs and AGENTS.fork.md.
-  # - mobile: false when the diff against the first parent touches nothing Mobile Native Static
-  #   Analysis lints.
-  verify_tree_evidence:
-    name: Verify tree evidence
+  # Which jobs this run needs. When it cannot decide, or fails, everything runs. Outputs:
+  # - full: the whole suite instead of the tests beside the changed files.
+  # - local_proof: a release candidate only. Our own machine passed the full gate on this exact
+  #   commit and posted it as omegent-app[bot], so the jobs that gate covers skip. The repository
+  #   variable LOCAL_PROOF_WAIT_MINUTES says how long to wait for one; unset does not wait.
+  # - mobile: false when the diff touches nothing Mobile Native Static Analysis lints.
+  plan:
+    name: Plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 60
     permissions:
       contents: read
-      actions: read
       statuses: read
     outputs:
-      short_circuit: ${{ steps.decide.outputs.short_circuit }}
-      local_proof: ${{ steps.decide.outputs.local_proof }}
-      mobile: ${{ steps.decide.outputs.mobile }}
+      full: ${{ steps.jobs.outputs.full }}
+      local_proof: ${{ steps.jobs.outputs.local_proof }}
+      mobile: ${{ steps.jobs.outputs.mobile }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          # The first parent for the mobile diff, and a merge's second parent for tree evidence.
+          # A pull request's merge commit and its base.
           fetch-depth: 2
 
+      - name: Fetch the last green candidate
+        if: ${{ inputs.candidate_base }}
+        env:
+          BASE: ${{ inputs.candidate_base }}
+        run: git fetch --quiet --depth=1 origin "$BASE"
+
       - name: Decide
-        id: decide
+        id: jobs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_ACTION: ${{ github.event.action }}
-          PR_DRAFT: ${{ github.event.pull_request.draft }}
-          LOCAL_PROOF_TRUSTED_ACTORS: ${{ vars.LOCAL_PROOF_TRUSTED_ACTORS }}
-        run: node scripts/fork-ci-tree-evidence.mjs verify
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          CANDIDATE: ${{ inputs.candidate || false }}
+          CANDIDATE_BASE: ${{ inputs.candidate_base }}
+          LOCAL_PROOF_WAIT_MINUTES: ${{ vars.LOCAL_PROOF_WAIT_MINUTES }}
+        run: node scripts/fork-candidate.mjs jobs
 
-  # Cheap and dependency-free, so it always runs, also on pushes that reuse tree evidence.
+  # Cheap and dependency-free, so it always runs.
   fork_seams:
     name: Fork Seams
     runs-on: ubuntu-24.04
@@ -122,10 +117,8 @@ jobs:
 
   check:
     name: Check
-    needs: verify_tree_evidence
-    if: >-
-      always() && needs.verify_tree_evidence.outputs.short_circuit != 'true' &&
-      needs.verify_tree_evidence.outputs.local_proof != 'true'
+    needs: plan
+    if: always() && needs.plan.outputs.local_proof != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -204,12 +197,53 @@ jobs:
           path: node_modules/.vite/task-cache
           key: ${{ steps.vite-task-check-cache.outputs.cache-primary-key }}
 
+  # Test files that changed or sit beside a changed file, with the lint and type checks of the
+  # packages they affect (scripts/check-changed.ts). A release candidate runs the rest.
+  test_changed:
+    name: Test Changed
+    needs: plan
+    if: always() && needs.plan.outputs.full == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      - name: Install browser secret helper build libraries
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+
+      - name: Install Chromium for browser tests
+        run: |
+          node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+
+      # As in Test Server.
+      - name: Hide cloud instance metadata from tests
+        run: sudo iptables -I OUTPUT -d 169.254.169.254 -p tcp -j REJECT --reject-with tcp-reset
+
+      - name: Check and test the changes
+        env:
+          VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB: Infinity
+        run: vp run check:changed HEAD^1
+
   test_packages:
     name: Test Packages
-    needs: verify_tree_evidence
+    needs: plan
     if: >-
-      always() && needs.verify_tree_evidence.outputs.short_circuit != 'true' &&
-      needs.verify_tree_evidence.outputs.local_proof != 'true'
+      always() && needs.plan.outputs.full != 'false' &&
+      needs.plan.outputs.local_proof != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -250,10 +284,10 @@ jobs:
   # flakes; the existing weighted sequencer balances six independent shards.
   test_server:
     name: Test Server ${{ matrix.shard }}
-    needs: verify_tree_evidence
+    needs: plan
     if: >-
-      always() && needs.verify_tree_evidence.outputs.short_circuit != 'true' &&
-      needs.verify_tree_evidence.outputs.local_proof != 'true'
+      always() && needs.plan.outputs.full != 'false' &&
+      needs.plan.outputs.local_proof != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -289,10 +323,10 @@ jobs:
   # storage and memory across files, which leaks drafts between suites and can close Chromium.
   test_web:
     name: Test Web ${{ matrix.shard }}
-    needs: verify_tree_evidence
+    needs: plan
     if: >-
-      always() && needs.verify_tree_evidence.outputs.short_circuit != 'true' &&
-      needs.verify_tree_evidence.outputs.local_proof != 'true'
+      always() && needs.plan.outputs.full != 'false' &&
+      needs.plan.outputs.local_proof != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -336,32 +370,33 @@ jobs:
           vp test run --passWithNoTests --project browser --shard ${{ matrix.shard }}/${{ strategy.job-total }}
           -t '^(?!.*keeps a held side popup in place when its trigger moves as the pointer enters the popup)'
 
-  # Preserve the required Test check. Run even after failures or cancellation,
-  # and fail unless every test job (including every server shard) succeeded, or
-  # skipped because a local proof covers this tree.
+  # The required Test check. A job may skip only for the reason the plan gave: the full suite and
+  # Test Changed replace each other, and a local proof covers the full suite.
   test:
     name: Test
-    needs: [verify_tree_evidence, test_packages, test_server, test_web]
-    if: always() && needs.verify_tree_evidence.outputs.short_circuit != 'true'
+    needs: [plan, test_changed, test_packages, test_server, test_web]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
       - name: Require every test job to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
-          PROVEN: ${{ needs.verify_tree_evidence.outputs.local_proof == 'true' }}
+          FULL: ${{ needs.plan.outputs.full != 'false' }}
+          PROVEN: ${{ needs.plan.outputs.local_proof == 'true' }}
         run: |
-          echo "$RESULTS" | jq -e --argjson proven "$PROVEN" \
-            'del(.verify_tree_evidence) | all(.[]; .result == "success" or ($proven and .result == "skipped"))'
+          echo "$RESULTS" | jq -e --argjson full "$FULL" --argjson proven "$PROVEN" '
+            (if $full and $proven then "skipped" elif $full then "success" else "skipped" end) as $suite
+            | (if $full then "skipped" else "success" end) as $changed
+            | .test_changed.result == $changed
+              and all(.test_packages, .test_server, .test_web; .result == $suite)'
 
-  # Required, and a skipped required check counts as passed, so a diff that touches nothing
-  # it lints skips it the same way a tree-evidence short circuit does.
+  # Required, and a skipped required check counts as passed, so a diff that touches nothing it
+  # lints skips it.
   mobile_native_static_analysis:
     name: Mobile Native Static Analysis
-    needs: verify_tree_evidence
-    if: >-
-      always() && needs.verify_tree_evidence.outputs.short_circuit != 'true' &&
-      needs.verify_tree_evidence.outputs.mobile != 'false'
+    needs: plan
+    if: always() && needs.plan.outputs.mobile != 'false'
     # Static checks do not require ARM; avoid the constrained Apple Silicon runner pool.
     runs-on: macos-15-intel
     # Cold dependency/tool installation can consume ten minutes before lint begins.
@@ -402,8 +437,6 @@ jobs:
   # Cheap and not covered by the local gate, so a local proof never skips it.
   release_smoke:
     name: Release Smoke
-    needs: verify_tree_evidence
-    if: always() && needs.verify_tree_evidence.outputs.short_circuit != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -421,33 +454,3 @@ jobs:
 
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
-
-  # The status is the evidence a later fork/dev push verifies. It is not a
-  # required check. A pull request that cannot record it still passes its
-  # checks, and the following push runs them again. Only jobs that actually ran
-  # count: a run whose heavy jobs skipped on a local proof records nothing. The
-  # mobile job may skip on a diff it does not lint; the push decides that again.
-  record_tree_evidence:
-    name: Record tree evidence
-    needs: [check, test, mobile_native_static_analysis, release_smoke]
-    if: >-
-      github.event_name == 'pull_request' && !cancelled() &&
-      needs.check.result == 'success' && needs.test.result == 'success' &&
-      needs.release_smoke.result == 'success' &&
-      contains(fromJSON('["success", "skipped"]'), needs.mobile_native_static_analysis.result)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      statuses: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.checkout_ref != '' && inputs.checkout_ref || github.sha }}
-
-      - name: Record the tested tree
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/fork-ci-tree-evidence.mjs record

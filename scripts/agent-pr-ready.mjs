@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Publish only after latest fork/dev ancestry and the full gate; avoid paying the shim gate twice.
- * The green gate posts its Local proof before undrafting, so the ready_for_review run can use it.
+ * Publish only after latest fork/dev ancestry and the changed-file gate; avoid paying the shim gate
+ * twice.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeProcess from "node:process";
-import { reportLocalProof, runAgentShipGate } from "./agent-pre-push.mjs";
+import { runAgentShipGate } from "./agent-pre-push.mjs";
 import { assertUpToDateWithForkDev } from "./lib/agent-fork-dev.mjs";
 import { resolveOpenPrState } from "./lib/agent-pr-state.mjs";
 
@@ -35,15 +35,15 @@ if (prState.mode === "ready") {
   console.error(
     `agent pr:ready: PR${prState.pr?.number != null ? ` #${prState.pr.number}` : ""} is already ready — running ship gate only`,
   );
-  reportLocalProof(root, await runAgentShipGate({ root }));
+  await runAgentShipGate({ root, scope: "changed" });
   NodeProcess.exit(0);
 }
 
-// draft → full gate then undraft
+// draft → gate then undraft
 console.error(
-  `agent pr:ready: full ship gate then ready PR${prState.pr?.number != null ? ` #${prState.pr.number}` : ""}`,
+  `agent pr:ready: ship gate then ready PR${prState.pr?.number != null ? ` #${prState.pr.number}` : ""}`,
 );
-reportLocalProof(root, await runAgentShipGate({ root }));
+await runAgentShipGate({ root, scope: "changed" });
 
 const env = { ...NodeProcess.env, AGENT_PR_SHIP: "1" };
 const readyArgs =
@@ -62,5 +62,5 @@ if (status !== 0) {
   NodeProcess.exit(status);
 }
 
-console.error("agent pr:ready: ok — PR is ready; CI runs what the Local proof does not cover");
+console.error("agent pr:ready: ok — PR is ready; CI runs the tests beside the changes");
 NodeProcess.exit(0);

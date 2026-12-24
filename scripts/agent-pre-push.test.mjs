@@ -20,13 +20,7 @@ import {
   listChangedFilesAgainstForkDev,
   resolveForkDevRef,
 } from "./lib/agent-fork-dev.mjs";
-import {
-  classifyPrPayload,
-  parseRepoSlug,
-  resolveOpenPrState,
-  shipGateScopeForPush,
-  shouldRunShipGateOnPush,
-} from "./lib/agent-pr-state.mjs";
+import { classifyPrPayload, parseRepoSlug, resolveOpenPrState } from "./lib/agent-pr-state.mjs";
 import {
   isShipGateForce,
   isShipGateStaticCached,
@@ -139,20 +133,6 @@ it("assertUpToDateWithForkDev: ok when fork/dev is an ancestor", () => {
   });
   assert.equal(result.ok, true);
   assert.equal(result.ref, "origin/fork/dev");
-});
-
-it("full ship gate on push: only ready + unknown", () => {
-  assert.equal(shouldRunShipGateOnPush("none"), false);
-  assert.equal(shouldRunShipGateOnPush("draft"), false);
-  assert.equal(shouldRunShipGateOnPush("ready"), true);
-  assert.equal(shouldRunShipGateOnPush("unknown"), true);
-});
-
-it("push scope: draft/none = changed, ready/unknown = full", () => {
-  assert.equal(shipGateScopeForPush("none"), "changed");
-  assert.equal(shipGateScopeForPush("draft"), "changed");
-  assert.equal(shipGateScopeForPush("ready"), "full");
-  assert.equal(shipGateScopeForPush("unknown"), "full");
 });
 
 const pinned = (runGh) => ({ branch: "feature", repoSlug: "owner/repo", runGh });
