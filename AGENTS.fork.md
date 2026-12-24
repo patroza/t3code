@@ -162,9 +162,8 @@ per-PR cost, locally or on GitHub.
   sets `GH_REPO` to the fork so bare `gh pr` commands do not target upstream.
 - **Local proof.** `--prove` posts a `Local proof` commit status (`v2 tree <tree> workflow
   <fork-ci.yml blob> <host>`) on HEAD, which must be on GitHub: `pending` when it starts, then
-  `success` or `failure`. A release candidate of that exact commit skips `Check`, `Test Packages`,
-  `Test Server *` and `Test Web *` when the newest status by `omegent-app[bot]` is a `success` for
-  its tree and `fork-ci.yml` blob. No other login counts. Pull requests ignore proofs.
+  `success` or `failure`. A release candidate of that exact commit skips `Check` and every test job
+  when the newest status by `omegent-app[bot]` is a `success` for its tree and `fork-ci.yml` blob. No other login counts. Pull requests ignore proofs.
 - The repository variable `LOCAL_PROOF_WAIT_MINUTES` lets a candidate wait for a proof: 3 minutes
   for a claim, then up to that many minutes in total. Unset, it looks once and GitHub's runners do
   the work. Bump `LOCAL_PROOF_VERSION` (`scripts/lib/fork-ci-local-proof.mjs`) when the gate stops

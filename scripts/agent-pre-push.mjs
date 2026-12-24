@@ -61,10 +61,17 @@ export const TEST_STEPS = Object.freeze([
     "test packages",
     [
       ["vp", "run", "--parallel", "--concurrency-limit", "4", "--filter", "!t3"],
-      ["--filter", "!@t3tools/monorepo", "--filter", "!@t3tools/web", "test"],
+      ["--filter", "!@t3tools/monorepo", "--filter", "!@t3tools/web"],
+      ["--filter", "!@t3tools/mobile", "test"],
     ].flat(),
     ".",
     // Not for the server: in bubblewrap's user namespace /tmp is not root's, which its tests check.
+    { isolateHost: true, hideHostTools: true },
+  ],
+  [
+    "test mobile",
+    ["vp", "run", "--filter", "@t3tools/mobile", "test"],
+    ".",
     { isolateHost: true, hideHostTools: true },
   ],
   [

@@ -95,7 +95,7 @@ const jobs = async () => {
     proven = decision.proven;
     summary(
       decision.proven
-        ? `Local proof from ${decision.proof.machine ?? "an unnamed machine"}: Check, Test Packages, Test Server and Test Web skip.`
+        ? `Local proof from ${decision.proof.machine ?? "an unnamed machine"}: Check and every test job skip.`
         : `GitHub runs the full suite: ${decision.reason}.`,
     );
   } else {
