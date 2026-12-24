@@ -21,6 +21,28 @@ is_non_runtime_path() {
       apps/server/scripts/acp-mock-agent.ts | scripts/release-smoke.ts)
       return 0
       ;;
+    # Fork CI and agent tooling that no build, install or server runs. Whole names only: an
+    # unlisted script counts as runtime. scripts/fork-candidate.test.mjs guards this list.
+    fork-seams.txt | \
+      scripts/agent-gh.mjs | \
+      scripts/agent-pr-ready.mjs | \
+      scripts/agent-pre-push.mjs | \
+      scripts/check-fork-seams.mjs | \
+      scripts/classify-deployment-diff.sh | \
+      scripts/dispatch-mobile-releases.sh | \
+      scripts/fork-candidate.mjs | \
+      scripts/merge-upstream.mjs | \
+      scripts/lib/agent-env.mjs | \
+      scripts/lib/agent-fork-dev.mjs | \
+      scripts/lib/agent-gate-resilience.mjs | \
+      scripts/lib/agent-gh-policy.mjs | \
+      scripts/lib/agent-local-proof.mjs | \
+      scripts/lib/agent-pr-state.mjs | \
+      scripts/lib/agent-ship-gate-cache.mjs | \
+      scripts/lib/fork-candidate.mjs | \
+      scripts/lib/fork-ci-local-proof.mjs)
+      return 0
+      ;;
     *)
       return 1
       ;;
