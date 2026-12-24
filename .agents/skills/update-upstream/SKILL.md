@@ -133,7 +133,7 @@ Do not push `origin/main` as part of this task.
 
 ## Verify deployment
 
-A merged weld is not a deployment. Follow Fork CI for the merged `fork/dev` SHA, then Fork Release and the private operations repository's runbook. Verify the running revision and service health before calling the update complete; report the actual running revision. A failed deployment is unfinished work: repair or retry within the user's authorization, or hand back the concrete blocker and the last verified revision. Mobile and desktop releases need their own verification when in scope.
+A merged weld is not a deployment. The merge starts a Fork Candidate. Follow it, then Fork Release and the private operations repository's runbook. Verify the running revision and service health before calling the update complete; report the actual running revision. A failed deployment is unfinished work: repair or retry within the user's authorization, or hand back the concrete blocker and the last verified revision. Mobile and desktop releases need their own verification when in scope.
 
 ## Leave the rest alone
 

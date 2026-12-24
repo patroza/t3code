@@ -9,7 +9,7 @@ const sha = "b".repeat(40);
 const approved = {
   head_sha: sha,
   head_branch: "fork/dev",
-  event: "push",
+  event: "workflow_dispatch",
   status: "completed",
   conclusion: "success",
 };
@@ -70,21 +70,21 @@ describe("Fork Release exact CI approval", () => {
     { conclusion: "cancelled" },
     { status: "in_progress", conclusion: null },
     { head_sha: "a".repeat(40) },
-    { event: "pull_request" },
+    { event: "push" },
     { head_branch: "main" },
   ])("rejects an unapproved run: %j", (changes) => {
     const result = runGuard([{ ...approved, ...changes }]);
     expect(result.status, result.stderr).toBe(1);
-    expect(result.stderr).toContain("no successful Fork CI push run");
+    expect(result.stderr).toContain("no successful Fork Candidate run");
   });
 
-  it("accepts the exact successful push without relying on GitHub's success filter", () => {
+  it("accepts the exact successful candidate without relying on GitHub's success filter", () => {
     const result = runGuard([{ ...approved, head_sha: "a".repeat(40) }, approved]);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain(`Fork CI is green for ${sha}`);
-    expect(result.calls).toContain("repos/fork/repo/actions/workflows/fork-ci.yml/runs");
+    expect(result.stdout).toContain(`Fork Candidate is green for ${sha}`);
+    expect(result.calls).toContain("repos/fork/repo/actions/workflows/fork-candidate.yml/runs");
     expect(result.calls).toContain(`head_sha=${sha}`);
-    expect(result.calls).toContain("event=push");
+    expect(result.calls).toContain("event=workflow_dispatch");
     expect(result.calls).toContain("branch=fork/dev");
     expect(result.calls).not.toContain("status=success");
   });
