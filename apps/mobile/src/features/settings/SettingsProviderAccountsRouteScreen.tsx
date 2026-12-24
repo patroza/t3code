@@ -459,6 +459,25 @@ function ProviderAccount({
         </View>
         {trailing}
       </View>
+      {url ? (
+        <SettingsActionRow
+          icon="globe"
+          label={gt`Open sign-in page`}
+          disabled={disabled}
+          onPress={() => {
+            void (async () => {
+              if (
+                interaction?.type === "browser" &&
+                interaction.requiresConsent &&
+                !(await send({ type: "browser", action: "accept" }))
+              )
+                return;
+              if (!(await tryOpenExternalUrl(url, "provider-auth")))
+                setError(gt`Could not open the sign-in page.`);
+            })().catch(() => setError(gt`Could not open the sign-in page.`));
+          }}
+        />
+      ) : null}
       {interaction?.type === "deviceCode" ||
       interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
@@ -539,25 +558,6 @@ function ProviderAccount({
             </Text>
           ) : null}
         </View>
-      ) : null}
-      {url ? (
-        <SettingsActionRow
-          icon="globe"
-          label={gt`Open sign-in page`}
-          disabled={disabled}
-          onPress={() => {
-            void (async () => {
-              if (
-                interaction?.type === "browser" &&
-                interaction.requiresConsent &&
-                !(await send({ type: "browser", action: "accept" }))
-              )
-                return;
-              if (!(await tryOpenExternalUrl(url, "provider-auth")))
-                setError(gt`Could not open the sign-in page.`);
-            })().catch(() => setError(gt`Could not open the sign-in page.`));
-          }}
-        />
       ) : null}
     </View>
   );
