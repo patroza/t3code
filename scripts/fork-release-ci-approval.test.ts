@@ -56,6 +56,7 @@ jq "$query" "$RUNS"
         GITHUB_REPOSITORY: "fork/repo",
         RELEASE_REF: "fork/dev",
         RELEASE_SHA: sha,
+        GREEN_ATTEMPTS: "1",
       },
     });
     return { ...result, calls: NodeFS.readFileSync(calls, "utf8") };

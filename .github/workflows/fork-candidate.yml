@@ -70,3 +70,20 @@ jobs:
         env:
           CANDIDATE_BASE: ${{ needs.base.outputs.sha }}
         run: node scripts/fork-candidate.mjs report
+
+  # Last, and never red: this run's conclusion approves the commit for the machines.
+  release:
+    name: Start Fork Release
+    needs: suite
+    if: github.ref == 'refs/heads/fork/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start Fork Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run fork-release.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f sha="$GITHUB_SHA" ||
+            echo "::warning::Fork Release did not start. Dispatch it by hand with sha=$GITHUB_SHA"

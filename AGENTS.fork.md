@@ -96,7 +96,7 @@ The rules:
 - A dispatched `fork-ci.yml` run can test any ref, so it must never approve a release.
 - Never register our machines as runners for this repository: it is public, and a stranger's pull
   request would run code on them.
-- Fork Release (`fork-release.yml`) runs after a green Fork Candidate. It classifies the
+- Fork Release (`fork-release.yml`) is the last job a green Fork Candidate starts. It classifies the
   range with `scripts/classify-deployment-diff.sh` and dispatches `fork-mobile-eas-production.yml`.
   Server, Discord, desktop, and VS Code are promoted by the private operations repository's
   poller, which keeps machine topology and deployment. They do not belong in this repo.
