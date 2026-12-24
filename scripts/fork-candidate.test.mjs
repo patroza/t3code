@@ -1,5 +1,6 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeURL from "node:url";
 
 import { assert, describe, it } from "@effect/vitest";
 
@@ -110,6 +111,35 @@ describe("the required Test check", () => {
     );
     for (const changed of ["failure", "skipped"]) {
       assert.equal(passes({ full: false, proven: false, changed, suite: "skipped" }), false);
+    }
+  });
+});
+
+// A listed script changes nothing that is deployed, so its release restarts no server.
+describe("scripts the deployment classifier ignores", () => {
+  const root = NodeURL.fileURLToPath(new URL("..", import.meta.url));
+  const classifier = NodeFS.readFileSync(`${root}/scripts/classify-deployment-diff.sh`, "utf8");
+  const listed = classifier.match(/scripts\/(?:lib\/)?(?:[a-z-]+)\.(?:mjs|sh)(?= \||\))/g) ?? [];
+
+  it("classifies paths as its own test expects", () => {
+    const test = `${root}/scripts/classify-deployment-diff.test.sh`;
+    const result = NodeChildProcess.spawnSync("bash", [test], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  });
+
+  it("exist, and neither the product nor an install uses them", () => {
+    assert.isAbove(listed.length, 10);
+    const prepare = JSON.parse(NodeFS.readFileSync(`${root}/package.json`, "utf8")).scripts.prepare;
+    for (const path of listed) {
+      assert.isTrue(NodeFS.existsSync(`${root}/${path}`), path);
+      assert.notInclude(prepare, path);
+      const name = path.slice(path.lastIndexOf("/") + 1);
+      const users = NodeChildProcess.spawnSync(
+        "git",
+        ["grep", "-lF", `/${name}`, "--", "apps", "packages"],
+        { cwd: root, encoding: "utf8" },
+      ).stdout;
+      assert.equal(users, "", path);
     }
   });
 });
