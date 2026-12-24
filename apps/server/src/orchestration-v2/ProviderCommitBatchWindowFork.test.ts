@@ -836,4 +836,394 @@ describe("ProviderCommitBatchWindowFork", () => {
         yield* Fiber.interrupt(consumer);
       }),
   );
+
+  it.effect(
+    "running ProviderCommitBatch loop commits in 150 ms even when wall clock steps backward by an hour",
+    () =>
+      Effect.gen(function* () {
+        const baseClock = yield* Clock.Clock;
+        let wallOffsetMs = 0;
+        const steppedClock: Clock.Clock = {
+          ...baseClock,
+          currentTimeMillis: baseClock.currentTimeMillis.pipe(
+            Effect.map((ms) => ms + wallOffsetMs),
+          ),
+          currentTimeMillisUnsafe: () => baseClock.currentTimeMillisUnsafe() + wallOffsetMs,
+          currentTimeNanos: baseClock.currentTimeNanos.pipe(
+            Effect.map((ns) => ns + BigInt(wallOffsetMs) * 1_000_000n),
+          ),
+          currentTimeNanosUnsafe: () =>
+            baseClock.currentTimeNanosUnsafe() + BigInt(wallOffsetMs) * 1_000_000n,
+          sleep: (duration) => baseClock.sleep(duration),
+        };
+
+        yield* Effect.gen(function* () {
+          const commits: Array<Array<string>> = [];
+          let current: Array<string> = [];
+          const coordinator = yield* ProviderCommitBatch.make(
+            (work) =>
+              Effect.suspend(() => {
+                current = [];
+                return work.pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      commits.push(current);
+                    }),
+                  ),
+                );
+              }),
+            true,
+            (work) => work,
+            () => false,
+            FORK_DEFAULT_COLLECT_WINDOW_MS,
+          );
+
+          const q = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+          const threadId = ThreadId.make("clock-step-loop");
+          const primed = yield* Deferred.make<void>();
+          const secondDone = yield* Deferred.make<void>();
+          const consumer = yield* coordinator
+            .consume(
+              Stream.fromQueue(q),
+              (ev) =>
+                Effect.gen(function* () {
+                  if (ev.type === "turn_item.updated" && ev.turnItem.type === "command_execution") {
+                    current.push(ev.turnItem.output ?? "");
+                    if (ev.turnItem.output === "prime") yield* Deferred.succeed(primed, undefined);
+                    if (ev.turnItem.output === "after-step")
+                      yield* Deferred.succeed(secondDone, undefined);
+                  }
+                }),
+              Effect.succeed(false),
+            )
+            .pipe(Effect.forkScoped({ startImmediately: true }));
+
+          yield* Queue.offer(q, makeSnapshotEvent(threadId, "item-c", "prime"));
+          yield* Deferred.await(primed);
+          yield* coordinator.barrier(Effect.void);
+
+          // Step wall clock backward by 1 hour.
+          wallOffsetMs = -3_600_000;
+          yield* Queue.offer(q, makeSnapshotEvent(threadId, "item-c", "after-step"));
+          yield* TestClock.adjust(Duration.millis(FORK_DEFAULT_COLLECT_WINDOW_MS));
+          yield* Deferred.await(secondDone);
+          yield* coordinator.barrier(Effect.void);
+
+          assert.deepEqual(commits, [["prime"], ["after-step"]]);
+          yield* Fiber.interrupt(consumer);
+        }).pipe(Effect.provideService(Clock.Clock, steppedClock));
+      }),
+  );
+
+  it.effect.each(["thread.stop", "thread.background-work.settle"] as const)(
+    "real Orchestrator %s flushes buffered native subagent child snapshots before reading so newer child text is preserved",
+    (commandKind) =>
+      Effect.gen(function* () {
+        const layerDatabase = SqlitePersistence.layerMemory;
+        const runtime = yield* Layer.build(
+          Layer.merge(
+            layerDatabase,
+            ProviderReplayHarness.layerWithRegistry(
+              { name: `child-flush-${commandKind}` },
+              ProviderAdapterRegistry.layerFromAdapters([]),
+              { databaseLayer: layerDatabase, runEffectWorker: false },
+            ),
+          ),
+        );
+        const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
+        const sink = Context.get(runtime, EventSink.EventSinkV2);
+        const projections = Context.get(runtime, ProjectionStore.ProjectionStoreV2);
+
+        const parentThreadId = ThreadId.make(`parent-${commandKind}`);
+        const childThreadId = ThreadId.make(`child-${commandKind}`);
+        const parentPtId = ProviderThreadId.make(`parent-pt-${commandKind}`);
+        const childPtId = ProviderThreadId.make(`child-pt-${commandKind}`);
+        const runId = RunId.make(`parent-run-${commandKind}`);
+        const attemptId = RunAttemptId.make(`parent-att-${commandKind}`);
+        const providerTurnId = ProviderTurnId.make(`parent-turn-${commandKind}`);
+        const rootNodeId = NodeId.make(`parent-root-${commandKind}`);
+        const subagentId = NodeId.make(`subagent-${commandKind}`);
+        const subagentItemId = TurnItemId.make(`subagent-item-${commandKind}`);
+        const childNodeId = NodeId.make(`child-node-${commandKind}`);
+        const childItemId = TurnItemId.make(`child-item-${commandKind}`);
+        const userMsgId = MessageId.make(`parent-umsg-${commandKind}`);
+        const instanceId = ProviderInstanceId.make("codex");
+
+        yield* sink.write({
+          events: [
+            threadCreatedEvent(
+              `cf-pth-${commandKind}`,
+              makeThread(parentThreadId, baseNow, {
+                projectId: ProjectId.make("proj-cf"),
+                activeProviderThreadId: parentPtId,
+              }),
+            ),
+            threadCreatedEvent(
+              `cf-cth-${commandKind}`,
+              makeThread(childThreadId, baseNow, {
+                projectId: ProjectId.make("proj-cf"),
+                activeProviderThreadId: childPtId,
+              }),
+            ),
+            providerThreadUpdatedEvent(
+              `cf-ppt-${commandKind}`,
+              makeProviderThread(parentThreadId, parentPtId, baseNow, {
+                providerSessionId: ProviderSessionId.make(`cf-missing-${commandKind}`),
+                providerInstanceId: instanceId,
+                status: "active",
+                lastRunOrdinal: 1,
+              }),
+              baseNow,
+            ),
+            providerThreadUpdatedEvent(
+              `cf-cpt-${commandKind}`,
+              makeProviderThread(childThreadId, childPtId, baseNow, {
+                providerSessionId: ProviderSessionId.make(`cf-missing-${commandKind}`),
+                providerInstanceId: instanceId,
+                status: "active",
+                lastRunOrdinal: null,
+              }),
+              baseNow,
+            ),
+            runEvent(
+              `cf-run-${commandKind}`,
+              "run.created",
+              makeRun(parentThreadId, runId, baseNow, {
+                providerThreadId: parentPtId,
+                providerInstanceId: instanceId,
+                userMessageId: userMsgId,
+                rootNodeId,
+                activeAttemptId: attemptId,
+                status: "running",
+                ordinal: 1,
+              }),
+              baseNow,
+            ),
+            {
+              id: EventId.make(`cf-att-${commandKind}`),
+              type: "run-attempt.created",
+              threadId: parentThreadId,
+              runId,
+              nodeId: rootNodeId,
+              providerInstanceId: instanceId,
+              occurredAt: baseNow,
+              payload: {
+                id: attemptId,
+                runId,
+                attemptOrdinal: 1,
+                rootNodeId,
+                providerInstanceId: instanceId,
+                providerThreadId: parentPtId,
+                providerTurnId,
+                reason: "initial",
+                status: "running",
+                startedAt: baseNow,
+                completedAt: null,
+              },
+            },
+            {
+              id: EventId.make(`cf-turn-${commandKind}`),
+              type: "provider-turn.updated",
+              threadId: parentThreadId,
+              runId,
+              nodeId: rootNodeId,
+              providerInstanceId: instanceId,
+              occurredAt: baseNow,
+              payload: {
+                id: providerTurnId,
+                providerThreadId: parentPtId,
+                nodeId: rootNodeId,
+                runAttemptId: attemptId,
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: "running",
+                startedAt: baseNow,
+                completedAt: null,
+              },
+            },
+            nodeUpdatedEvent(
+              `cf-rnode-${commandKind}`,
+              makeNode(parentThreadId, rootNodeId, baseNow, {
+                runId,
+                providerThreadId: parentPtId,
+                status: "running",
+              }),
+              baseNow,
+            ),
+            nodeUpdatedEvent(
+              `cf-snode-${commandKind}`,
+              makeNode(parentThreadId, subagentId, baseNow, {
+                runId,
+                parentNodeId: rootNodeId,
+                rootNodeId,
+                kind: "subagent",
+                providerThreadId: parentPtId,
+                status: "running",
+              }),
+              baseNow,
+            ),
+            {
+              id: EventId.make(`cf-sub-${commandKind}`),
+              type: "subagent.updated",
+              threadId: parentThreadId,
+              runId,
+              nodeId: subagentId,
+              providerInstanceId: instanceId,
+              occurredAt: baseNow,
+              payload: {
+                id: subagentId,
+                threadId: parentThreadId,
+                runId,
+                parentNodeId: rootNodeId,
+                origin: "provider_native",
+                createdBy: "agent",
+                driver,
+                providerInstanceId: instanceId,
+                providerThreadId: childPtId,
+                childThreadId,
+                nativeTaskRef: null,
+                prompt: "inspect",
+                title: "subagent",
+                model: null,
+                status: "running",
+                result: null,
+                startedAt: baseNow,
+                completedAt: null,
+                updatedAt: baseNow,
+              },
+            },
+            turnItemUpdatedEvent(
+              `cf-sitem-${commandKind}`,
+              makeTurnItem(parentThreadId, subagentItemId, baseNow, {
+                type: "subagent",
+                runId,
+                nodeId: subagentId,
+                providerThreadId: parentPtId,
+                subagentId,
+                childThreadId,
+                origin: "provider_native",
+                driver,
+                providerInstanceId: instanceId,
+                ordinal: 1,
+                status: "running",
+                prompt: "inspect",
+                title: "subagent",
+                result: null,
+              }),
+              baseNow,
+            ),
+            nodeUpdatedEvent(
+              `cf-cnode-${commandKind}`,
+              makeNode(childThreadId, childNodeId, baseNow, {
+                runId: null,
+                kind: "root_turn",
+                providerThreadId: childPtId,
+                status: "running",
+              }),
+              baseNow,
+            ),
+          ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>,
+        });
+
+        const q = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+        const firstCommitted = yield* Deferred.make<void>();
+        const secondEnqueued = yield* Deferred.make<void>();
+
+        const makeChildCmdSnap = (output: string): ProviderAdapter.ProviderAdapterEvent => ({
+          type: "turn_item.updated",
+          driver,
+          turnItem: makeTurnItem(childThreadId, childItemId, baseNow, {
+            type: "command_execution",
+            runId: null,
+            nodeId: childNodeId,
+            providerThreadId: childPtId,
+            ordinal: 1,
+            status: "running",
+            input: "echo one two",
+            output,
+          }),
+        });
+
+        let seq = 0;
+        const consumer = yield* sink
+          .consumeProviderEvents(
+            Stream.fromQueue(q).pipe(
+              Stream.tap((ev) =>
+                ev.type === "turn_item.updated" &&
+                ev.turnItem.type === "command_execution" &&
+                ev.turnItem.output === "one two"
+                  ? Deferred.succeed(secondEnqueued, undefined)
+                  : Effect.void,
+              ),
+            ),
+            (ev) =>
+              Effect.gen(function* () {
+                if (ev.type !== "turn_item.updated") return;
+                yield* sink.write({
+                  events: [
+                    turnItemUpdatedEvent(`cf-cti-${commandKind}-${++seq}`, ev.turnItem, baseNow),
+                  ],
+                });
+                if (ev.turnItem.type === "command_execution" && ev.turnItem.output === "one") {
+                  yield* Deferred.succeed(firstCommitted, undefined);
+                }
+              }),
+            Effect.succeed(false),
+            Effect.succeed(true),
+            { threadId: childThreadId, delegated: true },
+          )
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+
+        // 1. Leading edge on child: "one" commits immediately.
+        yield* Queue.offer(q, makeChildCmdSnap("one"));
+        yield* Deferred.await(firstCommitted);
+        yield* sink.flushThreadSnapshots!(childThreadId);
+
+        // 2. Inside the 150 ms window on child: "one two" is buffered, ProjectionStore still has "one".
+        yield* Queue.offer(q, makeChildCmdSnap("one two"));
+        yield* Deferred.await(secondEnqueued);
+        yield* TestClock.adjust(Duration.millis(20));
+        const before = yield* projections.getTurnItem({
+          threadId: childThreadId,
+          itemId: childItemId,
+        });
+        assert.equal(before?.type === "command_execution" ? before.output : undefined, "one");
+
+        // 3. Real parent command flushes child snapshots BEFORE reading child projection.
+        if (commandKind === "thread.stop") {
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make(`cmd-child-stop-${commandKind}`),
+            threadId: parentThreadId,
+          });
+        } else {
+          yield* orchestrator.dispatch({
+            type: "thread.background-work.settle",
+            commandId: CommandId.make(`cmd-child-settle-${commandKind}`),
+            threadId: parentThreadId,
+            providerThreadId: parentPtId,
+            providerTurnId,
+            subagent: {
+              id: subagentId,
+              stoppedAt: DateTime.add(baseNow, { seconds: 5 }),
+              outcome: {
+                status: "cancelled",
+                completedAt: DateTime.add(baseNow, { seconds: 5 }),
+                result: null,
+              },
+            },
+          });
+        }
+
+        const after = yield* projections.getTurnItem({
+          threadId: childThreadId,
+          itemId: childItemId,
+        });
+        assert.isNotNull(after);
+        assert.equal(after?.status, commandKind === "thread.stop" ? "interrupted" : "cancelled");
+        assert.equal(after?.type === "command_execution" ? after.output : undefined, "one two");
+
+        yield* Fiber.interrupt(consumer);
+      }),
+  );
 });

@@ -15530,6 +15530,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           continue;
         }
         childThreadIds.add(childThreadId);
+        yield* eventSink.flushThreadSnapshots?.(childThreadId) ?? Effect.void;
         const child = yield* projectionStore
           .getThreadRecords(childThreadId, ["nodes", "providerTurns", "subagents", "turnItems"], {
             // Runless items are the subagent's; any run there is the user's own.
@@ -16311,6 +16312,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }).pipe(mapDispatchError(command));
         yield* Ref.update(events, (current) => [...current, ...ended]);
         if (subagent.childThreadId !== null) {
+          yield* eventSink.flushThreadSnapshots?.(subagent.childThreadId) ?? Effect.void;
           const child = yield* projectionStore
             .getThreadRecords(subagent.childThreadId, ["nodes", "providerTurns", "turnItems"], {
               turnItemRunIds: [null],
