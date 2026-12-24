@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-error-in-effect-failure -- fork integration code written against the earlier Effect diagnostics; plain wall-clock timestamps outside the Effect clock
-import type { ClientSourceHint, UploadChatAttachment } from "@t3tools/contracts";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ClientSourceHint } from "@t3tools/contracts/identity";
 import { DiscordREST } from "dfx";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

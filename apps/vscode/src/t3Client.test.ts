@@ -2,17 +2,16 @@
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { AuthAccessTokenType, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthAccessTokenType,
   CLIENT_CAPABILITIES_QUERY_PARAM,
-  EnvironmentId,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
-  type AuthSessionState,
   type ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
 import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@t3tools/shared/socketFrameParts";
 

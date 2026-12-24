@@ -1,15 +1,15 @@
 import {
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  DEFAULT_MODEL,
-  type ModelSelection,
-  ProviderInstanceId,
   MessageId,
   ProjectId,
   ThreadId,
-  type SourceRef,
   type TurnId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { SourceRef } from "@t3tools/contracts/identity";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPolicy";
 import type { IdentityMapPerson } from "@t3tools/shared/identityMap";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

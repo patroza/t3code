@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- uses Node built-ins at the process boundary; talks HTTP through the platform fetch; fork integration code written against the earlier Effect diagnostics
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
   githubRepositoryRefsOf,
   parseTopicProjectBinding,
@@ -10,7 +10,9 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

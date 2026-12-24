@@ -12,7 +12,7 @@ import type {
   OrchestrationV2ThreadDetailSnapshot as OrchestrationThreadDetailSnapshot,
   OrchestrationV2ThreadProjection as OrchestrationThread,
   OrchestrationV2ThreadStreamItem as OrchestrationThreadStreamItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   applyOrchestrationV2ProjectionEvent,
   applyOrchestrationV2ThreadTextDelta,

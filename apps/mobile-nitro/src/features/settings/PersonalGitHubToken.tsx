@@ -1,6 +1,6 @@
 import { copyText, openUrl } from "../../platform/native.ts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState, useRef, useEffect } from "react";
 import { msg } from "gt-i18n";
 import { useMessages } from "../../i18n/messages.ts";

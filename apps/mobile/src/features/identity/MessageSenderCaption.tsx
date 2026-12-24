@@ -3,9 +3,10 @@ import {
   indexUserMessageSources,
   messageSenderCaption,
 } from "@t3tools/client-runtime/message-sender";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { sourceChannelFromDeviceType } from "@t3tools/shared/sourceAttribution";
 import { useMemo, type ReactNode } from "react";
 

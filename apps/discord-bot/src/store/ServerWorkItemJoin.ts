@@ -2,7 +2,7 @@
  * Links are upstream thread issue / pull request links (Jira webhook, agent, or manual),
  * read from the shell snapshot. Keys a Discord message mentions never create one.
  */
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { IntegrationThreadShellView } from "@t3tools/shared/integrationThreadView";
 
 import { normalizeJiraIssueKey } from "../presentation/jiraLinks.ts";

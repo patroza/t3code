@@ -1,4 +1,5 @@
-import { SourceControlProviderKind, type OrchestrationProjectShell } from "@t3tools/contracts";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as GitHubAppInstallationAuth from "@t3tools/source-control-github/server/appInstallationAuth";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

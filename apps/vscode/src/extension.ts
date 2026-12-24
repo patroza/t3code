@@ -4,7 +4,9 @@ import type {
   IntegrationMessage as OrchestrationMessage,
 } from "@t3tools/shared/integrationThreadView";
 // oxlint-disable effecttsgo/global-date -- plain wall-clock timestamps outside the Effect clock
-import type { ModelSelection, RuntimeMode, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as vscode from "vscode";
 

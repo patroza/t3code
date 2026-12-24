@@ -1,4 +1,5 @@
-import type { ModelSelection, UploadChatAttachment } from "@t3tools/contracts";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 export interface PromptStashEntry {
   readonly id: string;

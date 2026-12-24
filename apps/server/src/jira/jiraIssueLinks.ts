@@ -1,9 +1,9 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   IssueTrackerKind,
   type IssueLinkedThreadsResult,
-  type ThreadId,
   type ThreadIssueKey,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 
 export const JIRA_ISSUE_TRACKER_KIND = IssueTrackerKind.make("jira");
 

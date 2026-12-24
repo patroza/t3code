@@ -1,5 +1,5 @@
 import type { IntegrationActivity as OrchestrationThreadActivity } from "./integrationThreadView.ts";
-import type { UserInputQuestion } from "@t3tools/contracts";
+import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 
 export interface PendingApproval {
   readonly kind: "approval";

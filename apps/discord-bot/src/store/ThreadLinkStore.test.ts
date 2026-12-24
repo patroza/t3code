@@ -1,10 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/effect-try-without-catch -- tests uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 /* oxlint-disable t3code/no-manual-effect-runtime-in-tests -- Legacy filesystem fixture uses a manually scoped runtime. */
-import type { ProjectId, ThreadId } from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { ProjectId as ProjectIdBrand, ThreadId as ThreadIdBrand } from "@t3tools/contracts";
+import {
+  ProjectId as ProjectIdBrand,
+  ThreadId as ThreadIdBrand,
+} from "@t3tools/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { describe, expect, it as vitestIt } from "vite-plus/test";

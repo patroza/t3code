@@ -4,7 +4,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   isProviderSendTurnSupportedImageMimeType,
   type UploadChatAttachment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 
 import { findReferencedMessages, loadReferencedMessages } from "./referencedMessages.ts";
 

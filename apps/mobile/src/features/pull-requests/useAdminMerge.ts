@@ -1,6 +1,6 @@
 import { useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
-import type { PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@t3tools/contracts/pullRequest";
 
 export function useAdminMerge(
   pr: PullRequestDetail,

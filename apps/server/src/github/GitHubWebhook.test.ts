@@ -1,12 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac or generateKeyPairSync.
 import * as NodeBuffer from "node:buffer";
 import * as NodeCrypto from "node:crypto";
-import {
-  ProjectId,
-  SourceControlProviderKind,
-  ThreadId,
-  type ThreadPullRequestLinkSource,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import type { ThreadPullRequestLinkSource } from "@t3tools/contracts/threadPullRequest";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 

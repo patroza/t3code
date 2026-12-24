@@ -1,9 +1,9 @@
 import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
 import {
   EnvironmentAuthInvalidError,
   EnvironmentOperationForbiddenError,
-  EnvironmentScopeRequiredError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
 import * as Schema from "effect/Schema";
 
 export type T3AuthFailureReason = "missing_credential" | "invalid_credential";

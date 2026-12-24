@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatImageAttachment } from "@t3tools/contracts";
+import type { ChatAttachment, ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
 
 /** Discord allows up to 10 files per message. */
 export const DISCORD_MAX_FILES_PER_MESSAGE = 10;

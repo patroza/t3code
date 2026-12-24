@@ -1,11 +1,10 @@
 import { it as effectIt } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
   ServerConfig,
   ServerProvider,
-  ServerSettings,
   type ServerConfigStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";

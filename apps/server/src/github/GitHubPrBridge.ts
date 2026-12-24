@@ -1,16 +1,11 @@
-import {
-  CommandId,
-  DEFAULT_MODEL,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  MessageId,
-  type ModelSelection,
-  type OrchestrationV2ThreadShell,
-  ProviderInstanceId,
-  type RepositoryIdentity,
-  ThreadId,
-  type ThreadPullRequestKey,
-  type TurnId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ThreadId, type TurnId } from "@t3tools/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPolicy";
+import type { ThreadPullRequestKey } from "@t3tools/contracts/threadPullRequest";
 import {
   integrationThreadShellView,
   integrationThreadView,

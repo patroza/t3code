@@ -1,6 +1,6 @@
 import type { IdentityMapPerson } from "@t3tools/shared/identityMap";
-import type { SourceRef, ThreadParticipantSummary } from "@t3tools/contracts";
-import { IdentityUsername, PersonId } from "@t3tools/contracts";
+import type { SourceRef, ThreadParticipantSummary } from "@t3tools/contracts/identity";
+import { IdentityUsername, PersonId } from "@t3tools/contracts/identity";
 import { enrichThreadAttribution } from "@t3tools/shared/sourceAttribution";
 
 import { readIdentityMapPeopleFromEnv } from "./IdentityService.ts";

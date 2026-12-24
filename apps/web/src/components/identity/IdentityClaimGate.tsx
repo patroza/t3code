@@ -4,12 +4,12 @@ import {
   filterPeopleForTypeahead,
   identityClaimRequired,
 } from "@t3tools/client-runtime/state/identity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS,
   IdentityUsername,
-  type EnvironmentId,
   type IdentityPersonPublic,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/identity";
 import { useState } from "react";
 
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";

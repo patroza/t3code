@@ -6,7 +6,7 @@ import {
   threadMatchesMine,
   type OwnershipRelation,
 } from "@t3tools/client-runtime/state/identity";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";

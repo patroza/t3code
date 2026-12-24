@@ -1,4 +1,5 @@
-import { AuthSessionId, IdentityUsername, PersonId } from "@t3tools/contracts";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername, PersonId } from "@t3tools/contracts/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 

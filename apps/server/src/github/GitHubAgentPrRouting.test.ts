@@ -1,17 +1,14 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- fork test that predates the mock ban; the stubbed services sit outside the behavior under test
-import {
-  EnvironmentId,
-  IdentityUsername,
-  PersonId,
-  ProjectId,
-  ProviderInstanceId,
-  SourceControlProviderKind,
-  ThreadId,
-  type OrchestrationProjectShell,
-  type PullRequestActionInput,
-  type PullRequestSubmitReviewInput,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername, PersonId } from "@t3tools/contracts/identity";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  PullRequestActionInput,
+  PullRequestSubmitReviewInput,
+} from "@t3tools/contracts/pullRequest";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -33,8 +30,9 @@ import * as Layer from "effect/Layer";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
-import { type Tool } from "effect/ai";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import type * as Tool from "effect/ai/Tool";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 // oxlint-disable effecttsgo/node-builtin-import -- RSA keypair generation for offline unit tests.
 import * as NodeCrypto from "node:crypto";
 

@@ -3,9 +3,9 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  IDENTITY_WS_METHODS,
-  clientRpcRequiredScopes,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { clientRpcRequiredScopes } from "@t3tools/contracts/clientRpcPermissions";
+import { IDENTITY_WS_METHODS } from "@t3tools/contracts/identityRpc";
 import { describe, expect, it } from "vite-plus/test";
 
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";

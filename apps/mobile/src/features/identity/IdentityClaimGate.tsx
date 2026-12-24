@@ -4,7 +4,7 @@ import {
   filterPeopleForTypeahead,
   identityClaimRequired,
 } from "@t3tools/client-runtime/state/identity";
-import { IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS, IdentityUsername } from "@t3tools/contracts";
+import { IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS, IdentityUsername } from "@t3tools/contracts/identity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, TextInput, View } from "react-native";
 

@@ -6,7 +6,7 @@ import {
   isClaimedNonStarterParticipant,
 } from "@t3tools/client-runtime/state/identity";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ThreadParticipantSummary } from "@t3tools/contracts";
+import type { ThreadParticipantSummary } from "@t3tools/contracts/identity";
 import { identityClaimPersonIdByEnvironmentAtom } from "../../state/identity";
 import { IdentityAvatar } from "./IdentityAvatar";
 import { participantDisplayLabel } from "./ParticipantStack.logic";

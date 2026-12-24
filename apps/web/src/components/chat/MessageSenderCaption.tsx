@@ -4,7 +4,8 @@ import {
   type MessageSenderViewer,
   userMessageSenderCaption,
 } from "@t3tools/client-runtime/message-sender";
-import type { EnvironmentId, SourceChannel } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SourceChannel } from "@t3tools/contracts/identity";
 import { sourceChannelFromDeviceType } from "@t3tools/shared/sourceAttribution";
 import { use } from "react";
 

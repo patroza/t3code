@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 import { it } from "@effect/vitest";
-import { ThreadId, ProjectId } from "@t3tools/contracts";
+import { ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

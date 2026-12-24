@@ -3,7 +3,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { githubActionTokenSettings } from "@t3tools/client-runtime/platform";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useAtomValue, useAtomRefresh } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState, useRef, useEffect } from "react";
 import { useGT } from "gt-react-native";
 import { SecretTextInput } from "../../components/ui/SecretTextInput";

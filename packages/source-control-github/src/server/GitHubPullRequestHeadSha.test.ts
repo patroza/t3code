@@ -4,7 +4,8 @@ import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 
@@ -213,7 +214,7 @@ it.effect(
 );
 
 it.effect(
-  "minimal reviewer App completes getViewerPermissions + getChangeRequestHeadSha + submitReview when PullRequestCore fails with statusCheckRollup FORBIDDEN",
+  "minimal reviewer App completes getViewerPermissions + getChangeRequestHeadSha + submitReview without reading checks or actions",
   () =>
     Effect.gen(function* () {
       const headSha = "f442cb11cb5c1dc43b92c5503810aa83be884131";
@@ -240,28 +241,6 @@ it.effect(
               },
             };
           }
-          if (req.body.includes("query PullRequestCore")) {
-            return {
-              body: {
-                data: null,
-                errors: [
-                  {
-                    type: "FORBIDDEN",
-                    message: "Resource not accessible by integration",
-                    path: [
-                      "repository",
-                      "pullRequest",
-                      "commits",
-                      "nodes",
-                      0,
-                      "commit",
-                      "statusCheckRollup",
-                    ],
-                  },
-                ],
-              },
-            };
-          }
         }
         if (req.method === "GET" && req.url.endsWith("/pulls/2669")) {
           return { body: { head: { sha: headSha } } };
@@ -280,15 +259,6 @@ it.effect(
         number: 2669,
       };
       const pin = pinnedReviewerCredential("tok-minimal-reviewer");
-
-      // Reproduce why the old path failed when statusCheckRollup is denied:
-      const oldError = yield* provider
-        .getChangeRequest(input)
-        .pipe(
-          Effect.provideService(GitHubAppInstallationAuth.PinnedGitHubCredential, pin),
-          Effect.flip,
-        );
-      expect(oldError.detail).toContain("statusCheckRollup");
 
       // New lightweight review path never asks for statusCheckRollup or actions/runs:
       yield* Effect.gen(function* () {

@@ -11,8 +11,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestConsole from "effect/testing/TestConsole";
-import { CliError } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
+import * as CliError from "effect/cli/CliError";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { runCliWith } from "../binCli.ts";

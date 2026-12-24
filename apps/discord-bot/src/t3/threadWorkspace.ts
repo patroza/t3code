@@ -1,12 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-error-in-effect-failure -- uses Node built-ins at the process boundary; fork integration code written against the earlier Effect diagnostics
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import {
-  T3_PROJECT_FILE_NAME,
-  type OrchestrationProjectShell,
-  type T3ProjectFile,
-  type VcsRef,
-} from "@t3tools/contracts";
+import type { VcsRef } from "@t3tools/contracts/git";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { T3_PROJECT_FILE_NAME, type T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- tests plain wall-clock timestamps outside the Effect clock
-import type { ProjectId, ThreadId } from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ThreadLink } from "../store/ThreadLinkStore.ts";

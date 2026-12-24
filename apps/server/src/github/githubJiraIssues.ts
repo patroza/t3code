@@ -3,7 +3,8 @@
  * bridge join the thread a Jira issue is already linked to, and get linked onto the PR's main
  * thread so later Jira and Discord mentions land on the same thread.
  */
-import type { OrchestrationV2ThreadShell, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

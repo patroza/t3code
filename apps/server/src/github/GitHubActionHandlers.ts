@@ -1,10 +1,10 @@
 import type { PullRequestError } from "../pullRequest/PullRequestService.ts";
+import { githubActionMethods } from "@t3tools/contracts/githubActionRpc";
 import {
-  githubActionMethods,
   PullRequestOperationError,
   type PullRequestActionInput,
   type PullRequestViewerPermissions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import * as GitHubAuth from "@t3tools/source-control-github/server/appInstallationAuth";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";

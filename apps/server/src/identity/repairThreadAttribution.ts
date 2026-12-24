@@ -1,9 +1,6 @@
-import type {
-  OrchestrationV2ThreadProjection,
-  SessionIdentityClaim,
-  SourceRef,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { SessionIdentityClaim, SourceRef } from "@t3tools/contracts/identity";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
 export type AttributionRepairProjection = {
   readonly thread: Pick<

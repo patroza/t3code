@@ -1,9 +1,7 @@
 // oxlint-disable effecttsgo/any-unknown-in-error-context -- fork integration code written against the earlier Effect diagnostics
-import {
-  ProviderUserInputAnswers,
-  type ThreadId,
-  type UploadChatAttachment,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import type * as Context from "effect/Context";
 import { DiscordREST } from "dfx";
 import * as Cause from "effect/Cause";

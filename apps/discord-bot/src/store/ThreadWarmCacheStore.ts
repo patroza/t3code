@@ -7,7 +7,8 @@ import {
  * Persist the native V2 projection and sequence so Discord resumes after restart without refetching the full HTTP tip.
  * Cache files use atomic writes under `$dataDir/thread-cache`, beside `links.json`.
  */
-import { OrchestrationV2ThreadProjection, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

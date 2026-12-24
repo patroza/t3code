@@ -5,7 +5,7 @@ import {
   threadMatchesMine,
 } from "@t3tools/client-runtime/state/identity";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMemo } from "react";
 
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";

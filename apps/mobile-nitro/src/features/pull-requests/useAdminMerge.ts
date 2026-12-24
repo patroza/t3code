@@ -1,7 +1,7 @@
 import { msg } from "gt-i18n";
 import { useMessages } from "../../i18n/messages.ts";
 import { confirmAction } from "../../ui/uikit.ts";
-import type { PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@t3tools/contracts/pullRequest";
 
 export function useAdminMerge(
   pr: PullRequestDetail,

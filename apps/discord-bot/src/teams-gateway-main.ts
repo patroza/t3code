@@ -10,14 +10,14 @@ import {
 import { TeamsResponseReferences, restoredTeamsSender } from "./teams/responseReferences.ts";
 import { BridgeHub } from "./features/BridgeHub.ts";
 import { App } from "@microsoft/teams.apps";
-import { NodeRuntime } from "@effect/platform-node";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { ProviderUserInputAnswers } from "@t3tools/contracts";
+import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { DiscordBotConfig } from "./config.ts";
 import { makeDiscordRestLayer } from "./discord/DiscordLive.ts";
 import { resolveProjectFromShortName, startOrContinueT3Turn } from "./features/LinkedTurnRouter.ts";

@@ -1,4 +1,4 @@
-import type { UserInputQuestion } from "@t3tools/contracts";
+import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 
 export interface UserInputTranscriptActivity {
   readonly id: string;
@@ -6,7 +6,7 @@ export interface UserInputTranscriptActivity {
   readonly payload: unknown;
   readonly sequence?: number;
   readonly createdAt: string;
-  readonly turnId: import("@t3tools/contracts").TurnId | null;
+  readonly turnId: import("@t3tools/contracts/baseSchemas").TurnId | null;
 }
 
 export interface ResolvedUserInputAnswer {

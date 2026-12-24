@@ -1,14 +1,10 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- fork test that predates the mock ban; the stubbed services sit outside the behavior under test
 import { expect, it } from "@effect/vitest";
-import {
-  AuthSessionId,
-  EnvironmentId,
-  IdentityUsername,
-  ProjectId,
-  ProviderInstanceId,
-  type OrchestrationV2ThreadShell,
-  type Project as ProjectRecord,
-} from "@t3tools/contracts";
+import { AuthSessionId, EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername } from "@t3tools/contracts/identity";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { Project as ProjectRecord } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";

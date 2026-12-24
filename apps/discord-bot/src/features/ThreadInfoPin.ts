@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-fetch, effecttsgo/unknown-in-effect-catch, effecttsgo/any-unknown-in-error-context -- talks HTTP through the platform fetch; fork integration code written against the earlier Effect diagnostics
-import type { ProjectId, ThreadId } from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { readJiraBareKeyProjects } from "@t3tools/shared/jiraBareKeyProjects";
 import { DiscordConfig, DiscordREST } from "dfx";
 import * as Effect from "effect/Effect";

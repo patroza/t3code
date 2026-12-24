@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- plain wall-clock timestamps outside the Effect clock; plain timers outside the Effect runtime
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import type { HostResourcesSnapshot } from "@t3tools/contracts";
+import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import {
   formatHostResourceBytes,
   formatHostResourceRatio,

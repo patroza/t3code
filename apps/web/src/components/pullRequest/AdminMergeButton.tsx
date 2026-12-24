@@ -1,4 +1,4 @@
-import type { PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@t3tools/contracts/pullRequest";
 import { useGT } from "gt-react";
 import { readLocalApi } from "~/localApi";
 import { Button } from "../ui/button";

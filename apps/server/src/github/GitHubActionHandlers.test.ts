@@ -1,12 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import {
-  AuthSourceControlWriteScope,
-  CLIENT_GUARDED_RPC_SCOPES,
-  githubActionMethods,
-  githubActionWrites,
-  WsRpcGroup,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import { CLIENT_GUARDED_RPC_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
+import { githubActionMethods, githubActionWrites } from "@t3tools/contracts/githubActionRpc";
+import { WsRpcGroup, WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";

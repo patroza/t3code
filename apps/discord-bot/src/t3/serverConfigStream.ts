@@ -1,5 +1,5 @@
 import { applyServerConfigProjection, type RpcSession } from "@t3tools/client-runtime/rpc";
-import type { ServerConfig } from "@t3tools/contracts";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

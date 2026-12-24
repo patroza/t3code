@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { type IntegrationThreadView as OrchestrationThread } from "@t3tools/shared/integrationThreadView";
 import { isPassiveGroupChatPrompt, isTeamsGroupChatConversationId } from "../teams/groupChats.ts";
 import { isWeeklyGroupChatSourceKey } from "../teams/weeklyThreads.ts";
@@ -6,7 +6,9 @@ import { isWeeklyGroupChatSourceKey } from "../teams/weeklyThreads.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import type { ChatImageAttachment, ThreadId, VcsStatusResult } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 import { sessionNeedsWakeUp } from "@t3tools/shared/sessionWake";
 import {

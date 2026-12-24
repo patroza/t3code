@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { IdentityUsername, PersonId } from "@t3tools/contracts";
+import { IdentityUsername, PersonId } from "@t3tools/contracts/identity";
 
 import { parseIdentityMapDocument } from "./identityMap.ts";
 import {

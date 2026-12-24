@@ -1,5 +1,5 @@
 import { type IntegrationActivity as OrchestrationThreadActivity } from "@t3tools/shared/integrationThreadView";
-import type { TurnId } from "@t3tools/contracts";
+import type { TurnId } from "@t3tools/contracts/baseSchemas";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)

@@ -15,14 +15,10 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as ConfigProvider from "effect/ConfigProvider";
 import { IntegrationThreadView } from "@t3tools/shared/integrationThreadView";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EventId,
-  IdentityUsername,
-  TurnId,
-  MessageId,
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-} from "@t3tools/contracts";
+import { EventId, TurnId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { IdentityUsername } from "@t3tools/contracts/identity";
+import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { DiscordBotConfig } from "../config.ts";
 import { ThreadLinkStore, makeThreadLinkStore, type ThreadLink } from "../store/ThreadLinkStore.ts";
 import { ThreadWarmCacheStore, makeThreadWarmCacheStore } from "../store/ThreadWarmCacheStore.ts";

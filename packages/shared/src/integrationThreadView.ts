@@ -1,23 +1,19 @@
+import { EventId, MessageId, ProjectId, ThreadId, TurnId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { SourceRef, ThreadParticipantSummary } from "@t3tools/contracts/identity";
+import { ThreadIssueLink } from "@t3tools/contracts/issue";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  ChatAttachment,
-  EventId,
-  MessageId,
-  ModelSelection,
   OrchestrationV2Notification,
-  ProjectId,
-  ThreadId,
-  TurnId,
-  ProviderInstanceId,
-  RuntimeMode,
-  ProviderInteractionMode,
-  SourceRef,
-  ThreadIssueLink,
-  ThreadParticipantSummary,
-  ThreadPullRequestLink,
-  ThreadLinkedPullRequest,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { RuntimeMode, ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
+import {
+  ThreadPullRequestLink,
+  ThreadLinkedPullRequest,
+} from "@t3tools/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

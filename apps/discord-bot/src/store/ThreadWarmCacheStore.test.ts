@@ -12,7 +12,7 @@ import {
   parseWarmThreadCacheDocument,
 } from "./ThreadWarmCacheStore.ts";
 
-import { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { v2Projection } from "../t3/nativeThreadTestFixtures.ts";
 const encodeProjection = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadProjection));

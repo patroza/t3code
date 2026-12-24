@@ -1,4 +1,4 @@
-import type { ThreadParticipantSummary } from "@t3tools/contracts";
+import type { ThreadParticipantSummary } from "@t3tools/contracts/identity";
 
 export function participantDisplayLabel(person: ThreadParticipantSummary): string {
   const channels =
