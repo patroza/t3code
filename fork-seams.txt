@@ -28,6 +28,7 @@ apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx  # mobile-download: Fi
 apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThreadList filters the home thread list and wraps its filter menu (features/identity/OwnershipFilter.tsx)
 apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
+apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx  # tooling: the sign-in link comes before the code field. Upstream has the same order in ProviderAccount.tsx, drop at the next upstream merge
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
 apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed
 apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code; mobile-download: file attachments show the download button (FORK_FILE_ATTACHMENTS_DOWNLOAD) and audio cards get onDownload (threads/fileDownloadFork.tsx)
