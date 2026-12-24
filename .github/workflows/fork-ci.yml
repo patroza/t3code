@@ -278,10 +278,39 @@ jobs:
         run: node --test .github/scripts/check-nightly-release.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/mobile-preview-comment.test.cjs .github/scripts/mobile-ios-preview-record.test.cjs .github/scripts/test-delta.test.cjs
 
       - name: Test
-        run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' test
+        run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/mobile' test
+
+  # The mobile app's tests take longer than all other packages together.
+  test_mobile:
+    name: Test Mobile ${{ matrix.shard }}
+    needs: plan
+    if: >-
+      always() && needs.plan.outputs.full != 'false' &&
+      needs.plan.outputs.local_proof != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.checkout_ref != '' && inputs.checkout_ref || github.sha }}
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Test
+        run: vp run --filter @t3tools/mobile test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Keep server files sequential within each runner to avoid load-sensitive
-  # flakes; the existing weighted sequencer balances six independent shards.
+  # flakes; the existing weighted sequencer balances the independent shards.
   test_server:
     name: Test Server ${{ matrix.shard }}
     needs: plan
@@ -293,7 +322,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -374,7 +403,7 @@ jobs:
   # Test Changed replace each other, and a local proof covers the full suite.
   test:
     name: Test
-    needs: [plan, test_changed, test_packages, test_server, test_web]
+    needs: [plan, test_changed, test_packages, test_mobile, test_server, test_web]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 1
@@ -389,7 +418,7 @@ jobs:
             (if $full and $proven then "skipped" elif $full then "success" else "skipped" end) as $suite
             | (if $full then "skipped" else "success" end) as $changed
             | .test_changed.result == $changed
-              and all(.test_packages, .test_server, .test_web; .result == $suite)'
+              and all(.test_packages, .test_mobile, .test_server, .test_web; .result == $suite)'
 
   # Required, and a skipped required check counts as passed, so a diff that touches nothing it
   # lints skips it.

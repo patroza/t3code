@@ -187,7 +187,7 @@ describe("local gate covers the jobs a proof skips", () => {
     }
   });
 
-  it.each(["test_server", "test_web"])("runs every %s suite unsharded", (jobId) => {
+  it.each(["test_mobile", "test_server", "test_web"])("runs every %s suite unsharded", (jobId) => {
     const suites = jobRuns(jobId)
       .filter((command) => command.startsWith("vp "))
       .map((command) => command.replace(/ --shard .*$/, ""));
@@ -203,6 +203,12 @@ describe("local gate covers the jobs a proof skips", () => {
         /\n {2}([a-z_]+):\n(?:(?!\n {2}[a-z_]+:\n)[\s\S])*?local_proof != 'true'/g,
       ),
     ].map((match) => match[1]);
-    assert.deepStrictEqual(gated, ["check", "test_packages", "test_server", "test_web"]);
+    assert.deepStrictEqual(gated, [
+      "check",
+      "test_packages",
+      "test_mobile",
+      "test_server",
+      "test_web",
+    ]);
   });
 });
