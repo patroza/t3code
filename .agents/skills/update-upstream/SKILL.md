@@ -121,7 +121,16 @@ Keep the weld a draft until the batch is ready to land, then publish once with `
 
 ## Land
 
-Wait until every required check on the PR head is green, `Fork Seams` included. A green local gate is not those checks, though its posted `Local proof` lets the PR run skip Check and the test jobs (see `AGENTS.fork.md`). The `fork/dev` push after landing still runs them; that run is part of Verify deployment. Fetch `origin/fork/dev`; it must be an ancestor of the head. If not, merge it into the weld branch, push, and wait for the new head to go green.
+Wait until every required check on the PR head is green, `Fork Seams` included. A `sync/upstream*` pull request runs the full suite on GitHub; the local gate does not replace it.
+
+Before landing, and whenever a check is stuck, fetch `origin/fork/dev`. It must be an ancestor of the head. If not, merge it into the weld branch, push, and wait for the new head to go green.
+
+- **`fork/dev` moved:** merge it, never rerun. A rerun repeats the old workflow file on the old merge commit, so it misses a CI fix that landed since.
+- **A check was cancelled without running** ("The job was not acquired by Runner"): look for a fix on `fork/dev` first and merge that. Rerun once only when `fork/dev` has not moved. If it gets no runner again, stop and report it: the job needs another runner, not more reruns.
+- **A check failed:** read its log and fix the cause in the weld branch.
+- **A cancelled entry beside a newer run of the same commit** is a replaced run. Ignore it.
+
+Landing starts a release at once (Fork Candidate, reason `upstream`), and that release restarts T3 on every machine. Land only when the person who asked for the weld accepts that now.
 
 ```bash
 gh pr merge <n> --merge

@@ -242,6 +242,8 @@ export const runAgentShipGate = async (opts = {}) => {
     });
   }
 
+  // Tests assert file modes, and agents' shells often run with 077.
+  NodeProcess.umask(0o022);
   const xdgRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-gate-xdg-"));
   try {
     const testEnvironment = testEnv(env, { xdgRoot });
