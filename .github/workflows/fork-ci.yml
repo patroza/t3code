@@ -397,10 +397,10 @@ jobs:
     name: Mobile Native Static Analysis
     needs: plan
     if: always() && needs.plan.outputs.mobile != 'false'
-    # Not the Intel image: GitHub cancels this job after 15 minutes without a free Intel machine.
-    runs-on: macos-15
-    # Cold dependency/tool installation can consume ten minutes before lint begins.
-    timeout-minutes: 20
+    # Not a Mac: GitHub often has none free and cancels the job after 15 minutes. The tools lint
+    # source text, and Homebrew has the same versions for Linux.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -411,10 +411,7 @@ jobs:
         uses: voidzero-dev/setup-vp@v1
         with:
           node-version-file: package.json
-          # Saving the complete macOS node_modules cache takes ~95 seconds and
-          # loses the cache reservation whenever parallel PR runs overlap.
-          # A clean install is faster and has deterministic completion time.
-          cache: false
+          cache: true
           run-install: true
 
       # ktlint and detekt run on this JDK, so Homebrew does not install its own openjdk.
@@ -426,8 +423,12 @@ jobs:
 
       - name: Install mobile native static analysis tools
         run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew install swiftlint
           brew install --ignore-dependencies ktlint detekt
+          # The lint script skips Swift when swiftlint is missing.
+          swiftlint version
+          brew --prefix | sed 's|$|/bin|' >> "$GITHUB_PATH"
           # brew's ktlint wrapper pins JAVA_HOME to its openjdk; the raw launcher uses this JDK.
           echo "$(brew --prefix ktlint)/libexec" >> "$GITHUB_PATH"
 
