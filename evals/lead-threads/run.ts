@@ -53,6 +53,7 @@ const { values } = NodeUtil.parseArgs({
     samples: { type: "string", default: "5" },
     concurrency: { type: "string", default: "6" },
     baseline: { type: "string" },
+    "without-ask-user": { type: "boolean", default: false },
   },
 });
 if (!values.out) throw new Error("Use --out <directory> [--model <id>] [--rules <file>].");
@@ -70,7 +71,7 @@ const T3_TOOLS = [
   ThreadToolkit,
   PullRequestsToolkit,
   MessageToolkit,
-  AskUserToolkit,
+  ...(values["without-ask-user"] ? [] : [AskUserToolkit]),
 ]
   .flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools))
   .map((tool) => ({

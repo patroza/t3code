@@ -103,7 +103,7 @@ const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 type AskInput = Tool.Parameters<typeof AskUserTool>;
 
 /** The card's question, or why it cannot be shown. */
-export const cardQuestion = (input: AskInput): OrchestrationV2UserInputQuestion | string => {
+const cardQuestion = (input: AskInput): OrchestrationV2UserInputQuestion | string => {
   const question = input.question?.trim() ?? "";
   if (question === "") return "Give a `question`, or the `requestId` to `withdraw`.";
   const options = (input.options ?? []).map((option) => ({
