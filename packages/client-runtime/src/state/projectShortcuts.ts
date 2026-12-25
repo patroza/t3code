@@ -27,6 +27,9 @@ const pinnedSince = (group: ShortcutGroup) =>
     null,
   );
 
+/** "owner/repo" as "repo": the owner says little and would name most icons' initials. */
+const shortTitle = (title: string) => title.slice(title.lastIndexOf("/") + 1) || title;
+
 /** The pinned projects in the order they were pinned, so a button never moves on its own. */
 export function projectShortcuts<Group extends ShortcutGroup>(input: {
   readonly groups: ReadonlyArray<Group>;
@@ -48,10 +51,13 @@ export function projectShortcuts<Group extends ShortcutGroup>(input: {
       asking.add(projectKey(thread));
     }
   }
+  const shortTitles = pinned.map(({ group }) => shortTitle(group.title));
+  const isUnique = (title: string) => shortTitles.indexOf(title) === shortTitles.lastIndexOf(title);
   return pinned
     .sort((left, right) => left.since.localeCompare(right.since))
     .map(({ group }) => ({
       ...group,
+      title: isUnique(shortTitle(group.title)) ? shortTitle(group.title) : group.title,
       active: input.activeKeys.includes(group.key),
       needsYou: group.projectRefs.some((ref) => asking.has(projectKey(ref))),
     }));

@@ -6,7 +6,6 @@ import { useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { ProjectFavicon } from "../../components/ProjectFavicon";
-import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { leadThreads } from "../../state/leadThreads";
 
@@ -48,8 +47,8 @@ export function ProjectShortcuts(props: {
                 : gt`Show only ${{ project: shortcut.title }}`
             }
             className={cn(
-              "min-h-11 flex-row items-center gap-2 rounded-2xl px-3 active:opacity-70",
-              shortcut.active ? "bg-primary" : "bg-subtle",
+              "size-11 items-center justify-center rounded-2xl border-2 active:opacity-70",
+              shortcut.active ? "border-primary bg-subtle" : "border-transparent bg-subtle",
             )}
             onPress={() => props.onSelect(shortcut.active ? null : shortcut.key)}
           >
@@ -60,19 +59,10 @@ export function ProjectShortcuts(props: {
               projectTitle={shortcut.title}
               workspaceRoot={project.workspaceRoot}
               fallbackProjects={shortcut.projects}
-              size={20}
+              size={26}
             />
-            <Text
-              numberOfLines={1}
-              className={cn(
-                "max-w-32 font-t3-medium text-sm",
-                shortcut.active ? "text-primary-foreground" : "text-foreground",
-              )}
-            >
-              {shortcut.title}
-            </Text>
             {shortcut.needsYou ? (
-              <View className="size-2 rounded-full bg-warning-foreground" />
+              <View className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-warning-foreground" />
             ) : null}
           </Pressable>
         );

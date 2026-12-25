@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { leadThreads } from "../../state/leadThreads";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 /** Sidebar's hook under its header: a button per pinned project. Click again for all. */
 export function SidebarProjectShortcuts(props: {
@@ -33,31 +34,37 @@ export function SidebarProjectShortcuts(props: {
   return (
     <div role="group" aria-label={gt`Pinned projects`} className="mt-1 flex flex-wrap gap-1 px-2">
       {shortcuts.map((shortcut) => (
-        <button
+        <SharedTooltipTrigger
           key={shortcut.key}
-          type="button"
-          aria-pressed={shortcut.active}
-          aria-label={
-            shortcut.needsYou
-              ? gt`Show only ${{ project: shortcut.title }}, needs you`
-              : gt`Show only ${{ project: shortcut.title }}`
+          label={shortcut.title}
+          render={
+            <button
+              type="button"
+              aria-pressed={shortcut.active}
+              aria-label={
+                shortcut.needsYou
+                  ? gt`Show only ${{ project: shortcut.title }}, needs you`
+                  : gt`Show only ${{ project: shortcut.title }}`
+              }
+              onClick={() => props.onSelect(shortcut.active ? [] : [shortcut.key])}
+              className={cn(
+                "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                shortcut.active
+                  ? "bg-sidebar-row-active ring-1 ring-inset ring-sidebar-border"
+                  : "hover:bg-sidebar-row-hover",
+              )}
+            />
           }
-          onClick={() => props.onSelect(shortcut.active ? [] : [shortcut.key])}
-          className={cn(
-            "inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-            shortcut.active
-              ? "bg-sidebar-row-active text-sidebar-foreground"
-              : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-          )}
         >
-          <ProjectFavicon project={shortcut.project} className="size-4 shrink-0" />
-          <span className="truncate" dir="auto">
-            {shortcut.title}
-          </span>
+          <ProjectFavicon
+            project={shortcut.project}
+            monogramTitle={shortcut.title}
+            className="size-5 shrink-0"
+          />
           {shortcut.needsYou ? (
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+            <span aria-hidden className="absolute end-0.5 top-0.5 size-2 rounded-full bg-warning" />
           ) : null}
-        </button>
+        </SharedTooltipTrigger>
       ))}
     </div>
   );
