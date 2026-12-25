@@ -116,7 +116,7 @@ export function indexLeadProjects(
  * The lead's own project, then the others by name, each once. By name rather than by thread, so
  * they keep their order while threads start and finish.
  */
-export function leadProjects(
+function leadProjects(
   refs: ReadonlyArray<ScopedProjectRef>,
   index: LeadProjectIndex,
 ): ReadonlyArray<LeadProject> {
