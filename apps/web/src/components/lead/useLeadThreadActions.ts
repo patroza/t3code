@@ -13,7 +13,7 @@ import { useGT } from "gt-react";
 import { useContext } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { readLastUsedProjectKey } from "../../hooks/useHandleNewThread";
+import { getLocalStorageItem } from "../../hooks/useLocalStorage";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { randomUUID } from "../../lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
@@ -25,11 +25,24 @@ import { readEnvironmentScope } from "../../state/session";
 import { buildThreadRouteParams, type ThreadRouteTarget } from "../../threadRoutes";
 import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
 import { toastManager } from "../ui/toast";
+import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
 const DISABLED = Atom.make(false);
 export const useLeadThreadsEnabled = (environmentId: EnvironmentId | null) =>
   useAtomValue(environmentId === null ? DISABLED : leadThreads.enabledAtom(environmentId));
+
+// useHandleNewThread's key. Read here because upstream tests replace that whole module; a renamed
+// key only means a lead starts in the first project.
+const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
+
+function readLastUsedProjectKey() {
+  try {
+    return getLocalStorageItem(LAST_USED_PROJECT_STORAGE_KEY, Schema.NullOr(Schema.String));
+  } catch {
+    return null;
+  }
+}
 
 /** The open thread's or draft's project, else the last used one. */
 function readLeadProjectRef(target: ThreadRouteTarget | null): ScopedProjectRef | null {
