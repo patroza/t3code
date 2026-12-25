@@ -156,14 +156,14 @@ class OutboxAttachmentTransferError extends Schema.TaggedError<OutboxAttachmentT
   }
 }
 
-async function putAttachmentBlob(
+async function postAttachmentBlob(
   url: string,
   mimeType: string,
   blob: Blob,
   signal: AbortSignal,
 ): Promise<void> {
   const response = await globalThis.fetch(url, {
-    method: "PUT",
+    method: "POST",
     headers: { "Content-Type": mimeType },
     body: blob,
     signal,
@@ -255,7 +255,7 @@ function createDefaultRuntime(): WebOutboxDeliveryRuntime {
               },
               transport: (url) =>
                 Effect.tryPromise({
-                  try: (signal) => putAttachmentBlob(url, item.mimeType, blob, signal),
+                  try: (signal) => postAttachmentBlob(url, item.mimeType, blob, signal),
                   catch: (cause) => new OutboxAttachmentTransferError({ cause }),
                 }),
             }),
