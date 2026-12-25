@@ -1,0 +1,526 @@
+import { assert, describe, it } from "@effect/vitest";
+import { RuntimeRequestId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import * as Effect from "effect/Effect";
+import { vi } from "vite-plus/test";
+
+import * as LeadReportsWorker from "../src/orchestration-v2/LeadReportsWorkerFork.ts";
+import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import type { CommandBuilder } from "../testkit/story/ThreadCommands.ts";
+
+const noop = (threadId: ThreadId, label: string, work: Effect.Effect<void>): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label,
+  threadId,
+  build: (ctx, tid) =>
+    Effect.as(work, {
+      type: "thread.auto-settle.set",
+      commandId: ctx.nextCommandId("noop"),
+      threadId: tid,
+      enabled: true,
+    }),
+});
+
+const tagLead = (threadId: ThreadId): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label: "make it a lead",
+  threadId,
+  build: (ctx, tid) =>
+    Effect.succeed({
+      type: "thread.tag.set",
+      commandId: ctx.nextCommandId("tag"),
+      threadId: tid,
+      tag: LEAD_THREAD_TAG,
+      tagged: true,
+    }),
+});
+
+const MINUTE = 60_000;
+
+/** The user answers a card, as a client sends it. */
+const answers = (threadId: ThreadId, requestId: string): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label: `answer ${requestId}`,
+  threadId,
+  build: (ctx, tid) =>
+    Effect.succeed({
+      type: "runtime-request.respond",
+      commandId: ctx.nextCommandId("answer"),
+      threadId: tid,
+      requestId: RuntimeRequestId.make(requestId),
+      createdBy: "user",
+      creationSource: "web",
+      answers: { answer: "the blue one" },
+    }),
+});
+
+/** Stories run no background workers, so this step does what the worker does when it wakes. */
+const makeFixture = (name: string, options: Partial<Parameters<typeof Story.make>[0]> = {}) => {
+  let projections: ProjectionStore.ProjectionStoreV2["Service"] | undefined;
+  return {
+    story: Story.make({
+      // Idle sessions stay loaded, so the stories need not answer for putting them away.
+      providers: { codex: { idleTimeoutMs: 24 * 60 * MINUTE } },
+      ...options,
+      name,
+      wrapProjectionStore: (store: ProjectionStore.ProjectionStoreV2["Service"]) => {
+        projections = store;
+        return store;
+      },
+    }),
+    /** The worker looks at the lead, and has to look again in `againInMs`, or waits for an event. */
+    worker: (threadId: ThreadId, againInMs: number | null = null): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: `lead reports worker, again in ${againInMs}`,
+      threadId,
+      build: Effect.fnUntraced(function* (ctx, tid) {
+        const { step } = yield* LeadReportsWorker.make.pipe(
+          Effect.provideService(Orchestrator.OrchestratorV2, ctx.orchestrator),
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, projections!),
+        );
+        assert.equal(yield* step(tid).pipe(Effect.orDie), againInMs);
+        return {
+          type: "thread.auto-settle.set",
+          commandId: ctx.nextCommandId("noop"),
+          threadId: tid,
+          enabled: true,
+        };
+      }),
+    }),
+  };
+};
+
+const from = (sender: string) =>
+  ({
+    createdBy: "agent",
+    creationSource: "mcp",
+    senderThreadId: ThreadId.make(sender),
+    deliveryIntent: "auto",
+  }) as const;
+/** Asked for a turn of its own. */
+const queued = (sender: string) => {
+  const { deliveryIntent: _, ...message } = from(sender);
+  return message;
+};
+const failure = {
+  createdBy: "agent",
+  creationSource: "server",
+  notification: {
+    source: { kind: "monitor" },
+    outcome: "failed",
+    summary: "#7: checks failed",
+  },
+} as const;
+
+const texts = (p: OrchestrationV2ThreadProjection) =>
+  p.messages.filter(({ role }) => role === "user").map(({ text }) => text);
+
+describe("reports to a lead", () => {
+  const idleLead = (lead: ThreadId) => [
+    Story.runningTurn(lead, "launch checkout"),
+    Story.when(tagLead(lead)),
+    Story.emit(Provider.turnCompleted(lead)),
+    Story.advance("1 second"),
+  ];
+  const ends = (thread: ThreadId) => [
+    Story.advance("1 second"),
+    Story.emit(Provider.turnCompleted(thread)),
+  ];
+
+  it.effect(
+    "waits up to two minutes for others while the lead is idle, then all arrive together",
+    () => {
+      const { story, worker } = makeFixture("reports-idle");
+      const lead = Thread.ref("idle-lead");
+      const child = Thread.ref("idle-child");
+      return story(
+        Story.runningTurn(lead, "launch checkout"),
+        Story.when(tagLead(lead)),
+        Story.when(Thread.delegate(lead, "free shipping", { as: child, completionWake: "always" })),
+        Story.turnStarts(child, /free shipping/),
+        Story.emit(Provider.turnCompleted(lead)),
+        Story.advance("1 second"),
+        Story.when(Thread.send(lead, "first from A", from("agent-a"))),
+        Story.when(worker(lead, 2 * MINUTE)),
+        Story.advance("30 seconds"),
+        Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.when(Thread.send(lead, "second from A", from("agent-a"))),
+        Story.when(
+          Thread.send(lead, "hourly check", { scheduledTaskId: ScheduledTaskId.make("hourly") }),
+        ),
+        // Counted from the first one.
+        Story.when(worker(lead, 90_000)),
+        Story.runs(lead, ["completed", "queued", "queued", "queued", "queued"]),
+        Story.projection(lead, (p) => {
+          assert.equal(p.subagents[0]?.completionDelivery?.state, "claimed");
+        }),
+        Story.advance("90 seconds"),
+        Story.when(worker(lead)),
+        Story.call(Provider.startTurn, {
+          threadId: lead,
+          text: /4 reports arrived together[\s\S]*<report number="1" of="4"[\s\S]*<report number="4" of="4"/,
+        }),
+        Story.succeed(Provider.startTurn),
+        Story.emit(Provider.turnRunning(lead)),
+        Story.projection(lead, (p) => {
+          assert.equal(p.runs.filter((run) => run.status === "running").length, 1);
+          assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+          assert.equal(p.subagents[0]?.completionDelivery?.state, "claimed");
+        }),
+        ...ends(lead),
+        Story.when(worker(lead)),
+        Story.projection(lead, (p) => {
+          assert.equal(p.subagents[0]?.completionDelivery?.state, "delivered");
+          assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+          assert.equal(p.runs.filter((run) => run.status === "completed").length, 2);
+          assert.equal(texts(p).filter((text) => text.includes("SHIPPING_DONE")).length, 1);
+        }),
+      );
+    },
+  );
+
+  it.effect("names each sender and keeps the order within one", () => {
+    const { story, worker } = makeFixture("reports-names");
+    const lead = Thread.ref("named-lead");
+    return story(
+      ...idleLead(lead),
+      Story.when(Thread.send(lead, "one", from("agent-a"))),
+      Story.when(Thread.send(lead, "two", from("agent-b"))),
+      Story.when(Thread.send(lead, "three", from("agent-a"))),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(
+        lead,
+        /from="the agent in thread agent-a">[\s\S]*one\n<\/report>[\s\S]*from="the agent in thread agent-b">[\s\S]*two\n<\/report>[\s\S]*from="the agent in thread agent-a">[\s\S]*three\n<\/report>$/,
+      ),
+      ...ends(lead),
+      Story.when(worker(lead)),
+    );
+  });
+
+  it.effect("lets the user go first, and brings the reports after the answer", () => {
+    const { story, worker } = makeFixture("reports-user-first");
+    const lead = Thread.ref("user-lead");
+    return story(
+      ...idleLead(lead),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(Thread.send(lead, "how is it going?")),
+      Story.turnStarts(lead, /^(?![\s\S]*report A)[\s\S]*how is it going\?$/),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.when(worker(lead, 5 * MINUTE)),
+      ...ends(lead),
+      // The end of the turn brings them, without the worker.
+      Story.turnStarts(lead, /2 reports arrived together[\s\S]*report A[\s\S]*report B/),
+      ...ends(lead),
+      Story.when(worker(lead)),
+    );
+  });
+
+  it.effect("steers them into a long answer after five minutes", () => {
+    const { story, worker } = makeFixture("reports-long-answer");
+    const lead = Thread.ref("long-lead");
+    return story(
+      Story.runningTurn(lead, "a big question"),
+      Story.when(tagLead(lead)),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.advance("4 minutes"),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.when(worker(lead, MINUTE)),
+      // The user goes on writing, which does not start the wait over.
+      Story.when(Thread.steer(lead, "and one more thing")),
+      Story.call(Provider.steerTurn, { threadId: lead, text: /one more thing/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.when(worker(lead, MINUTE)),
+      Story.advance("1 minute"),
+      Story.when(worker(lead)),
+      Story.call(Provider.steerTurn, { threadId: lead, text: /report A/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.call(Provider.steerTurn, { threadId: lead, text: /report B/ }),
+      Story.succeed(Provider.steerTurn),
+      ...ends(lead),
+      Story.when(worker(lead)),
+      Story.projection(lead, (p) => {
+        assert.equal(p.runs.filter((run) => run.status === "completed").length, 1);
+        assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+      }),
+    );
+  });
+
+  it.effect("steers a report into a turn that only handles reports", () => {
+    const { story, worker } = makeFixture("reports-steer");
+    const lead = Thread.ref("steered-lead");
+    const child = Thread.ref("steered-child");
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tagLead(lead)),
+      Story.when(Thread.delegate(lead, "free shipping", { as: child, completionWake: "always" })),
+      Story.turnStarts(child, /free shipping/),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.advance("1 second"),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /report A$/),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.call(Provider.steerTurn, { threadId: lead, text: /report B/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.call(Provider.steerTurn, { threadId: lead, delegatedCompletion: true }),
+      Story.succeed(Provider.steerTurn),
+      Story.projection(lead, (p) => {
+        assert.equal(p.subagents[0]?.completionDelivery?.state, "delivered");
+      }),
+      ...ends(lead),
+      Story.when(worker(lead)),
+      Story.runs(lead, ["completed", "completed"]),
+    );
+  });
+
+  it.effect("goes on while a card is open, and starts the answer to it at once", () => {
+    const { story, worker } = makeFixture("reports-card");
+    const lead = Thread.ref("card-lead");
+    return story(
+      Story.runningTurn(lead, "a big question"),
+      Story.when(tagLead(lead)),
+      Story.emit(Provider.userInputRequest(lead, { id: "which", responseMode: "message" })),
+      Story.emit(
+        Provider.turnItem(lead, {
+          id: "item:which",
+          type: "user_input_request",
+          status: "waiting",
+          title: null,
+          requestId: RuntimeRequestId.make("which"),
+          questions: [{ id: "answer", header: "Question", question: "Which one?", options: [] }],
+          responseMode: "message",
+        } as unknown as Parameters<typeof Provider.turnItem>[1]),
+      ),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.advance("5 minutes"),
+      Story.when(worker(lead)),
+      Story.call(Provider.steerTurn, { threadId: lead, text: /report A/ }),
+      Story.succeed(Provider.steerTurn),
+      ...ends(lead),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.when(worker(lead, 2 * MINUTE)),
+      Story.when(answers(lead, "which")),
+      Story.turnStarts(lead, /^(?![\s\S]*report B)[\s\S]*/),
+      Story.projection(lead, (p) => {
+        assert.equal(p.runs.filter((run) => run.status === "queued").length, 1);
+        assert.isTrue(p.messages.some(({ id }) => id.startsWith("async-answer:")));
+      }),
+      ...ends(lead),
+      Story.turnStarts(lead, /report B$/),
+      ...ends(lead),
+    );
+  });
+
+  it.effect("keeps them for after the turn where the provider cannot steer", () => {
+    const { story, worker } = makeFixture("reports-no-steer", {
+      providers: {
+        codex: {
+          idleTimeoutMs: 24 * 60 * MINUTE,
+          capabilities: { turns: { supportsActiveSteering: false } },
+        },
+      },
+    } as never);
+    const lead = Thread.ref("queueing-lead");
+    return story(
+      Story.runningTurn(lead, "a big question"),
+      Story.when(tagLead(lead)),
+      Story.when(Thread.queue(lead, "report A", from("agent-a"))),
+      Story.when(Thread.queue(lead, "report B", from("agent-b"))),
+      Story.advance("6 minutes"),
+      Story.when(worker(lead)),
+      Story.runs(lead, ["running", "queued", "queued"]),
+      ...ends(lead),
+      Story.turnStarts(lead, /2 reports arrived together/),
+      ...ends(lead),
+    );
+  });
+
+  it.effect("does not let a failure wait, and takes the others along", () => {
+    const { story, worker } = makeFixture("reports-failure");
+    const lead = Thread.ref("failing-checks-lead");
+    const busy = Thread.ref("busy-lead");
+    return story(
+      ...idleLead(lead),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(Thread.queue(lead, "CHECKS_FAILED", failure)),
+      Story.turnStarts(lead, /CHECKS_FAILED/),
+      Story.when(worker(lead)),
+      Story.call(Provider.steerTurn, { threadId: lead, text: /report A/ }),
+      Story.succeed(Provider.steerTurn),
+      ...ends(lead),
+      Story.when(worker(lead)),
+
+      Story.runningTurn(busy, "a big question"),
+      Story.when(tagLead(busy)),
+      Story.when(Thread.queue(busy, "CHECKS_FAILED", failure)),
+      Story.call(Provider.steerTurn, { threadId: busy, text: /CHECKS_FAILED/ }),
+      Story.succeed(Provider.steerTurn),
+      ...ends(busy),
+    );
+  });
+
+  it.effect("loses and doubles nothing when the joined turn never reaches the provider", () => {
+    const { story, worker } = makeFixture("reports-start-fails");
+    const lead = Thread.ref("unlucky-lead");
+    const child = Thread.ref("unlucky-child");
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tagLead(lead)),
+      Story.when(Thread.delegate(lead, "free shipping", { as: child, completionWake: "always" })),
+      Story.turnStarts(child, /free shipping/),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.advance("1 second"),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.call(Provider.startTurn, { threadId: lead, text: /3 reports arrived together/ }),
+      Story.fail(Provider.startTurn, Provider.startError("session died")),
+      Story.projection(lead, (p) => {
+        assert.notEqual(p.subagents[0]?.completionDelivery?.state, "delivered");
+      }),
+      Story.advance("5 seconds"),
+      Story.projection(lead, (p) => {
+        assert.deepEqual(
+          p.runs.slice(-3).map((run) => run.status),
+          ["queued", "queued", "queued"],
+        );
+      }),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /3 reports arrived together/),
+      ...ends(lead),
+      Story.projection(lead, (p) => {
+        assert.equal(p.subagents[0]?.completionDelivery?.state, "delivered");
+        assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+        assert.equal(texts(p).filter((text) => text.startsWith("report")).length, 2);
+      }),
+
+      // The same for a report that began the turn itself.
+      Story.when(Thread.send(lead, "report C", from("agent-c"))),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.call(Provider.startTurn, { threadId: lead, text: /report C$/ }),
+      Story.fail(Provider.startTurn, Provider.startError("session died")),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /report C$/),
+      ...ends(lead),
+      Story.when(worker(lead)),
+    );
+  });
+
+  it.effect("brings them after a restart, once", () => {
+    const { story, worker } = makeFixture("reports-restart");
+    const lead = Thread.ref("restarted-lead");
+    return story(
+      ...idleLead(lead),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.reconcile("startup"),
+      Story.resumeQueuedRuns(),
+      Story.turnStarts(lead, /2 reports arrived together/),
+      ...ends(lead),
+      Story.reconcile("startup"),
+      Story.resumeQueuedRuns(),
+      Story.when(worker(lead)),
+      Story.projection(lead, (p) => {
+        assert.equal(p.runs.filter((run) => run.status === "completed").length, 2);
+        assert.deepEqual(texts(p), ["launch checkout", "report A", "report B"]);
+      }),
+    );
+  });
+
+  it.effect("brings them again when the server dies while their turn starts", () => {
+    const { story, worker } = makeFixture("reports-crash");
+    const lead = Thread.ref("crashed-lead");
+    return story(
+      ...idleLead(lead),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.call(Provider.startTurn, { threadId: lead, text: /2 reports arrived together/ }),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.resumeQueuedRuns(),
+      Story.turnStarts(lead, /report A[\s\S]*report B/),
+      ...ends(lead),
+      Story.when(worker(lead)),
+      Story.projection(lead, (p) => {
+        assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+        assert.deepEqual(texts(p), ["launch checkout", "report A", "report B"]);
+      }),
+    );
+  });
+
+  it.effect("tries a queue held by a failed turn again, three times", () => {
+    const { story, worker } = makeFixture("reports-held");
+    const lead = Thread.ref("held-lead");
+    const failed = (thread: ThreadId) =>
+      Story.emit(
+        Provider.turnFailed(thread, {
+          class: "provider_error",
+          message: "The model is overloaded",
+        }),
+      );
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tagLead(lead)),
+      Story.when(Thread.queue(lead, "report A", from("agent-a"))),
+      failed(lead),
+      Story.projection(lead, (p) => {
+        assert.isTrue(p.runs.at(-1)?.queueHeld);
+      }),
+      Story.when(worker(lead, 2 * MINUTE)),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /report A$/),
+      ...ends(lead),
+      Story.when(worker(lead)),
+    );
+  });
+
+  it.effect("changes nothing for a normal thread, or when switched off", () => {
+    const { story, worker } = makeFixture("reports-off");
+    const normal = Thread.ref("normal-thread");
+    const lead = Thread.ref("switched-off-lead");
+    return story(
+      Story.runningTurn(normal, "launch checkout"),
+      Story.emit(Provider.turnCompleted(normal)),
+      Story.when(Thread.send(normal, "report A", from("agent-a"))),
+      Story.turnStarts(normal, /^(?!.*arrived together)[\s\S]*report A$/),
+      Story.when(worker(normal)),
+      ...ends(normal),
+
+      ...idleLead(lead),
+      Story.when(
+        noop(
+          lead,
+          "lead_grouped_reports=false",
+          Effect.sync(() => {
+            vi.stubEnv("T3CODE_FEATURE_FLAGS", "lead_grouped_reports=false");
+          }),
+        ),
+      ),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.turnStarts(lead, /report A$/),
+      Story.when(Thread.queue(lead, "report B", queued("agent-b"))),
+      Story.when(Thread.queue(lead, "report C", queued("agent-b"))),
+      ...ends(lead),
+      Story.turnStarts(lead, /^(?![\s\S]*arrived together)[\s\S]*report B$/),
+      ...ends(lead),
+      Story.turnStarts(lead, /report C$/),
+      ...ends(lead),
+    ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
+  });
+});
