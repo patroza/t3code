@@ -69,6 +69,8 @@ const asking = (id: string, title: string): LeadChild => ({
   thread: { environmentId, threadId: ThreadId.make(id) },
   title,
   state: "needs-you",
+  mark: "needs-you",
+  receded: false,
   machine: null,
   readOnly: false,
   question: {
@@ -93,7 +95,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
   state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   const children = Atom.make<ReadonlyArray<LeadChild>>([
     asking("shipping", "Free shipping"),
-    { ...asking("docs", "Docs"), state: "done", question: null },
+    { ...asking("docs", "Docs"), state: "settled", mark: "done", receded: true, question: null },
   ]);
   state.atoms = { childrenAtom: () => children };
   const markup = renderToStaticMarkup(

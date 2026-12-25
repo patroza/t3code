@@ -30,3 +30,9 @@ export function useLeadTurnItems(
     [items, view],
   );
 }
+
+/** ThreadScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */
+export function useShowsAgents(ref: ScopedThreadRef, hasSubagents: boolean): boolean {
+  const view = useAtomValue(leadThreads.viewAtom(ref));
+  return hasSubagents && view === "all";
+}

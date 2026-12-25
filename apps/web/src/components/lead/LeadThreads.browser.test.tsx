@@ -43,6 +43,8 @@ const asking = (id: string, title: string, question: string): LeadChild => ({
   thread: { environmentId, threadId: ThreadId.make(id) },
   title,
   state: "needs-you",
+  mark: "needs-you",
+  receded: false,
   machine: null,
   readOnly: false,
   question: {

@@ -3,7 +3,7 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
-  type LeadChildState,
+  type LeadChildMark,
   leadThreadCountLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -14,6 +14,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  CircleDashedIcon,
   CircleDotDashedIcon,
   CircleHelpIcon,
   EyeIcon,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { cn } from "../../lib/utils";
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { openLinkedThreadRead } from "../../lib/sideChatPane";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
@@ -33,12 +35,13 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-const STATE_ICONS = {
+const MARK_ICONS = {
   "needs-you": <CircleHelpIcon className="size-4 fill-warning text-card" />,
-  working: <CircleDotDashedIcon className="size-4 text-info" />,
+  working: <CircleDashedIcon className="size-4 text-info" />,
+  waiting: <CircleDotDashedIcon className="size-4 text-muted-foreground" />,
   failed: <CircleAlertIcon className="size-4 text-destructive" />,
-  done: <CircleCheckIcon className="size-4 text-muted-foreground" />,
-} satisfies Record<LeadChildState, ReactNode>;
+  done: <CircleCheckIcon className="size-4 text-success" />,
+} satisfies Record<LeadChildMark, ReactNode>;
 
 type OpenChild = (child: LeadChild) => void;
 
@@ -60,9 +63,14 @@ function ChildRows({
             <button
               type="button"
               onClick={() => onOpen(child)}
-              className="flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+              data-receded={child.receded}
+              className={cn(
+                "flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                child.receded && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
+                child.receded && child.mark === "done" && "grayscale",
+              )}
             >
-              <span className="flex h-4 shrink-0 items-center">{STATE_ICONS[child.state]}</span>
+              <span className="flex h-4 shrink-0 items-center">{MARK_ICONS[child.mark]}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm/4 font-medium">{child.title}</span>
                 {child.machine === null ? null : (
@@ -195,7 +203,7 @@ function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
           </>
         );
         const list = <ChildRows label={m(label)} rows={group} onOpen={open} />;
-        return state === "done" ? (
+        return state === "settled" ? (
           <Collapsible key={state}>
             <CollapsibleTrigger
               className={`group cursor-pointer rounded-lg hover:bg-accent/60 ${GROUP_HEADING_CLASS_NAME}`}

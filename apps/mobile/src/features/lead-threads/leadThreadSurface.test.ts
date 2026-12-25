@@ -9,6 +9,8 @@ const readSource = (relativePath: string) =>
 it.each([
   ["../threads/ThreadDetailScreen.tsx", "useLeadTurnItems("],
   ["../threads/ThreadDetailScreen.tsx", "<LeadThreadDock"],
+  ["../threads/ThreadDetailScreen.tsx", "useShowsAgents("],
+  ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useShowsAgents("],
   ["../threads/ThreadRouteScreen.tsx", "useLeadThreadMenuItems("],
   ["../threads/thread-list-items.tsx", "useLeadRowLine(thread, selected)"],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useLeadTurnItems("],

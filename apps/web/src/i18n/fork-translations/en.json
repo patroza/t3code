@@ -9,6 +9,8 @@
   "5f93186c4e2967fe": [["count"], " threads working"],
   "994a0b6f18a4d6c6": "1 thread",
   "b1fbd3b63e44a0b0": [["count"], " threads"],
+  "ea787f86d6102a07": "Active",
+  "f8d9f7cd7fdae259": "Settled",
   "cb95ee112325eaf6": "Type your username, then pick a match from the list.",
   "d861d64bf98ae014": "That identity is not on this server’s map. Keep typing to see matches.",
   "760fa78aef152ab9": "Could not claim identity on this server.",
