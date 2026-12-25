@@ -19,6 +19,7 @@ import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import { showsUser } from "./LeadThreadShellFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { dropRepeatedQuestion } from "./RepeatedQuestionFork.ts";
 
 const LED_BY_PREFIX = ledByTag("");
 
@@ -139,6 +140,7 @@ export const make = Effect.gen(function* () {
 
   const handle = Effect.fn("LeadThreadReturn.handle")(
     function* (event: OrchestrationV2DomainEvent) {
+      yield* dropRepeatedQuestion(engine, projections, event);
       const scope = returnsLead(event);
       if (scope === null) return;
       const seen = new Set<ThreadId>();

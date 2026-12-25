@@ -12,6 +12,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { userCardId } from "@t3tools/shared/userCards";
@@ -34,6 +35,7 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { dropRepeatedQuestion } from "../orchestration-v2/RepeatedQuestionFork.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
@@ -152,11 +154,13 @@ const call = (
 
 /** A thread with a turn under way and one open question that is answered by message. */
 const askingThread = Effect.fn("test.askingThread")(function* (name: string, id: string) {
+  const threadId = yield* startedThread(name);
+  return yield* askIn(threadId, name, id);
+});
+
+const startedThread = Effect.fn("test.startedThread")(function* (name: string) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = ThreadId.make(`thread:${name}`);
-  const requestId = RuntimeRequestId.make(id);
-  const nodeId = NodeId.make(`node:${name}`);
   yield* orchestrator.dispatch({
     type: "thread.create",
     commandId: CommandId.make(`${name}:create`),
@@ -182,6 +186,13 @@ const askingThread = Effect.fn("test.askingThread")(function* (name: string, id:
     createdBy: "user",
     creationSource: "web",
   });
+  return threadId;
+});
+
+const askIn = Effect.fn("test.askIn")(function* (threadId: ThreadId, name: string, id: string) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const requestId = RuntimeRequestId.make(id);
+  const nodeId = NodeId.make(`node:${name}`);
   const now = yield* DateTime.now;
   const base = { threadId, nodeId, occurredAt: now };
   yield* projections.apply({
@@ -241,10 +252,10 @@ const askingThread = Effect.fn("test.askingThread")(function* (name: string, id:
       ],
     },
   });
-  yield* projections.apply({
+  const asked = {
     ...base,
     id: EventId.make(`${name}:request`),
-    type: "runtime-request.updated",
+    type: "runtime-request.updated" as const,
     payload: {
       id: requestId,
       nodeId,
@@ -256,8 +267,9 @@ const askingThread = Effect.fn("test.askingThread")(function* (name: string, id:
       createdAt: now,
       resolvedAt: null,
     },
-  });
-  return { threadId, requestId };
+  } satisfies OrchestrationV2DomainEvent;
+  yield* projections.apply(asked);
+  return { threadId, requestId, event: asked };
 });
 
 it.layer(makeTestLayer())("who answered a card", (it) => {
@@ -355,6 +367,32 @@ it.layer(makeTestLayer())("who answered a card", (it) => {
       assert.deepEqual(question.answeredBy, asker);
       // What every client shows, also for an outside agent that has no thread to name.
       assert.equal(question.questionAnswer?.answeredByAgent, true);
+    }),
+  );
+
+  it.effect("keeps one card when a provider's own question repeats it, whichever came first", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      for (const cardFirst of [true, false]) {
+        const name = `twice-${cardFirst}`;
+        const threadId = yield* startedThread(name);
+        const card = { name: `${name}-card`, id: userCardId(name) };
+        const native = { name: `${name}-native`, id: `request:${name}` };
+        for (const { name, id } of cardFirst ? [card, native] : [native, card]) {
+          const { event } = yield* askIn(threadId, name, id);
+          yield* dropRepeatedQuestion(orchestrator, projections, event);
+        }
+        const { runtimeRequests } = yield* projections.getThreadRecords(
+          threadId,
+          ["runtimeRequests"],
+          { runtimeRequestStatuses: ["pending"] },
+        );
+        assert.deepEqual(
+          runtimeRequests.map((request) => String(request.id)),
+          [card.id],
+        );
+      }
     }),
   );
 });
