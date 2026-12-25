@@ -29,6 +29,17 @@
   "cd5ecc149906cb2e": "Bereit zum Mergen",
   "232f5f67a3168ff1": "Offen",
   "f8d9f7cd7fdae259": "Erledigt",
+  "837877995e6e6075": "Updates der Threads sind angehalten",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Update wartet seit ", ["time"]],
+        "other": [["count"], " Updates warten seit ", ["time"]]
+      }
+    ]
+  ],
   "cb95ee112325eaf6": "Gib deinen Benutzernamen ein und wähle dann einen Treffer aus der Liste.",
   "d861d64bf98ae014": "Diese Identität steht nicht in der Identitätsliste dieses Servers. Tippe weiter, um Treffer zu sehen.",
   "760fa78aef152ab9": "Identität konnte auf diesem Server nicht übernommen werden.",
@@ -78,7 +89,6 @@
   "8c11569d8dc73d24": [["index"], " von ", ["count"]],
   "74a70575448e22cd": "Antworten",
   "ff1728d6a7065373": "In Arbeit",
-  "3111548d14501ec5": "Updates der Threads sind angehalten",
   "57788d155c9aa913": "Neuer Lead-Thread",
   "d0b71a6a2c291a80": "Lead beenden: in normalen Thread umwandeln",
   "1ea942767758594d": "In Lead-Thread umwandeln",

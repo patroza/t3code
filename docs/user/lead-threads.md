@@ -23,7 +23,9 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 ## What you see
 
 - **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. On mobile it is at the end of the list. If a turn ends without a message to you, the lead's last reply shows instead. In a thread you turned into a lead, the answers it gave you before stay visible. The last messages between you and the lead are there when you open it, however much its threads did since.
-- **Queue.** Only your own queued messages. Reports from its threads and other automatic messages still wait their turn, but show only with the lead's own work. After a stop they can be on hold. A line above the composer then says so. Select **Resume thread** in the composer to go on.
+- **Queue.** Only your own queued messages. Reports from its threads and other automatic messages still wait their turn, but show only with the lead's own work. When they do not get through, a line above the composer says so:
+  - **On hold**, for example after you stopped the lead: select **Resume thread** in the composer to go on.
+  - **Waiting since a time:** the oldest one waits for more than 10 minutes, or the lead does nothing and has not started it for 3 minutes. **Show** brings up the lead's own work. When the lead is idle, **Send now** starts the next one.
 - **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when several threads are asking. The answer goes straight to that thread.
 - **Threads.** The list takes the place of the thread details card and has up to five groups.
   - **Needs you:** the thread asks something or wants an approval.

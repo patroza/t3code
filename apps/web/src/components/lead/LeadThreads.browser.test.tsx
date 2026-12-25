@@ -15,7 +15,8 @@ const state = vi.hoisted(() => ({
   childrenAtom: null as unknown,
   workShownAtom: null as unknown,
   awaySinceAtom: null as unknown,
-  updatesHeldAtom: null as unknown,
+  updatesAtom: null as unknown,
+  deliverUpdates: vi.fn(),
 }));
 
 vi.mock("../../state/session", async (original) => ({
@@ -27,7 +28,8 @@ vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
   useIsLeadThread: () => true,
   leadThreads: {
-    updatesHeldAtom: () => state.updatesHeldAtom,
+    updatesAtom: () => state.updatesAtom,
+    deliverUpdates: state.deliverUpdates,
     childrenAtom: () => state.childrenAtom,
     workShownAtom: () => state.workShownAtom,
     awaySinceAtom: () => state.awaySinceAtom,
@@ -103,7 +105,7 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   ]);
   state.workShownAtom = Atom.make(false);
   state.awaySinceAtom = Atom.make(null);
-  state.updatesHeldAtom = Atom.make(false);
+  state.updatesAtom = Atom.make(null);
   const onOpenThread = vi.fn();
   await using screen = await render(
     <>
@@ -131,14 +133,13 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
 it("offers to catch up a user who was away, and to dismiss that", async () => {
   state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
   state.awaySinceAtom = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
-  state.updatesHeldAtom = Atom.make(true);
+  state.updatesAtom = Atom.make(null);
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
   );
   await expect.element(screen.getByText(/^You were last here/)).toBeInTheDocument();
   await screen.getByRole("button", { name: "Catch me up" }).click();
   expect(state.catchUp).toHaveBeenCalledWith(lead);
-  await expect.element(screen.getByTestId("lead-updates-held")).toBeInTheDocument();
   await screen.getByRole("button", { name: "Dismiss catching up" }).click();
   expect(state.dismissCatchUp).toHaveBeenCalledWith(lead);
 });
@@ -167,4 +168,21 @@ it("offers a new lead thread in the sidebar header", async () => {
     </SidebarProvider>,
   );
   await expect.element(screen.getByTestId("new-lead-thread")).toBeInTheDocument();
+});
+
+it("says when updates are stuck, and offers to send or show them", async () => {
+  state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
+  state.awaySinceAtom = Atom.make(null);
+  state.updatesAtom = Atom.make({ kind: "stuck", count: 5, since: 0, canDeliver: true });
+  const workShown = Atom.make(false);
+  state.workShownAtom = workShown;
+  state.deliverUpdates.mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await expect.element(screen.getByText(/^5 updates waiting since/)).toBeInTheDocument();
+  await screen.getByRole("button", { name: "Send now" }).click();
+  expect(state.deliverUpdates.mock.calls[0]?.[1]).toEqual(lead);
+  await screen.getByRole("button", { name: "Show" }).click();
+  expect(state.deliverUpdates.mock.calls[0]?.[0].get(workShown)).toBe(true);
 });

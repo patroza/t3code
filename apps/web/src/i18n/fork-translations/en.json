@@ -29,6 +29,17 @@
   "cd5ecc149906cb2e": "Ready to merge",
   "232f5f67a3168ff1": "Open",
   "f8d9f7cd7fdae259": "Settled",
+  "837877995e6e6075": "Updates from threads are on hold",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " update waiting since ", ["time"]],
+        "other": [["count"], " updates waiting since ", ["time"]]
+      }
+    ]
+  ],
   "cb95ee112325eaf6": "Type your username, then pick a match from the list.",
   "d861d64bf98ae014": "That identity is not on this server’s map. Keep typing to see matches.",
   "760fa78aef152ab9": "Could not claim identity on this server.",
@@ -72,7 +83,6 @@
   "8c11569d8dc73d24": [["index"], " of ", ["count"]],
   "74a70575448e22cd": "Answer",
   "ff1728d6a7065373": "Working",
-  "3111548d14501ec5": "Updates from threads are on hold",
   "57788d155c9aa913": "New lead thread",
   "d0b71a6a2c291a80": "Stop leading: make this a normal thread",
   "1ea942767758594d": "Make this a lead thread",

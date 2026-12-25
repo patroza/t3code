@@ -27,7 +27,7 @@ import { type Theme, useTheme } from "../../ui/theme.ts";
 import { PendingUserInputCard } from "../thread/RequestCards.tsx";
 import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
-import { LeadUpdatesHeld } from "./LeadUpdatesHeld.tsx";
+import { LeadUpdates } from "./LeadUpdates.tsx";
 
 const ROW_LAYOUT = {
   minHeight: 44,
@@ -264,7 +264,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
         style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
       >
         <LeadCatchUp threadRef={props.threadRef} />
-        <LeadUpdatesHeld threadRef={props.threadRef} />
+        <LeadUpdates threadRef={props.threadRef} />
         <Pressable
           accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
             .map((label) => m(label))

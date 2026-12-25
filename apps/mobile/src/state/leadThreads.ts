@@ -31,7 +31,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
-  queueWorkflowAtom: environmentThreadDetails.queueWorkflowAtom,
+  structureValueAtom: environmentThreadDetails.structureValueAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 

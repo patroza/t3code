@@ -8,7 +8,6 @@
   "b81daff902d87761": "Pregunta anterior",
   "8c11569d8dc73d24": [["index"], " de ", ["count"]],
   "5df4ae7aee07f400": "Siguiente pregunta",
-  "837877995e6e6075": "Las novedades de los hilos están en pausa",
   "6fa5007a6d5f7dc2": "No se pudo preguntar al líder",
   "b998a797a70a7555": "No se pudo actualizar el hilo líder",
   "57788d155c9aa913": "Nuevo hilo líder",
@@ -56,6 +55,17 @@
   "4b4347a583a51a97": "Te necesitan",
   "cd5ecc149906cb2e": "Lista para fusionar",
   "232f5f67a3168ff1": "Abiertos",
+  "837877995e6e6075": "Las novedades de los hilos están en pausa",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " novedad en espera desde ", ["time"]],
+        "other": [["count"], " novedades en espera desde ", ["time"]]
+      }
+    ]
+  ],
   "d0658380bc59b404": "Propiedad",
   "54e490eb92751d43": "Míos incluye",
   "1d76513f510afdad": "Suyos incluye",
@@ -82,7 +92,7 @@
   "33b272aae68c999b": "Los hilos que inicia el líder aparecen aquí.",
   "47ec85ca745f85a0": "Ocultar el trabajo propio del líder",
   "1ea3b1694c2f2528": "Mostrar el trabajo propio del líder",
-  "3111548d14501ec5": "Las novedades de los hilos están en pausa",
+  "85dce58cc95211df": "Show",
   "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
   "10fff980f40428a9": "Poner bajo un hilo líder",
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],

@@ -24,7 +24,7 @@ import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion";
-import { LeadUpdatesHeld } from "./LeadUpdatesHeld";
+import { LeadUpdates } from "./LeadUpdates";
 
 const NO_DRAFTS: LeadQuestionDrafts = {};
 
@@ -249,7 +249,7 @@ function Dock(props: {
       className="mx-4 mb-2 overflow-hidden rounded-[20px] border-continuous border border-border bg-card"
     >
       <LeadCatchUp threadRef={props.threadRef} />
-      <LeadUpdatesHeld threadRef={props.threadRef} />
+      <LeadUpdates threadRef={props.threadRef} />
       <Pressable
         testID="lead-thread-dock"
         accessibilityRole="button"

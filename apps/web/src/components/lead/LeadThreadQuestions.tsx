@@ -34,7 +34,7 @@ import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputP
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { LeadCatchUp } from "./LeadCatchUp";
-import { LeadUpdatesHeld } from "./LeadUpdatesHeld";
+import { LeadUpdates } from "./LeadUpdates";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 type Drafts = Record<string, PendingUserInputDraftAnswer>;
@@ -293,7 +293,7 @@ export function LeadThreadQuestions({
   return (
     <>
       <LeadCatchUp threadRef={threadRef} />
-      <LeadUpdatesHeld threadRef={threadRef} />
+      <LeadUpdates threadRef={threadRef} />
       <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
     </>
   );

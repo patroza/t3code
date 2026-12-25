@@ -8,7 +8,6 @@
   "b81daff902d87761": "Pergunta anterior",
   "8c11569d8dc73d24": [["index"], " de ", ["count"]],
   "5df4ae7aee07f400": "Próxima pergunta",
-  "837877995e6e6075": "As atualizações dos threads estão em pausa",
   "6fa5007a6d5f7dc2": "Não foi possível perguntar ao líder",
   "b998a797a70a7555": "Não foi possível atualizar o thread líder",
   "57788d155c9aa913": "Novo thread líder",
@@ -56,6 +55,17 @@
   "4b4347a583a51a97": "Precisam de você",
   "cd5ecc149906cb2e": "Pronto para mesclar",
   "232f5f67a3168ff1": "Em aberto",
+  "837877995e6e6075": "As atualizações dos threads estão em pausa",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " atualização aguardando desde ", ["time"]],
+        "other": [["count"], " atualizações aguardando desde ", ["time"]]
+      }
+    ]
+  ],
   "d0658380bc59b404": "Propriedade",
   "54e490eb92751d43": "Meus inclui",
   "1d76513f510afdad": "Deles inclui",
@@ -82,7 +92,7 @@
   "33b272aae68c999b": "Os threads iniciados pelo líder aparecem aqui.",
   "47ec85ca745f85a0": "Ocultar o trabalho do próprio líder",
   "1ea3b1694c2f2528": "Mostrar o trabalho do próprio líder",
-  "3111548d14501ec5": "As atualizações dos threads estão em pausa",
+  "85dce58cc95211df": "Show",
   "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
   "10fff980f40428a9": "Colocar sob um thread líder",
   "38c44edd0ea80fb8": ["Mostrar só ", ["project"], ", precisa de você"],

@@ -56,6 +56,11 @@ vi.mock("../../state/leadThreads", () => ({
     return state.atoms;
   },
 }));
+vi.mock("../threads/useMessageTimeFormatter", () => ({
+  useMessageTimeFormatter: () => () => "15:43",
+}));
+vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../../lib/uuid", () => ({ uuidv4: () => "id" }));
 vi.mock("./useLeadCatchUp", () => ({ useLeadCatchUp: () => ({}) }));
 vi.mock("../threads/useOpenLinkedThread", () => ({
   useOpenLinkedThread: () => vi.fn(),
@@ -101,11 +106,13 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     { ...asking("docs", "Docs"), state: "settled", mark: "done", receded: true, question: null },
   ]);
   const awaySince = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
-  const held = Atom.make(true);
+  const updates = Atom.make({ kind: "stuck", count: 5, since: 0, canDeliver: true });
+  const workShown = Atom.make(false);
   state.atoms = {
     childrenAtom: () => children,
     awaySinceAtom: () => awaySince,
-    updatesHeldAtom: () => held,
+    updatesAtom: () => updates,
+    workShownAtom: () => workShown,
   };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
@@ -115,7 +122,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     />,
   );
   expect(markup).toContain("Catch me up");
-  expect(markup).toContain("Updates from threads are on hold");
+  expect(markup).toContain("5 updates waiting since 15:43");
   expect(markup).toContain("2 threads");
   expect(markup).toContain("1 thread needs you");
   expect(markup).toContain("Which one for Free shipping?");

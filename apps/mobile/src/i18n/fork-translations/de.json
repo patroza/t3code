@@ -8,7 +8,6 @@
   "b81daff902d87761": "Vorherige Frage",
   "8c11569d8dc73d24": [["index"], " von ", ["count"]],
   "5df4ae7aee07f400": "Nächste Frage",
-  "837877995e6e6075": "Updates der Threads sind angehalten",
   "6fa5007a6d5f7dc2": "Der Lead konnte nicht gefragt werden",
   "b998a797a70a7555": "Lead-Thread konnte nicht aktualisiert werden",
   "57788d155c9aa913": "Neuer Lead-Thread",
@@ -56,6 +55,17 @@
   "4b4347a583a51a97": "Braucht dich",
   "cd5ecc149906cb2e": "Bereit zum Mergen",
   "232f5f67a3168ff1": "Offen",
+  "837877995e6e6075": "Updates der Threads sind angehalten",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Update wartet seit ", ["time"]],
+        "other": [["count"], " Updates warten seit ", ["time"]]
+      }
+    ]
+  ],
   "d0658380bc59b404": "Zuständigkeit",
   "54e490eb92751d43": "Meine umfasst",
   "1d76513f510afdad": "Andere umfasst",
@@ -82,7 +92,7 @@
   "33b272aae68c999b": "Threads, die der Lead startet, erscheinen hier.",
   "47ec85ca745f85a0": "Eigene Arbeit des Leads ausblenden",
   "1ea3b1694c2f2528": "Eigene Arbeit des Leads anzeigen",
-  "3111548d14501ec5": "Updates der Threads sind angehalten",
+  "85dce58cc95211df": "Show",
   "2a75a0477e58f02c": ["Projekte: ", ["projects"]],
   "10fff980f40428a9": "Einem Lead unterstellen",
   "38c44edd0ea80fb8": ["Nur ", ["project"], " anzeigen, braucht dich"],
