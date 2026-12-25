@@ -47,6 +47,7 @@
     "./managedPolicy": "./src/managedPolicy.ts",
     "./mcpApps": "./src/mcpApps.ts",
     "./milestones": "./src/milestones.ts",
+    "./mergeVerdictFork": "./src/mergeVerdictFork.ts",
     "./model": "./src/model.ts",
     "./modelSelection": "./src/modelSelection.ts",
     "./orchestrationDispatch": "./src/orchestrationDispatch.ts",

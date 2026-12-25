@@ -206,17 +206,17 @@ it("says why a finished thread is still open", () => {
   expect(reason(pullRequest(1, {}, { source: "stack-dismissed" }))).toBe("Nothing open");
   expect(reason(pullRequest(1, null))).toBe("PR #1 open");
   expect(reason(pullRequest(1, { reviewDecision: null, checksState: "passing" }))).toBe(
-    "PR #1 open",
+    "PR #1 checks passed",
   );
   expect(reason(pullRequest(1, { reviewDecision: "review-required" }))).toBe("PR #1 in review");
   expect(
     reason(pullRequest(1, { reviewDecision: "review-required", checksState: "pending" })),
   ).toBe("PR #1 checks running");
-  expect(reason(pullRequest(1, {}), pullRequest(2, {}))).toBe("2 pull requests open");
+  expect(reason(pullRequest(1, {}), pullRequest(2, {}))).toBe("PR #1 open · 1 more open");
   // Its own pull request, not the rest of the stack or one it only mentions.
   expect(
     reason(pullRequest(1, {}, { source: "stack" }), pullRequest(2, {}, { source: "agent" })),
-  ).toBe("2 pull requests open");
+  ).toBe("PR #1 open · 1 more open");
   expect(
     reason(
       pullRequest(1, {}, { source: "stack" }),
@@ -226,6 +226,58 @@ it("says why a finished thread is still open", () => {
   ).toBe("PR #2 open");
   expect(reasonOf({ status: "failed" })).toEqual(["open", "failed", "Failed"]);
   expect(reasonOf({ settledOverride: "settled" })).toEqual(["settled", "done", null]);
+});
+
+it("is ready to merge only when the host would merge every pull request of its own", () => {
+  const green = {
+    checksState: "passing",
+    reviewDecision: "approved",
+    mergeability: "mergeable",
+    mergeAllowed: true,
+  } as const;
+  const shown = (...pullRequests: ReadonlyArray<PullRequestLink>) =>
+    reasonOf({ pullRequests: [...pullRequests] });
+  const ready = pullRequest(1, green);
+  expect(shown(ready)).toEqual(["ready", "ready", "PR #1 checks passed"]);
+  // No review rule and no checks: the host still says nothing is missing.
+  expect(shown(pullRequest(1, { ...green, reviewDecision: null, checksState: null }))).toEqual([
+    "ready",
+    "ready",
+    "PR #1 has no checks",
+  ]);
+  const missing: ReadonlyArray<readonly [Parameters<typeof pullRequest>[1], string]> = [
+    [{ ...green, mergeability: "conflicting", checksState: "failing" }, "PR #1 has conflicts"],
+    [{ ...green, checksState: "failing" }, "PR #1 checks failing"],
+    [{ ...green, reviewDecision: "changes-requested" }, "PR #1 changes requested"],
+    [{ ...green, isDraft: true }, "PR #1 is a draft"],
+    [{ ...green, checksState: "pending" }, "PR #1 checks running"],
+    [{ ...green, reviewDecision: "review-required" }, "PR #1 in review"],
+    [{ ...green, mergeAllowed: false }, "PR #1 can't merge yet"],
+    // An older server or another host does not say whether required checks are missing.
+    [{ ...green, mergeAllowed: undefined }, "PR #1 checks passed"],
+    [{ ...green, mergeability: "unknown" }, "PR #1 checks passed"],
+  ];
+  for (const [snapshot, label] of missing) {
+    expect(shown(pullRequest(1, snapshot))).toEqual(["open", "done", label]);
+  }
+
+  expect(shown(ready, pullRequest(2, green))).toEqual(["ready", "ready", "2 pull requests ready"]);
+  expect(shown(ready, pullRequest(2, { ...green, checksState: "pending" }))).toEqual([
+    "open",
+    "done",
+    "1 of 2 ready · PR #2 checks running",
+  ]);
+  // The rest of its stack does not hold it back, and what it only reviews or mentions is not its.
+  expect(shown(ready, pullRequest(2, { isDraft: true }, { source: "stack" }))[0]).toBe("ready");
+  expect(shown(pullRequest(1, green, { source: "agent", reviewTarget: true }))[0]).toBe("open");
+  expect(shown(pullRequest(1, green, { source: "agent" }))[0]).toBe("open");
+
+  const over = { pullRequests: [ready] };
+  expect(reasonOf({ ...over, status: "failed" }).slice(0, 2)).toEqual(["open", "failed"]);
+  expect(reasonOf({ ...over, status: "running", activeRunId: RunId.make("run") })[0]).toBe(
+    "working",
+  );
+  expect(reasonOf({ ...over, settledOverride: "settled" })[0]).toBe("settled");
 });
 
 it("stops only the threads that run or ask on the lead's behalf", () => {
@@ -259,7 +311,7 @@ it("filters a mobile feed's turn items by the same rules", () => {
 });
 
 it("says what needs the user before what is at work", () => {
-  const counts = { "needs-you": 0, working: 2, open: 1, settled: 1 };
+  const counts = { "needs-you": 0, ready: 1, working: 2, open: 1, settled: 1 };
   expect(leadStatus({ ...counts, "needs-you": 1 }, "").needsYou).toBe(true);
   expect(leadStatus(counts, "").needsYou).toBe(false);
 });

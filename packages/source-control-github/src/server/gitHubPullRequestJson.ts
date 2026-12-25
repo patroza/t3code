@@ -46,6 +46,7 @@ import {
 import type { ProviderChangeRequestSummary } from "@t3tools/source-control-core/server/PullRequestProvider";
 
 import type * as GitHubSchema from "../../schema/github.graphql.ts";
+import { toMergeVerdict } from "./mergeVerdictFork.ts";
 import type {
   PullRequestSummaryFieldsBase,
   PullRequestWatchFingerprintRepositoryPullRequestPullRequest as WatchedPullRequest,
@@ -1130,6 +1131,7 @@ export interface GitHubPullRequestSummary {
   readonly reviewDecision: PullRequestReviewDecision | null;
   readonly checksState: PullRequestChecksState | null;
   readonly mergeability: PullRequestMergeability;
+  readonly mergeAllowed?: boolean;
   /** Null means no stack; absent means not requested. */
   readonly stack?: PullRequestStackMembership | null;
 }
@@ -1155,6 +1157,7 @@ export function toPullRequestSummary(
     reviewDecision: toReviewDecisionWithReviews(pr.reviewDecision, verdictReviewsOf(pr)),
     checksState: rollupChecksState(commitRollupStates(pr.commits)),
     mergeability: toMergeability(pr.mergeable),
+    ...toMergeVerdict(pr),
     ...(pr.stack === undefined ? {} : { stack: toStackMembership(pr) ?? null }),
   };
 }

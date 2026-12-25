@@ -28,6 +28,7 @@ const NO_DRAFTS: LeadQuestionDrafts = {};
 
 const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> = {
   "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
+  ready: { name: "checkmark.circle.fill", tint: "accent-adaptive-emerald-600-400" },
   working: { name: "circle.dashed", tint: "accent-foreground-muted" },
   waiting: { name: "clock", tint: "accent-foreground-muted" },
   failed: { name: "exclamationmark.triangle", tint: "accent-danger-foreground" },

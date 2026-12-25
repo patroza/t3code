@@ -13,6 +13,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import {
   backgroundWorkHoldsCompletion,
@@ -62,9 +63,12 @@ import {
 } from "./threadStatus.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
-/** "working" carries on by itself, now or once what it waits for ends; "open" ended its turn. */
-export type LeadChildState = "needs-you" | "working" | "open" | "settled";
-export type LeadChildMark = "needs-you" | "working" | "waiting" | "failed" | "done";
+/**
+ * "working" carries on by itself, now or once what it waits for ends; "open" ended its turn, and
+ * "ready" did so with nothing left but merging its pull requests.
+ */
+export type LeadChildState = "needs-you" | "ready" | "working" | "open" | "settled";
+export type LeadChildMark = "needs-you" | "ready" | "working" | "waiting" | "failed" | "done";
 
 /** Resolved where it renders, because it joins messages of its own. */
 export type LeadChildReason = (resolve: M) => string;
@@ -104,6 +108,7 @@ const NO_LINKED_THREADS: ReadonlyMap<string, ReadonlyArray<RemoteLeadThread>> = 
 const NO_REMOTE_THREADS: ReadonlyMap<ThreadId, ReadonlyArray<RemoteLeadThread>> = new Map();
 const noChildren = (): Record<LeadChildState, number> => ({
   "needs-you": 0,
+  ready: 0,
   working: 0,
   open: 0,
   settled: 0,
@@ -117,6 +122,7 @@ const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 type LeadChildPresentation = Pick<LeadChild, "state" | "mark" | "receded">;
 
 const NEEDS_YOU: LeadChildPresentation = { state: "needs-you", mark: "needs-you", receded: false };
+const READY: LeadChildPresentation = { state: "ready", mark: "ready", receded: false };
 const WORKING: LeadChildPresentation = { state: "working", mark: "working", receded: true };
 const WAITING: LeadChildPresentation = { state: "working", mark: "waiting", receded: true };
 const FAILED_TASK: LeadChildPresentation = { state: "open", mark: "failed", receded: false };
@@ -142,9 +148,11 @@ export function leadChildPresentation(
   const status = resolveThreadListRowStatus(row);
   if (status === "preparing" || status === "working") return WORKING;
   if (status === "waiting") return WAITING;
+  const failed = status === "failed" || status === "limited";
+  if (!failed && isReadyToMerge(thread)) return READY;
   return {
     state: "open",
-    mark: status === "failed" || status === "limited" ? "failed" : "done",
+    mark: failed ? "failed" : "done",
     receded: shouldRecedeThreadListRow({
       status,
       isUnread: hasUnseenCompletion(row),
@@ -165,38 +173,120 @@ function awaitedPullRequestLabel(tasks: PendingTasks): Msg | string | null {
   return msg`Waiting on #${{ number }}`;
 }
 
+/** What stands between a pull request and its merge, most pressing first. */
+const PULL_REQUEST_STEPS = [
+  "conflict",
+  "failing",
+  "changes-requested",
+  "draft",
+  "pending",
+  "in-review",
+  "blocked",
+  "unknown",
+  "approved",
+  "passing",
+  "ready",
+] as const;
+
+interface OpenPullRequest {
+  readonly link: ThreadPullRequestLink;
+  readonly step: (typeof PULL_REQUEST_STEPS)[number];
+}
+
+function pullRequestStep(link: ThreadPullRequestLink, authored: boolean): OpenPullRequest["step"] {
+  const { snapshot } = link;
+  if (snapshot === null) return "unknown";
+  const { checksState = null, reviewDecision = null } = snapshot;
+  if (snapshot.mergeability === "conflicting") return "conflict";
+  // Also when only an optional check fails: the snapshot does not say which ones are required.
+  if (checksState === "failing") return "failing";
+  if (reviewDecision === "changes-requested") return "changes-requested";
+  if (snapshot.isDraft) return "draft";
+  if (checksState === "pending") return "pending";
+  if (reviewDecision === "review-required") return "in-review";
+  // Such as a required check that never reported, or a branch that must be updated first.
+  if (snapshot.mergeAllowed === false) return "blocked";
+  if (authored && snapshot.mergeAllowed === true && snapshot.mergeability === "mergeable") {
+    return "ready";
+  }
+  if (checksState === "passing") return "passing";
+  return reviewDecision === "approved" ? "approved" : "unknown";
+}
+
 /**
- * The thread's open pull requests. As when the server settles it, its own go before ones an agent
- * linked in passing or that only share a stack.
+ * The thread's open pull requests, most pressing first. As when the server settles it, its own go
+ * before ones an agent linked in passing or that only share a stack.
  */
-function openPullRequests(thread: OrchestrationV2ThreadShell) {
-  const open = visibleThreadPullRequests(threadPullRequestsOf(thread)).filter(
-    ({ snapshot }) => snapshot === null || snapshot.state === "open",
-  );
+function openPullRequests(thread: OrchestrationV2ThreadShell): ReadonlyArray<OpenPullRequest> {
   const branch = thread.branchPullRequest && legacyThreadPullRequestKey(thread.branchPullRequest);
-  const own = open.filter(
-    (link) =>
-      link.source === "created" ||
-      link.source === "manual" ||
-      link.reviewTarget === true ||
-      (branch != null && threadPullRequestKeysEqual(link, branch)),
-  );
+  const open = visibleThreadPullRequests(threadPullRequestsOf(thread))
+    .filter(({ snapshot }) => snapshot === null || snapshot.state === "open")
+    .map((link) => {
+      const authored =
+        link.source === "created" ||
+        link.source === "manual" ||
+        (branch != null && threadPullRequestKeysEqual(link, branch));
+      const step = pullRequestStep(link, authored);
+      // One it only reviews is its business, but not its to merge.
+      return { link, step, own: authored || link.reviewTarget === true };
+    })
+    .sort(
+      (left, right) =>
+        PULL_REQUEST_STEPS.indexOf(left.step) - PULL_REQUEST_STEPS.indexOf(right.step),
+    );
+  const own = open.filter((pullRequest) => pullRequest.own);
   return own.length > 0 ? own : open;
 }
 
-/** One pull request's state, in the order of the pull request list's rows. */
-function pullRequestReason(link: ReturnType<typeof openPullRequests>[number]): Msg | string {
+/** Only on the host's own word that it would merge every one of them now. */
+function isReadyToMerge(thread: OrchestrationV2ThreadShell): boolean {
+  const open = openPullRequests(thread);
+  return open.length > 0 && open.every(({ step }) => step === "ready");
+}
+
+function pullRequestReason({ link, step }: OpenPullRequest): Msg | string {
   const pullRequest = linkedPullRequestMenuTitle(link);
-  const { snapshot } = link;
-  if (snapshot?.checksState === "failing") return msg`${{ pullRequest }} checks failing`;
-  if (snapshot?.reviewDecision === "changes-requested") {
-    return msg`${{ pullRequest }} changes requested`;
+  switch (step) {
+    case "conflict":
+      return msg`${{ pullRequest }} has conflicts`;
+    case "failing":
+      return msg`${{ pullRequest }} checks failing`;
+    case "changes-requested":
+      return msg`${{ pullRequest }} changes requested`;
+    case "draft":
+      return msg`${{ pullRequest }} is a draft`;
+    case "pending":
+      return msg`${{ pullRequest }} checks running`;
+    case "in-review":
+      return msg`${{ pullRequest }} in review`;
+    case "blocked":
+      return msg`${{ pullRequest }} can't merge yet`;
+    case "approved":
+      return msg`${{ pullRequest }} approved`;
+    case "unknown":
+      return msg`${{ pullRequest }} open`;
+    case "passing":
+      return msg`${{ pullRequest }} checks passed`;
+    case "ready":
+      return link.snapshot?.checksState === "passing"
+        ? msg`${{ pullRequest }} checks passed`
+        : msg`${{ pullRequest }} has no checks`;
   }
-  if (snapshot?.isDraft === true) return msg`${{ pullRequest }} is a draft`;
-  if (snapshot?.checksState === "pending") return msg`${{ pullRequest }} checks running`;
-  if (snapshot?.reviewDecision === "review-required") return msg`${{ pullRequest }} in review`;
-  if (snapshot?.reviewDecision === "approved") return msg`${{ pullRequest }} approved`;
-  return msg`${{ pullRequest }} open`;
+}
+
+/** One line for all of them: how many are ready, then what the most pressing one still needs. */
+function pullRequestsReason(open: ReadonlyArray<OpenPullRequest>): LeadChildReason | null {
+  const [first, ...others] = open;
+  if (first === undefined) return null;
+  const count = open.length;
+  if (count === 1) return (resolve) => resolve(pullRequestReason(first));
+  if (first.step === "ready") return (resolve) => resolve(msg`${{ count }} pull requests ready`);
+  const ready = others.filter(({ step }) => step === "ready").length;
+  return (resolve) =>
+    (ready > 0
+      ? [resolve(msg`${{ ready }} of ${{ count }} ready`), resolve(pullRequestReason(first))]
+      : [resolve(pullRequestReason(first)), resolve(msg`${{ count: others.length }} more open`)]
+    ).join(" · ");
 }
 
 /** The second line of a child's row, from its shell alone: a lead can have a hundred of them. */
@@ -212,15 +302,9 @@ export function leadChildReason(
     return (resolve) =>
       presentPendingBackgroundWork(held, resolve)?.title ?? resolve(msg("Waiting"));
   }
-  if (state !== "open") return null;
-  const [first, ...others] = openPullRequests(thread);
-  if (first !== undefined) {
-    const label =
-      others.length === 0
-        ? pullRequestReason(first)
-        : msg`${{ count: others.length + 1 }} pull requests open`;
-    return (resolve) => resolve(label);
-  }
+  if (state !== "open" && state !== "ready") return null;
+  const pullRequests = pullRequestsReason(openPullRequests(thread));
+  if (pullRequests !== null) return pullRequests;
   if (mark === "failed") {
     return (resolve) => resolve(msg({ context: "thread status" })`Failed`);
   }
@@ -374,6 +458,7 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   readonly label: Msg | string;
 }> = [
   { state: "needs-you", label: msg("Needs you") },
+  { state: "ready", label: msg("Ready to merge") },
   { state: "working", label: msg("Working") },
   { state: "open", label: msg({ context: "lead thread list section" })`Open` },
   { state: "settled", label: msg({ context: "thread list section" })`Settled` },
@@ -734,6 +819,7 @@ export function createLeadThreadAtoms<R, E>(
       Atom.withEquality<Record<LeadChildState, number>>(
         (left, right) =>
           left["needs-you"] === right["needs-you"] &&
+          left.ready === right.ready &&
           left.working === right.working &&
           left.open === right.open &&
           left.settled === right.settled,
