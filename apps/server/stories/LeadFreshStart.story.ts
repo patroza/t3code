@@ -210,6 +210,21 @@ describe("lead fresh start", () => {
       // A child from before the fresh start reports to the new session.
       Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
       Story.emit(Provider.turnCompleted(child)),
+      Story.when(
+        command(
+          lead,
+          "waiting reports are due",
+          Effect.fnUntraced(function* (ctx, tid) {
+            yield* ctx.orchestrator.startQueuedRuns(tid).pipe(Effect.orDie);
+            return {
+              type: "thread.auto-settle.set",
+              commandId: ctx.nextCommandId("noop"),
+              threadId: tid,
+              enabled: true,
+            };
+          }),
+        ),
+      ),
       Story.turnStarts(lead, /SHIPPING_DONE/),
       ...turnEnds(lead),
       Story.when(Thread.send(lead, "Use the blue button")),

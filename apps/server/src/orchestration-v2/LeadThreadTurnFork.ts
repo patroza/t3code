@@ -11,8 +11,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+
+import type * as EventSink from "./EventSink.ts";
 import { type freshTurnContext, makeFreshTurnContext } from "./LeadFreshTurnFork.ts";
 import { isLeadChild } from "./LeadFamilyFork.ts";
+import { joinedReports, reportsReceived, withJoinedReports } from "./LeadReportsFork.ts";
 
 type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
   readonly appThread: Pick<ProviderAdapterTurnInput["appThread"], "tags" | "lineage">;
@@ -67,6 +72,10 @@ export const leadThreadsEnabled = Effect.map(HostProcess.Environment, isOn);
 /** For code outside an Effect. Read on each call: the login shell's flags arrive after startup. */
 export const leadThreadsOn = (): boolean => isOn(process.env);
 
+/** Whether reports to a lead are grouped. `lead_grouped_reports=false` brings T3 Code's own way back. */
+export const leadReportsOn = (): boolean =>
+  leadThreadsOn() && !isOff(process.env, "lead_grouped_reports");
+
 const FRESH_START_TOKENS = 200_000;
 
 /**
@@ -87,21 +96,68 @@ export const leadFreshStart = Effect.map(HostProcess.Environment, (env) => {
   };
 });
 
-/** ProviderSessionManager's hook. Switched off, every lead is a normal thread again. */
+/**
+ * ProviderSessionManager's hook: a lead's prompt, and what to record once the provider has it.
+ * Switched off, every lead is a normal thread again.
+ */
 export const makeLeadTurn = Effect.fn("LeadThreadTurn.make")(function* (
   store: Parameters<typeof freshTurnContext>[0] & Parameters<typeof isLeadChild>[0],
+  eventSink: Pick<EventSink.EventSinkV2["Service"], "write">,
+  idAllocator: Pick<IdAllocator.IdAllocatorV2["Service"], "allocate">,
 ) {
   const enabled = yield* leadThreadsEnabled;
   const { allows } = yield* leadFreshStart;
   const freshContext = yield* makeFreshTurnContext;
-  return (input: ProviderAdapterTurnInput): Effect.Effect<ProviderAdapterTurnInput> =>
+
+  const withReports = Effect.fn("LeadThreadTurn.withReports")(function* (
+    input: ProviderAdapterTurnInput,
+  ) {
+    const { threadId, runId } = input;
+    const reports = yield* joinedReports(store, threadId, runId);
+    if (reports.length === 0) return { turn: input, received: Effect.void };
+    const { messageId } = input.message;
+    const own = (yield* store.getMessagesById(threadId, [messageId])).get(messageId);
+    const received = Effect.gen(function* () {
+      const events = reportsReceived(reports, input.providerThread, yield* DateTime.now);
+      yield* eventSink.write({
+        events: yield* Effect.forEach(events, (event) =>
+          Effect.map(
+            idAllocator.allocate.event({ threadId }),
+            (id) => ({ ...event, id }) as OrchestrationV2DomainEvent,
+          ),
+        ),
+      });
+    }).pipe(
+      // Unrecorded, the reports are queued again when the turn ends: twice is better than never.
+      Effect.catchCause((cause) =>
+        Effect.logWarning("recording that a lead got its reports failed", { threadId, cause }),
+      ),
+    );
+    return { turn: withJoinedReports(input, own, reports), received };
+  });
+
+  return (input: ProviderAdapterTurnInput) =>
     !enabled
-      ? Effect.succeed(input)
+      ? Effect.succeed({ turn: input, received: Effect.void })
       : !isLeadThread(input.appThread)
-        ? Effect.map(isLeadChild(store, input.appThread), (child) =>
-            child ? withLeadChildInstructions(input) : input,
-          )
-        : Effect.map(freshContext(store, input, allows(input.appThread)), (state) =>
-            withLeadInstructions(input, state),
+        ? Effect.map(isLeadChild(store, input.appThread), (child) => ({
+            turn: child ? withLeadChildInstructions(input) : input,
+            received: Effect.void,
+          }))
+        : Effect.all([
+            withReports(input).pipe(
+              // They stay unread and come back after this turn.
+              Effect.catchCause((cause) =>
+                Effect.logWarning("adding a lead's waiting reports failed", { cause }).pipe(
+                  Effect.as({ turn: input, received: Effect.void }),
+                ),
+              ),
+            ),
+            freshContext(store, input, allows(input.appThread)),
+          ]).pipe(
+            Effect.map(([{ turn, received }, state]) => ({
+              turn: withLeadInstructions(turn, state),
+              received,
+            })),
           );
 });

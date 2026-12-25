@@ -26,6 +26,22 @@ const tag = (threadId: ThreadId, name: string): CommandBuilder => ({
     }),
 });
 
+/** The worker's part after the two minutes a report waits for others; see LeadReports.story.ts. */
+const reportsAreDue = (threadId: ThreadId): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label: "waiting reports are due",
+  threadId,
+  build: Effect.fnUntraced(function* (ctx, tid) {
+    yield* ctx.orchestrator.startQueuedRuns(tid).pipe(Effect.orDie);
+    return {
+      type: "thread.auto-settle.set",
+      commandId: ctx.nextCommandId("noop"),
+      threadId: tid,
+      enabled: true,
+    };
+  }),
+});
+
 const sendToUser = (threadId: ThreadId, text: string) => {
   const base = Provider.assistantMessage(threadId, text);
   return {
@@ -160,6 +176,7 @@ describe("lead threads", () => {
         assert.isDefined(p.thread.pullRequests?.[0]?.watch);
       }),
       ...childFinishes(child),
+      Story.when(reportsAreDue(lead)),
       // The wake runs in the session the lead still has.
       Story.turnStarts(lead, /SHIPPING_DONE/),
       Story.emit(Provider.assistantMessage(lead, "Noted, nothing for the user.")),
@@ -174,6 +191,7 @@ describe("lead threads", () => {
       Story.when(
         Thread.send(lead, "hourly check", { scheduledTaskId: ScheduledTaskId.make("hourly") }),
       ),
+      Story.when(reportsAreDue(lead)),
       Story.turnStarts(lead, /hourly check/),
       Story.emit(Provider.turnCompleted(lead)),
       settled(lead, "settled"),
@@ -197,6 +215,7 @@ describe("lead threads", () => {
     return story(
       ...settledWithChild(lead, child, true),
       ...childFinishes(child),
+      Story.when(reportsAreDue(lead)),
       Story.turnStarts(lead, /SHIPPING_DONE/),
       Story.emit(sendToUser(lead, "Free shipping works")),
       Story.when(react(lead)),
@@ -210,6 +229,7 @@ describe("lead threads", () => {
       // A later silent turn does not take back what the user has not read.
       Story.advance("1 second"),
       Story.when(Thread.send(lead, "checks passed", { createdBy: "agent" })),
+      Story.when(reportsAreDue(lead)),
       Story.turnStarts(lead, /checks passed/),
       Story.emit(Provider.turnCompleted(lead)),
       Story.shell(lead, (shell) => {
@@ -243,6 +263,7 @@ describe("lead threads", () => {
     return story(
       ...settledWithChild(lead, child, true),
       ...childFinishes(child),
+      Story.when(reportsAreDue(lead)),
       Story.turnStarts(lead, /SHIPPING_DONE/),
       Story.emit(Provider.turnFailed(lead, { message: "The model is overloaded" })),
       Story.when(react(lead)),

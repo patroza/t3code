@@ -75,6 +75,24 @@ Open a lead after three hours or more away, and if something happened in it sinc
 - It is a normal message to the lead, so it uses tokens. Nothing runs until you select it.
 - Coming back does not bring up the offer when the only news is from a thread you put under the lead on another machine.
 
+## When reports reach the lead
+
+Everything that is not from you is a report: a finished thread, a message from another agent, a pull request update, a scheduled task. A busy lead gets many, so T3 Code groups them.
+
+- **While the lead is idle,** a report waits up to 2 minutes for others. They then arrive together, each with its sender's name.
+- **While the lead handles reports,** a new one joins that turn. With an agent that cannot take messages during a turn, such as Grok, it waits for the end of the turn.
+- **While the lead answers you,** reports wait until it is done, for 5 minutes at most.
+- **Your messages always go first.** Failed work and questions from the lead's threads do not wait either.
+
+Reports survive a restart of the server. When a turn fails because of the agent or the connection, T3 Code tries again after 2, 10 and 30 minutes. Some cases need you:
+
+- You stopped the lead. Its reports go out with your next message.
+- The lead waits for your answer or approval.
+- The agent has reached its usage limit and T3 Code is not set to resume by itself, or it needs you to sign in.
+- Three tries have failed.
+
+To get every report as a turn of its own again, start the server with `lead_grouped_reports=false` in `T3CODE_FEATURE_FLAGS`.
+
 ## Long conversations
 
 A lead can run for weeks, and a long conversation makes every step slow and expensive. To let a lead continue with a fresh context once it reaches about 200,000 tokens, open it and choose **Start fresh when it gets long** from its thread menu or the command palette. The same entry turns it off again.
