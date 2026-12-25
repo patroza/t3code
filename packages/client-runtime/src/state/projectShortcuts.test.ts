@@ -57,3 +57,18 @@ it("offers pinned projects in pin order and marks the ones that need the user", 
     ["t3", false, true],
   ]);
 });
+
+it("names a project without its owner, unless two would read the same", () => {
+  const titles = projectShortcuts({
+    groups: [
+      group("acme/shop", "2026-12-11T00:00:00.000Z"),
+      group("acme/docs", "2026-12-12T00:00:00.000Z"),
+      group("other/docs", "2026-12-13T00:00:00.000Z"),
+      group("ops", "2026-12-14T00:00:00.000Z"),
+    ],
+    activeKeys: [],
+    threads: [],
+    askingLeads: new Set(),
+  }).map(({ title }) => title);
+  expect(titles).toEqual(["shop", "acme/docs", "other/docs", "ops"]);
+});
