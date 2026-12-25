@@ -207,6 +207,24 @@ const mayJoin = (run: OrchestrationV2Run, message: OrchestrationV2ConversationMe
   run.restartContinuationOfRunId === undefined &&
   run.usageLimitContinuationOfRunId === undefined;
 
+/**
+ * Which of a lead's queued runs starts next: the user's own message before reports that came
+ * earlier, which follow together. Nothing passes a turn of T3 Code's own, such as a continuation.
+ */
+export function nextForLead(
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
+  runs: ReadonlyArray<OrchestrationV2Run>,
+): OrchestrationV2Run | undefined {
+  if (!groupsReports(projection.thread)) return runs[0];
+  for (const run of runs) {
+    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    if (message === undefined) break;
+    if (message.createdBy === "user" && message.scheduledTaskId === undefined) return run;
+    if (!mayJoin(run, message)) break;
+  }
+  return runs[0];
+}
+
 interface Joining {
   readonly run: OrchestrationV2Run;
   readonly message: OrchestrationV2ConversationMessage;

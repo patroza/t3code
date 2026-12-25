@@ -6,6 +6,7 @@ import {
   joinRunEvents,
   leadReportRoute,
   leftItsRun,
+  nextForLead,
   reportsJoining,
   steersLeadReport,
   waitsForMoreReports,
@@ -1318,8 +1319,11 @@ function worktreeSetupPending(
 function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
 ): OrchestrationV2Run | undefined {
-  return queuedRunsInDeliveryOrder(projection).find(
-    (run) => run.queueHeld !== true && !pullRequestWatchWakeAwaitsRead(projection, run),
+  return nextForLead(
+    projection,
+    queuedRunsInDeliveryOrder(projection).filter(
+      (run) => run.queueHeld !== true && !pullRequestWatchWakeAwaitsRead(projection, run),
+    ),
   );
 }
 

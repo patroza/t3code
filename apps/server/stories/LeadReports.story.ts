@@ -220,6 +220,24 @@ describe("reports to a lead", () => {
     );
   });
 
+  it.effect("lets a message of the user's that had to wait pass earlier reports", () => {
+    const { story, worker } = makeFixture("reports-user-passes");
+    const lead = Thread.ref("passing-lead");
+    return story(
+      ...idleLead(lead),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(Thread.send(lead, "first question")),
+      Story.turnStarts(lead, /first question$/),
+      Story.when(Thread.send(lead, "second question")),
+      ...ends(lead),
+      Story.turnStarts(lead, /^(?![\s\S]*report A)[\s\S]*second question$/),
+      ...ends(lead),
+      Story.turnStarts(lead, /report A$/),
+      ...ends(lead),
+      Story.when(worker(lead)),
+    );
+  });
+
   it.effect("steers them into a long answer after five minutes", () => {
     const { story, worker } = makeFixture("reports-long-answer");
     const lead = Thread.ref("long-lead");
