@@ -17,11 +17,14 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
 const NOT_LEAD = Atom.make(false);
 const FULL_VIEW = Atom.make("all" as const);
+const NEVER = Atom.make(null);
+const NO_ITEMS = Atom.make<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>([]);
 
 export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOT_LEAD : leadThreads.isLeadAtom(ref));
@@ -32,7 +35,11 @@ export function useLeadTurnItems(
   items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
   const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
-  return view === "all" ? items : leadTurnItems(items, view === "working");
+  const leadSince = useAtomValue(ref === null ? NEVER : leadThreads.sinceAtom(ref));
+  const earlier = useAtomValue(ref === null ? NO_ITEMS : leadThreads.earlierMessagesAtom(ref));
+  return view === "all"
+    ? items
+    : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince });
 }
 
 /** ThreadDetailScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */

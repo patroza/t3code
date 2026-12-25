@@ -24,6 +24,7 @@ import {
 } from "@t3tools/contracts/clientRpcPermissions";
 import type { DeviceListInput } from "@t3tools/contracts/device";
 import { IDENTITY_READ_RPC_SCOPES } from "@t3tools/contracts/identityRpc";
+import { LEAD_THREAD_RPC_SCOPES } from "@t3tools/contracts/leadThreadRpc";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
@@ -51,6 +52,7 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
   ...IDENTITY_READ_RPC_SCOPES,
+  ...LEAD_THREAD_RPC_SCOPES,
   ...PREVIEW_AUTOMATION_HOST_RPC_SCOPES,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,

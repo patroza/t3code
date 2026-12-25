@@ -47,33 +47,69 @@ import {
   v2ThreadShell,
 } from "./orchestrationV2TestFixtures.ts";
 
-const user = { kind: "message", message: { role: "user", createdBy: "user" } };
-const wake = { kind: "message", message: { role: "user", createdBy: "agent" } };
-const reply = { kind: "message", message: { role: "assistant" } };
-const work = { kind: "work", entry: { itemType: "command_execution" } };
-const question = { kind: "work", entry: { itemType: "user_input_request" } };
-const failure = { kind: "work", entry: { itemType: "error" } };
-const sent = { kind: "sent-message" };
+// What an older server says: nothing about when the thread became a lead.
+const idle = { isWorking: false, leadSince: null };
+const working = { ...idle, isWorking: true };
+
+const createdAt = "2026-12-25T12:00:00.000Z";
+const user = { kind: "message", createdAt, message: { role: "user", createdBy: "user" } };
+const wake = { kind: "message", createdAt, message: { role: "user", createdBy: "agent" } };
+const reply = { kind: "message", createdAt, message: { role: "assistant" } };
+const work = { kind: "work", createdAt, entry: { itemType: "command_execution" } };
+const question = { kind: "work", createdAt, entry: { itemType: "user_input_request" } };
+const failure = { kind: "work", createdAt, entry: { itemType: "error" } };
+const sent = { kind: "sent-message", createdAt };
 
 it("shows a lead's messages, questions and errors, and hides its own work", () => {
   expect(
     leadTimelineEntries(
       [user, reply, work, sent, reply, wake, work, reply, question, failure],
-      false,
+      idle,
     ),
   ).toEqual([user, sent, question, failure]);
 });
 
 it("falls back to the last reply when a finished turn sent the user nothing", () => {
   const last = { ...reply };
-  expect(leadTimelineEntries([user, reply, work, last], false)).toEqual([user, last]);
-  expect(leadTimelineEntries([user, reply, work, last], true)).toEqual([user]);
-  expect(leadTimelineEntries([user, sent, wake, reply], false)).toEqual([user, sent]);
+  expect(leadTimelineEntries([user, reply, work, last], idle)).toEqual([user, last]);
+  expect(leadTimelineEntries([user, reply, work, last], working)).toEqual([user]);
+  expect(leadTimelineEntries([user, sent, wake, reply], idle)).toEqual([user, sent]);
+});
+
+it("never shows a lead's notes, however little of its history is loaded", () => {
+  const at = (hour: number, role: string, runId: string, createdBy?: string) => ({
+    kind: "message",
+    createdAt: `2026-12-25T${hour}:00:00.000Z`,
+    message: { role, runId, createdBy, text: "Nothing new for the user." },
+  });
+  const lead = { isWorking: false, leadSince: Date.parse("2026-12-25T11:30:00.000Z") };
+  // Only turns its threads started, and no message to the user among them.
+  const woken = [
+    at(12, "user", "2", "agent"),
+    at(12, "assistant", "2"),
+    at(13, "user", "3", "agent"),
+    at(13, "assistant", "3"),
+  ];
+  expect(leadTimelineEntries(woken, lead)).toEqual([]);
+
+  // Before it was a lead, that is how it reported, with or without `send_to_user`.
+  const earlier = [at(11, "user", "1", "agent"), at(11, "assistant", "1")];
+  const message = { ...sent, createdAt: "2026-12-25T10:00:00.000Z", runId: "0" };
+  expect(leadTimelineEntries([message, ...earlier, ...woken], lead)).toEqual([message, earlier[1]]);
+
+  // A lead that forgot `send_to_user` still answers, but not with the note of a later turn.
+  const ask = at(14, "user", "4", "user");
+  const answer = at(14, "assistant", "4");
+  expect(leadTimelineEntries([...woken, ask, answer], lead)).toEqual([ask, answer]);
+  expect(
+    leadTimelineEntries([ask, at(15, "user", "5", "agent"), at(15, "assistant", "5")], lead),
+  ).toEqual([ask]);
 });
 
 it("keeps what each turn answered before the thread became a lead", () => {
   const inRun = (role: string, runId: string, createdBy?: string) => ({
     kind: "message",
+    createdAt,
     message: { role, runId, createdBy },
   });
   const ask = inRun("user", "1", "user");
@@ -85,8 +121,8 @@ it("keeps what each turn answered before the thread became a lead", () => {
   const note = inRun("assistant", "4");
   const silentWake = inRun("assistant", "5");
   const before = [ask, progress, work, answer, wake, report];
-  expect(leadTimelineEntries(before, false)).toEqual([ask, answer, report]);
-  expect(leadTimelineEntries([...before, asked, told, note, silentWake], false)).toEqual([
+  expect(leadTimelineEntries(before, idle)).toEqual([ask, answer, report]);
+  expect(leadTimelineEntries([...before, asked, told, note, silentWake], idle)).toEqual([
     ask,
     answer,
     report,
@@ -250,12 +286,9 @@ it("filters a mobile feed's turn items by the same rules", () => {
   const delegated = tool("delegated", "mcp__t3-code__delegate_task", { taskId: "task" });
   const message = tool("message", "mcp__t3-code__send_to_user", { sentMessage: "Started two" });
 
-  expect(leadTurnItems([ask, delegated, message, answer, childDone], false)).toEqual([
-    ask,
-    message,
-  ]);
-  expect(leadTurnItems([ask, delegated, answer], true)).toEqual([ask]);
-  expect(leadTurnItems([ask, delegated, answer], false)).toEqual([ask, answer]);
+  expect(leadTurnItems([ask, delegated, message, answer, childDone], idle)).toEqual([ask, message]);
+  expect(leadTurnItems([ask, delegated, answer], working)).toEqual([ask]);
+  expect(leadTurnItems([ask, delegated, answer], idle)).toEqual([ask, answer]);
 });
 
 it("says what needs the user before what is at work", () => {
@@ -352,6 +385,7 @@ it("lists threads on linked machines, and answers only where this app is connect
       threadShellAtom: () => Atom.make(null),
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
+      visibleTurnItemsAtom: () => Atom.make([]),
       subagentsAtom: () =>
         Atom.make({
           subagents: [
@@ -412,6 +446,7 @@ const leadAtoms = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadSh
       descendantSubagentsAtom: () => Atom.make([]),
       pendingRequestsAtom: () => Atom.make(null),
       connectionPhaseAtom: () => Atom.make("connected" as const),
+      visibleTurnItemsAtom: () => Atom.make([]),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       threadShellAtom: (ref) => {
         const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
@@ -482,8 +517,12 @@ it("lists threads put under a lead on any machine, and offers only leads that ma
 });
 
 it("drops turns that end with a lone mark", () => {
-  const said = (text: string) => ({ kind: "message", message: { role: "assistant", text } });
-  expect(leadTimelineEntries([user, said("Done."), user, said("·")], false)).toEqual([
+  const said = (text: string) => ({
+    kind: "message",
+    createdAt,
+    message: { role: "assistant", text },
+  });
+  expect(leadTimelineEntries([user, said("Done."), user, said("·")], idle)).toEqual([
     user,
     said("Done."),
     user,

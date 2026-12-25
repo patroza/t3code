@@ -679,6 +679,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /** Absent on threads written before tags existed; read as empty. */
   tags: Schema.optional(StoredThreadTags),
+  /** Fork: when the thread became a lead. */
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
@@ -2856,6 +2858,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestRunQuiet: Schema.optional(Schema.Boolean),
   /** Fork: when a lead thread last wrote to or answered the user. Absent on other threads. */
   leadSpokeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** Fork: when the thread became a lead. Its replies from then on are notes to itself. */
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   activeRunId: Schema.NullOr(RunId),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   activityRunStatus: Schema.optional(
@@ -2955,6 +2959,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   latestRunBackgroundWake: OrchestrationV2ThreadShell.fields.latestRunBackgroundWake,
   latestRunQuiet: OrchestrationV2ThreadShell.fields.latestRunQuiet,
   leadSpokeAt: OrchestrationV2ThreadShell.fields.leadSpokeAt,
+  leadSince: OrchestrationV2ThreadShell.fields.leadSince,
   activeRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.activeRunId),
   activityRunStartedAt: OrchestrationV2ThreadShell.fields.activityRunStartedAt,
   activityRunStatus: OrchestrationV2ThreadShell.fields.activityRunStatus,
@@ -3230,6 +3235,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtcFromString).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -3446,6 +3452,8 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  leadSpokeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummaryJson),
@@ -3816,6 +3824,8 @@ export const OrchestrationV2Command = Schema.Union([
     tagged: Schema.Boolean,
     /** Fork: the lead a `fork:led-by:` tag moves the thread under. */
     leadParent: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Fork: when a thread that already is a lead became one, for leads tagged before that was kept. */
+    leadSince: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
     /** Joins a group (object) or leaves it (null). Rejected when the thread is not in `expectedGroup`. */

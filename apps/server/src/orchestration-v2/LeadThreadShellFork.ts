@@ -1,5 +1,8 @@
 /** Fork: what a lead's shell says beyond a normal thread's, and what the sweeps read of leads. */
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
@@ -69,8 +72,21 @@ const decodeLeadReplies = Schema.decodeEffect(
 );
 
 /**
+ * Rows that can have shown the user something, for `showsUser` to confirm. By tool name first,
+ * because other tools' results often quote these markers. "execute" is OpenCode's code mode.
+ */
+export const mayShowUser = (sql: SqlClient.SqlClient) => sql`(
+  (
+    json_extract(payload_json, '$.toolName') LIKE '%send_to_user'
+    OR json_extract(payload_json, '$.toolName') LIKE '%html_render'
+    OR json_extract(payload_json, '$.toolName') = 'execute'
+  )
+  AND (payload_json LIKE '%sentMessage%' OR payload_json LIKE '%htmlRender%')
+)`;
+
+/**
  * What a lead last said to the user, for `leadShellFields`; NULL for every other thread. A few of
- * the newest candidates, because a tool body can hold the markers without having shown anything.
+ * the newest candidates, because a failed call holds the markers too.
  */
 export const leadReplies = (sql: SqlClient.SqlClient) =>
   leadThreadsOn()
@@ -96,7 +112,7 @@ export const leadReplies = (sql: SqlClient.SqlClient) =>
             WHERE thread_id = t.thread_id
               AND inline_work_output >= 0 AND inline_work_output = 1
               AND type = 'dynamic_tool' AND status = 'completed'
-              AND (payload_json LIKE '%sentMessage%' OR payload_json LIKE '%htmlRender%')
+              AND ${mayShowUser(sql)}
             ORDER BY ordinal DESC LIMIT 5
           ) said
         ))
@@ -144,3 +160,12 @@ export const leadShellFields = (
         }),
         Effect.orElseSucceed(() => ({ latestRunQuiet: run.quiet })),
       );
+
+/** A lead's own shell fields. Empty for every other thread. */
+export const leadShell = (state: {
+  readonly thread: OrchestrationV2AppThread;
+  readonly leadSpokeAt?: OrchestrationV2ThreadShell["leadSpokeAt"];
+}): Pick<OrchestrationV2ThreadShell, "leadSpokeAt" | "leadSince"> => ({
+  ...(state.leadSpokeAt == null ? {} : { leadSpokeAt: state.leadSpokeAt }),
+  ...(state.thread.leadSince == null ? {} : { leadSince: state.thread.leadSince }),
+});

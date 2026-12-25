@@ -41,6 +41,7 @@
     "./homeWidget": "./src/homeWidget.ts",
     "./identity": "./src/identity.ts",
     "./identityRpc": "./src/identityRpc.ts",
+    "./leadThreadRpc": "./src/leadThreadRpc.ts",
     "./ipc": "./src/ipc.ts",
     "./issue": "./src/issue.ts",
     "./keybindings": "./src/keybindings.ts",

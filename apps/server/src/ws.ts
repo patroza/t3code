@@ -142,6 +142,7 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
+import { makeLeadThreadWsHandlers } from "./orchestration-v2/LeadThreadMessagesFork.ts";
 import { leadThreadsEnabled } from "./orchestration-v2/LeadThreadTurnFork.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
@@ -3746,6 +3747,7 @@ const layerWsRpc = (
         const identitySession = yield* makeIdentityWsSession(currentSessionId);
         const rawHandlers = RemainingWsRpcGroup.of({
           ...identitySession.handlers,
+          ...(yield* makeLeadThreadWsHandlers(threadManagement.getTurnItem)),
           ...(yield* makePreviewAutomationHostWsHandlers()),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
