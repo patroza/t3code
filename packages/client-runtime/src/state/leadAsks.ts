@@ -64,7 +64,7 @@ export function leadAskKind(thread: OrchestrationV2ThreadShell): LeadAskKind | n
 const ledKey = (tag: string) => `led:${tag}`;
 
 /** Everything under a lead that needs the user, however deep and on whichever connected machine. */
-export function leadAsks(
+function leadAsks(
   lead: ScopedThreadRef,
   children: ChildrenByParent,
   isConnected: (environmentId: EnvironmentId) => boolean,

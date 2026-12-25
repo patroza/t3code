@@ -425,13 +425,6 @@ function leadRemoteTasks(
   return [...byThread.values()];
 }
 
-/** How many of a lead's listed children are in each state. */
-export function countLeadChildren(children: ReadonlyArray<LeadChild>) {
-  const counts = noChildren();
-  for (const child of children) counts[child.state] += 1;
-  return counts;
-}
-
 /** What the lead itself does while none of its listed children need the user or work. */
 export function leadActivityLabel(
   lead: Pick<EnvironmentThreadShell, "runtime" | "pendingBackgroundTasks"> | null,
