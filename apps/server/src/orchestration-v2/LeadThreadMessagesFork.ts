@@ -5,6 +5,7 @@
 import type { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { LEAD_THREAD_WS_METHODS, LeadThreadMessagesError } from "@t3tools/contracts/leadThreadRpc";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -35,7 +36,7 @@ export const readLeadMessages = Effect.fn("LeadThread.readMessages")(function* (
   const { threadId, beforeItemId } = input;
   const newest = yield* sql<MessageRow>`
     SELECT turn_item_id AS id, run_id, type FROM (
-      SELECT turn_item_id, run_id, type, payload_json
+      SELECT turn_item_id, run_id, type, ordinal
       FROM orchestration_v2_projection_turn_items
       WHERE thread_id = ${threadId} AND inline_work_output >= 0
         AND ordinal < (
@@ -47,13 +48,17 @@ export const readLeadMessages = Effect.fn("LeadThread.readMessages")(function* (
           OR (type = 'dynamic_tool' AND status = 'completed' AND inline_work_output = 1)
         )
       ORDER BY ordinal DESC LIMIT ${MAX_SCANNED}
-    )
+    ) item
     WHERE CASE type
-      WHEN 'user_message' THEN COALESCE(json_extract(payload_json, '$.createdBy'), 'user') = 'user'
-      ELSE ${mayShowUser(sql)}
+      WHEN 'user_message' THEN (
+        SELECT COALESCE(json_extract(stored.payload_json, '$.createdBy'), 'user') = 'user'
+        FROM orchestration_v2_projection_turn_items stored
+        WHERE stored.turn_item_id = item.turn_item_id
+      )
+      ELSE ${mayShowUser(sql, "item")}
     END
     LIMIT ${MAX_MESSAGES}
-  `;
+  `.pipe(NodeSqliteClient.readOnly);
   const items: Array<OrchestrationV2ProjectedTurnItem> = [];
   let bytes = 0;
   const add = Effect.fnUntraced(function* (itemId: TurnItemId) {
@@ -80,7 +85,7 @@ export const readLeadMessages = Effect.fn("LeadThread.readMessages")(function* (
         SELECT turn_item_id AS id FROM orchestration_v2_projection_turn_items
         WHERE thread_id = ${threadId} AND run_id = ${row.run_id} AND type = 'assistant_message'
         ORDER BY ordinal DESC LIMIT 1
-      `;
+      `.pipe(NodeSqliteClient.readOnly);
       spokeIn.add(row.run_id);
       if (reply !== undefined && !(yield* add(reply.id))) break;
     }

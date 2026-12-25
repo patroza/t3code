@@ -6,6 +6,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -100,7 +101,7 @@ export const readLeadSince = Effect.fn("LeadThread.readSince")(function* (thread
       WHERE application_event_version = 2 AND aggregate_kind = 'thread'
         AND stream_id = ${threadId} AND sequence < ${before}
       ORDER BY sequence DESC LIMIT ${EVENTS_PER_READ}
-    `;
+    `.pipe(NodeSqliteClient.readOnly);
     for (const event of events) {
       if (event.occurred_at < FIRST_LEAD_AT || event.tagged === 0) return since;
       if (event.tagged === 1) since = event.occurred_at;

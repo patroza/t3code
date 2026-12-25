@@ -74,15 +74,27 @@ const decodeLeadReplies = Schema.decodeEffect(
 /**
  * Rows that can have shown the user something, for `showsUser` to confirm. By tool name first,
  * because other tools' results often quote these markers. "execute" is OpenCode's code mode.
+ * The name comes from an index and CASE keeps the order: a tool's stored result can be large, and
+ * a busy lead has thousands of them to look through.
  */
-export const mayShowUser = (sql: SqlClient.SqlClient) => sql`(
-  (
-    json_extract(payload_json, '$.toolName') LIKE '%send_to_user'
-    OR json_extract(payload_json, '$.toolName') LIKE '%html_render'
-    OR json_extract(payload_json, '$.toolName') = 'execute'
-  )
-  AND (payload_json LIKE '%sentMessage%' OR payload_json LIKE '%htmlRender%')
-)`;
+export const mayShowUser = (sql: SqlClient.SqlClient, alias: string) => {
+  const item = sql.literal(alias);
+  // Spelled as in the index, or SQLite reads the stored result for it.
+  const toolName = sql.literal(
+    "CASE WHEN named.type = 'dynamic_tool' AND json_valid(named.payload_json) THEN json_extract(named.payload_json, '$.toolName') END",
+  );
+  return sql`(CASE WHEN EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_turn_items named
+      INDEXED BY orchestration_v2_projection_turn_items_fold_run_idx
+    WHERE named.run_id IS ${item}.run_id AND named.ordinal = ${item}.ordinal
+      AND named.turn_item_id = ${item}.turn_item_id AND named.inline_work_output >= 0
+      AND (${toolName} LIKE '%send_to_user' OR ${toolName} LIKE '%html_render' OR ${toolName} = 'execute')
+  ) THEN (
+    SELECT stored.payload_json LIKE '%sentMessage%' OR stored.payload_json LIKE '%htmlRender%'
+    FROM orchestration_v2_projection_turn_items stored
+    WHERE stored.turn_item_id = ${item}.turn_item_id
+  ) ELSE 0 END)`;
+};
 
 /**
  * What a lead last said to the user, for `leadShellFields`; NULL for every other thread. A few of
@@ -108,11 +120,12 @@ export const leadReplies = (sql: SqlClient.SqlClient) =>
             'output', json(said.payload_json -> '$.output'),
             'at', COALESCE(json_extract(said.payload_json, '$.completedAt'), said.updated_at)
           )) FROM (
-            SELECT payload_json, updated_at FROM orchestration_v2_projection_turn_items
+            SELECT payload_json, updated_at FROM orchestration_v2_projection_turn_items item
+              INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx
             WHERE thread_id = t.thread_id
               AND inline_work_output >= 0 AND inline_work_output = 1
               AND type = 'dynamic_tool' AND status = 'completed'
-              AND ${mayShowUser(sql)}
+              AND ${mayShowUser(sql, "item")}
             ORDER BY ordinal DESC LIMIT 5
           ) said
         ))
