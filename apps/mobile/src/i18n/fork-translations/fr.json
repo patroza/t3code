@@ -58,5 +58,7 @@
   "33b272aae68c999b": "Les fils lancés par le fil principal s'affichent ici.",
   "47ec85ca745f85a0": "Masquer le travail du fil principal",
   "1ea3b1694c2f2528": "Afficher le travail du fil principal",
-  "10fff980f40428a9": "Placer sous un fil principal"
+  "10fff980f40428a9": "Placer sous un fil principal",
+  "38c44edd0ea80fb8": ["Afficher uniquement ", ["project"], ", a besoin de vous"],
+  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]]
 }

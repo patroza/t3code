@@ -607,6 +607,22 @@ export function createLeadThreadAtoms<R, E>(
     );
   });
 
+  // Leads whose threads ask something, by thread key.
+  const askingLeadsAtom = Atom.make((get): ReadonlySet<string> => {
+    const asking = new Set<string>();
+    for (const environmentId of get(input.serverConfigsAtom).keys()) {
+      for (const threadId of get(leadIdsAtom(environmentId))) {
+        const key = threadKey({ environmentId, threadId });
+        if (get(countsFamily(key))["needs-you"] > 0) asking.add(key);
+      }
+    }
+    return asking;
+  }).pipe(
+    Atom.withEquality<ReadonlySet<string>>(
+      (left, right) => left.size === right.size && [...left].every((key) => right.has(key)),
+    ),
+  );
+
   // Until the app reloads: whether the user asked to see this lead's own work.
   const workShownFamily = Atom.family((_key: string) => Atom.make(false).pipe(Atom.keepAlive));
 
@@ -707,6 +723,7 @@ export function createLeadThreadAtoms<R, E>(
     setLead,
     createLead,
     putUnderLead,
+    askingLeadsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),

@@ -58,5 +58,7 @@
   "33b272aae68c999b": "Tutaj pojawią się wątki uruchomione przez prowadzącego.",
   "47ec85ca745f85a0": "Ukryj własną pracę wątku prowadzącego",
   "1ea3b1694c2f2528": "Pokaż własną pracę wątku prowadzącego",
-  "10fff980f40428a9": "Przenieś pod wątek prowadzący"
+  "10fff980f40428a9": "Przenieś pod wątek prowadzący",
+  "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]]
 }

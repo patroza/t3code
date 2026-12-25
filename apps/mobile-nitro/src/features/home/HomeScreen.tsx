@@ -200,6 +200,7 @@ import {
   type ThreadRowContext,
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
+import { useProjectShortcutChips } from "../project-shortcuts/useProjectShortcutChips.ts";
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
@@ -785,7 +786,14 @@ function ChatsContent() {
     projectOptions,
     saveFilters,
   ]);
-  const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
+  const { listChips, listChipsKey } = useProjectShortcutChips({
+    scopes: projectOptions,
+    threads,
+    selectedKey: projectFilter,
+    onSelect: saveFilters,
+    chips: chipGroups,
+    chipsKey,
+  });
 
   const searchEnvironmentIds =
     environmentFilter === "all"
@@ -1201,9 +1209,17 @@ function ChatsContent() {
       : listChips;
     return {
       rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChipsKey: `${listChipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    listChips,
+    listChipsKey,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectDisplayNameByKey = useMemo(
     () => homeProjectDisplayNamesByKey(projects, projectScopes),

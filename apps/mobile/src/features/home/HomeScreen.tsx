@@ -132,6 +132,7 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { ProjectShortcuts } from "../project-shortcuts/ProjectShortcuts";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
@@ -1025,6 +1026,13 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
+      <ProjectShortcuts
+        gutter={sidebarSurface ? 8 : 0}
+        scopes={projectScopes}
+        threads={props.threads}
+        selectedKey={props.selectedProjectKey}
+        onSelect={props.onProjectChange}
+      />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}

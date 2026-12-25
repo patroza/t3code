@@ -18,6 +18,7 @@ apps/desktop/src/preview/Passkeys.ts  # webauthn: registers the service's WebAut
 apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
 apps/desktop/src/window/DesktopWindow.ts  # webauthn: preview guests disable the WebAuth blink feature when no authenticator works (preview/WebAuthnPolicy.ts)
 apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
+apps/mobile-nitro/src/features/home/HomeScreen.tsx  # project-shortcuts: useProjectShortcutChips puts the pinned projects in front of the filter chips (features/project-shortcuts/)
 apps/mobile-nitro/src/features/home/ThreadListRow.tsx  # lead-threads: LeadRowStatus puts a lead's thread status under its title
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
@@ -29,6 +30,7 @@ apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate
 apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx  # mobile-download: FileHeader renders ForkFileHeaderBar, media actions fall back to fileDownloadSource, and File actions pass through forkFileMenuActions, so header and menu save any workspace file (files/fileDownloadFork.tsx)
 apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThreadList filters the home thread list and wraps its filter menu (features/identity/OwnershipFilter.tsx)
+apps/mobile/src/features/home/HomeScreen.tsx  # project-shortcuts: mounts ProjectShortcuts above the thread filters (features/project-shortcuts/)
 apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
@@ -90,7 +92,7 @@ apps/web/src/browser/browserSurfaceStore.ts  # browser: release removes the surf
 apps/web/src/components/ChatView.tsx  # identity: passes message sender context to the timeline (chat/MessageSenderCaption.tsx); desktop: passes reachedOverLoopback (remoteOpenFork.ts) so Open in stays for a loopback-reached environment; lead-threads: mounts LeadThreadQuestions above the composer and wraps ThreadNow in HiddenLeadWork (components/lead/)
 apps/web/src/components/CommandPalette.tsx  # lead-threads: pushes useLeadPaletteItems (components/lead/)
 apps/web/src/components/Sidebar.browser.test.tsx  # tooling: withoutComposerDrafts() empties persisted composer drafts while the draft-row tests run, so drafts another suite left in shared browser storage do not shift the rows. Upstream candidate
-apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownership filter (ownershipFilter.ts)
+apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownership filter (ownershipFilter.ts); project-shortcuts: mounts SidebarProjectShortcuts under the header (sidebar/SidebarProjectShortcuts.tsx)
 apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageSender into the row context
 apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate
 apps/web/src/components/chat/ThreadDetailsCard.tsx  # lead-threads: LeadThreadDetails shows a lead's threads in place of the thread's details
@@ -109,7 +111,7 @@ apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate
 docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms fast-span local trace sampling (including 10-50 ms SQLite/routine spans) and t3 trace summary / Diagnostics skew
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
 package.json  # tooling: prepare runs scripts/fork-prepare.mjs; pr:ready and dist:desktop:linux:dir scripts; i18n: i18n:check runs scripts/fork-i18n.ts
-packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender; lead-threads: subpath export for state/lead-threads
+packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender; lead-threads: subpath export for state/lead-threads; project-shortcuts: subpath export for state/project-shortcuts
 packages/client-runtime/src/connection/index.ts  # vscode: re-exports appendOrchestrationProtocol so headless clients append the orchestration protocol and client capabilities to their WebSocket URL
 packages/client-runtime/src/platform/index.ts  # github-pr-actions: expose the device GitHub token store
 packages/client-runtime/src/platform/storageDocument.ts  # github-pr-actions: persist optional device token in the connection catalog

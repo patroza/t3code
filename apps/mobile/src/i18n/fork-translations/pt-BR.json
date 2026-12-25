@@ -58,5 +58,7 @@
   "33b272aae68c999b": "Os threads iniciados pelo líder aparecem aqui.",
   "47ec85ca745f85a0": "Ocultar o trabalho do próprio líder",
   "1ea3b1694c2f2528": "Mostrar o trabalho do próprio líder",
-  "10fff980f40428a9": "Colocar sob um thread líder"
+  "10fff980f40428a9": "Colocar sob um thread líder",
+  "38c44edd0ea80fb8": ["Mostrar só ", ["project"], ", precisa de você"],
+  "1cbfaef1298f4455": ["Mostrar só ", ["project"]]
 }

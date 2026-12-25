@@ -58,5 +58,7 @@
   "33b272aae68c999b": "Trådar som ledaren startar visas här.",
   "47ec85ca745f85a0": "Dölj ledarens eget arbete",
   "1ea3b1694c2f2528": "Visa ledarens eget arbete",
-  "10fff980f40428a9": "Lägg under en ledartråd"
+  "10fff980f40428a9": "Lägg under en ledartråd",
+  "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
+  "1cbfaef1298f4455": ["Visa bara ", ["project"]]
 }

@@ -278,6 +278,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { SidebarProjectShortcuts } from "./sidebar/SidebarProjectShortcuts";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -3844,6 +3845,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultKeys={searchResultKeys}
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
+            />
+            <SidebarProjectShortcuts
+              groups={scopeGroups}
+              threads={threads}
+              selectedKeys={projectScopeKeys}
+              onSelect={setProjectScopeKeys}
             />
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
