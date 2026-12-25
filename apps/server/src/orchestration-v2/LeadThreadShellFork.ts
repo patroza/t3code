@@ -29,6 +29,31 @@ const isLead = (sql: SqlClient.SqlClient, alias: string) => {
   END)`;
 };
 
+/**
+ * SQL twin of withoutWaitingReports: this run is a report that waits for its lead. `thread` is the
+ * thread's row in a query that has it, whose index answers whether it is a lead.
+ */
+export const waitsAsReport = (sql: SqlClient.SqlClient, alias: string, thread?: string) => {
+  if (!leadThreadsOn()) return sql`0`;
+  const run = sql.literal(alias);
+  const ofLead =
+    thread === undefined
+      ? sql`EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_threads lead
+          WHERE lead.thread_id = ${run}.thread_id AND ${isLead(sql, "lead")}
+        )`
+      : isLead(sql, thread);
+  return sql`(CASE WHEN ${run}.status <> 'queued' THEN 0 ELSE EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_messages report
+    WHERE report.message_id = json_extract(${run}.payload_json, '$.userMessageId')
+      AND report.thread_id = ${run}.thread_id
+      AND (
+        json_extract(report.payload_json, '$.createdBy') IS NOT 'user'
+        OR json_extract(report.payload_json, '$.scheduledTaskId') IS NOT NULL
+      )
+  ) AND ${ofLead} END)`;
+};
+
 /** A settled lead still runs its threads, so they are not abandoned work. */
 export const leadWorksWhileSettled = (sql: SqlClient.SqlClient, alias: string) =>
   leadThreadsOn() ? isLead(sql, alias) : sql`0`;

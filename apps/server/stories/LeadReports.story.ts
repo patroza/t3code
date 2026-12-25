@@ -71,6 +71,26 @@ const makeFixture = (name: string, options: Partial<Parameters<typeof Story.make
         return store;
       },
     }),
+    /** What thread lists show, read as they are and derived from the whole thread. */
+    shell: (threadId: ThreadId, status: string): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: `the lead shows ${status}`,
+      threadId,
+      build: Effect.fnUntraced(function* (ctx, tid) {
+        const stored = yield* projections!.getThreadShell(tid);
+        const whole = yield* projections!.getThreadProjection(tid);
+        const derived = ProjectionStore.threadShellFromProjection(whole);
+        assert.equal(stored?.status, status);
+        assert.equal(derived.status, status);
+        assert.equal(stored?.latestRunId, derived.latestRunId);
+        return {
+          type: "thread.auto-settle.set" as const,
+          commandId: ctx.nextCommandId("noop"),
+          threadId: tid,
+          enabled: true,
+        };
+      }, Effect.orDie),
+    }),
     /** The worker looks at the lead, and has to look again in `againInMs`, or waits for an event. */
     worker: (threadId: ThreadId, againInMs: number | null = null): CommandBuilder => ({
       _tag: "CommandBuilder",
@@ -505,6 +525,153 @@ describe("reports to a lead", () => {
       Story.turnStarts(lead, /report A$/),
       ...ends(lead),
       Story.when(worker(lead)),
+    );
+  });
+
+  it.effect("finds the failed turn behind many reports on hold", () => {
+    const { story, worker } = makeFixture("reports-many-held");
+    const lead = Thread.ref("many-lead");
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tagLead(lead)),
+      ...["A", "B", "C", "D", "E"].map((name) =>
+        Story.when(Thread.send(lead, `report ${name}`, from("agent-a"))),
+      ),
+      Story.emit(
+        Provider.turnFailed(lead, { class: "provider_error", message: "The model is overloaded" }),
+      ),
+      Story.when(worker(lead, 2 * MINUTE)),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /5 reports arrived together/),
+      ...ends(lead),
+    );
+  });
+
+  it.effect("goes on by itself after a failed turn, without the report's text", () => {
+    const { story, worker } = makeFixture("reports-goes-on");
+    const lead = Thread.ref("going-lead");
+    const fails = (message = "The model is overloaded") => [
+      Story.advance("1 second"),
+      Story.emit(Provider.turnFailed(lead, { class: "provider_error", message })),
+    ];
+    return story(
+      ...idleLead(lead),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /report A$/),
+      ...fails(),
+      Story.when(worker(lead, 2 * MINUTE)),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.call(Provider.startTurn, {
+        threadId: lead,
+        text: /^(?![\s\S]*report A)[\s\S]*Your last turn failed/,
+      }),
+      // Too early to steer, so the failure puts it on hold until the lead goes on. The wait grows.
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(lead)),
+      ...fails(),
+      Story.when(worker(lead, 10 * MINUTE)),
+      Story.advance("10 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /^(?![\s\S]*report [AB])[\s\S]*Your last turn failed/),
+      Story.when(worker(lead)),
+      Story.call(Provider.steerTurn, { threadId: lead, text: /report B/ }),
+      Story.succeed(Provider.steerTurn),
+      ...fails(),
+      Story.when(worker(lead, 30 * MINUTE)),
+      Story.advance("30 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /^(?![\s\S]*report [AB])[\s\S]*Your last turn failed/),
+      ...fails(),
+      // Then it is the user's.
+      Story.when(worker(lead)),
+      Story.projection(lead, (p) => {
+        assert.equal(texts(p).filter((text) => text === "report A").length, 1);
+        assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+      }),
+    );
+  });
+
+  it.effect("leaves a turn that was stopped, limited, signed out or the user's own", () => {
+    const { story, worker } = makeFixture("reports-stays");
+    const stays = (name: string, failure: Parameters<typeof Provider.turnFailed>[1]) => {
+      const lead = Thread.ref(name);
+      return [
+        ...idleLead(lead),
+        Story.when(Thread.send(lead, "report A", from("agent-a"))),
+        Story.advance("2 minutes"),
+        Story.when(worker(lead)),
+        Story.turnStarts(lead, /report A$/),
+        Story.advance("1 second"),
+        Story.emit(Provider.turnFailed(lead, failure)),
+        Story.when(worker(lead)),
+      ];
+    };
+    const stopped = Thread.ref("stopped-lead");
+    const asked = Thread.ref("asked-lead");
+    return story(
+      ...stays("limited-lead", { class: "usage_limit", message: "Usage limit reached" }),
+      ...stays("signed-out-lead", {
+        class: "provider_error",
+        message:
+          "Claude could not authenticate. Sign in to Claude Code in this provider's settings.",
+      }),
+      ...stays("unauthorized-lead", {
+        class: "provider_error",
+        message: "Request failed",
+        code: "unauthorized",
+      }),
+
+      ...idleLead(stopped),
+      Story.when(Thread.send(stopped, "report A", from("agent-a"))),
+      Story.advance("2 minutes"),
+      Story.when(worker(stopped)),
+      Story.turnStarts(stopped, /report A$/),
+      Story.when(Thread.interrupt(stopped)),
+      Story.call(Provider.interruptTurn, { threadId: stopped }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(
+        Provider.turnFailed(stopped, { class: "provider_error", message: "The stream broke" }),
+      ),
+      Story.when(worker(stopped)),
+
+      ...idleLead(asked),
+      Story.when(Thread.send(asked, "how is it going?")),
+      Story.turnStarts(asked, /how is it going\?$/),
+      Story.emit(
+        Provider.turnFailed(asked, { class: "provider_error", message: "The model is overloaded" }),
+      ),
+      Story.when(worker(asked)),
+    );
+  });
+
+  it.effect("shows the lead as it was while reports only wait", () => {
+    const { story, worker, shell } = makeFixture("reports-state");
+    const lead = Thread.ref("shown-lead");
+    return story(
+      ...idleLead(lead),
+      Story.when(shell(lead, "completed")),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(
+        Thread.send(lead, "hourly check", { scheduledTaskId: ScheduledTaskId.make("hourly") }),
+      ),
+      Story.runs(lead, ["completed", "queued", "queued"]),
+      Story.when(shell(lead, "completed")),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /2 reports arrived together/),
+      ...ends(lead),
+      Story.when(Thread.send(lead, "how is it going?")),
+      Story.turnStarts(lead, /how is it going\?$/),
+      Story.when(Thread.send(lead, "report B", from("agent-b"))),
+      Story.when(shell(lead, "running")),
+      ...ends(lead),
+      Story.turnStarts(lead, /report B$/),
+      ...ends(lead),
     );
   });
 

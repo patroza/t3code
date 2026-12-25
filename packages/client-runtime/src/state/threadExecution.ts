@@ -7,6 +7,7 @@ import {
   usageLimitRunPresentedAsLatest,
   usageLimitNoticeResetAt,
 } from "@t3tools/shared/orchestrationV2ThreadError";
+import { withoutWaitingReports } from "@t3tools/shared/leadThreads";
 import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_DISPLAY_NAMES, type ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -272,8 +273,9 @@ function presentedUsageLimitRun(
 }
 
 function presentedLatestRun(
-  projection: ThreadStructure,
+  source: ThreadStructure,
 ): OrchestrationV2ThreadProjection["runs"][number] | null {
+  const projection = withoutWaitingReports(source);
   return presentedUsageLimitRun(projection) ?? latestUnheldRun(projection.runs);
 }
 
@@ -522,8 +524,9 @@ export function deriveThreadRuntime(
 
 /** The runtime summary a thread's structure determines: all of it but `updatedAt`. */
 export function deriveThreadStructureRuntime(
-  projection: ThreadStructure,
+  source: ThreadStructure,
 ): ThreadStructureRuntime | null {
+  const projection = withoutWaitingReports(source);
   const providerSession = projection.providerSessions.findLast(
     (session) => session.providerInstanceId === projection.thread.providerInstanceId,
   );
