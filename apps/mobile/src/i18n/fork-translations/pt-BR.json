@@ -111,5 +111,7 @@
   "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
   "10fff980f40428a9": "Colocar sob um thread líder",
   "38c44edd0ea80fb8": ["Mostrar só ", ["project"], ", precisa de você"],
-  "1cbfaef1298f4455": ["Mostrar só ", ["project"]]
+  "1cbfaef1298f4455": ["Mostrar só ", ["project"]],
+  "2fdd5ce45936fe75": "Pergunta para você",
+  "93eddcd766ccd7c7": ["Respondido por um agente: ", ["answer"]]
 }

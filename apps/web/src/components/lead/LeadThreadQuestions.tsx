@@ -25,7 +25,6 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
-import { useQuietThreadShellSelector } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
@@ -101,17 +100,24 @@ function ChildQuestion({
     ? gt`Show the question and its options`
     : gt`Hide the question and its options`;
 
+  const label =
+    child.own === true ? gt`Question for you` : gt`Question from ${{ title: child.title }}`;
+
   return (
     <section
-      aria-label={gt`Question from ${{ title: child.title }}`}
+      aria-label={label}
       className="mb-2 overflow-hidden rounded-xl border border-warning/50 bg-card"
     >
       <div className="flex min-h-8 items-center gap-1 ps-3 pe-1.5 pt-1 text-sm font-medium">
         <CircleHelpIcon aria-hidden className="size-4 shrink-0 fill-warning text-card" />
         <span className="ms-1 min-w-0 flex-1 truncate">
-          <InlineButton onClick={() => onOpenThread(thread.threadId, thread.environmentId)}>
-            {child.title}
-          </InlineButton>
+          {child.own === true ? (
+            label
+          ) : (
+            <InlineButton onClick={() => onOpenThread(thread.threadId, thread.environmentId)}>
+              {child.title}
+            </InlineButton>
+          )}
           {child.machine === null ? null : (
             <span className="ms-2 text-xs font-normal text-muted-foreground">{child.machine}</span>
           )}
@@ -234,16 +240,14 @@ function Questions({
 }) {
   const gt = useGT();
   const children = useAtomValue(leadThreads.childrenAtom(threadRef));
-  // The lead's own question already docks here and owns the number keys.
-  const leadAsks = useQuietThreadShellSelector(
-    threadRef,
-    (shell) => shell?.hasPendingUserInput === true,
-  );
+  const ownCards = useAtomValue(leadThreads.ownCardsAtom(threadRef));
+  // A question that blocks the thread already docks here and owns the number keys.
+  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(threadRef));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Kept per request, so paging between children never loses a half-typed answer.
   const [drafts, setDrafts] = useState<Record<string, Drafts>>({});
-  const page = leadQuestionPage(children, selectedId);
-  if (leadAsks || page === null) return null;
+  const page = leadQuestionPage(children, selectedId, ownCards);
+  if (composerAsks || page === null) return null;
   const { child } = page;
   const requestId = child.question.requestId;
   return (
@@ -280,7 +284,7 @@ function Questions({
   );
 }
 
-/** ChatView's hook above the composer: the catch-up offer and what a lead's threads ask. */
+/** ChatView's hook above the composer: the catch-up offer, `ask_user` cards and what threads ask. */
 export function LeadThreadQuestions({
   threadRef,
   onOpenThread,
@@ -289,11 +293,15 @@ export function LeadThreadQuestions({
   onOpenThread: OpenThread;
 }) {
   const isLead = useIsLeadThread(threadRef);
-  if (threadRef === null || !isLead) return null;
+  if (threadRef === null) return null;
   return (
     <>
-      <LeadCatchUp threadRef={threadRef} />
-      <LeadUpdates threadRef={threadRef} />
+      {isLead ? (
+        <>
+          <LeadCatchUp threadRef={threadRef} />
+          <LeadUpdates threadRef={threadRef} />
+        </>
+      ) : null}
       <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
     </>
   );

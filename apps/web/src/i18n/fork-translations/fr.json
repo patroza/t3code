@@ -153,5 +153,7 @@
   "882899ce03a4baa3": "Rôle",
   "10523afeb5245e9a": "Projets épinglés",
   "38c44edd0ea80fb8": ["Afficher uniquement ", ["project"], ", a besoin de vous"],
-  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]]
+  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]],
+  "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
+  "2fdd5ce45936fe75": "Question pour toi"
 }

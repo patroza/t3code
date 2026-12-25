@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   catchUp: vi.fn(),
   dismissCatchUp: vi.fn(),
   childrenAtom: null as unknown,
+  ownCardsAtom: null as unknown,
+  composerAsksAtom: null as unknown,
   workShownAtom: null as unknown,
   awaySinceAtom: null as unknown,
   updatesAtom: null as unknown,
@@ -33,6 +35,8 @@ vi.mock("../../state/leadThreads", async (original) => ({
     updatesAtom: () => state.updatesAtom,
     deliverUpdates: state.deliverUpdates,
     childrenAtom: () => state.childrenAtom,
+    ownCardsAtom: () => state.ownCardsAtom,
+    composerAsksAtom: () => state.composerAsksAtom,
     workShownAtom: () => state.workShownAtom,
     awaySinceAtom: () => state.awaySinceAtom,
     briefAtom: () => state.briefAtom,
@@ -56,6 +60,8 @@ import { LeadThreadDetails } from "./LeadThreadPanel";
 import { LeadThreadQuestions } from "./LeadThreadQuestions";
 
 const environmentId = EnvironmentId.make("env");
+state.ownCardsAtom = Atom.make([]);
+state.composerAsksAtom = Atom.make(false);
 const lead = { environmentId, threadId: ThreadId.make("lead") };
 
 const asking = (id: string, title: string, question: string): LeadChild => ({
@@ -160,6 +166,26 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
     expect(state.send).toHaveBeenCalledWith({
       environmentId,
       input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$60" } },
+    }),
+  );
+});
+
+it("keeps the lead's own card beside its threads' questions, until it is answered", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.childrenAtom = Atom.make([asking("tone", "Rewrite checkout messages", "Which tone?")]);
+  state.ownCardsAtom = Atom.make([{ ...asking("lead", "Launch", "Delete it?"), own: true }]);
+  state.awaySinceAtom = Atom.make(null);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  state.ownCardsAtom = Atom.make([]);
+  await expect.element(screen.getByRole("region", { name: "Question for you" })).toBeVisible();
+  await expect.element(screen.getByText("1 of 2")).toBeVisible();
+  await screen.getByRole("button", { name: /\$75/ }).click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "lead", requestId: "request-lead", answers: { q: "$75" } },
     }),
   );
 });

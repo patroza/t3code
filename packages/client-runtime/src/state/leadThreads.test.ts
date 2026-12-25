@@ -158,6 +158,12 @@ it("groups the lead's threads by what they need", () => {
   const shown = (thread: OrchestrationV2ThreadShell) =>
     leadChildPresentation(EnvironmentId.make("here"), thread);
   expect(shown(asking).state).toBe("needs-you");
+  // Asked without waiting, or left over from a restart: the turn is over, the question is not.
+  const outlived = child({
+    status: "completed",
+    pendingRuntimeRequest: { ...asking.pendingRuntimeRequest!, blocking: false },
+  });
+  expect(shown(outlived).state).toBe("needs-you");
   expect(shown(child({ ...running, status: "running" })).state).toBe("working");
   expect(shown(child({ status: "failed", latestRunId: RunId.make("run") }))).toMatchObject({
     state: "open",

@@ -1,8 +1,9 @@
 # Lead threads
 
 Checks what a lead does first when a message reaches it: whether it answers the user before it works,
-hands longer work to a thread, and stays silent when there is no news. Run it when
-`LEAD_THREAD_INSTRUCTIONS` or `leadCatchUpInstructions` in `packages/shared/src/leadThreads.ts`
+hands longer work to a thread, and stays silent when there is no news. It also checks that a decision
+for the user goes on a card, from a lead and from a thread under it. Run it when
+`LEAD_THREAD_INSTRUCTIONS`, `LEAD_CHILD_INSTRUCTIONS` or `leadCatchUpInstructions` in `packages/shared/src/leadThreads.ts`
 changes. This eval belongs to the fork.
 
 Each sample is one real turn of the installed `claude` CLI, with its own login. The model gets the
@@ -25,6 +26,8 @@ pnpm lead-threads --rules /tmp/old-rules.ts --out runs/old
 - `results.ndjson` has every tool call and the seconds until the first message. `summary.md` has the
   pass counts.
 - Cost: the CLI login's quota, one short turn per sample.
+
+`ask_user` is there in every run, also with older rules, so a difference comes from the rules alone.
 
 The conversation before the message is given as text, not as real earlier turns, and it is short. A
 real lead's is long, so compare two versions of the rules rather than reading the seconds as what a

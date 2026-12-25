@@ -113,5 +113,7 @@
   "2a75a0477e58f02c": ["Projekty: ", ["projects"]],
   "10fff980f40428a9": "Przenieś pod wątek prowadzący",
   "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
-  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]]
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]],
+  "2fdd5ce45936fe75": "Pytanie do Ciebie",
+  "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]]
 }

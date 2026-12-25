@@ -153,5 +153,7 @@
   "882899ce03a4baa3": "Role",
   "10523afeb5245e9a": "Pinned projects",
   "38c44edd0ea80fb8": ["Show only ", ["project"], ", needs you"],
-  "1cbfaef1298f4455": ["Show only ", ["project"]]
+  "1cbfaef1298f4455": ["Show only ", ["project"]],
+  "93eddcd766ccd7c7": ["Answered by an agent: ", ["answer"]],
+  "2fdd5ce45936fe75": "Question for you"
 }

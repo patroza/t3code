@@ -111,5 +111,7 @@
   "2a75a0477e58f02c": ["Projekt: ", ["projects"]],
   "10fff980f40428a9": "Lägg under en ledartråd",
   "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
-  "1cbfaef1298f4455": ["Visa bara ", ["project"]]
+  "1cbfaef1298f4455": ["Visa bara ", ["project"]],
+  "2fdd5ce45936fe75": "Fråga till dig",
+  "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]]
 }

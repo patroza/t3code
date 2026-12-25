@@ -20,7 +20,7 @@ import { leadProjectsAtom, leadThreads, useIsLeadThread } from "../../state/lead
 
 export type LeadRowThread = Pick<
   EnvironmentThreadShell,
-  "environmentId" | "id" | "runtime" | "pendingBackgroundTasks"
+  "environmentId" | "id" | "runtime" | "hasPendingUserInput" | "pendingBackgroundTasks"
 >;
 
 interface LeadRowContent {
@@ -102,6 +102,7 @@ function LeadThreadStatus(props: {
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(refOf(props.thread))),
     leadActivityLabel(props.thread),
+    props.thread.hasPendingUserInput,
   );
   return (
     <View testID="lead-thread-status" className="min-w-0 flex-row items-center gap-1">

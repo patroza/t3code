@@ -45,6 +45,7 @@ const PAGER_BUTTON_LAYOUT = {
   justifyContent: "center",
 } as const;
 const LIST_MAX_HEIGHT = 280;
+const NO_ROWS: ReadonlyArray<LeadChild> = [];
 
 const MARK_ICONS: Record<
   LeadChildMark,
@@ -193,23 +194,27 @@ function Questions(props: {
   const m = useMessages();
   const openChild = useOpenChild(props.threadRef);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const page = leadQuestionPage(props.rows, selectedId);
+  const ownCards = useAtomValue(leadThreads.ownCardsAtom(props.threadRef));
+  const page = leadQuestionPage(props.rows, selectedId, ownCards);
   const canOperate = useEnvironmentScope(
     page?.child.thread.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
   if (page === null) return null;
   const { child } = page;
+  const own = child.own === true;
+  const label = own ? m(msg("Question for you")) : m(msg`Question from ${{ title: child.title }}`);
   return (
     <View layout={{ gap: 2 }}>
       <View layout={{ flexDirection: "row", alignItems: "center", paddingLeft: 4 }}>
         <Pressable
-          accessibilityTitle={m(msg`Question from ${{ title: child.title }}`)}
+          accessibilityTitle={label}
+          disabled={own}
           onPress={() => openChild(child)}
           layout={{ flex: 1, minHeight: 44, justifyContent: "center" }}
         >
           <Text fontSize={13} fontWeight="bold" color={theme.foreground} numberOfLines={1}>
-            {child.title}
+            {own ? label : child.title}
           </Text>
           {child.machine === null ? null : (
             <Text fontSize={12} color={theme.muted} numberOfLines={1}>
@@ -256,8 +261,13 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const m = useMessages();
   const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
   const lead = useAtomValue(environmentThreadShells.quietThreadShellAtom(props.threadRef));
+  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const [listShown, setListShown] = useState(false);
-  const status = leadStatus(countLeadChildren(rows), leadActivityLabel(lead));
+  const status = leadStatus(
+    countLeadChildren(rows),
+    leadActivityLabel(lead),
+    lead?.hasPendingUserInput,
+  );
   return (
     <View layout={{ gap: 6 }}>
       {/* Opaque, because the timeline scrolls underneath. */}
@@ -284,7 +294,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
             numberOfLines={1}
             layout={{ flex: 1 }}
           >
-            {rows.length === 0 ? "" : m(status.label)}
+            {rows.length === 0 && !status.needsYou ? "" : m(status.label)}
           </Text>
           <Icon
             name={listShown ? "chevron.down" : "chevron.up"}
@@ -294,19 +304,24 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
         </Pressable>
         {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
       </View>
-      {/* The lead's own question docks in the composer and needs the room; so does the list. */}
-      {listShown || lead?.hasPendingUserInput === true ? null : (
-        <Questions threadRef={props.threadRef} rows={rows} />
-      )}
+      {/* A question that blocks the lead docks in the composer and needs the room; so does the list. */}
+      {listShown || composerAsks ? null : <Questions threadRef={props.threadRef} rows={rows} />}
     </View>
   );
 }
 
-/** ThreadScreen's hook above the composer: a lead's threads and what they ask. */
+/** An `ask_user` card on a thread that leads nothing, such as a lead's child opened by itself. */
+function OwnCards(props: { readonly threadRef: ScopedThreadRef }) {
+  return useAtomValue(leadThreads.composerAsksAtom(props.threadRef)) ? null : (
+    <Questions threadRef={props.threadRef} rows={NO_ROWS} />
+  );
+}
+
+/** ThreadScreen's hook above the composer: `ask_user` cards, a lead's threads and what they ask. */
 export function LeadThreadDock(props: { readonly threadRef: ScopedThreadRef }) {
-  if (!useAtomValue(leadThreads.isLeadAtom(props.threadRef))) return null;
+  const Content = useAtomValue(leadThreads.isLeadAtom(props.threadRef)) ? Dock : OwnCards;
   return (
-    <Dock
+    <Content
       key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
       threadRef={props.threadRef}
     />

@@ -111,5 +111,7 @@
   "2a75a0477e58f02c": ["Projekte: ", ["projects"]],
   "10fff980f40428a9": "Einem Lead unterstellen",
   "38c44edd0ea80fb8": ["Nur ", ["project"], " anzeigen, braucht dich"],
-  "1cbfaef1298f4455": ["Nur ", ["project"], " anzeigen"]
+  "1cbfaef1298f4455": ["Nur ", ["project"], " anzeigen"],
+  "2fdd5ce45936fe75": "Frage an dich",
+  "93eddcd766ccd7c7": ["Von einem Agenten beantwortet: ", ["answer"]]
 }

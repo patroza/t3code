@@ -155,5 +155,7 @@
   "882899ce03a4baa3": "Rola",
   "10523afeb5245e9a": "Przypięte projekty",
   "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
-  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]]
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]],
+  "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
+  "2fdd5ce45936fe75": "Pytanie do Ciebie"
 }

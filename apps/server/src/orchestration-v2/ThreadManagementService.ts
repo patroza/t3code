@@ -52,6 +52,7 @@ import type {
   ProjectionRecords,
   ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
+import { awaitsUserCard } from "./UserCardAnswerFork.ts";
 import {
   delegatedTaskProgress,
   delegatedTaskReportRuns,
@@ -1654,6 +1655,12 @@ const make = Effect.gen(function* () {
         }
       }
       if (!delegated) return { ...current, resultRun: undefined };
+      if (
+        delegated.resultRun !== undefined &&
+        (yield* awaitsUserCard(getProjectThreadRecords, input))
+      ) {
+        return { ...current, settled: false, resultRun: undefined };
+      }
       return {
         ...current,
         settled: delegated.resultRun !== undefined,

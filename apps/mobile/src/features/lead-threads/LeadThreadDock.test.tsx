@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   send: vi.fn(),
   submit: null as (() => void) | null,
   atoms: null as unknown,
+  isLead: true,
 }));
 
 type BoxProps = { children?: ReactNode };
@@ -51,7 +52,7 @@ vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: string) => (value: unknown) => state.send(command, value),
 }));
 vi.mock("../../state/leadThreads", () => ({
-  useIsLeadThread: () => true,
+  useIsLeadThread: () => state.isLead,
   get leadThreads() {
     return state.atoms;
   },
@@ -70,6 +71,9 @@ vi.mock("../threads/useOpenLinkedThread", () => ({
 import { LeadThreadDock } from "./LeadThreadDock";
 
 const environmentId = EnvironmentId.make("env");
+
+const noCards = Atom.make<ReadonlyArray<LeadChild>>([]);
+const composerAsks = Atom.make(false);
 
 const asking = (id: string, title: string): LeadChild => ({
   thread: { environmentId, threadId: ThreadId.make(id) },
@@ -113,6 +117,8 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     awaySinceAtom: () => awaySince,
     updatesAtom: () => updates,
     workShownAtom: () => workShown,
+    ownCardsAtom: () => noCards,
+    composerAsksAtom: () => composerAsks,
   };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
@@ -132,4 +138,19 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     environmentId,
     input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$60" } },
   });
+});
+
+it("shows a thread's own ask_user card, also when the thread leads nothing", () => {
+  const cards = Atom.make([{ ...asking("own", "Launch"), own: true }]);
+  state.isLead = false;
+  state.atoms = { ownCardsAtom: () => cards, composerAsksAtom: () => composerAsks };
+  const markup = renderToStaticMarkup(
+    <LeadThreadDock
+      threadRef={{ environmentId, threadId: ThreadId.make("own") }}
+      maxHeight={{ value: 600 } as DerivedValue<number>}
+      onInputFocusChange={() => {}}
+    />,
+  );
+  expect(markup).toContain("Question for you");
+  expect(markup).toContain("Which one for Launch?");
 });

@@ -1090,6 +1090,8 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
+    // For ask_user (mcp/AskUserTool.ts).
+    Layer.provide(Layer.merge(RuntimeLayer.layerEventSink, IdAllocator.layer)),
     Layer.provide(GitHubServerLayers.appAuthLayer),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.

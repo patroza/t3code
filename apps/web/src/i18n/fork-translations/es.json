@@ -153,5 +153,7 @@
   "882899ce03a4baa3": "Función",
   "10523afeb5245e9a": "Proyectos fijados",
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],
-  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]]
+  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]],
+  "93eddcd766ccd7c7": ["Respondido por un agente: ", ["answer"]],
+  "2fdd5ce45936fe75": "Pregunta para ti"
 }

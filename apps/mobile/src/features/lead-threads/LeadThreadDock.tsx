@@ -28,6 +28,7 @@ import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion"
 import { LeadUpdates } from "./LeadUpdates";
 
 const NO_DRAFTS: LeadQuestionDrafts = {};
+const NO_ROWS: ReadonlyArray<LeadChild> = [];
 
 const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> = {
   "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
@@ -169,6 +170,7 @@ function PagerButton(props: {
 }
 
 function Questions(props: {
+  readonly threadRef: ScopedThreadRef;
   readonly rows: ReadonlyArray<LeadChild>;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
@@ -177,23 +179,28 @@ function Questions(props: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Kept per request, so paging between children never loses a half-typed answer.
   const [drafts, setDrafts] = useState<Record<string, LeadQuestionDrafts>>({});
-  const page = leadQuestionPage(props.rows, selectedId);
+  const ownCards = useAtomValue(leadThreads.ownCardsAtom(props.threadRef));
+  const page = leadQuestionPage(props.rows, selectedId, ownCards);
   if (page === null) return null;
   const { child } = page;
   const requestId = child.question.requestId;
+  const own = child.own === true;
+  const label = own ? gt`Question for you` : gt`Question from ${{ title: child.title }}`;
   return (
     <View
-      accessibilityLabel={gt`Question from ${{ title: child.title }}`}
+      testID="lead-thread-question"
+      accessibilityLabel={label}
       className="gap-2 border-t border-border px-3 pb-4 pt-2"
     >
       <View className="min-h-11 flex-row items-center">
         <Pressable
-          accessibilityRole="button"
+          accessibilityRole={own ? "header" : "button"}
           className="min-h-11 min-w-0 flex-1 justify-center active:opacity-70"
+          disabled={own}
           onPress={() => openThread(child.thread)}
         >
           <Text className="font-t3-bold text-sm" numberOfLines={1}>
-            {child.title}
+            {own ? label : child.title}
           </Text>
           {child.machine === null ? null : (
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
@@ -240,10 +247,14 @@ function Dock(props: {
   const lead = useQuietThreadShell(props.threadRef);
   const [listShown, setListShown] = useState(false);
   const { maxHeight } = props;
-  // The lead's own question docks below this and needs the room.
-  const leadAsks = lead?.hasPendingUserInput === true;
+  // A question that blocks the lead docks below this and needs the room.
+  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
-  const status = leadStatus(countLeadChildren(rows), leadActivityLabel(lead));
+  const status = leadStatus(
+    countLeadChildren(rows),
+    leadActivityLabel(lead),
+    lead?.hasPendingUserInput,
+  );
   return (
     // Opaque, because the timeline scrolls underneath.
     <Animated.View
@@ -265,7 +276,7 @@ function Dock(props: {
           tintColorClassName="accent-foreground-muted"
         />
         <Text className="text-xs">{m(leadThreadCountLabel(rows.length))}</Text>
-        {rows.length === 0 ? null : (
+        {rows.length === 0 && !status.needsYou ? null : (
           <Text
             className={
               status.needsYou
@@ -286,22 +297,57 @@ function Dock(props: {
       </Pressable>
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
         {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
-        {leadAsks ? null : <Questions rows={rows} onInputFocusChange={props.onInputFocusChange} />}
+        {composerAsks ? null : (
+          <Questions
+            threadRef={props.threadRef}
+            rows={rows}
+            onInputFocusChange={props.onInputFocusChange}
+          />
+        )}
       </ScrollView>
     </Animated.View>
   );
 }
 
-/** ThreadDetailScreen's hook above the composer: a lead's threads and what they ask. */
+/** An `ask_user` card on a thread that leads nothing, such as a lead's child opened by itself. */
+function OwnCards(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly maxHeight: DerivedValue<number>;
+  readonly onInputFocusChange: (focused: boolean) => void;
+}) {
+  const cards = useAtomValue(leadThreads.ownCardsAtom(props.threadRef));
+  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
+  const { maxHeight } = props;
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
+  if (cards.length === 0 || composerAsks) return null;
+  return (
+    <Animated.View
+      style={heightStyle}
+      className="mx-4 mb-2 overflow-hidden rounded-[20px] border-continuous border border-border bg-card"
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
+        <Questions
+          threadRef={props.threadRef}
+          rows={NO_ROWS}
+          onInputFocusChange={props.onInputFocusChange}
+        />
+      </ScrollView>
+    </Animated.View>
+  );
+}
+
+/** ThreadDetailScreen's hook above the composer: `ask_user` cards, a lead's threads and what they ask. */
 export function LeadThreadDock(props: {
   readonly threadRef: ScopedThreadRef | null;
   readonly maxHeight: DerivedValue<number>;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const { threadRef } = props;
-  if (!useIsLeadThread(threadRef) || threadRef === null) return null;
+  const isLead = useIsLeadThread(threadRef);
+  if (threadRef === null) return null;
+  const Content = isLead ? Dock : OwnCards;
   return (
-    <Dock
+    <Content
       key={scopedThreadKey(threadRef.environmentId, threadRef.threadId)}
       {...props}
       threadRef={threadRef}

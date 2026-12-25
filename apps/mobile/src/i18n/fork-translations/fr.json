@@ -111,5 +111,7 @@
   "2a75a0477e58f02c": ["Projets : ", ["projects"]],
   "10fff980f40428a9": "Placer sous un fil principal",
   "38c44edd0ea80fb8": ["Afficher uniquement ", ["project"], ", a besoin de vous"],
-  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]]
+  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]],
+  "2fdd5ce45936fe75": "Question pour toi",
+  "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]]
 }

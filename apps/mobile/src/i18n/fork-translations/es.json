@@ -111,5 +111,7 @@
   "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
   "10fff980f40428a9": "Poner bajo un hilo líder",
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],
-  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]]
+  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]],
+  "2fdd5ce45936fe75": "Pregunta para ti",
+  "93eddcd766ccd7c7": ["Respondido por un agente: ", ["answer"]]
 }

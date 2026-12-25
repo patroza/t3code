@@ -153,5 +153,7 @@
   "882899ce03a4baa3": "Roll",
   "10523afeb5245e9a": "Fästa projekt",
   "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
-  "1cbfaef1298f4455": ["Visa bara ", ["project"]]
+  "1cbfaef1298f4455": ["Visa bara ", ["project"]],
+  "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]],
+  "2fdd5ce45936fe75": "Fråga till dig"
 }

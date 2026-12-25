@@ -19,7 +19,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 type LeadRowThread = Pick<
   EnvironmentThreadShell,
-  "environmentId" | "id" | "runtime" | "pendingBackgroundTasks"
+  "environmentId" | "id" | "runtime" | "hasPendingUserInput" | "pendingBackgroundTasks"
 >;
 
 /** SidebarThreadRow's hook: the user's row layout, with a lead's own two items in it. */
@@ -94,6 +94,7 @@ function LeadThreadStatus({ thread }: { thread: LeadRowThread }) {
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(scopeThreadRef(thread.environmentId, thread.id))),
     leadActivityLabel(thread),
+    thread.hasPendingUserInput,
   );
   return (
     <span

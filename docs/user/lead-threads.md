@@ -28,7 +28,10 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 - **Queue.** Only your own queued messages. Reports from its threads and other automatic messages still wait their turn, but show only with the lead's own work. When they do not get through, a line above the composer says so:
   - **On hold**, for example after you stopped the lead: select **Resume thread** in the composer to go on.
   - **Waiting since a time:** the oldest one waits for more than 10 minutes, or the lead does nothing and has not started it for 3 minutes. **Show** brings up the lead's own work. When the lead is idle, **Send now** starts the next one.
-- **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when several threads are asking. The answer goes straight to that thread.
+- **Questions.** When the lead or one of its threads needs a decision from you, a card appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when there are several. The answer goes straight to the thread that asked.
+  - A card stays until you answer it, dismiss it with ✕, or the agent takes it down, whatever is written after it. It also survives a restart of the server.
+  - Asking does not hold the lead up, and the composer stays free: you can write to the lead while its cards are open.
+  - Stopping a turn takes down the cards asked in that turn. Settling, archiving or deleting a thread takes down its cards too. Only a lead keeps its own when you settle it.
 - **Threads.** The list takes the place of the thread details card and has up to five groups.
   - **Needs you:** the thread asks something or wants an approval.
   - **Ready to merge:** the thread finished and only merging is left. Every open pull request of its own is out of draft, has no conflict, failed or running check, and misses no review, and GitHub says it can merge. This is a status, not a request: the lead or the thread may merge it by itself.
@@ -41,6 +44,14 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
   Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. On mobile, tap the thread count above the composer to open the list.
 
 - **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting. See below for the section it is in. A lead's row is laid out like your other rows, with two differences: the project's place shows the icon of the lead's own project and how many more its open threads are in, such as +2 (point at it for the names), and the machine's place says what its threads are doing.
+
+## Who can answer a card
+
+Only you can answer a card an agent put up with T3 Code's `ask_user`. T3 Code refuses an answer from any agent, also from one on a linked machine. Your answer is stored as your message, with the question in it, and agents cannot edit it.
+
+Some agents also ask with their own question tool. Another agent, such as the lead, can answer those. Such an answer reads “Answered by an agent” in the thread that asked, and is sent under that agent's name.
+
+This keeps agents from answering through T3 Code's tools. It is not a barrier against an agent with full access to your computer: it can sign in as you with the `t3` command, use a browser where you are signed in, or change the database.
 
 ## When it is your turn
 
@@ -87,10 +98,12 @@ To correct the brief, tell the lead. The next brief has the correction.
 A lead can start threads on a [linked machine](./remote-access.md). They join the same list, with the machine's name.
 
 - **When this app is connected to that machine too,** its questions appear above the lead's composer and you answer them there.
-- **When it is not,** the list still shows how the thread is doing and what it asks. Open it to read it and connect. You can also tell the lead your answer and it passes it on. The stop button does not reach these threads; ask the lead to stop them. The sidebar row counts only threads on machines this app is connected to.
+- **When it is not,** the list still shows how the thread is doing and what it asks, but you cannot answer from the lead. Open it to read it and connect. You can also tell the lead your answer, and it passes that on in its own name. The stop button does not reach these threads; ask the lead to stop them. The sidebar row counts only threads on machines this app is connected to.
 
 ## Limits
 
+- Cards need a server with this version on the machine where the thread runs. Until then, its agent asks with its own question tool, if it has one.
+- A thread that was working when you made its parent a lead gets the card tool when its session next starts.
 - To attach a file to an answer, open the thread that asks and answer it there.
 - The lead's rules are sent with every message, which adds a little to each turn's token use.
 - A message that starts with `/` goes to the agent without those rules.
@@ -103,7 +116,7 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp,leadRow,leadBrief}.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/mcp/spawnGroupLeadFork.ts`, `evals/lead-threads/`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp,leadRow,leadBrief,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/UserCardAnswerFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file.
 3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 

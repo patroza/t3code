@@ -10,6 +10,7 @@ import type {
   OrchestrationV2Run,
 } from "@t3tools/contracts/orchestrationV2";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { isUserCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -152,7 +153,8 @@ export const make = Effect.gen(function* () {
       // A stopped or failed turn is the user's to continue.
       runOutcome(latest) !== "completed" ||
       runs.some((run) => includes(LIVE_RUNS, run.status)) ||
-      records.runtimeRequests.length > 0 ||
+      // A card stays open for long and belongs to no context, so it goes on through a fresh start.
+      records.runtimeRequests.some(({ id }) => !isUserCardId(id)) ||
       records.contextTransfers.some(({ targetThreadId }) => targetThreadId === threadId) ||
       providerThread === undefined ||
       providerThread.id !== latest.providerThreadId
@@ -173,7 +175,14 @@ export const make = Effect.gen(function* () {
       ),
       activeProviderThreadId: thread.activeProviderThreadId,
     });
-    if (nativeWork.length > 0 || turnItems.some((item) => includes(WAITING_ITEMS, item.type))) {
+    if (
+      nativeWork.length > 0 ||
+      turnItems.some(
+        (item) =>
+          includes(WAITING_ITEMS, item.type) &&
+          !(item.type === "user_input_request" && isUserCardId(item.requestId)),
+      )
+    ) {
       return null;
     }
     // Dispatch would queue behind the turn-end capture, whose commit reports the run again.

@@ -163,13 +163,19 @@ const WAITING: LeadChildPresentation = { state: "working", mark: "waiting", rece
 const FAILED_TASK: LeadChildPresentation = { state: "open", mark: "failed", receded: false };
 const SETTLED: LeadChildPresentation = { state: "settled", mark: "done", receded: true };
 
+/**
+ * A question that is answered by message stays open after the turn that asked it: asked without
+ * waiting, or outliving a server restart. Upstream lists a thread's question only while it runs.
+ */
+const waitsForMessage = ({ pendingRuntimeRequest }: OrchestrationV2ThreadShell) =>
+  pendingRuntimeRequest?.kind === "user_input" && pendingRuntimeRequest.blocking === false;
+
 /** Where a child is listed and how it looks, by the rules of the sidebar's own rows. */
 export function leadChildPresentation(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
 ): LeadChildPresentation {
-  const request = subagentRequest(thread);
-  if (request !== null) return NEEDS_YOU;
+  if (subagentRequest(thread) !== null || waitsForMessage(thread)) return NEEDS_YOU;
   if (
     thread.activeRunId !== null ||
     thread.status === "queued" ||
@@ -465,8 +471,11 @@ const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
 export function leadStatus(
   counts: Record<LeadChildState, number>,
   leadActivity: Msg | string,
+  /** Whether the lead itself asks something. */
+  leadAsks = false,
 ): { readonly needsYou: boolean; readonly label: Msg | string } {
   const { "needs-you": needsYou, working } = counts;
+  if (needsYou === 0 && leadAsks) return { needsYou: true, label: msg("Needs you") };
   if (needsYou > 0) {
     return {
       needsYou: true,
@@ -499,16 +508,26 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   { state: "settled", label: msg({ context: "thread list section" })`Settled` },
 ];
 
-export type AskingLeadChild = LeadChild & { readonly question: ThreadPendingUserInput };
+export type AskingLeadChild = LeadChild & {
+  readonly question: ThreadPendingUserInput;
+  /** Asked by the open thread itself, so it needs neither a name nor a way there. */
+  readonly own?: boolean;
+};
+
+const NO_CARDS: ReadonlyArray<AskingLeadChild> = [];
 
 /** The question a lead can answer, with the request ids its pager steps to. */
 export function leadQuestionPage(
   children: ReadonlyArray<LeadChild>,
   selectedRequestId: string | null,
+  ownCards: ReadonlyArray<AskingLeadChild> = NO_CARDS,
 ) {
-  const asking = children.filter(
-    (child): child is AskingLeadChild => child.question !== null && !child.readOnly,
-  );
+  const asking = [
+    ...ownCards,
+    ...children.filter(
+      (child): child is AskingLeadChild => child.question !== null && !child.readOnly,
+    ),
+  ];
   if (asking.length === 0) return null;
   const index = Math.max(
     0,
@@ -524,6 +543,9 @@ export function leadQuestionPage(
     nextId: at(1),
   };
 }
+
+const firstQuestion = (requests: PendingThreadRequests | null) =>
+  requests?.userCards?.[0] ?? requests?.userInputs[0] ?? null;
 
 const leadTagCommand = (
   input: Omit<Extract<OrchestrationV2Command, { readonly type: "thread.tag.set" }>, "type">,
@@ -940,7 +962,7 @@ export function createLeadThreadAtoms<R, E>(
         // Only a child that asks something needs a detail subscription.
         const question =
           presentation.state === "needs-you" && shell.pendingRuntimeRequest?.kind === "user_input"
-            ? (get(input.pendingRequestsAtom(thread))?.userInputs[0] ?? null)
+            ? firstQuestion(get(input.pendingRequestsAtom(thread)))
             : null;
         rows.push({
           at: requestedAt(shell),
@@ -977,7 +999,7 @@ export function createLeadThreadAtoms<R, E>(
               )?.thread.projection
             : null;
         const requests = projection ? derivePendingThreadRequests(projection) : null;
-        const question = requests?.userInputs[0] ?? null;
+        const question = firstQuestion(requests);
         const asks = question !== null || (requests?.approvals.length ?? 0) > 0;
         rows.push({
           at: DateTime.toEpochMillis(task.startedAt ?? task.updatedAt),
@@ -1009,6 +1031,34 @@ export function createLeadThreadAtoms<R, E>(
       ),
     );
   });
+
+  /** What the open thread itself put up with `ask_user`. Any thread's, so none is ever hidden. */
+  const ownCardsFamily = Atom.family((key: string) => {
+    const thread = parseThreadKey(key);
+    return Atom.make((get): ReadonlyArray<AskingLeadChild> => {
+      const cards = get(input.pendingRequestsAtom(thread))?.userCards ?? [];
+      if (cards.length === 0) return NO_CARDS;
+      const title = get(input.threadShellAtom(thread))?.title ?? "";
+      return cards.map((question) => ({
+        thread,
+        title,
+        ...NEEDS_YOU,
+        reason: null,
+        question,
+        own: true,
+        machine: null,
+        readOnly: false,
+        linked: false,
+      }));
+    });
+  });
+
+  /** Whether a question of the thread's own holds the composer, which leaves no room for others. */
+  const composerAsksFamily = Atom.family((key: string) =>
+    Atom.make(
+      (get) => (get(input.pendingRequestsAtom(parseThreadKey(key)))?.userInputs.length ?? 0) > 0,
+    ),
+  );
 
   const countsFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
@@ -1087,7 +1137,12 @@ export function createLeadThreadAtoms<R, E>(
         const key = scopedThreadKey(ref);
         const counts = get(countsFamily(threadKey(ref)));
         if (shell.settledOverride !== "settled") {
-          if (counts["needs-you"] === 0 && counts.working > 0) working.add(key);
+          if (
+            counts["needs-you"] === 0 &&
+            counts.working > 0 &&
+            shell.pendingRuntimeRequest === null
+          )
+            working.add(key);
           continue;
         }
         // The server brings a lead back for its own machine's threads; only a client sees the rest.
@@ -1320,6 +1375,8 @@ export function createLeadThreadAtoms<R, E>(
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
     childrenAtom: (ref: ScopedThreadRef) => childrenFamily(threadKey(ref)),
+    ownCardsAtom: (ref: ScopedThreadRef) => ownCardsFamily(threadKey(ref)),
+    composerAsksAtom: (ref: ScopedThreadRef) => composerAsksFamily(threadKey(ref)),
     countsAtom: (ref: ScopedThreadRef) => countsFamily(threadKey(ref)),
     projectRefsAtom: (ref: ScopedThreadRef) => projectRefsFamily(threadKey(ref)),
   };

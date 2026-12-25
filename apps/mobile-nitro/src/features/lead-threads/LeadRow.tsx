@@ -18,7 +18,7 @@ import { useTheme } from "../../ui/theme.ts";
 
 export type LeadRowThread = Pick<
   EnvironmentThreadShell,
-  "environmentId" | "id" | "runtime" | "pendingBackgroundTasks"
+  "environmentId" | "id" | "runtime" | "hasPendingUserInput" | "pendingBackgroundTasks"
 >;
 
 /** How ThreadRowLines draws the items around these two. */
@@ -113,6 +113,7 @@ function LeadThreadStatus({ thread, look }: { thread: LeadRowThread; look: LeadR
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(refOf(thread))),
     leadActivityLabel(thread),
+    thread.hasPendingUserInput,
   );
   return (
     <View layout={STATUS_LAYOUT}>
