@@ -194,6 +194,7 @@ import {
   type TurnFoldCandidateRun,
 } from "./threadHistoryPaging.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import { isUserCardId } from "@t3tools/shared/userCards";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
   "ProjectionStoreApplyEventError",
@@ -2527,6 +2528,7 @@ function pendingRuntimeRequestSummary(
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    ...(isUserCardId(request.id) ? { userOnly: true } : {}),
   };
 }
 

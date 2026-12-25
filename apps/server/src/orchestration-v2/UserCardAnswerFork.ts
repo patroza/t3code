@@ -1,0 +1,69 @@
+/** Fork: who answered a question, so that no agent's answer reads as the user's. */
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2RuntimeRequest,
+} from "@t3tools/contracts/orchestrationV2";
+import { isQuestionAnswerMessageId, isUserCardId } from "@t3tools/shared/userCards";
+import * as Effect from "effect/Effect";
+
+type Respond = Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>;
+
+/**
+ * Why this answer is refused. `createdBy` is the server's own stamp: "user" comes only from a
+ * signed-in client's connection, whatever the command says.
+ */
+export const refusedCardAnswer = (command: Respond): string | null =>
+  isUserCardId(command.requestId) && command.decision !== "cancel" && command.createdBy !== "user"
+    ? "Only the user can answer this card."
+    : null;
+
+/** The mark every client shows on the answered question. */
+export const answeredByAgent = ({ createdBy }: Respond) =>
+  createdBy === "agent" ? { answeredByAgent: true as const } : {};
+
+/** An agent's answer to a question answered by message goes out as that agent's message. */
+export const answerSender = ({ createdBy, answeredBy }: Respond) =>
+  createdBy !== "agent"
+    ? {}
+    : {
+        createdBy: "agent" as const,
+        ...(answeredBy === undefined
+          ? {}
+          : answeredBy.environmentId === undefined
+            ? { senderThreadId: answeredBy.threadId }
+            : {
+                linkedSender: {
+                  environmentId: answeredBy.environmentId,
+                  threadId: answeredBy.threadId,
+                  title: answeredBy.title ?? "",
+                },
+              }),
+      };
+
+/** An answer that waits in the queue as the user's words. An agent may not reword it. */
+export const isUsersQueuedAnswer = (
+  message: Pick<OrchestrationV2ConversationMessage, "id" | "createdBy"> | undefined,
+): boolean =>
+  message !== undefined && message.createdBy === "user" && isQuestionAnswerMessageId(message.id);
+
+/**
+ * Whether a thread that ended its turn still waits on an `ask_user` card. A linked machine that
+ * delegated its task keeps following it then, so its lead shows the card and hears the result.
+ */
+export const awaitsUserCard = <Input, E, R>(
+  read: (
+    input: Input,
+    records: readonly ["runtimeRequests"],
+    filter: { readonly runtimeRequestStatuses: readonly ["pending"] },
+  ) => Effect.Effect<
+    { readonly runtimeRequests: ReadonlyArray<Pick<OrchestrationV2RuntimeRequest, "id">> },
+    E,
+    R
+  >,
+  input: Input,
+) =>
+  Effect.map(
+    read(input, ["runtimeRequests"], { runtimeRequestStatuses: ["pending"] }),
+    ({ runtimeRequests }) => runtimeRequests.some((request) => isUserCardId(request.id)),
+  );

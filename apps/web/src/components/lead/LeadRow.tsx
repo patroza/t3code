@@ -17,10 +17,7 @@ import { leadThreads, useIsLeadThread, useLeadProjects } from "../../state/leadT
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-type LeadRowThread = Pick<
-  EnvironmentThreadShell,
-  "environmentId" | "id" | "runtime" | "pendingBackgroundTasks"
->;
+type LeadRowThread = EnvironmentThreadShell;
 
 /** SidebarThreadRow's hook: the user's row layout, with a lead's own two items in it. */
 export function useLeadRowProps<
@@ -94,6 +91,7 @@ function LeadThreadStatus({ thread }: { thread: LeadRowThread }) {
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(scopeThreadRef(thread.environmentId, thread.id))),
     leadActivityLabel(thread),
+    thread,
   );
   return (
     <span

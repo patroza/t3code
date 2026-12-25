@@ -1,5 +1,5 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the replaced atoms need a live server connection; this test guards the fork surfaces against upstream merges
-import type { LeadChild } from "@t3tools/client-runtime/state/lead-threads";
+import type { LeadCard, LeadChild } from "@t3tools/client-runtime/state/lead-threads";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -11,9 +11,12 @@ import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
   send: vi.fn(),
+  navigate: vi.fn(),
   catchUp: vi.fn(),
   dismissCatchUp: vi.fn(),
   childrenAtom: null as unknown,
+  cardsAtom: null as unknown,
+  composerAsksAtom: null as unknown,
   workShownAtom: null as unknown,
   awaySinceAtom: null as unknown,
   updatesAtom: null as unknown,
@@ -21,6 +24,10 @@ const state = vi.hoisted(() => ({
   briefAtom: null as unknown,
 }));
 
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => state.navigate,
+}));
 vi.mock("../../state/session", async (original) => ({
   ...(await original<typeof import("../../state/session")>()),
   useEnvironmentScope: () => true,
@@ -33,6 +40,8 @@ vi.mock("../../state/leadThreads", async (original) => ({
     updatesAtom: () => state.updatesAtom,
     deliverUpdates: state.deliverUpdates,
     childrenAtom: () => state.childrenAtom,
+    cardsAtom: () => state.cardsAtom,
+    composerAsksAtom: () => state.composerAsksAtom,
     workShownAtom: () => state.workShownAtom,
     awaySinceAtom: () => state.awaySinceAtom,
     briefAtom: () => state.briefAtom,
@@ -56,7 +65,21 @@ import { LeadThreadDetails } from "./LeadThreadPanel";
 import { LeadThreadQuestions } from "./LeadThreadQuestions";
 
 const environmentId = EnvironmentId.make("env");
+state.cardsAtom = Atom.make([]);
+state.composerAsksAtom = Atom.make(false);
 const lead = { environmentId, threadId: ThreadId.make("lead") };
+
+const card = (child: LeadChild, over: Partial<LeadCard> = {}): LeadCard => ({
+  id: child.question?.requestId ?? child.title,
+  thread: child.thread,
+  title: child.title,
+  machine: null,
+  own: false,
+  question: child.question,
+  waitsFor: null,
+  workflows: [],
+  ...over,
+});
 
 const asking = (id: string, title: string, question: string): LeadChild => ({
   thread: { environmentId, threadId: ThreadId.make(id) },
@@ -106,6 +129,10 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       mark: "ready",
       question: null,
     },
+  ]);
+  state.cardsAtom = Atom.make([
+    card(asking("tone", "Rewrite checkout messages", "Which tone?")),
+    card(asking("shipping", "Add free shipping", "Which subtotal?")),
   ]);
   state.workShownAtom = Atom.make(false);
   state.awaySinceAtom = Atom.make(null);
@@ -162,6 +189,58 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$60" } },
     }),
   );
+});
+
+it("keeps the lead's own card beside its threads' questions, until it is answered", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.cardsAtom = Atom.make([
+    card(asking("lead", "", "Delete it?"), { own: true }),
+    card(asking("tone", "Rewrite checkout messages", "Which tone?")),
+  ]);
+  state.awaySinceAtom = Atom.make(null);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  state.cardsAtom = Atom.make([]);
+  await expect.element(screen.getByRole("region", { name: "Question for you" })).toBeVisible();
+  await expect.element(screen.getByText("1 of 2")).toBeVisible();
+  await screen.getByRole("button", { name: /\$75/ }).click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "lead", requestId: "request-lead", answers: { q: "$75" } },
+    }),
+  );
+});
+
+it("leads from a wait without a question straight to the workflow that asks", async () => {
+  state.navigate.mockReset();
+  state.cardsAtom = Atom.make([
+    card(
+      { ...asking("smart", "Install on Smart", ""), question: null },
+      {
+        machine: "smart",
+        waitsFor: "Check the dry run once a minute",
+        workflows: [{ runId: "run-1", title: "DRY RUN of T3 release" }],
+      },
+    ),
+  ]);
+  state.awaySinceAtom = Atom.make(null);
+  const onOpenThread = vi.fn();
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />,
+  );
+  state.cardsAtom = Atom.make([]);
+  await expect
+    .element(screen.getByRole("region", { name: "Install on Smart needs you" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "DRY RUN of T3 release" }).click();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/workflows",
+    search: { env: environmentId, run: "run-1" },
+  });
+  await screen.getByRole("button", { name: "Open thread" }).click();
+  expect(onOpenThread).toHaveBeenCalledWith("smart", environmentId);
 });
 
 it("offers to catch up a user who was away, and to dismiss that", async () => {

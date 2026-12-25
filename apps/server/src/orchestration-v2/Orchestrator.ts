@@ -1,6 +1,7 @@
 import { leadAwayTags } from "./LeadThreadCatchUpFork.ts";
 import { withLeadParent } from "./LeadThreadParentFork.ts";
 import { staysSettled, worksWhileSettled } from "./LeadThreadSettledFork.ts";
+import { answeredByAgent, answerSender, refusedCardAnswer } from "./UserCardAnswerFork.ts";
 import {
   delegatedChildSource,
   dispatchThreadAttributionRepair,
@@ -5879,7 +5880,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
-      for (const request of pendingRequests) {
+      for (const request of worksWhileSettled(thread) ? [] : pendingRequests) {
         yield* dispatchRuntimeRequestRespond(
           {
             type: "runtime-request.respond",
@@ -13900,6 +13901,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: runtimeRequest.responseCapability.reason,
         });
       }
+      const refused = refusedCardAnswer(command);
+      if (refused !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: refused,
+        });
+      }
       if (
         command.feedback !== undefined &&
         (runtimeRequest.responseCapability.type !== "live" ||
@@ -14242,6 +14251,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                         question.question,
                       ]),
                     ),
+                    ...answeredByAgent(command),
                   },
                   ...(command.answeredBy === undefined ? {} : { answeredBy: command.answeredBy }),
                 }
@@ -14298,6 +14308,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A person's answer keeps their client so it counts like a typed reply.
           creationSource:
             command.createdBy === "user" ? (command.creationSource ?? "server") : "server",
+          ...answerSender(command),
           ...(answerModel === undefined ? {} : { modelSelection: answerModel }),
           dispatchMode,
         };

@@ -1,6 +1,6 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
-import { useLeadTurnItems, useShowsAgents } from "../../state/leadThreads";
+import { useLeadTurnItems, usePillInputs, useShowsAgents } from "../../state/leadThreads";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -667,10 +667,13 @@ function ThreadDetailBody(
   const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
   const selectedThreadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
-  const childThreadInputs = useChildThreadInputs({
-    environmentId: props.environmentId,
-    threadId: props.selectedThread.id,
-  });
+  const childThreadInputs = usePillInputs(
+    props.selectedThreadDetailRef,
+    useChildThreadInputs({
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+    }),
+  );
   const composerError = messages(
     useAtomValue(threadComposerErrorsAtom)[selectedThreadKey]?.message ?? null,
   );

@@ -3,6 +3,7 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import { isUserCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -103,11 +104,23 @@ const currentState = Effect.fn("LeadFreshTurn.currentState")(function* (
   const pullRequests = (lead.pullRequests ?? [])
     .filter(isOpen)
     .map((pr) => `- ${pullRequestLine(pr)}`);
+  const waiting = yield* store.getThreadRecords(leadId, ["runtimeRequests", "turnItems"], {
+    runtimeRequestStatuses: ["pending"],
+    turnItemTypes: ["user_input_request"],
+    turnItemStatuses: ["waiting"],
+  });
+  const openCards = new Set(waiting.runtimeRequests.map(({ id }) => id).filter(isUserCardId));
+  const cards = waiting.turnItems.flatMap((item) =>
+    item.type === "user_input_request" && openCards.has(item.requestId)
+      ? [`- ${item.requestId}: ${item.questions.map(({ question }) => question).join(" ")}`]
+      : [],
+  );
   const shown =
     own.length > MAX_THREADS ? ` (${MAX_THREADS} of ${own.length}, see t3_thread_list)` : "";
   return [
     `Your threads that are not settled${shown}:\n${threads.join("\n") || "(none)"}`,
     `Open pull requests linked to you:\n${pullRequests.join("\n") || "(none)"}`,
+    ...(cards.length === 0 ? [] : [`Your open cards for the user:\n${cards.join("\n")}`]),
   ];
 });
 

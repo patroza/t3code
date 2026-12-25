@@ -3,6 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   catchUpSinceOf,
   isLeadThread,
+  LEAD_CHILD_INSTRUCTIONS,
   LEAD_THREAD_INSTRUCTIONS,
   leadCatchUpInstructions,
   mayStartFresh,
@@ -11,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { type freshTurnContext, makeFreshTurnContext } from "./LeadFreshTurnFork.ts";
+import { isLeadChild } from "./LeadFamilyFork.ts";
 
 type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
   readonly appThread: Pick<ProviderAdapterTurnInput["appThread"], "tags" | "lineage">;
@@ -31,7 +33,17 @@ export function withLeadInstructions<Input extends LeadTurn>(
     since === null
       ? LEAD_THREAD_INSTRUCTIONS
       : `${LEAD_THREAD_INSTRUCTIONS}\n\n${leadCatchUpInstructions(DateTime.formatIso(DateTime.makeUnsafe(since)))}`;
-  const prefix = `${rules}\n\n${state === null ? "" : `${state}\n\n`}`;
+  return withRules(input, state === null ? rules : `${rules}\n\n${state}`);
+}
+
+/** The same for a thread under a lead. */
+const withLeadChildInstructions = <Input extends LeadTurn>(input: Input): Input =>
+  input.message.text.slice(input.inlineContextLength ?? 0).startsWith("/")
+    ? input
+    : withRules(input, LEAD_CHILD_INSTRUCTIONS);
+
+function withRules<Input extends LeadTurn>(input: Input, rules: string): Input {
+  const prefix = `${rules}\n\n`;
   return {
     ...input,
     message: { ...input.message, text: prefix + input.message.text },
@@ -77,15 +89,19 @@ export const leadFreshStart = Effect.map(HostProcess.Environment, (env) => {
 
 /** ProviderSessionManager's hook. Switched off, every lead is a normal thread again. */
 export const makeLeadTurn = Effect.fn("LeadThreadTurn.make")(function* (
-  store: Parameters<typeof freshTurnContext>[0],
+  store: Parameters<typeof freshTurnContext>[0] & Parameters<typeof isLeadChild>[0],
 ) {
   const enabled = yield* leadThreadsEnabled;
   const { allows } = yield* leadFreshStart;
   const freshContext = yield* makeFreshTurnContext;
   return (input: ProviderAdapterTurnInput): Effect.Effect<ProviderAdapterTurnInput> =>
-    !enabled || !isLeadThread(input.appThread)
+    !enabled
       ? Effect.succeed(input)
-      : Effect.map(freshContext(store, input, allows(input.appThread)), (state) =>
-          withLeadInstructions(input, state),
-        );
+      : !isLeadThread(input.appThread)
+        ? Effect.map(isLeadChild(store, input.appThread), (child) =>
+            child ? withLeadChildInstructions(input) : input,
+          )
+        : Effect.map(freshContext(store, input, allows(input.appThread)), (state) =>
+            withLeadInstructions(input, state),
+          );
 });

@@ -1,5 +1,4 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { AskingLeadChild } from "@t3tools/client-runtime/state/lead-threads";
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,
@@ -11,8 +10,12 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { seedUserInputDraftAnswers } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  seedUserInputDraftAnswers,
+  type ThreadPendingUserInput,
+} from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -30,14 +33,16 @@ export type LeadQuestionDrafts = Record<string, PendingUserInputDraftAnswer>;
 
 /** One child's question, answered from its lead. Attachments need the child's own screen. */
 export function LeadChildQuestion(props: {
-  readonly child: AskingLeadChild;
+  readonly thread: ScopedThreadRef;
+  readonly title: string;
+  readonly request: ThreadPendingUserInput;
   readonly drafts: LeadQuestionDrafts;
   readonly onDraftsChange: (drafts: LeadQuestionDrafts) => void;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { thread, question: request } = props.child;
+  const { thread, request } = props;
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
   const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
@@ -126,7 +131,7 @@ export function LeadChildQuestion(props: {
             )}
             {question.allowCustomAnswer === false ? null : (
               <TextInput
-                accessibilityLabel={gt`Answer for ${{ title: props.child.title }}`}
+                accessibilityLabel={gt`Answer for ${{ title: props.title }}`}
                 editable={!disabled}
                 value={draft?.customAnswer ?? ""}
                 onChangeText={(text) =>

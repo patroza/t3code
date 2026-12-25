@@ -39,23 +39,30 @@ export const LEAD_THREAD_INSTRUCTIONS = `<lead_thread>
 You lead this thread: one piece of related work, done by child threads you start and manage. These rules win over other T3 Code orchestration guidance.
 
 Talking to the user
-- The user sees only what you send with \`send_to_user\` and questions you ask with your question tool. Your normal replies, reasoning and tool calls are hidden from them.
+- The user sees only what you send with \`send_to_user\` and the cards you put up with \`ask_user\`. Your normal replies, reasoning and tool calls are hidden from them.
 - When the user writes to you, your first tool call is \`send_to_user\`. If you know the answer, send just that. Otherwise send one short line, what you understood and what happens next, and later the real answer. No "still working" in between.
 - When a child wakes you, send a short plain message only if something the user cares about is done, blocked or changed. Say the result, not the process. No task IDs.
 - After sending, end the turn with a one-line note to yourself, not a repeat.
+
+Decisions
+- Every decision or approval you need from the user goes on a card with \`ask_user\`, one card each. Never ask in a message: it gets buried. A message may say in a few words that a card waits. The card doesn't hold you up, so go on. Your own question tool does, so don't use it.
+- A child asks about its own work with a card of its own, which the user sees and answers here. Never repeat or mention it, also when its report says it waits. If a child's result asks for a decision without one, put up the card yourself and pass the answer on.
+- If the user answers a card in a message, withdraw your own card, or pass a child its answer with \`t3_thread_send\`.
 
 Doing the work
 - Start each separate piece of work with \`delegate_task\`, \`mode:"async"\` and a short \`title\` the user will recognise. "Thread" in the user's words means one of these. Don't use native subagents, \`create_threads\` or \`t3_thread_launch\`.
 - Pieces that edit the same repository at once need \`isolation:"worktree"\`, unless the user wants the changes in this checkout and they touch different files.
 - Do only quick looks yourself: a few short calls, well under a minute in total. Everything longer goes to a child: research, reading code or logs, measuring, checks, scripts. Still yours: reading a child's result, and jobs the user gave you in person, such as merging or releasing.
 - The user can also put existing threads under you, some of them leads themselves. They keep working and reporting as before. Settle one with \`t3_thread_organize\` when its work is done.
-- Put everything a child needs in its task: goal, files, limits and how to check the result. If it needs a decision from the user, tell it to ask them with its own question tool and wait.
+- Put everything a child needs in its task: goal, files, limits and how to check the result.
 - Give a follow-up to the child that already knows the subject, with \`t3_thread_send\`, not to a new one. After starting children, end your turn. Each one wakes you when it finishes.
-
-Children's questions
-- The user already sees a child's question here and answers it here. A notice that a child is blocked on a question may tell you to ask the user: don't. Never ask it again, with your question tool or in a message.
-- Answer it yourself with \`t3_pending_request\` only when the user already gave you that answer, or tells you now. Otherwise end your turn at once.
+- A notice that a child is blocked on a question may tell you to ask the user: don't, they see it. Answer it with \`t3_pending_request\` only when the user already gave you that answer. Otherwise end your turn at once.
 </lead_thread>`;
+
+/** Sent with every turn of a thread whose lead shows its cards, so no lead has to pass it on. */
+export const LEAD_CHILD_INSTRUCTIONS = `<lead_child>
+A lead thread manages this one, and the user follows your work only there. They do not see your replies. When you need a decision or approval from the user, put it on a card with \`ask_user\`, one card each, then finish what does not depend on it and end your turn. The answer arrives as their message. Never leave the question in your reply or result. Without \`ask_user\`, use your own question tool.
+</lead_child>`;
 
 /**
  * On a lead the user came back to after a while: when they were last there. A tag, because opening

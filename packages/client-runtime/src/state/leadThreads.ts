@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import {
   FRESH_START_TAG,
   isLeadThread,
@@ -62,14 +63,15 @@ import {
   runAtomCommand,
 } from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
+import { groupWorkflowRuns } from "../workflows.ts";
 import { presentPendingBackgroundWork } from "./threadExecution.ts";
 import {
   derivePendingThreadRequests,
   type PendingThreadRequests,
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
+import { type LeadAsk, leadAskKind } from "./leadAsks.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
-import { subagentRequest } from "./threadShell.ts";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -168,8 +170,7 @@ export function leadChildPresentation(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
 ): LeadChildPresentation {
-  const request = subagentRequest(thread);
-  if (request !== null) return NEEDS_YOU;
+  if (leadAskKind(thread) !== null) return NEEDS_YOU;
   if (
     thread.activeRunId !== null ||
     thread.status === "queued" ||
@@ -424,13 +425,6 @@ function leadRemoteTasks(
   return [...byThread.values()];
 }
 
-/** How many of a lead's listed children are in each state. */
-export function countLeadChildren(children: ReadonlyArray<LeadChild>) {
-  const counts = noChildren();
-  for (const child of children) counts[child.state] += 1;
-  return counts;
-}
-
 /** What the lead itself does while none of its listed children need the user or work. */
 export function leadActivityLabel(
   lead: Pick<EnvironmentThreadShell, "runtime" | "pendingBackgroundTasks"> | null,
@@ -461,17 +455,25 @@ const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   left.linked === right.linked &&
   left.question === right.question;
 
-/** What a lead's list row says: its threads that need the user first, then those at work. */
+/**
+ * What a lead's list row and its own bar say: what needs the user first, then what is at work.
+ * Whether it needs the user comes from the same row its status does, so they cannot contradict.
+ */
 export function leadStatus(
   counts: Record<LeadChildState, number>,
   leadActivity: Msg | string,
+  row: Parameters<typeof resolveThreadRequest>[0] | null,
 ): { readonly needsYou: boolean; readonly label: Msg | string } {
   const { "needs-you": needsYou, working } = counts;
-  if (needsYou > 0) {
+  if (row !== null && resolveThreadRequest(row) !== null) {
     return {
       needsYou: true,
       label:
-        needsYou === 1 ? msg("1 thread needs you") : msg`${{ count: needsYou }} threads need you`,
+        needsYou === 0
+          ? msg("Needs you")
+          : needsYou === 1
+            ? msg("1 thread needs you")
+            : msg`${{ count: needsYou }} threads need you`,
     };
   }
   return {
@@ -499,31 +501,63 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   { state: "settled", label: msg({ context: "thread list section" })`Settled` },
 ];
 
-export type AskingLeadChild = LeadChild & { readonly question: ThreadPendingUserInput };
+/** What the pager above a lead's composer shows: a question, or a wait that has none to show. */
+export interface LeadCard {
+  readonly id: string;
+  readonly thread: ScopedThreadRef;
+  readonly title: string;
+  /** The machine of the thread that asks, or null when it runs beside the lead. */
+  readonly machine: string | null;
+  /** Asked by the open thread itself, so it needs neither a name nor a way there. */
+  readonly own: boolean;
+  readonly question: ThreadPendingUserInput | null;
+  /** What only the user can end, when there is no question to answer here. */
+  readonly waitsFor: string | null;
+  /** The runs on that machine that wait for the user, newest first. */
+  readonly workflows: ReadonlyArray<{ readonly runId: string; readonly title: string }>;
+}
 
-/** The question a lead can answer, with the request ids its pager steps to. */
-export function leadQuestionPage(
-  children: ReadonlyArray<LeadChild>,
-  selectedRequestId: string | null,
-) {
-  const asking = children.filter(
-    (child): child is AskingLeadChild => child.question !== null && !child.readOnly,
-  );
-  if (asking.length === 0) return null;
+const NO_CARDS: ReadonlyArray<LeadCard> = [];
+
+/** The card to show, with the ids its pager steps to. */
+export function leadCardPage(cards: ReadonlyArray<LeadCard>, selectedId: string | null) {
+  if (cards.length === 0) return null;
   const index = Math.max(
     0,
-    asking.findIndex((child) => child.question.requestId === selectedRequestId),
+    cards.findIndex((card) => card.id === selectedId),
   );
-  const at = (offset: number) =>
-    asking[(index + offset + asking.length) % asking.length]!.question.requestId;
+  const at = (offset: number) => cards[(index + offset + cards.length) % cards.length]!.id;
   return {
-    child: asking[index]!,
+    card: cards[index]!,
     position: index + 1,
-    count: asking.length,
+    count: cards.length,
     previousId: at(-1),
     nextId: at(1),
   };
 }
+
+const askRef = ({ environmentId, thread }: LeadAsk): ScopedThreadRef => ({
+  environmentId,
+  threadId: thread.id,
+});
+
+const MAX_WORKFLOWS = 3;
+const NO_WORKFLOWS: LeadCard["workflows"] = [];
+
+/** A run does not record who started it, so this names what waits on the machine, not whose it is. */
+const waitingWorkflows = (
+  live: { readonly result: AsyncResult.AsyncResult<WorkflowRunsSnapshot, unknown> } | undefined,
+): LeadCard["workflows"] => {
+  const snapshot = live === undefined ? null : AsyncResult.getOrElse(live.result, () => null);
+  return snapshot === null
+    ? NO_WORKFLOWS
+    : groupWorkflowRuns([], snapshot.runs, snapshot.questions)
+        .needsYou.slice(0, MAX_WORKFLOWS)
+        .map(({ run }) => ({ runId: run.runId, title: run.title }));
+};
+
+const firstQuestion = (requests: PendingThreadRequests | null) =>
+  requests?.userCards?.[0] ?? requests?.userInputs[0] ?? null;
 
 const leadTagCommand = (
   input: Omit<Extract<OrchestrationV2Command, { readonly type: "thread.tag.set" }>, "type">,
@@ -701,6 +735,14 @@ export function createLeadThreadAtoms<R, E>(
     readonly connectionPhaseAtom: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
+    /** Who under a lead needs the user, as its row in a thread list says it. */
+    readonly leadAsksAtom: (lead: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadAsk>>;
+    /** What a machine's workflows wait for. Read only while a thread waits without a card. */
+    readonly workflowsLiveAcross: (
+      environmentIdsKey: string,
+    ) => Atom.Atom<
+      ReadonlyArray<{ readonly result: AsyncResult.AsyncResult<WorkflowRunsSnapshot, unknown> }>
+    >;
     /** The tasks the lead started, from its own detail. */
     readonly subagentsAtom: (
       ref: ScopedThreadRef,
@@ -802,6 +844,8 @@ export function createLeadThreadAtoms<R, E>(
   /** The threads a lead's row and list both show, each once. */
   const listedThreads = (get: Atom.AtomContext, lead: ScopedThreadRef) => {
     const linkedByTag = get(linkedThreadsAtom);
+    // A thread also asks for those that work for it.
+    const asking = new Set(get(input.leadAsksAtom(lead)).map(({ via }) => via));
     const seen = new Set([threadKey(lead)]);
     const listed: Array<{
       readonly thread: ScopedThreadRef;
@@ -821,22 +865,12 @@ export function createLeadThreadAtoms<R, E>(
       if (seen.has(key)) return;
       seen.add(key);
       if (!isListed(shell)) return;
-      // A linked thread runs threads of its own, so it also asks for them, one level down.
-      const row = linked ? get(input.threadShellAtom(thread)) : null;
-      const asks =
-        row !== null &&
-        (resolveThreadRequest(row) !== null ||
-          (linkedByTag.get(ledByTag(shell.id)) ?? []).some(
-            (child) =>
-              isListed(child.shell) &&
-              leadChildPresentation(child.environmentId, child.shell).state === "needs-you",
-          ));
       listed.push({
         thread,
         machine: environmentId === lead.environmentId ? null : machine,
         shell,
         linked,
-        presentation: asks ? NEEDS_YOU : leadChildPresentation(environmentId, shell),
+        presentation: asking.has(key) ? NEEDS_YOU : leadChildPresentation(environmentId, shell),
       });
     };
     for (const { environmentId, machine, shell } of linkedByTag.get(ledByTag(lead.threadId)) ??
@@ -935,13 +969,13 @@ export function createLeadThreadAtoms<R, E>(
     return Atom.make((get): ReadonlyArray<LeadChild> => {
       if (!get(isLeadFamily(key))) return EMPTY_CHILDREN;
       const { listed, seen } = listedThreads(get, lead);
+      const asks = get(input.leadAsksAtom(lead));
       const rows: Array<{ readonly at: number; readonly child: LeadChild }> = [];
       for (const { thread, machine, shell, linked, presentation } of listed) {
-        // Only a child that asks something needs a detail subscription.
+        // Only a thread that asks something needs a detail subscription.
+        const ask = asks.find(({ via, kind }) => via === threadKey(thread) && kind === "question");
         const question =
-          presentation.state === "needs-you" && shell.pendingRuntimeRequest?.kind === "user_input"
-            ? (get(input.pendingRequestsAtom(thread))?.userInputs[0] ?? null)
-            : null;
+          ask === undefined ? null : firstQuestion(get(input.pendingRequestsAtom(askRef(ask))));
         rows.push({
           at: requestedAt(shell),
           child: {
@@ -977,7 +1011,7 @@ export function createLeadThreadAtoms<R, E>(
               )?.thread.projection
             : null;
         const requests = projection ? derivePendingThreadRequests(projection) : null;
-        const question = requests?.userInputs[0] ?? null;
+        const question = firstQuestion(requests);
         const asks = question !== null || (requests?.approvals.length ?? 0) > 0;
         rows.push({
           at: DateTime.toEpochMillis(task.startedAt ?? task.updatedAt),
@@ -1010,6 +1044,86 @@ export function createLeadThreadAtoms<R, E>(
     );
   });
 
+  /** The cards above a thread's composer: its own, and on a lead those of everything under it. */
+  const cardsFamily = Atom.family((key: string) => {
+    const lead = parseThreadKey(key);
+    return Atom.make((get): ReadonlyArray<LeadCard> => {
+      const cards: Array<LeadCard> = (get(input.pendingRequestsAtom(lead))?.userCards ?? []).map(
+        (question) => ({
+          id: question.requestId,
+          thread: lead,
+          title: "",
+          machine: null,
+          own: true,
+          question,
+          waitsFor: null,
+          workflows: NO_WORKFLOWS,
+        }),
+      );
+      if (get(isLeadFamily(key))) {
+        for (const ask of get(input.leadAsksAtom(lead))) {
+          // Approvals have cards of their own above the composer, except past another lead.
+          if (ask.kind === "approval" && !ask.pastLead) continue;
+          const thread = askRef(ask);
+          const requests = ask.kind === "question" ? get(input.pendingRequestsAtom(thread)) : null;
+          // Its detail is on the way, and a moment without a card beats one that changes.
+          if (ask.kind === "question" && requests === null) continue;
+          const question = firstQuestion(requests);
+          const waits = (ask.thread.pendingBackgroundTasks ?? []).find(
+            ({ needsUserAction }) => needsUserAction === true,
+          );
+          cards.push({
+            id: question?.requestId ?? `wait:${threadKey(thread)}`,
+            thread,
+            title: ask.thread.title,
+            machine:
+              thread.environmentId === lead.environmentId
+                ? null
+                : (get(input.serverConfigsAtom).get(thread.environmentId)?.environment.label ??
+                  null),
+            own: false,
+            question,
+            waitsFor: ask.kind === "action" ? (waits?.description ?? null) : null,
+            workflows:
+              ask.kind === "action"
+                ? waitingWorkflows(
+                    get(input.workflowsLiveAcross(JSON.stringify([thread.environmentId])))[0],
+                  )
+                : NO_WORKFLOWS,
+          });
+        }
+      }
+      return cards.length === 0 ? NO_CARDS : cards;
+    }).pipe(
+      Atom.withEquality<ReadonlyArray<LeadCard>>(
+        (left, right) =>
+          left.length === right.length &&
+          left.every((card, index) => {
+            const other = right[index]!;
+            return (
+              card.id === other.id &&
+              card.question === other.question &&
+              card.title === other.title &&
+              card.machine === other.machine &&
+              card.waitsFor === other.waitsFor &&
+              card.workflows.length === other.workflows.length &&
+              card.workflows.every(
+                ({ runId, title }, at) =>
+                  runId === other.workflows[at]!.runId && title === other.workflows[at]!.title,
+              )
+            );
+          }),
+      ),
+    );
+  });
+
+  /** Whether a question of the thread's own holds the composer, which leaves no room for others. */
+  const composerAsksFamily = Atom.family((key: string) =>
+    Atom.make(
+      (get) => (get(input.pendingRequestsAtom(parseThreadKey(key)))?.userInputs.length ?? 0) > 0,
+    ),
+  );
+
   const countsFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
     // Sidebar rows read this, so it stays off the lead's and the children's details, which are all
@@ -1020,6 +1134,8 @@ export function createLeadThreadAtoms<R, E>(
       for (const { presentation } of listedThreads(get, lead).listed) {
         counts[presentation.state] += 1;
       }
+      // One per card, so a thread that asks for two of its own counts as two.
+      counts["needs-you"] = get(input.leadAsksAtom(lead)).length;
       return counts;
     }).pipe(
       Atom.withEquality<Record<LeadChildState, number>>(
@@ -1087,17 +1203,22 @@ export function createLeadThreadAtoms<R, E>(
         const key = scopedThreadKey(ref);
         const counts = get(countsFamily(threadKey(ref)));
         if (shell.settledOverride !== "settled") {
-          if (counts["needs-you"] === 0 && counts.working > 0) working.add(key);
+          if (
+            counts["needs-you"] === 0 &&
+            counts.working > 0 &&
+            shell.pendingRuntimeRequest === null
+          )
+            working.add(key);
           continue;
         }
         // The server brings a lead back for its own machine's threads; only a client sees the rest.
         const { settledAt } = shell;
         if (counts["needs-you"] === 0 || settledAt === null) continue;
-        const asksSince = listedThreads(get, ref).listed.some(
-          ({ presentation, shell: child }) =>
-            presentation.state === "needs-you" &&
-            child.pendingRuntimeRequest != null &&
-            DateTime.isGreaterThan(child.pendingRuntimeRequest.createdAt, settledAt),
+        const asksSince = get(input.leadAsksAtom(ref)).some(
+          ({ thread: { pendingRuntimeRequest } }) =>
+            pendingRuntimeRequest === null
+              ? false
+              : DateTime.isGreaterThan(pendingRuntimeRequest.createdAt, settledAt),
         );
         if (asksSince) returning.add(key);
       }
@@ -1320,6 +1441,8 @@ export function createLeadThreadAtoms<R, E>(
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
     childrenAtom: (ref: ScopedThreadRef) => childrenFamily(threadKey(ref)),
+    cardsAtom: (ref: ScopedThreadRef) => cardsFamily(threadKey(ref)),
+    composerAsksAtom: (ref: ScopedThreadRef) => composerAsksFamily(threadKey(ref)),
     countsAtom: (ref: ScopedThreadRef) => countsFamily(threadKey(ref)),
     projectRefsAtom: (ref: ScopedThreadRef) => projectRefsFamily(threadKey(ref)),
   };

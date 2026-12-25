@@ -174,6 +174,7 @@ import {
   useLeadSyncLabel,
   useLeadTurnItems,
   useShowsAgents,
+  usePillInputs,
 } from "../../state/leadThreads.ts";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
@@ -1607,7 +1608,10 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     preferencesAtom,
     (p) => p.openThreadsAtLastUserMessage,
   );
-  const childThreadInputs = useAtomValue(environmentThreadShells.childThreadInputsAtom(threadRef));
+  const childThreadInputs = usePillInputs(
+    threadRef,
+    useAtomValue(environmentThreadShells.childThreadInputsAtom(threadRef)),
+  );
   const pendingGuestMessages = useMemo(
     () => guestShare?.messages.filter((message) => message.status === "pending") ?? [],
     [guestShare],

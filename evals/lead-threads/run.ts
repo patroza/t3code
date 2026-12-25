@@ -11,6 +11,7 @@ import * as NodeUtil from "node:util";
 import * as Tool from "effect/ai/Tool";
 
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
+import { AskUserToolkit } from "../../apps/server/src/mcp/AskUserTool.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
@@ -29,6 +30,8 @@ export interface Case {
   readonly history: string;
   readonly prompt: string;
   readonly catchUp?: boolean;
+  /** The model is a thread under the lead, not the lead. */
+  readonly child?: boolean;
   /** The problems found. None is a pass. */
   readonly check: (run: { readonly calls: ReadonlyArray<Call> }) => ReadonlyArray<string>;
 }
@@ -50,6 +53,7 @@ const { values } = NodeUtil.parseArgs({
     samples: { type: "string", default: "5" },
     concurrency: { type: "string", default: "6" },
     baseline: { type: "string" },
+    "without-ask-user": { type: "boolean", default: false },
   },
 });
 if (!values.out) throw new Error("Use --out <directory> [--model <id>] [--rules <file>].");
@@ -62,7 +66,13 @@ const rules: typeof import("@t3tools/shared/leadThreads") = await import(
   NodeURL.pathToFileURL(NodePath.resolve(rulesFile)).href
 );
 
-const T3_TOOLS = [OrchestratorToolkit, ThreadToolkit, PullRequestsToolkit, MessageToolkit]
+const T3_TOOLS = [
+  OrchestratorToolkit,
+  ThreadToolkit,
+  PullRequestsToolkit,
+  MessageToolkit,
+  ...(values["without-ask-user"] ? [] : [AskUserToolkit]),
+]
   .flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools))
   .map((tool) => ({
     name: tool.name,
@@ -116,6 +126,10 @@ const answer = (tool: string, input: Record<string, unknown>): unknown => {
   switch (tool) {
     case "send_to_user":
       return { sentMessage: input.message, message: "Shown to the user." };
+    case "ask_user":
+      return input.withdraw === undefined
+        ? { requestId: "ask-user:7f2c", status: "open" }
+        : { requestId: input.withdraw, status: "withdrawn" };
     case "delegate_task":
       return {
         taskId: "task-9d0e",
@@ -222,9 +236,12 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
     "--append-system-prompt", t3SystemAppend("claude-opus-5-5"),
     "--mcp-config", JSON.stringify({ mcpServers }),
   ];
-  const instructions = testCase.catchUp
-    ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
-    : rules.LEAD_THREAD_INSTRUCTIONS;
+  const instructions = testCase.child
+    ? // Rules from before `ask_user` told a child nothing.
+      ((rules as { LEAD_CHILD_INSTRUCTIONS?: string }).LEAD_CHILD_INSTRUCTIONS ?? "")
+    : testCase.catchUp
+      ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
+      : rules.LEAD_THREAD_INSTRUCTIONS;
   const history = `<conversation_so_far>\n${testCase.history}\n</conversation_so_far>`;
   return new Promise((resolve) => {
     const child = NodeChildProcess.execFile(

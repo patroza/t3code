@@ -63,6 +63,7 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
+import { noteLinkedSender, SENDER_LEAD_HEADER } from "../orchestration-v2/LeadFamilyFork.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import { forkMcpTools } from "./forkMcpTools.ts";
@@ -298,6 +299,9 @@ const withSenderThread = (
     });
   } catch {
     return invocation;
+  }
+  if (Option.isSome(decoded)) {
+    noteLinkedSender(decoded.value, request.headers[SENDER_LEAD_HEADER]);
   }
   return Option.isNone(decoded)
     ? invocation
@@ -1618,6 +1622,9 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
   );
 
+/** For fork toolkits that only some threads list. */
+export const toolVisibility = McpServer.visibility;
+
 /** A served tool without work-log copy in `T3_MCP_TOOLS` fails to compile here. */
 type RequirePresentation<Tools> = [Exclude<keyof Tools & string, T3McpToolId>] extends [never]
   ? unknown
@@ -2092,6 +2099,6 @@ export const layer = layerMcpTransport(
     layerTools,
     layerToolSearch,
     layerMilestoneEvents,
-    forkMcpTools(toolkitRegistration),
+    forkMcpTools(toolkitRegistration, toolVisibility),
   ).pipe(Layer.provide(ToolFailures.layer)),
 );

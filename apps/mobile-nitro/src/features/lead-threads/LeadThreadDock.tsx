@@ -1,11 +1,10 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  countLeadChildren,
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildMark,
   leadActivityLabel,
-  leadQuestionPage,
+  leadCardPage,
   leadStatus,
   leadThreadCountLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
@@ -21,6 +20,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
+import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
@@ -57,6 +57,15 @@ const MARK_ICONS: Record<
   failed: { name: "exclamationmark.triangle", color: (theme) => theme.danger },
   done: { name: "checkmark.circle", color: (theme) => theme.muted },
 };
+
+function useOpenThread() {
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const openInspectorPreview = useThreadInspectorPreviewOpener();
+  return (thread: ScopedThreadRef, title: string) => {
+    if (openInspectorPreview !== null) openInspectorPreview({ type: "thread", ...thread, title });
+    else navigation.push("Thread", { ...thread, title, subtitle: "" });
+  };
+}
 
 function useOpenChild(leadRef: ScopedThreadRef) {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
@@ -185,35 +194,40 @@ function ThreadList(props: {
   );
 }
 
-function Questions(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly rows: ReadonlyArray<LeadChild>;
-}) {
+function Questions(props: { readonly threadRef: ScopedThreadRef }) {
   const theme = useTheme();
   const m = useMessages();
-  const openChild = useOpenChild(props.threadRef);
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const openThread = useOpenThread();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const page = leadQuestionPage(props.rows, selectedId);
+  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
   const canOperate = useEnvironmentScope(
-    page?.child.thread.environmentId ?? null,
+    page?.card.thread.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
   if (page === null) return null;
-  const { child } = page;
+  const { card } = page;
+  const { own, question, workflows } = card;
+  const label = own
+    ? m(msg("Question for you"))
+    : question === null
+      ? m(msg`${{ title: card.title }} needs you`)
+      : m(msg`Question from ${{ title: card.title }}`);
   return (
     <View layout={{ gap: 2 }}>
       <View layout={{ flexDirection: "row", alignItems: "center", paddingLeft: 4 }}>
         <Pressable
-          accessibilityTitle={m(msg`Question from ${{ title: child.title }}`)}
-          onPress={() => openChild(child)}
+          accessibilityTitle={label}
+          disabled={own}
+          onPress={() => openThread(card.thread, card.title)}
           layout={{ flex: 1, minHeight: 44, justifyContent: "center" }}
         >
           <Text fontSize={13} fontWeight="bold" color={theme.foreground} numberOfLines={1}>
-            {child.title}
+            {own ? label : card.title}
           </Text>
-          {child.machine === null ? null : (
+          {card.machine === null ? null : (
             <Text fontSize={12} color={theme.muted} numberOfLines={1}>
-              {child.machine}
+              {card.machine}
             </Text>
           )}
         </Pressable>
@@ -239,14 +253,51 @@ function Questions(props: {
           </>
         ) : null}
       </View>
-      <PendingUserInputCard
-        key={child.question.requestId}
-        threadRef={child.thread}
-        request={child.question}
-        canOperate={canOperate}
-        onStop={null}
-        composerShowsStop={false}
-      />
+      {question === null ? (
+        <View
+          layout={{ gap: 10, padding: 12 }}
+          style={{ background: theme.cardAlt, cornerRadius: 16 }}
+        >
+          <Text fontSize={14} color={theme.foreground}>
+            {workflows.length === 0
+              ? m(msg("It waits for something only you can do."))
+              : m(msg("A workflow on its machine waits for your answer."))}
+          </Text>
+          {card.waitsFor === null ? null : (
+            <Text fontSize={12} color={theme.muted}>
+              {card.waitsFor}
+            </Text>
+          )}
+          {workflows.map(({ runId, title }) => (
+            <Button
+              key={runId}
+              label={title}
+              tone="primary"
+              onPress={() =>
+                navigation.push("WorkflowRun", {
+                  environmentId: card.thread.environmentId,
+                  runId,
+                  title,
+                })
+              }
+            />
+          ))}
+          <Button
+            label={m(msg("Open thread"))}
+            tone={workflows.length === 0 ? "primary" : "secondary"}
+            onPress={() => openThread(card.thread, card.title)}
+          />
+        </View>
+      ) : (
+        <PendingUserInputCard
+          key={card.id}
+          threadRef={card.thread}
+          request={question}
+          canOperate={canOperate}
+          onStop={null}
+          composerShowsStop={false}
+        />
+      )}
     </View>
   );
 }
@@ -256,8 +307,13 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const m = useMessages();
   const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
   const lead = useAtomValue(environmentThreadShells.quietThreadShellAtom(props.threadRef));
+  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const [listShown, setListShown] = useState(false);
-  const status = leadStatus(countLeadChildren(rows), leadActivityLabel(lead));
+  const status = leadStatus(
+    useAtomValue(leadThreads.countsAtom(props.threadRef)),
+    leadActivityLabel(lead),
+    lead,
+  );
   return (
     <View layout={{ gap: 6 }}>
       {/* Opaque, because the timeline scrolls underneath. */}
@@ -284,7 +340,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
             numberOfLines={1}
             layout={{ flex: 1 }}
           >
-            {rows.length === 0 ? "" : m(status.label)}
+            {rows.length === 0 && !status.needsYou ? "" : m(status.label)}
           </Text>
           <Icon
             name={listShown ? "chevron.down" : "chevron.up"}
@@ -294,19 +350,24 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
         </Pressable>
         {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
       </View>
-      {/* The lead's own question docks in the composer and needs the room; so does the list. */}
-      {listShown || lead?.hasPendingUserInput === true ? null : (
-        <Questions threadRef={props.threadRef} rows={rows} />
-      )}
+      {/* A question that blocks the lead docks in the composer and needs the room; so does the list. */}
+      {listShown || composerAsks ? null : <Questions threadRef={props.threadRef} />}
     </View>
   );
 }
 
-/** ThreadScreen's hook above the composer: a lead's threads and what they ask. */
+/** An `ask_user` card on a thread that leads nothing, such as a lead's child opened by itself. */
+function OwnCards(props: { readonly threadRef: ScopedThreadRef }) {
+  return useAtomValue(leadThreads.composerAsksAtom(props.threadRef)) ? null : (
+    <Questions threadRef={props.threadRef} />
+  );
+}
+
+/** ThreadScreen's hook above the composer: `ask_user` cards, a lead's threads and what they ask. */
 export function LeadThreadDock(props: { readonly threadRef: ScopedThreadRef }) {
-  if (!useAtomValue(leadThreads.isLeadAtom(props.threadRef))) return null;
+  const Content = useAtomValue(leadThreads.isLeadAtom(props.threadRef)) ? Dock : OwnCards;
   return (
-    <Dock
+    <Content
       key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
       threadRef={props.threadRef}
     />

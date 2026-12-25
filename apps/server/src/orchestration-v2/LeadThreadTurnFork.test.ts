@@ -5,9 +5,11 @@ import {
   catchUpMessageId,
   LEAD_THREAD_INSTRUCTIONS,
   LEAD_THREAD_TAG,
+  ledByTag,
 } from "@t3tools/shared/leadThreads";
 import * as Effect from "effect/Effect";
 
+import { isLeadChild, noteLinkedSender } from "./LeadFamilyFork.ts";
 import { leadThreadsEnabled, withLeadInstructions } from "./LeadThreadTurnFork.ts";
 
 const turn = (
@@ -59,5 +61,34 @@ it.effect("is on unless T3CODE_FEATURE_FLAGS switches it off", () =>
       );
       assert.equal(enabled, expected);
     }
+  }),
+);
+
+it.effect("counts every thread whose cards a lead shows, and no other", () =>
+  Effect.gen(function* () {
+    const from = { environmentId: "laptop", threadId: "remote-lead", title: "Lead" };
+    const child = (thread: Record<string, unknown>, parentTags: ReadonlyArray<string> = []) =>
+      isLeadChild(
+        {
+          getThread: () =>
+            Effect.succeed({ tags: parentTags, lineage: { relationshipToParent: null } }),
+        } as unknown as Parameters<typeof isLeadChild>[0],
+        {
+          tags: [],
+          lineage: { relationshipToParent: null },
+          ...thread,
+        } as unknown as Parameters<typeof isLeadChild>[1],
+      );
+    const subagent = { lineage: { relationshipToParent: "subagent", parentThreadId: "parent" } };
+    assert.isTrue(yield* child(subagent, [LEAD_THREAD_TAG]));
+    assert.isFalse(yield* child(subagent));
+    assert.isTrue(yield* child({ tags: [ledByTag("lead")] }));
+    assert.isFalse(yield* child({}));
+    // Another machine's parent is known by what its server says when it calls.
+    assert.isFalse(yield* child({ delegatedFrom: from }));
+    noteLinkedSender(from, "1");
+    assert.isTrue(yield* child({ delegatedFrom: from }));
+    noteLinkedSender(from, "0");
+    assert.isFalse(yield* child({ delegatedFrom: from }));
   }),
 );

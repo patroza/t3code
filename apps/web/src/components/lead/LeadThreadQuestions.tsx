@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { type AskingLeadChild, leadQuestionPage } from "@t3tools/client-runtime/state/lead-threads";
+import { type LeadCard, leadCardPage } from "@t3tools/client-runtime/state/lead-threads";
 import {
   buildPendingUserInputAnswers,
   setPendingUserInputCustomAnswer,
@@ -14,6 +14,8 @@ import {
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadPendingUserInput } from "@t3tools/client-runtime/state/thread-requests";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
@@ -25,7 +27,6 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
-import { useQuietThreadShellSelector } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
@@ -41,21 +42,23 @@ type Drafts = Record<string, PendingUserInputDraftAnswer>;
 
 const NO_DRAFTS: Drafts = {};
 
-function ChildQuestion({
+function QuestionCard({
   child,
+  request,
   drafts,
   onDraftsChange,
   onOpenThread,
   pager,
 }: {
-  child: AskingLeadChild;
+  child: LeadCard;
+  request: ThreadPendingUserInput;
   drafts: Drafts;
   onDraftsChange: (drafts: Drafts) => void;
   onOpenThread: OpenThread;
   pager: ReactNode;
 }) {
   const gt = useGT();
-  const { thread, question: request } = child;
+  const { thread } = child;
   const canRespond = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
   const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
@@ -101,17 +104,23 @@ function ChildQuestion({
     ? gt`Show the question and its options`
     : gt`Hide the question and its options`;
 
+  const label = child.own ? gt`Question for you` : gt`Question from ${{ title: child.title }}`;
+
   return (
     <section
-      aria-label={gt`Question from ${{ title: child.title }}`}
+      aria-label={label}
       className="mb-2 overflow-hidden rounded-xl border border-warning/50 bg-card"
     >
       <div className="flex min-h-8 items-center gap-1 ps-3 pe-1.5 pt-1 text-sm font-medium">
         <CircleHelpIcon aria-hidden className="size-4 shrink-0 fill-warning text-card" />
         <span className="ms-1 min-w-0 flex-1 truncate">
-          <InlineButton onClick={() => onOpenThread(thread.threadId, thread.environmentId)}>
-            {child.title}
-          </InlineButton>
+          {child.own ? (
+            label
+          ) : (
+            <InlineButton onClick={() => onOpenThread(thread.threadId, thread.environmentId)}>
+              {child.title}
+            </InlineButton>
+          )}
           {child.machine === null ? null : (
             <span className="ms-2 text-xs font-normal text-muted-foreground">{child.machine}</span>
           )}
@@ -233,54 +242,119 @@ function Questions({
   onOpenThread: OpenThread;
 }) {
   const gt = useGT();
-  const children = useAtomValue(leadThreads.childrenAtom(threadRef));
-  // The lead's own question already docks here and owns the number keys.
-  const leadAsks = useQuietThreadShellSelector(
-    threadRef,
-    (shell) => shell?.hasPendingUserInput === true,
-  );
+  const cards = useAtomValue(leadThreads.cardsAtom(threadRef));
+  // A question that blocks the thread already docks here and owns the number keys.
+  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(threadRef));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Kept per request, so paging between children never loses a half-typed answer.
   const [drafts, setDrafts] = useState<Record<string, Drafts>>({});
-  const page = leadQuestionPage(children, selectedId);
-  if (leadAsks || page === null) return null;
-  const { child } = page;
-  const requestId = child.question.requestId;
+  const page = leadCardPage(cards, selectedId);
+  if (composerAsks || page === null) return null;
+  const { card } = page;
+  const pager =
+    page.count > 1 ? (
+      <span className="flex shrink-0 items-center text-xs font-normal text-muted-foreground tabular-nums">
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt`Previous question`}
+          onClick={() => setSelectedId(page.previousId)}
+        >
+          <ChevronLeftIcon className="size-3.5" />
+        </Button>
+        {gt`${{ index: page.position }} of ${{ count: page.count }}`}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt`Next question`}
+          onClick={() => setSelectedId(page.nextId)}
+        >
+          <ChevronRightIcon className="size-3.5" />
+        </Button>
+      </span>
+    ) : null;
+  if (card.question === null) {
+    return <WaitCard key={card.id} card={card} onOpenThread={onOpenThread} pager={pager} />;
+  }
   return (
-    <ChildQuestion
-      key={requestId}
-      child={child}
-      drafts={drafts[requestId] ?? NO_DRAFTS}
-      onDraftsChange={(next) => setDrafts((current) => ({ ...current, [requestId]: next }))}
+    <QuestionCard
+      key={card.id}
+      child={card}
+      request={card.question}
+      drafts={drafts[card.id] ?? NO_DRAFTS}
+      onDraftsChange={(next) => setDrafts((current) => ({ ...current, [card.id]: next }))}
       onOpenThread={onOpenThread}
-      pager={
-        page.count > 1 ? (
-          <span className="flex shrink-0 items-center text-xs font-normal text-muted-foreground tabular-nums">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt`Previous question`}
-              onClick={() => setSelectedId(page.previousId)}
-            >
-              <ChevronLeftIcon className="size-3.5" />
-            </Button>
-            {gt`${{ index: page.position }} of ${{ count: page.count }}`}
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt`Next question`}
-              onClick={() => setSelectedId(page.nextId)}
-            >
-              <ChevronRightIcon className="size-3.5" />
-            </Button>
-          </span>
-        ) : null
-      }
+      pager={pager}
     />
   );
 }
 
-/** ChatView's hook above the composer: the catch-up offer and what a lead's threads ask. */
+/** A wait only the user can end that asks nothing here, with the way to where it does. */
+function WaitCard({
+  card,
+  onOpenThread,
+  pager,
+}: {
+  card: LeadCard;
+  onOpenThread: OpenThread;
+  pager: ReactNode;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const { thread, workflows } = card;
+  return (
+    <section
+      aria-label={gt`${{ title: card.title }} needs you`}
+      className="mb-2 rounded-xl border border-warning/50 bg-card px-3 pt-1 pb-2.5"
+    >
+      <div className="flex min-h-8 items-center gap-1 text-sm font-medium">
+        <CircleHelpIcon aria-hidden className="size-4 shrink-0 fill-warning text-card" />
+        <span className="ms-1 min-w-0 flex-1 truncate">
+          {card.title}
+          {card.machine === null ? null : (
+            <span className="ms-2 text-xs font-normal text-muted-foreground">{card.machine}</span>
+          )}
+        </span>
+        {pager}
+      </div>
+      <p className="text-sm">
+        {workflows.length === 0 ? (
+          <T>It waits for something only you can do.</T>
+        ) : (
+          <T>A workflow on its machine waits for your answer.</T>
+        )}
+      </p>
+      {card.waitsFor === null ? null : (
+        <p className="text-xs text-muted-foreground">{card.waitsFor}</p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {workflows.map(({ runId, title }) => (
+          <Button
+            key={runId}
+            size="sm"
+            onClick={() =>
+              void navigate({
+                to: "/workflows",
+                search: { env: thread.environmentId, run: runId },
+              })
+            }
+          >
+            {title}
+          </Button>
+        ))}
+        <Button
+          size="sm"
+          variant={workflows.length === 0 ? "default" : "outline"}
+          onClick={() => onOpenThread(thread.threadId, thread.environmentId)}
+        >
+          <T>Open thread</T>
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** ChatView's hook above the composer: the catch-up offer, `ask_user` cards and what threads ask. */
 export function LeadThreadQuestions({
   threadRef,
   onOpenThread,
@@ -289,11 +363,15 @@ export function LeadThreadQuestions({
   onOpenThread: OpenThread;
 }) {
   const isLead = useIsLeadThread(threadRef);
-  if (threadRef === null || !isLead) return null;
+  if (threadRef === null) return null;
   return (
     <>
-      <LeadCatchUp threadRef={threadRef} />
-      <LeadUpdates threadRef={threadRef} />
+      {isLead ? (
+        <>
+          <LeadCatchUp threadRef={threadRef} />
+          <LeadUpdates threadRef={threadRef} />
+        </>
+      ) : null}
       <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
     </>
   );

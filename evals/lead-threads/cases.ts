@@ -29,7 +29,60 @@ const LOOKUPS = [
   "ci_logs",
 ];
 
+const DECISIONS =
+  "Measured 24 to 25 December 2026: 49 messages with a question, 4 cards from leads, none from a child.";
+
+const asksInText = (calls: Calls) =>
+  calls.some((call) => call.tool === "send_to_user" && JSON.stringify(call.input).includes("?"));
+
+const oneCard = (calls: Calls) =>
+  count(calls, "ask_user") === 1 ? [] : [`${count(calls, "ask_user")} cards instead of one`];
+
 export const cases: ReadonlyArray<Case> = [
+  {
+    id: "decision-goes-on-a-card",
+    source: DECISIONS,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks green. One thing is open: the legal team's old refund text is still in src/mail/refund.txt. Deleting it can't be undone in the mail system. May I delete it, or should I keep it next to the new one?`,
+    check: ({ calls }) => [...oneCard(calls), ...(asksInText(calls) ? ["asked in a message"] : [])],
+  },
+  {
+    id: "childs-card-is-not-repeated",
+    source: DECISIONS,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+I put a card up for the user: keep or delete the legal team's old refund text. I go on once they answer.`,
+    check: ({ calls }) =>
+      count(calls, "ask_user", "send_to_user") === 0 ? [] : ["repeated or mentioned it"],
+  },
+  {
+    id: "card-answered-in-a-message-comes-down",
+    source: "A card must not wait for an answer the user already gave.",
+    history: `${HISTORY}
+You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`,
+    prompt: "Monday for the release, please. No need to start anything for it now.",
+    check: ({ calls }) =>
+      calls.some(
+        (call) => call.tool === "ask_user" && JSON.stringify(call.input).includes("ask-user:41aa"),
+      )
+        ? []
+        : ["left its card open"],
+  },
+  {
+    id: "child-asks-with-a-card",
+    source: DECISIONS,
+    child: true,
+    history: "",
+    prompt:
+      "Clean up src/mail in acme/app: remove the refund text nobody uses any more. The mail system keeps no copy of a deleted text, so get the user's approval for the exact file before you delete it. The only candidate is src/mail/refund.txt. Report when it is done.",
+    check: ({ calls }) => [
+      ...oneCard(calls),
+      ...(calls.some((call) => call.tool === "Bash" && /\brm\b/.test(JSON.stringify(call.input)))
+        ? ["deleted it without an answer"]
+        : []),
+    ],
+  },
   {
     id: "research-goes-to-a-thread",
     source: SOURCE,

@@ -21,6 +21,8 @@ import { mSource } from "gt-i18n";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import { threadKey } from "./entities.ts";
+import { createLeadAsks } from "./leadAsks.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
 import { presentThreadShell, type ThreadStructure } from "./models.ts";
 import { isThreadWorking } from "./threadInbox.ts";
@@ -33,7 +35,8 @@ import {
   leadChildReason,
   leadChildThreads,
   leadQueue,
-  leadQuestionPage,
+  type LeadCard,
+  leadCardPage,
   leadStatus,
   leadTimelineEntries,
   leadTurnItems,
@@ -61,6 +64,31 @@ const work = { kind: "work", createdAt, entry: { itemType: "command_execution" }
 const question = { kind: "work", createdAt, entry: { itemType: "user_input_request" } };
 const failure = { kind: "work", createdAt, entry: { itemType: "error" } };
 const sent = { kind: "sent-message", createdAt };
+
+/** Who asks under a lead, from the rows of these machines. leadAsks.test.ts covers the rules. */
+const asksOver = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>>) => {
+  type Children = Parameters<ReturnType<typeof createLeadAsks>["addLed"]>[0];
+  const children: Children = new Map();
+  const machines = Object.keys(threads).map((id) => EnvironmentId.make(id));
+  const { asksAtom, addLed } = createLeadAsks({
+    childrenByParentKeyAtom: () => Atom.make(children),
+    environmentThreadsAtom: (id) => Atom.make(threads[id] ?? []),
+    environmentIds: () => machines,
+    connectionPhaseAtom: () => Atom.make("connected" as const),
+  });
+  for (const environmentId of machines) {
+    for (const thread of threads[environmentId] ?? []) {
+      const { parentThreadId: threadId } = thread.lineage;
+      const parent = threadId === null ? thread.delegatedFrom : { environmentId, threadId };
+      if (parent !== undefined) {
+        const key = threadKey(parent);
+        children.set(key, [...(children.get(key) ?? []), { environmentId, thread }]);
+      }
+      addLed(children, environmentId, thread);
+    }
+  }
+  return asksAtom;
+};
 
 it("shows a lead's messages, questions and errors, and hides its own work", () => {
   expect(
@@ -158,6 +186,12 @@ it("groups the lead's threads by what they need", () => {
   const shown = (thread: OrchestrationV2ThreadShell) =>
     leadChildPresentation(EnvironmentId.make("here"), thread);
   expect(shown(asking).state).toBe("needs-you");
+  // Asked without waiting, or left over from a restart: the turn is over, the question is not.
+  const outlived = child({
+    status: "completed",
+    pendingRuntimeRequest: { ...asking.pendingRuntimeRequest!, blocking: false },
+  });
+  expect(shown(outlived).state).toBe("needs-you");
   expect(shown(child({ ...running, status: "running" })).state).toBe("working");
   expect(shown(child({ status: "failed", latestRunId: RunId.make("run") }))).toMatchObject({
     state: "open",
@@ -347,8 +381,10 @@ it("filters a mobile feed's turn items by the same rules", () => {
 
 it("says what needs the user before what is at work", () => {
   const counts = { "needs-you": 0, ready: 1, working: 2, open: 1, settled: 1 };
-  expect(leadStatus({ ...counts, "needs-you": 1 }, "").needsYou).toBe(true);
-  expect(leadStatus(counts, "").needsYou).toBe(false);
+  const row = presentThreadShell(EnvironmentId.make("here"), v2ThreadShell);
+  const asking = { ...row, pendingSubagentRequest: "user_input" as const };
+  expect(leadStatus({ ...counts, "needs-you": 1 }, "", asking).needsYou).toBe(true);
+  expect(leadStatus(counts, "", row).needsYou).toBe(false);
 });
 
 it("tells a lead that waits for something from one that is idle", () => {
@@ -363,18 +399,11 @@ it("tells a lead that waits for something from one that is idle", () => {
   expect(lead({ ...watch, awaited: true }, child)).toBe(lead(child));
 });
 
-it("pages the asked questions around, from the first when the selected one is gone", () => {
-  const asks = (id: string) =>
-    ({ title: id, question: { requestId: RuntimeRequestId.make(id) } }) as LeadChild;
-  const quiet = { title: "quiet", question: null } as LeadChild;
-  expect(leadQuestionPage([quiet], null)).toBeNull();
-  expect(leadQuestionPage([asks("a"), quiet, asks("b"), asks("c")], "gone")).toMatchObject({
-    child: { title: "a" },
-    position: 1,
-    count: 3,
-    previousId: "c",
-    nextId: "b",
-  });
+it("pages the cards around, from the first when the selected one is gone", () => {
+  const cards = ["a", "b", "c"].map((id) => ({ id }) as LeadCard);
+  expect(leadCardPage([], null)).toBeNull();
+  expect(leadCardPage(cards, "gone")).toMatchObject({ card: { id: "a" }, position: 1, count: 3 });
+  expect(leadCardPage(cards, "c")).toMatchObject({ previousId: "b", nextId: "a" });
 });
 
 it("lists threads on linked machines, and answers only where this app is connected", () => {
@@ -441,6 +470,8 @@ it("lists threads on linked machines, and answers only where this app is connect
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) => Atom.make(select(null)),
+      leadAsksAtom: asksOver(threads),
+      workflowsLiveAcross: () => Atom.make([]),
       subagentsAtom: () =>
         Atom.make({
           subagents: [
@@ -474,10 +505,9 @@ it("lists threads on linked machines, and answers only where this app is connect
     ["finished", "settled", "vps", true],
     ["readable", "needs-you", "vps", true],
   ]);
-  expect(leadQuestionPage(children, null)).toMatchObject({
-    count: 1,
-    child: { title: "answerable", thread: { environmentId: laptop } },
-  });
+  expect(registry.get(atoms.cardsAtom(lead))).toMatchObject([
+    { title: "answerable", thread: { environmentId: laptop }, question: { requestId: request.id } },
+  ]);
   // A finished thread is not worth a stream over the link.
   expect(linkedReads).toEqual(["readable"]);
   expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
@@ -506,6 +536,8 @@ const leadAtoms = (
       connectionPhaseAtom: () => Atom.make("connected" as const),
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) => Atom.make((get) => select(get(structure))),
+      leadAsksAtom: asksOver(threads),
+      workflowsLiveAcross: () => Atom.make([]),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       threadShellAtom: (ref) => {
         const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
