@@ -435,6 +435,7 @@ import {
   shouldShowThreadErrorBanner,
 } from "./chat/ThreadErrorBanner";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
+import { useOutboxFooter } from "./chat/ThreadOutboxMessagesFork";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
@@ -4009,6 +4010,8 @@ export default function ChatView(props: ChatViewProps) {
       </>
     );
 
+  const footerWithOutbox = useOutboxFooter(routeThreadRef, timelineFooter);
+
   const pendingSidebarFileDrops = useSidebarPendingFileDropStore((state) => state.pending);
   const consumePendingFileDrop = useSidebarPendingFileDropStore(
     (state) => state.consumePendingFileDrop,
@@ -4368,7 +4371,7 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={footerWithOutbox}
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} />

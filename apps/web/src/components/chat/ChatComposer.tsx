@@ -2540,6 +2540,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
     (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+  // The outbox keeps what an existing thread cannot send yet (useComposerOutboxFork.ts).
+  const outboxAccepts =
+    routeKind === "server" &&
+    hasMessageToSend &&
+    !isEditingQueuedMessage &&
+    !activePendingProgress &&
+    !noProviderAvailable &&
+    !projectSelectionRequired;
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -5554,10 +5562,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     stopShortcutLabel={stopShortcutLabel}
                     voiceInputActive={voiceInputActive}
-                    isSendBusy={isSendBusy}
+                    isSendBusy={isSendBusy && !outboxAccepts}
                     isSendHeld={composerSendHeld}
                     sendDisabledReason={primaryActionSendDisabledReason}
-                    isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
+                    isEnvironmentUnavailable={primaryActionEnvironmentUnavailable && !outboxAccepts}
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={hasMessageToSend || voiceInputActive}
                     canResume={showResumeAction}
