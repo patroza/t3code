@@ -49,6 +49,7 @@ const MARK_ICONS: Record<
   { readonly name: string; readonly color: (theme: Theme) => string }
 > = {
   "needs-you": { name: "questionmark.circle.fill", color: (theme) => theme.warningForeground },
+  ready: { name: "checkmark.circle.fill", color: (theme) => theme.done },
   working: { name: "circle.dashed", color: (theme) => theme.working },
   waiting: { name: "clock", color: (theme) => theme.muted },
   failed: { name: "exclamationmark.triangle", color: (theme) => theme.danger },

@@ -92,6 +92,12 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       reason: () => "PR #3414 in review",
       question: null,
     },
+    {
+      ...asking("docs", "Update the docs", ""),
+      state: "ready",
+      mark: "ready",
+      question: null,
+    },
   ]);
   state.workShownAtom = Atom.make(false);
   state.awaySinceAtom = Atom.make(null);
@@ -102,7 +108,8 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />
     </>,
   );
-  await expect.element(screen.getByRole("heading", { name: "3 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "4 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByRole("list", { name: "Ready to merge" })).toBeInTheDocument();
   await expect.element(screen.getByText("PR #3414 in review")).toBeInTheDocument();
   await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();
   await expect.element(screen.getByTestId("lead-catch-up")).not.toBeInTheDocument();

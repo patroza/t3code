@@ -38,6 +38,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const MARK_ICONS = {
   "needs-you": <CircleHelpIcon className="size-4 fill-warning text-card" />,
+  ready: <CircleCheckIcon className="size-4 fill-success text-card" />,
   working: <CircleDashedIcon className="size-4 text-info" />,
   waiting: <CircleDotDashedIcon className="size-4 text-muted-foreground" />,
   failed: <CircleAlertIcon className="size-4 text-destructive" />,

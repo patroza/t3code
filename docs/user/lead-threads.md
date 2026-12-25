@@ -24,11 +24,14 @@ Open the thread, run **Put under a lead** from the command palette (on mobile, f
 
 - **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. On mobile it is at the end of the list. If a turn ends without a message to you, the lead's last reply shows instead. In a thread you turned into a lead, the answers it gave you before stay visible.
 - **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when several threads are asking. The answer goes straight to that thread.
-- **Threads.** The list takes the place of the thread details card and has up to four groups.
-  - **Needs you:** the thread asks something.
+- **Threads.** The list takes the place of the thread details card and has up to five groups.
+  - **Needs you:** the thread asks something or wants an approval.
+  - **Ready to merge:** the thread finished and only merging is left. Every open pull request of its own is out of draft, has no conflict, failed or running check, and misses no review, and GitHub says it can merge. This is a status, not a request: the lead or the thread may merge it by itself.
   - **Working:** the thread runs, or waits for something and carries on by itself. A waiting one says what for, such as “Waiting on #123”.
-  - **Open:** the thread finished its turn and is not settled yet. It says why, such as “PR #123 in review”. “Nothing open” means it can be settled: ask the lead, or settle it yourself. A thread that failed is here too, with a red mark.
+  - **Open:** the thread finished its turn and is not settled yet. It says what is missing, such as “PR #123 checks running”, “in review” or “has conflicts”. “Can't merge yet” means that a rule of the repository holds it, such as a required check that has not started. With several pull requests it reads “1 of 2 ready · PR #124 checks failing”. “Nothing open” means it can be settled: ask the lead, or settle it yourself. A thread that failed is here too, with a red mark.
   - **Settled:** done, and folded away.
+
+  The pull request states are those T3 Code last read from GitHub, so they can be some minutes old. An optional check that fails or runs also keeps a thread out of **Ready to merge**. On other hosts than GitHub, and on machines with an older server, a thread is never called ready. It says “checks passed” or “approved” instead.
 
   Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. On mobile, tap the thread count above the composer to open the list.
 
@@ -75,7 +78,7 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp}.ts`, `apps/server/src/orchestration-v2/LeadThread*Fork.ts`, `apps/server/src/mcp/spawnGroupLeadFork.ts`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/contracts/src/mergeVerdictFork.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp}.ts`, `apps/server/src/orchestration-v2/LeadThread*Fork.ts`, `apps/server/src/mcp/spawnGroupLeadFork.ts`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file.
 3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 

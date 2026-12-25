@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { mergeVerdictOf } from "@t3tools/contracts/mergeVerdictFork";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   PullRequestOperationError,
@@ -2442,6 +2443,7 @@ const make = Effect.gen(function* () {
     ...(changeRequest.rebaseRequired === undefined
       ? {}
       : { rebaseRequired: changeRequest.rebaseRequired }),
+    ...mergeVerdictOf(changeRequest),
     ...(changeRequest.stack === undefined ? {} : { stack: changeRequest.stack }),
     ...(changeRequest.headSha?.trim() ? { headSha: changeRequest.headSha.trim() } : {}),
     ...(changeRequest.autoMergeEnabled === undefined
