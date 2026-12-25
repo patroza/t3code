@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { leadStatus } from "@t3tools/client-runtime/state/lead-threads";
+import { leadIsWorking, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useMessages } from "gt-react";
@@ -10,7 +10,10 @@ import type { ReactNode } from "react";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT, type SidebarRowLayout } from "../sidebar/sidebarRowLayout";
 
-type LeadRowThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "runtime">;
+type LeadRowThread = Pick<
+  EnvironmentThreadShell,
+  "environmentId" | "id" | "runtime" | "pendingBackgroundTasks"
+>;
 
 const { top, middle, bottom, hidden } = DEFAULT_SIDEBAR_ROW_LAYOUT;
 const TOKENS = [...top, ...middle, ...bottom, ...hidden].filter((token) => token.id !== "spacer");
@@ -59,7 +62,7 @@ export function LeadThreadStatusLine({
 }) {
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   if (!useIsLeadThread(threadRef)) return children;
-  return <StatusLine threadRef={threadRef} working={thread.runtime?.status === "running"} />;
+  return <StatusLine threadRef={threadRef} working={leadIsWorking(thread)} />;
 }
 
 function StatusLine({ threadRef, working }: { threadRef: ScopedThreadRef; working: boolean }) {

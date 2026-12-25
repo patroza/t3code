@@ -1,11 +1,28 @@
-import { RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  NodeId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import * as Layer from "effect/Layer";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
+import { EnvironmentRegistry } from "../connection/registry.ts";
+import type { LinkedThreadView } from "../linkedThread.ts";
+
 import {
+  createLeadThreadAtoms,
   type LeadChild,
   leadChildState,
   leadChildThreads,
@@ -14,7 +31,13 @@ import {
   leadTimelineEntries,
   leadTurnItems,
 } from "./leadThreads.ts";
-import { v2MessageRow, v2Now, v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import {
+  v2MessageRow,
+  v2Now,
+  v2Projection,
+  v2ThreadId,
+  v2ThreadShell,
+} from "./orchestrationV2TestFixtures.ts";
 
 const user = { kind: "message", message: { role: "user", createdBy: "user" } };
 const wake = { kind: "message", message: { role: "user", createdBy: "agent" } };
@@ -109,4 +132,107 @@ it("pages the asked questions around, from the first when the selected one is go
     previousId: "c",
     nextId: "b",
   });
+});
+
+it("lists threads on linked machines, and answers only where this app is connected", () => {
+  const here = EnvironmentId.make("here");
+  const laptop = EnvironmentId.make("laptop");
+  const vps = EnvironmentId.make("vps");
+  const lead = { environmentId: here, threadId: v2ThreadId };
+  const request = {
+    id: RuntimeRequestId.make("request"),
+    kind: "user_input" as const,
+    createdAt: v2Now,
+  };
+  const delegated = (id: string, leadId: ThreadId): OrchestrationV2ThreadShell => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    title: id,
+    delegatedFrom: { environmentId: here, threadId: leadId, title: "Lead" },
+    activeRunId: RunId.make("run"),
+    latestRunId: RunId.make("run"),
+    status: "waiting",
+    pendingRuntimeRequest: request,
+  });
+  const task = (environmentId: EnvironmentId, threadId: string, status: string) =>
+    ({
+      id: NodeId.make(`${environmentId}:${threadId}`),
+      childThreadId: null,
+      remoteChild: { environmentId, threadId: ThreadId.make(threadId), label: environmentId },
+      title: threadId,
+      status,
+      startedAt: v2Now,
+      updatedAt: v2Now,
+    }) as unknown as OrchestrationV2Subagent;
+  const threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>> = {
+    here: [{ ...v2ThreadShell, tags: [LEAD_THREAD_TAG] }],
+    laptop: [delegated("answerable", v2ThreadId), delegated("other lead's", ThreadId.make("x"))],
+  };
+  const asked = [
+    {
+      requestId: request.id,
+      questions: [],
+      createdAt: "",
+      responseCapability: "live" as const,
+      dismissible: false,
+    },
+  ];
+  const linkedReads: Array<string> = [];
+  type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
+  const config = (label: string) =>
+    [
+      EnvironmentId.make(label),
+      { featureFlags: { leadThreads: true }, environment: { label } },
+    ] as const;
+  const atoms = createLeadThreadAtoms(
+    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    {
+      serverConfigsAtom: Atom.make(
+        new Map([config("here"), config("laptop")]) as unknown as ServerConfigs,
+      ),
+      snapshotAtom: (id) =>
+        Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
+      descendantSubagentsAtom: () => Atom.make([]),
+      pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
+      connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
+      subagentsAtom: () =>
+        Atom.make({
+          subagents: [
+            task(laptop, "answerable", "running"),
+            task(vps, "finished", "completed"),
+            task(vps, "readable", "completed"),
+            task(vps, "readable", "running"),
+          ],
+        }),
+      linkedThreadViewAtom: ({ input }) => {
+        linkedReads.push(input.threadId);
+        const projection = {
+          ...v2Projection,
+          turnItems: [{ type: "user_input_request", requestId: request.id, questions: [] }],
+          runtimeRequests: [
+            { ...request, status: "pending", responseCapability: { type: "live" } },
+          ],
+        };
+        return Atom.make(
+          AsyncResult.success({ thread: { projection } } as unknown as LinkedThreadView),
+        );
+      },
+    },
+  );
+  const registry = AtomRegistry.make();
+  const children = registry.get(atoms.childrenAtom(lead));
+  expect(
+    children.map(({ title, state, machine, readOnly }) => [title, state, machine, readOnly]),
+  ).toEqual([
+    ["answerable", "needs-you", "laptop", false],
+    ["finished", "done", "vps", true],
+    ["readable", "needs-you", "vps", true],
+  ]);
+  expect(leadQuestionPage(children, null)).toMatchObject({
+    count: 1,
+    child: { title: "answerable", thread: { environmentId: laptop } },
+  });
+  // A finished thread is not worth a stream over the link.
+  expect(linkedReads).toEqual(["readable"]);
+  expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
 });

@@ -23,6 +23,7 @@ import {
 import type { ReactNode } from "react";
 
 import { useQuietThreadShellSelector } from "../../state/entities";
+import { openLinkedThreadRead } from "../../lib/sideChatPane";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
@@ -64,6 +65,9 @@ function ChildRows({
               <span className="flex h-4 shrink-0 items-center">{STATE_ICONS[child.state]}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm/4 font-medium">{child.title}</span>
+                {child.machine === null ? null : (
+                  <span className="mt-1 block truncate text-muted-foreground">{child.machine}</span>
+                )}
                 {question ? (
                   <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
                 ) : null}
@@ -93,7 +97,10 @@ function StopButton({
     (shell) => shell?.runtime?.status === "running",
   );
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn, "stop lead thread");
-  const running = rows.filter((child) => child.state === "needs-you" || child.state === "working");
+  // A machine this app is not connected to takes no commands from it.
+  const running = rows.filter(
+    (child) => !child.readOnly && (child.state === "needs-you" || child.state === "working"),
+  );
   if (!canOperate || (!leadRuns && running.length === 0)) return null;
   const label = gt`Stop the lead and its threads`;
   return (
@@ -130,11 +137,26 @@ function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
   const navigate = useNavigate();
   const rows = useAtomValue(leadThreads.childrenAtom(threadRef));
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(threadRef));
-  const open: OpenChild = (child) =>
+  const open: OpenChild = (child) => {
+    if (child.readOnly && child.machine !== null) {
+      openLinkedThreadRead({
+        panelRef: threadRef,
+        target: {
+          ...child.thread,
+          viaEnvironmentId: threadRef.environmentId,
+          label: child.machine,
+          title: child.title,
+        },
+        intent: "primary",
+        navigate,
+      });
+      return;
+    }
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(child.thread),
     });
+  };
   const toggleLabel = workShown ? gt`Hide the lead's own work` : gt`Show the lead's own work`;
   return (
     <section aria-label={gt`Lead threads`} className="p-2">

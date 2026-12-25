@@ -5,6 +5,7 @@ import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orches
 import { useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { peerLinkEnvironment } from "./peerLinks.ts";
 import { environmentPresentations } from "./environments.ts";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads.ts";
 
@@ -13,6 +14,9 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   snapshotAtom: threadEnvironment.snapshotAtom,
   descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
+  linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
 /** The timeline's hook: a lead's items without its own work, any other thread's unchanged. */

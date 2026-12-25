@@ -110,6 +110,9 @@ function ChildQuestion({
           <InlineButton onClick={() => onOpenThread(thread.threadId, thread.environmentId)}>
             {child.title}
           </InlineButton>
+          {child.machine === null ? null : (
+            <span className="ms-2 text-xs font-normal text-muted-foreground">{child.machine}</span>
+          )}
           {request.questions.length > 1 ? (
             <span className="ms-2 text-xs font-normal text-muted-foreground tabular-nums">
               {progress.questionIndex + 1}/{request.questions.length}

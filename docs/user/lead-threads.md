@@ -17,10 +17,16 @@ Then describe the work as you would to a colleague, such as “Get checkout read
 - **Threads.** The list takes the place of the thread details card and groups them into needs you, working, failed and done. Select one to open it, or use the stop button to stop the lead and everything still running. On mobile, tap the thread count above the composer to open the list.
 - **Sidebar.** The lead's row says how many threads need you or are working.
 
+## Threads on linked machines
+
+A lead can start threads on a [linked machine](./remote-access.md). They join the same list, with the machine's name.
+
+- **When this app is connected to that machine too,** its questions appear above the lead's composer and you answer them there.
+- **When it is not,** the list still shows how the thread is doing and what it asks. Open it to read it and connect. You can also tell the lead your answer and it passes it on. The stop button does not reach these threads; ask the lead to stop them. The sidebar row counts only threads on machines this app is connected to.
+
 ## Limits
 
 - To attach a file to an answer, open the thread that asks and answer it there.
-- Threads a lead starts on a linked machine are not in the list yet.
 - The lead's rules are sent with every message, which adds a little to each turn's token use.
 - A message that starts with `/` goes to the agent without those rules.
 
