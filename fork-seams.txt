@@ -37,7 +37,7 @@ apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  #
 apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed; lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts) and LeadThreadDock mounts above the composer (features/lead-threads/)
 apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code; mobile-download: file attachments show the download button (FORK_FILE_ATTACHMENTS_DOWNLOAD) and audio cards get onDownload (threads/fileDownloadFork.tsx)
 apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx  # mobile-download: optional onDownload prop; FileCardHeader is upstream's header wrapped by withForkDownloadButton (threads/fileDownloadFork.tsx)
-apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx  # identity: useOwnershipThreadList filters the sidebar thread list and wraps its filter menu
+apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx  # identity: useOwnershipThreadList filters the sidebar thread list and wraps its filter menu; project-shortcuts: mounts ProjectShortcuts above the list (features/project-shortcuts/)
 apps/mobile/src/features/threads/ThreadRouteScreen.tsx  # lead-threads: spreads useLeadThreadMenuItems into the thread's actions menu
 apps/mobile/src/features/threads/fileChipMenu.test.ts  # mobile-download: file-chip save covers files the preview endpoint will not inline
 apps/mobile/src/features/threads/fileChipMenu.ts  # mobile-download: every file chip offers Save or share through an attachment asset URL

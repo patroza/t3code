@@ -8,6 +8,7 @@ const readSource = (relativePath: string) =>
 // Asserts only the fork's hooks into upstream files, so an upstream merge that drops one fails here.
 it.each([
   ["../home/HomeScreen.tsx", "<ProjectShortcuts"],
+  ["../threads/ThreadNavigationSidebar.tsx", "<ProjectShortcuts"],
   ["../../../../mobile-nitro/src/features/home/HomeScreen.tsx", "useProjectShortcutChips("],
   ["../../../../web/src/components/Sidebar.tsx", "<SidebarProjectShortcuts"],
 ])("%s keeps %s", (file, hook) => {
