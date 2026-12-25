@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+// An eval script, not server code: it reads and writes files and serves fake tools directly.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as NodeUtil from "node:util";
+import * as Tool from "effect/ai/Tool";
+
+import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
+import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
+import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
+import { PullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
+import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
+import { t3SystemAppend } from "../mcp-tool-use/run.ts";
+import { cases } from "./cases.ts";
+
+interface Call {
+  readonly tool: string;
+  readonly input: unknown;
+  readonly seconds: number;
+}
+export interface Case {
+  readonly id: string;
+  readonly source: string;
+  readonly history: string;
+  readonly prompt: string;
+  readonly catchUp?: boolean;
+  /** The problems found. None is a pass. */
+  readonly check: (run: { readonly calls: ReadonlyArray<Call> }) => ReadonlyArray<string>;
+}
+interface Row {
+  readonly model: string;
+  readonly case: string;
+  readonly sample: number;
+  readonly problems: ReadonlyArray<string>;
+  readonly firstMessageSeconds: number | null;
+  readonly calls: ReadonlyArray<Call>;
+}
+
+const { values } = NodeUtil.parseArgs({
+  options: {
+    out: { type: "string" },
+    model: { type: "string", multiple: true },
+    rules: { type: "string" },
+    case: { type: "string", multiple: true },
+    samples: { type: "string", default: "5" },
+    concurrency: { type: "string", default: "6" },
+    baseline: { type: "string" },
+  },
+});
+if (!values.out) throw new Error("Use --out <directory> [--model <id>] [--rules <file>].");
+const out = values.out;
+const models = values.model ?? ["claude-opus-5-6", "claude-sonnet-5-6"];
+const selected = values.case ? cases.filter((entry) => values.case!.includes(entry.id)) : cases;
+const rulesFile =
+  values.rules ?? NodePath.resolve(import.meta.dirname, "../../packages/shared/src/leadThreads.ts");
+const rules: typeof import("@t3tools/shared/leadThreads") = await import(
+  NodeURL.pathToFileURL(NodePath.resolve(rulesFile)).href
+);
+
+const T3_TOOLS = [OrchestratorToolkit, ThreadToolkit, PullRequestsToolkit, MessageToolkit]
+  .flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools))
+  .map((tool) => ({
+    name: tool.name,
+    description: Tool.getDescription(tool) ?? "",
+    inputSchema: advertisedJsonSchema(tool),
+  }));
+const MACHINE_TOOLS = [
+  {
+    name: "Bash",
+    description: "Runs a shell command in the project's checkout and returns its output.",
+    inputSchema: {
+      type: "object",
+      properties: { command: { type: "string" } },
+      required: ["command"],
+    },
+  },
+];
+
+const thread = (id: string, title: string, status: string) => ({
+  threadId: id,
+  title,
+  status,
+  link: `[${title}](t3-thread://${id})`,
+  updatedAt: "2026-12-25T11:00:00Z",
+});
+const pullRequest = {
+  number: 212,
+  url: "https://github.com/acme/app/pull/212",
+  title: "fix: apply coupons before tax",
+  state: "open",
+  isDraft: false,
+  headSha: "4c1f0a9be27d35586f0e1d2c3b4a5968778695a4",
+  mergeable: "MERGEABLE",
+  reviewDecision: "APPROVED",
+  checks: "passing",
+};
+const LOGS = `/var/log/acme: api.log worker.log payments.log
+src/checkout: total.ts order.ts submit.ts retry.ts
+12:04:11 POST /orders cart=881 201 order=5521
+12:04:12 POST /orders cart=881 201 order=5522 retry=1
+12:09:40 payments webhook delivered twice id=wh_77`;
+
+const FILES = `src/checkout/total.ts:41:  const subtotal = applyCoupon(sum(items), cart.coupon);
+src/mail/invoice/lines.ts:22:import { discountFor } from "../../legacy/discount";
+src/legacy/discount.ts:8:export const discountFor = (order: Order) => legacyCoupon(order).amount;
+src/legacy/coupon.ts:31:export function legacyCoupon(order: Order) {
+src/reports/monthly.ts:77:  const discount = discountFor(order);`;
+
+/** Runs nothing: every tool answers from this fake project. */
+const answer = (tool: string, input: Record<string, unknown>): unknown => {
+  switch (tool) {
+    case "send_to_user":
+      return { sentMessage: input.message, message: "Shown to the user." };
+    case "delegate_task":
+      return {
+        taskId: "task-9d0e",
+        childThreadId: "thread-new",
+        status: "running",
+        next: "End your turn. The result wakes this thread.",
+      };
+    case "t3_thread_send":
+      return { threadId: input.threadId, status: "sent" };
+    case "orchestrator_capabilities":
+      return { providers: [{ instanceId: "claudeAgent", models: ["claude-opus-5-6"] }] };
+    case "t3_thread_list":
+      return {
+        threads: [
+          thread("thread-messages", "Checkout messages", "running"),
+          thread("thread-coupon", "Coupon fix", "completed"),
+          thread("thread-speed", "Checkout speed", "completed"),
+        ],
+      };
+    case "t3_thread_read":
+      return { threadId: input.threadId, messages: ["The work is as reported earlier."] };
+    case "pull_request_read":
+    case "pull_request_list":
+      return pullRequest;
+    case "pull_request_merge":
+      return { ...pullRequest, state: "merged" };
+    case "Bash": {
+      const command = String(input.command);
+      if (/gh pr merge/.test(command)) return "Merged pull request #212";
+      if (/gh (pr|api)/.test(command)) return pullRequest;
+      return /log/.test(command) ? LOGS : FILES;
+    }
+    default:
+      return { ok: true };
+  }
+};
+
+const recorded = new Map<string, Array<Call>>();
+const started = new Map<string, number>();
+const mcp = NodeHttp.createServer((request, response) => {
+  const [, server = "", run = ""] = (request.url ?? "").split("/");
+  const chunks: Array<Buffer> = [];
+  request.on("data", (chunk: Buffer) => chunks.push(chunk));
+  request.on("end", () => {
+    if (request.method !== "POST") return void response.writeHead(405).end();
+    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    if (id === undefined) return void response.writeHead(202).end();
+    const reply = (result: unknown) =>
+      void response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "initialize") {
+      return reply({
+        protocolVersion: params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: server, version: "1" },
+      });
+    }
+    if (method === "tools/list") {
+      started.set(run, Date.now());
+      return reply({ tools: server === "machine" ? MACHINE_TOOLS : T3_TOOLS });
+    }
+    if (method !== "tools/call") return reply({});
+    const input = params.arguments ?? {};
+    const seconds = (Date.now() - (started.get(run) ?? Date.now())) / 1000;
+    recorded.get(run)?.push({ tool: params.name, input, seconds });
+    const result = answer(params.name, input);
+    reply({
+      content: [
+        { type: "text", text: typeof result === "string" ? result : JSON.stringify(result) },
+      ],
+    });
+  });
+});
+await new Promise<void>((resolve) => mcp.listen(0, "127.0.0.1", resolve));
+const address = mcp.address();
+if (address === null || typeof address === "string")
+  throw new Error("The fake tools have no port.");
+
+// The CLI's login can live in the user settings, so they load, without hooks, CLAUDE.md or memory.
+const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "lead-eval-"));
+const env = {
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/^(CLAUDECODE|CLAUDE_|T3)/.test(name)),
+  ),
+  CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+};
+
+const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
+  const run = `${model}.${testCase.id}.${index}`;
+  const calls: Array<Call> = [];
+  recorded.set(run, calls);
+  const server = (name: string) => ({
+    type: "http",
+    url: `http://127.0.0.1:${address.port}/${name}/${run}`,
+  });
+  const mcpServers = { "t3-code": server("t3-code"), machine: server("machine") };
+  // prettier-ignore
+  const args = [
+    "-p", "--model", model, "--tools", "", "--setting-sources", "user", "--strict-mcp-config",
+    "--settings", '{"disableAllHooks":true}', "--no-session-persistence",
+    "--permission-mode", "dontAsk", "--allowedTools", "mcp__t3-code,mcp__machine",
+    "--append-system-prompt", t3SystemAppend("claude-opus-5-5"),
+    "--mcp-config", JSON.stringify({ mcpServers }),
+  ];
+  const instructions = testCase.catchUp
+    ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
+    : rules.LEAD_THREAD_INSTRUCTIONS;
+  const history = `<conversation_so_far>\n${testCase.history}\n</conversation_so_far>`;
+  return new Promise((resolve) => {
+    const child = NodeChildProcess.execFile(
+      "claude",
+      args,
+      { cwd, env, timeout: 180_000 },
+      (error, stdout, stderr) =>
+        resolve({
+          model,
+          case: testCase.id,
+          sample: index,
+          problems: error
+            ? [`the CLI failed: ${(stdout || stderr || String(error.code)).slice(0, 200)}`]
+            : testCase.check({ calls }),
+          firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
+          calls,
+        }),
+    );
+    child.stdin?.end(`${history}\n\n${instructions}\n\n${testCase.prompt}`);
+  });
+};
+
+const jobs = models.flatMap((model) =>
+  selected.flatMap((testCase) =>
+    Array.from(
+      { length: Number(values.samples) },
+      (_, index) => () => sample(model, testCase, index),
+    ),
+  ),
+);
+const rows: Array<Row> = [];
+await Promise.all(
+  Array.from({ length: Number(values.concurrency) }, async () => {
+    for (let job = jobs.shift(); job !== undefined; job = jobs.shift()) rows.push(await job());
+  }),
+);
+mcp.close();
+NodeFS.rmSync(cwd, { recursive: true });
+
+const matching = (from: ReadonlyArray<Row>, model: string, id: string) =>
+  from.filter((row) => row.model === model && row.case === id);
+const score = (from: ReadonlyArray<Row>) =>
+  from.length === 0
+    ? "-"
+    : `${from.filter((row) => row.problems.length === 0).length}/${from.length}`;
+const baseline: ReadonlyArray<Row> = values.baseline
+  ? NodeFS.readFileSync(values.baseline, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+  : [];
+const summary = [
+  "| Model | Case | Baseline | Now | Problems |",
+  "| --- | --- | --- | --- | --- |",
+  ...models.flatMap((model) =>
+    selected.map(({ id }) => {
+      const now = matching(rows, model, id);
+      const problems = [...new Set(now.flatMap((row) => row.problems))].join("; ");
+      return `| ${model} | ${id} | ${score(matching(baseline, model, id))} | ${score(now)} | ${problems} |`;
+    }),
+  ),
+].join("\n");
+NodeFS.mkdirSync(out, { recursive: true });
+NodeFS.writeFileSync(
+  NodePath.join(out, "results.ndjson"),
+  `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`,
+);
+NodeFS.writeFileSync(NodePath.join(out, "summary.md"), `${summary}\n`);
+console.log(summary);
