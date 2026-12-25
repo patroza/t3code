@@ -541,6 +541,37 @@ const leadCreateCommand = (
     worktreePath: null,
   }) satisfies OrchestrationV2Command;
 
+interface LeadQueuedRun {
+  readonly message?:
+    | {
+        readonly createdBy: string;
+        readonly scheduledTaskId?: string | undefined;
+      }
+    | undefined;
+}
+
+/** Schedules send in the user's name. A message that has not loaded yet counts as the user's. */
+const isQueuedByUser = ({ message }: LeadQueuedRun) =>
+  message === undefined || (message.createdBy === "user" && message.scheduledTaskId === undefined);
+
+/** The queue as a lead's view shows it: only the user's own messages. Delivery is not affected. */
+export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<LeadQueuedRun> }>(
+  queue: Queue,
+  view: "all" | "idle" | "working",
+): Queue;
+export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<LeadQueuedRun> }>(
+  queue: Queue | null,
+  view: "all" | "idle" | "working",
+): Queue | null;
+export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<LeadQueuedRun> }>(
+  queue: Queue | null,
+  view: "all" | "idle" | "working",
+): Queue | null {
+  return queue === null || view === "all"
+    ? queue
+    : { ...queue, queuedRuns: queue.queuedRuns.filter(isQueuedByUser) };
+}
+
 export function createLeadThreadAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
   input: {
@@ -564,6 +595,10 @@ export function createLeadThreadAtoms<R, E>(
     /** A thread's row, with what its own subagents ask rolled up. */
     readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
     /** What the thread's timeline has loaded. */
+    readonly queueWorkflowAtom: (ref: ScopedThreadRef) => Atom.Atom<{
+      readonly isHeld: boolean;
+      readonly queuedRuns: ReadonlyArray<LeadQueuedRun>;
+    } | null>;
     readonly visibleTurnItemsAtom: (
       ref: ScopedThreadRef,
     ) => Atom.Atom<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>;
@@ -964,6 +999,23 @@ export function createLeadThreadAtoms<R, E>(
     });
   });
 
+  const hiddenQueuedFamily = Atom.family((key: string) =>
+    Atom.make((get): number => {
+      if (get(viewFamily(key)) === "all") return 0;
+      const queued = get(input.queueWorkflowAtom(parseThreadKey(key)))?.queuedRuns ?? [];
+      return queued.filter((entry) => !isQueuedByUser(entry)).length;
+    }),
+  );
+
+  // Not by the hidden count: a held child result is in no client's queue at all.
+  const updatesHeldFamily = Atom.family((key: string) =>
+    Atom.make((get): boolean => {
+      if (get(viewFamily(key)) === "all") return false;
+      const queue = get(input.queueWorkflowAtom(parseThreadKey(key)));
+      return queue !== null && queue.isHeld && !queue.queuedRuns.some(isQueuedByUser);
+    }),
+  );
+
   const sinceFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get): number | null => {
@@ -1123,6 +1175,10 @@ export function createLeadThreadAtoms<R, E>(
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
     sinceAtom: (ref: ScopedThreadRef) => sinceFamily(threadKey(ref)),
     earlierMessagesAtom: (ref: ScopedThreadRef) => earlierFamily(threadKey(ref)),
+    /** The queue waits for Resume, and the lead's view shows nothing in it. */
+    updatesHeldAtom: (ref: ScopedThreadRef) => updatesHeldFamily(threadKey(ref)),
+    /** How many queued messages a lead's view leaves out. */
+    hiddenQueuedAtom: (ref: ScopedThreadRef) => hiddenQueuedFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
     childrenAtom: (ref: ScopedThreadRef) => childrenFamily(threadKey(ref)),

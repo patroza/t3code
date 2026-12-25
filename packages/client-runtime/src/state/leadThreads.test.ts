@@ -32,6 +32,7 @@ import {
   leadChildPresentation,
   leadChildReason,
   leadChildThreads,
+  leadQueue,
   leadQuestionPage,
   leadStatus,
   leadTimelineEntries,
@@ -438,6 +439,7 @@ it("lists threads on linked machines, and answers only where this app is connect
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
       visibleTurnItemsAtom: () => Atom.make([]),
+      queueWorkflowAtom: () => Atom.make(null),
       subagentsAtom: () =>
         Atom.make({
           subagents: [
@@ -480,7 +482,12 @@ it("lists threads on linked machines, and answers only where this app is connect
   expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
 });
 
-const leadAtoms = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>>) => {
+type QueueAtom = ReturnType<Parameters<typeof createLeadThreadAtoms>[1]["queueWorkflowAtom"]>;
+
+const leadAtoms = (
+  threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>>,
+  queue: QueueAtom = Atom.make(null),
+) => {
   type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
   const config = (label: string) =>
     [
@@ -499,6 +506,7 @@ const leadAtoms = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadSh
       pendingRequestsAtom: () => Atom.make(null),
       connectionPhaseAtom: () => Atom.make("connected" as const),
       visibleTurnItemsAtom: () => Atom.make([]),
+      queueWorkflowAtom: () => queue,
       subagentsAtom: () => Atom.make({ subagents: [] }),
       threadShellAtom: (ref) => {
         const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
@@ -648,4 +656,51 @@ it("keeps a lead in Working while its threads work, and out of it with news for 
   expect(placed(settled(v2Now), asks)).toBe("returning");
   // The user settled it knowing that question.
   expect(placed(settled(DateTime.add(later, { minutes: 1 })), asks)).toBe("active");
+});
+
+it("shows only the user's own queued messages in a lead, in their order", () => {
+  const queued = (id: string, createdBy: string, scheduledTaskId?: string) => ({
+    id,
+    message: { createdBy, ...(scheduledTaskId ? { scheduledTaskId } : {}) },
+  });
+  const queue = {
+    canSendNow: true,
+    queuedRuns: [
+      queued("child result", "agent"),
+      queued("first", "user"),
+      queued("schedule", "user", "task"),
+      queued("restart note", "system"),
+      queued("second", "user"),
+      { id: "not loaded", message: undefined },
+    ],
+  };
+  const shown = leadQueue(queue, "working");
+  expect(shown.queuedRuns.map(({ id }) => id)).toEqual(["first", "second", "not loaded"]);
+  expect(shown.canSendNow).toBe(true);
+  expect(leadQueue(queue, "all")).toBe(queue);
+});
+
+it("says that a lead's updates are on hold only when its view shows nothing in the queue", () => {
+  const environmentId = EnvironmentId.make("here");
+  const lead = { environmentId, threadId: ThreadId.make("lead") };
+  const queue = Atom.make<Atom.Type<QueueAtom>>(null);
+  const atoms = leadAtoms(
+    { here: [{ ...v2ThreadShell, id: lead.threadId, tags: [LEAD_THREAD_TAG] }] },
+    queue,
+  );
+  const registry = AtomRegistry.make();
+  const held = (isHeld: boolean, ...createdBy: ReadonlyArray<string>) => {
+    registry.set(queue, {
+      isHeld,
+      queuedRuns: createdBy.map((by) => ({ message: { createdBy: by } })),
+    });
+    return registry.get(atoms.updatesHeldAtom(lead));
+  };
+  expect(held(true, "agent")).toBe(true);
+  // A held child result is left out of every client's queue.
+  expect(held(true)).toBe(true);
+  expect(held(true, "agent", "user")).toBe(false);
+  expect(held(false, "agent")).toBe(false);
+  registry.set(atoms.workShownAtom(lead), true);
+  expect(held(true, "agent")).toBe(false);
 });

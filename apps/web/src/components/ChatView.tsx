@@ -6,6 +6,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
+import { useLeadQueuedCount } from "../state/leadThreads";
 import { useThreadTitle } from "../state/threadTitles";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { HiddenLeadWork } from "./lead/LeadTimeline";
@@ -3940,7 +3941,8 @@ export default function ChatView(props: ChatViewProps) {
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
   const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
-  const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
+  const allQueuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
+  const queuedRunCount = useLeadQueuedCount(activeThreadRef, allQueuedRunCount);
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
   const hasQueuedTurns =
@@ -3951,7 +3953,10 @@ export default function ChatView(props: ChatViewProps) {
         !serverProjection?.messages.some((committed) => committed.id === message.id),
     );
   const threadOwesWorkStable = useStableCallback(
-    () => hasQueuedTurns || backgroundWorkHoldsCompletion(pendingBackgroundTasks),
+    () =>
+      hasQueuedTurns ||
+      allQueuedRunCount > 0 ||
+      backgroundWorkHoldsCompletion(pendingBackgroundTasks),
   );
   const scrollToEndSummary =
     [

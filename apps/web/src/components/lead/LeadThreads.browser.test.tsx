@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   childrenAtom: null as unknown,
   workShownAtom: null as unknown,
   awaySinceAtom: null as unknown,
+  updatesHeldAtom: null as unknown,
 }));
 
 vi.mock("../../state/session", async (original) => ({
@@ -26,6 +27,7 @@ vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
   useIsLeadThread: () => true,
   leadThreads: {
+    updatesHeldAtom: () => state.updatesHeldAtom,
     childrenAtom: () => state.childrenAtom,
     workShownAtom: () => state.workShownAtom,
     awaySinceAtom: () => state.awaySinceAtom,
@@ -101,6 +103,7 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   ]);
   state.workShownAtom = Atom.make(false);
   state.awaySinceAtom = Atom.make(null);
+  state.updatesHeldAtom = Atom.make(false);
   const onOpenThread = vi.fn();
   await using screen = await render(
     <>
@@ -128,12 +131,14 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
 it("offers to catch up a user who was away, and to dismiss that", async () => {
   state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
   state.awaySinceAtom = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
+  state.updatesHeldAtom = Atom.make(true);
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
   );
   await expect.element(screen.getByText(/^You were last here/)).toBeInTheDocument();
   await screen.getByRole("button", { name: "Catch me up" }).click();
   expect(state.catchUp).toHaveBeenCalledWith(lead);
+  await expect.element(screen.getByTestId("lead-updates-held")).toBeInTheDocument();
   await screen.getByRole("button", { name: "Dismiss catching up" }).click();
   expect(state.dismissCatchUp).toHaveBeenCalledWith(lead);
 });

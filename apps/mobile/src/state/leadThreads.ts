@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createLeadThreadAtoms, leadTurnItems } from "@t3tools/client-runtime/state/lead-threads";
 import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import {
+  createLeadThreadAtoms,
+  leadQueue,
+  leadTurnItems,
+} from "@t3tools/client-runtime/state/lead-threads";
+import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -26,6 +31,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
+  queueWorkflowAtom: environmentThreadDetails.queueWorkflowAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
@@ -73,3 +79,14 @@ const projectIndexAtom = Atom.make((get) => {
 export const leadProjectsAtom = Atom.family((ref: ScopedThreadRef) =>
   createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom),
 );
+
+const NONE_HIDDEN = Atom.make(0);
+
+/** The queue's hook: a lead shows only the user's own queued messages. */
+export function useLeadQueue(ref: ScopedThreadRef, queue: ThreadQueueWorkflowState | null) {
+  return leadQueue(queue, useAtomValue(leadThreads.viewAtom(ref)));
+}
+
+/** The queue count's hook: what useLeadQueue leaves of it. */
+export const useLeadQueuedCount = (ref: ScopedThreadRef | null, count: number) =>
+  Math.max(0, count - useAtomValue(ref === null ? NONE_HIDDEN : leadThreads.hiddenQueuedAtom(ref)));

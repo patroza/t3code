@@ -88,6 +88,7 @@ const leadRow = (
       pendingRequestsAtom: () => Atom.make(null),
       connectionPhaseAtom: () => Atom.make("connected" as const),
       visibleTurnItemsAtom: () => Atom.make([]),
+      queueWorkflowAtom: () => Atom.make(null),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       threadShellAtom: () => Atom.make(null),
       linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),

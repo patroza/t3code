@@ -101,7 +101,12 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     { ...asking("docs", "Docs"), state: "settled", mark: "done", receded: true, question: null },
   ]);
   const awaySince = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
-  state.atoms = { childrenAtom: () => children, awaySinceAtom: () => awaySince };
+  const held = Atom.make(true);
+  state.atoms = {
+    childrenAtom: () => children,
+    awaySinceAtom: () => awaySince,
+    updatesHeldAtom: () => held,
+  };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}
@@ -110,6 +115,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     />,
   );
   expect(markup).toContain("Catch me up");
+  expect(markup).toContain("Updates from threads are on hold");
   expect(markup).toContain("2 threads");
   expect(markup).toContain("1 thread needs you");
   expect(markup).toContain("Which one for Free shipping?");
