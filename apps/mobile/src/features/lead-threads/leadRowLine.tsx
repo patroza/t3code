@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { leadIsWorking, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
+import { leadActivityLabel, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useMessages } from "gt-react-native";
@@ -12,13 +12,13 @@ import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 
 function LeadRowLine(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly working: boolean;
+  readonly activity: ReturnType<typeof leadActivityLabel>;
   readonly selected: boolean;
 }) {
   const m = useMessages();
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(props.threadRef)),
-    props.working,
+    props.activity,
   );
   return (
     <Text
@@ -48,5 +48,7 @@ export function useLeadRowLine(
 ): ReactNode {
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   if (!useIsLeadThread(threadRef)) return null;
-  return <LeadRowLine threadRef={threadRef} working={leadIsWorking(thread)} selected={selected} />;
+  return (
+    <LeadRowLine threadRef={threadRef} activity={leadActivityLabel(thread)} selected={selected} />
+  );
 }

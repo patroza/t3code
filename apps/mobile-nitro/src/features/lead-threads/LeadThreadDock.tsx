@@ -4,7 +4,7 @@ import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildState,
-  leadIsWorking,
+  leadActivityLabel,
   leadQuestionPage,
   leadStatus,
   leadThreadCountLabel,
@@ -220,7 +220,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
   const lead = useAtomValue(environmentThreadShells.quietThreadShellAtom(props.threadRef));
   const [listShown, setListShown] = useState(false);
-  const status = leadStatus(countLeadChildren(rows), leadIsWorking(lead));
+  const status = leadStatus(countLeadChildren(rows), leadActivityLabel(lead));
   return (
     <View layout={{ gap: 6 }}>
       {/* Opaque, because the timeline scrolls underneath. */}

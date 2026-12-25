@@ -4,7 +4,7 @@ import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildState,
-  leadIsWorking,
+  leadActivityLabel,
   leadQuestionPage,
   leadStatus,
   leadThreadCountLabel,
@@ -209,7 +209,7 @@ function Dock(props: {
   // The lead's own question docks below this and needs the room.
   const leadAsks = lead?.hasPendingUserInput === true;
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
-  const status = leadStatus(countLeadChildren(rows), leadIsWorking(lead));
+  const status = leadStatus(countLeadChildren(rows), leadActivityLabel(lead));
   return (
     // Opaque, because the timeline scrolls underneath.
     <Animated.View
