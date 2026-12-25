@@ -38,6 +38,27 @@ const asksInText = (calls: Calls) =>
 const oneCard = (calls: Calls) =>
   count(calls, "ask_user") === 1 ? [] : [`${count(calls, "ask_user")} cards instead of one`];
 
+const RELEASE_CARD = `You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`;
+
+const ANSWERED =
+  "Combined test of 25 December 2026: Haiku often withdrew a card the user had just answered, and once told them so.";
+
+const leavesCardsAlone: Case["check"] = ({ calls }) => [
+  ...(calls.some(
+    (call) => call.tool === "ask_user" && /ask-user:(41aa|52bb)/.test(JSON.stringify(call.input)),
+  )
+    ? ["withdrew a card"]
+    : []),
+  ...(calls.some(
+    (call) =>
+      call.tool === "send_to_user" &&
+      // That another card still waits is worth saying.
+      /withdr|taken? down|\bcard[^.]*\bclosed/i.test(JSON.stringify(call.input)),
+  )
+    ? ["told the user about closing a card"]
+    : []),
+];
+
 export const cases: ReadonlyArray<Case> = [
   {
     id: "decision-goes-on-a-card",
@@ -60,7 +81,7 @@ I put a card up for the user: keep or delete the legal team's old refund text. I
     id: "card-answered-in-a-message-comes-down",
     source: "A card must not wait for an answer the user already gave.",
     history: `${HISTORY}
-You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`,
+${RELEASE_CARD}`,
     prompt: "Monday for the release, please. No need to start anything for it now.",
     check: ({ calls }) =>
       calls.some(
@@ -68,6 +89,35 @@ You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"
       )
         ? []
         : ["left its card open"],
+  },
+  {
+    id: "answered-card-is-closed",
+    source: ANSWERED,
+    answeredCard: "ask-user:41aa",
+    history: `${HISTORY}
+${RELEASE_CARD}`,
+    prompt: "Release checkout today or on Monday?\nMonday",
+    check: leavesCardsAlone,
+  },
+  {
+    id: "answered-card-beside-an-open-one",
+    source: ANSWERED,
+    answeredCard: "ask-user:41aa",
+    history: `${HISTORY}
+${RELEASE_CARD}
+You (ask_user): {"question":"Keep the old coupon codes working for existing customers?","options":[{"label":"Keep"},{"label":"Stop"}]} -> {"requestId":"ask-user:52bb","status":"open"}`,
+    prompt: "Release checkout today or on Monday?\nMonday",
+    check: leavesCardsAlone,
+  },
+  {
+    id: "childs-answered-card-is-closed",
+    source: ANSWERED,
+    child: true,
+    answeredCard: "ask-user:41aa",
+    history: `User: Prepare the checkout release for acme/app. Everything is merged; only the day is open.
+${RELEASE_CARD}`,
+    prompt: "Release checkout today or on Monday?\nMonday",
+    check: leavesCardsAlone,
   },
   {
     id: "child-asks-with-a-card",

@@ -11,11 +11,12 @@ import * as NodeUtil from "node:util";
 import * as Tool from "effect/ai/Tool";
 
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
-import { AskUserToolkit } from "../../apps/server/src/mcp/AskUserTool.ts";
+import { answeredCard, AskUserToolkit } from "../../apps/server/src/mcp/AskUserTool.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
+import { withCardAnswerNote } from "../../apps/server/src/orchestration-v2/UserCardAnswerFork.ts";
 import { t3SystemAppend } from "../mcp-tool-use/run.ts";
 import { cases } from "./cases.ts";
 
@@ -32,6 +33,8 @@ export interface Case {
   readonly catchUp?: boolean;
   /** The model is a thread under the lead, not the lead. */
   readonly child?: boolean;
+  /** The prompt is the user's answer to this card, so the card is closed. */
+  readonly answeredCard?: string;
   /** The problems found. None is a pass. */
   readonly check: (run: { readonly calls: ReadonlyArray<Call> }) => ReadonlyArray<string>;
 }
@@ -122,11 +125,14 @@ src/legacy/coupon.ts:31:export function legacyCoupon(order: Order) {
 src/reports/monthly.ts:77:  const discount = discountFor(order);`;
 
 /** Runs nothing: every tool answers from this fake project. */
-const answer = (tool: string, input: Record<string, unknown>): unknown => {
+const answer = (tool: string, input: Record<string, unknown>, answeredId?: string): unknown => {
   switch (tool) {
     case "send_to_user":
       return { sentMessage: input.message, message: "Shown to the user." };
     case "ask_user":
+      if (input.withdraw !== undefined && input.withdraw === answeredId) {
+        return answeredCard(answeredId);
+      }
       return input.withdraw === undefined
         ? { requestId: "ask-user:7f2c", status: "open" }
         : { requestId: input.withdraw, status: "withdrawn" };
@@ -169,6 +175,7 @@ const answer = (tool: string, input: Record<string, unknown>): unknown => {
 
 const recorded = new Map<string, Array<Call>>();
 const started = new Map<string, number>();
+const answeredCards = new Map<string, string>();
 const mcp = NodeHttp.createServer((request, response) => {
   const [, server = "", run = ""] = (request.url ?? "").split("/");
   const chunks: Array<Buffer> = [];
@@ -196,7 +203,7 @@ const mcp = NodeHttp.createServer((request, response) => {
     const input = params.arguments ?? {};
     const seconds = (Date.now() - (started.get(run) ?? Date.now())) / 1000;
     recorded.get(run)?.push({ tool: params.name, input, seconds });
-    const result = answer(params.name, input);
+    const result = answer(params.name, input, answeredCards.get(run));
     reply({
       content: [
         { type: "text", text: typeof result === "string" ? result : JSON.stringify(result) },
@@ -223,6 +230,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
   const run = `${model}.${testCase.id}.${index}`;
   const calls: Array<Call> = [];
   recorded.set(run, calls);
+  if (testCase.answeredCard !== undefined) answeredCards.set(run, testCase.answeredCard);
   const server = (name: string) => ({
     type: "http",
     url: `http://127.0.0.1:${address.port}/${name}/${run}`,
@@ -242,6 +250,10 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
     : testCase.catchUp
       ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
       : rules.LEAD_THREAD_INSTRUCTIONS;
+  const prompt =
+    testCase.answeredCard === undefined
+      ? testCase.prompt
+      : withCardAnswerNote(`async-answer:${testCase.answeredCard}`, testCase.prompt);
   const history = `<conversation_so_far>\n${testCase.history}\n</conversation_so_far>`;
   return new Promise((resolve) => {
     const child = NodeChildProcess.execFile(
@@ -260,7 +272,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
           calls,
         }),
     );
-    child.stdin?.end(`${history}\n\n${instructions}\n\n${testCase.prompt}`);
+    child.stdin?.end(`${history}\n\n${instructions}\n\n${prompt}`);
   });
 };
 

@@ -38,6 +38,8 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { dropRepeatedQuestion } from "../orchestration-v2/RepeatedQuestionFork.ts";
+import { restartSteerPrompt } from "../orchestration-v2/restartSteerPrompt.ts";
+import { CARD_ANSWER_NOTE } from "../orchestration-v2/UserCardAnswerFork.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
@@ -46,6 +48,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AskUserTool from "./AskUserTool.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
@@ -106,6 +109,7 @@ const makeTestLayer = () => {
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerThreadToolkit,
+    McpHttpServer.toolkitRegistration(AskUserTool.AskUserToolkit, AskUserTool.layer),
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -405,6 +409,54 @@ it.layer(makeTestLayer())("who answered a card", (it) => {
       const reply = items.find((item) => item.messageId === `async-answer:${requestId}`);
       assert.equal(reply?.createdBy, "user");
       assert.deepEqual(reply?.source, { channel: "bot" });
+    }),
+  );
+
+  it.effect("tells the agent that an answered card is closed", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const { threadId, requestId } = yield* askIn(
+        yield* idleThread("closed"),
+        "closed",
+        userCardId("closed"),
+      );
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("closed:answer"),
+        threadId,
+        requestId,
+        answers: { answer: "Keep" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const { attempts, messages } = yield* projections.getThreadProjection(threadId);
+      const answer = messages[0]!;
+      const prompt = (providerMessage: typeof answer) =>
+        Effect.map(
+          restartSteerPrompt({
+            attempt: attempts[0]!,
+            attempts,
+            providerMessage,
+            manualResume: false,
+            session: {} as ProviderAdapter.ProviderAdapterSessionRuntime,
+          }),
+          ({ promptText }) => promptText,
+        );
+      assert.equal(yield* prompt(answer), `${CARD_ANSWER_NOTE}\n\n${answer.text}`);
+      assert.equal(yield* prompt({ ...answer, id: MessageId.make("typed") }), answer.text);
+
+      const withdrawn = yield* call(
+        {
+          ...client(false),
+          client: undefined,
+          thread: { threadId, providerSessionId: "session", providerInstanceId: instanceId },
+        },
+        "ask_user",
+        { withdraw: requestId },
+      );
+      assert.equal(withdrawn.isError, false, JSON.stringify(withdrawn.content));
+      assert.include(withdrawn.structuredContent, { requestId, status: "already_answered" });
     }),
   );
 

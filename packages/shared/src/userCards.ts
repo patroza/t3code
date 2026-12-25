@@ -13,3 +13,10 @@ export const isUserCardId = (requestId: string): boolean =>
 /** The id the orchestrator gives the message that carries an answer. */
 export const isQuestionAnswerMessageId = (messageId: string): boolean =>
   messageId.startsWith("async-answer:");
+
+/** The `ask_user` card this message answers, if it does. */
+export const answeredCardOf = (messageId: string): string | null => {
+  if (!isQuestionAnswerMessageId(messageId)) return null;
+  const requestId = messageId.slice("async-answer:".length);
+  return isUserCardId(requestId) ? requestId : null;
+};

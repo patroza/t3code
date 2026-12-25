@@ -4,7 +4,7 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts/orchestrationV2";
-import { isQuestionAnswerMessageId, isUserCardId } from "@t3tools/shared/userCards";
+import { answeredCardOf, isQuestionAnswerMessageId, isUserCardId } from "@t3tools/shared/userCards";
 import * as Effect from "effect/Effect";
 
 type Respond = Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>;
@@ -46,6 +46,13 @@ export const answerSender = (command: Respond) => {
               }),
       };
 };
+
+export const CARD_ANSWER_NOTE =
+  "[T3 Code: the user answered your card, which closed it. There is nothing to withdraw.]";
+
+/** Without it an agent takes the answer for a typed message, and its card for one still open. */
+export const withCardAnswerNote = (messageId: string, text: string): string =>
+  answeredCardOf(messageId) === null ? text : `${CARD_ANSWER_NOTE}\n\n${text}`;
 
 /** An answer that waits in the queue as the user's words. An agent may not reword it. */
 export const isUsersQueuedAnswer = (
