@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createLeadThreadAtoms } from "@t3tools/client-runtime/state/lead-threads";
+import { createLeadThreadAtoms, NO_LEAD_ACTIONS } from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
@@ -29,11 +29,11 @@ export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
 export const useLeadWorkShown = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOT_LEAD : leadThreads.workShownAtom(ref));
 
-const NOWHERE = Atom.make({ tag: null, choices: [] });
+const NO_ACTIONS = Atom.make(NO_LEAD_ACTIONS);
 
-/** The leads a thread can be put under, and the tag of the one it is under. */
-export const useLeadPlacement = (ref: ScopedThreadRef | null) =>
-  useAtomValue(ref === null ? NOWHERE : leadThreads.placementAtom(ref));
+/** What can be done with a thread: lead or stop, the leads it can go under, taking it out. */
+export const useLeadActions = (ref: ScopedThreadRef | null) =>
+  useAtomValue(ref === null ? NO_ACTIONS : leadThreads.actionsAtom(ref));
 
 const NEVER = Atom.make(null);
 

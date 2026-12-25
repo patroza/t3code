@@ -107,6 +107,14 @@ export interface LeadChild {
 }
 
 /** A lead another thread can be put under. */
+export interface LeadThreadActions {
+  readonly toggle: "make" | "stop" | null;
+  readonly leads: ReadonlyArray<LeadChoice>;
+  readonly canTakeOut: boolean;
+}
+
+export const NO_LEAD_ACTIONS: LeadThreadActions = { toggle: null, leads: [], canTakeOut: false };
+
 export interface LeadChoice {
   readonly ref: ScopedThreadRef;
   readonly title: string;
@@ -743,6 +751,23 @@ export function createLeadThreadAtoms<R, E>(
     });
   });
 
+  /** What the menus and the command palette offer on a thread. */
+  const actionsFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): LeadThreadActions => {
+      const shell = get(input.threadShellAtom(ref));
+      if (shell === null || !get(enabledAtom(ref.environmentId))) return NO_LEAD_ACTIONS;
+      const placement = get(placementFamily(key));
+      // A child answers to its lead, so only a listed thread can become or join one.
+      const listed = shell.lineage.relationshipToParent !== "subagent";
+      return {
+        toggle: !listed ? null : get(isLeadFamily(key)) ? "stop" : "make",
+        leads: listed ? placement.choices.filter((lead) => !lead.current) : [],
+        canTakeOut: placement.tag !== null,
+      };
+    });
+  });
+
   const childrenFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
     return Atom.make((get): ReadonlyArray<LeadChild> => {
@@ -1063,6 +1088,7 @@ export function createLeadThreadAtoms<R, E>(
     askingLeadsAtom,
     placementsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
+    actionsAtom: (ref: ScopedThreadRef) => actionsFamily(threadKey(ref)),
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
     sinceAtom: (ref: ScopedThreadRef) => sinceFamily(threadKey(ref)),
     earlierMessagesAtom: (ref: ScopedThreadRef) => earlierFamily(threadKey(ref)),

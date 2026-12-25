@@ -1,9 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { LeadChoice } from "@t3tools/client-runtime/state/lead-threads";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -26,6 +21,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { buildThreadRouteParams, type ThreadRouteTarget } from "../../threadRoutes";
 import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
 import { toastManager } from "../ui/toast";
+import { leadCommandSucceeded } from "./leadThreadMenu";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -89,26 +85,7 @@ export function useLeadThreadActions() {
   const settled = (
     result: Awaited<ReturnType<typeof leadThreads.setLead>>,
     title = gt`Could not update the lead thread`,
-  ) => {
-    if (result._tag !== "Failure") return true;
-    if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title,
-        description: failure instanceof Error ? failure.message : undefined,
-      });
-    }
-    return false;
-  };
-
-  const setLead = async (ref: ScopedThreadRef, tagged: boolean) =>
-    settled(await leadThreads.setLead(registry, ref, tagged, randomUUID));
-
-  const putUnderLead = async (ref: ScopedThreadRef, lead: LeadChoice | null) => {
-    const result = await leadThreads.putUnderLead(registry, ref, lead, randomUUID);
-    if (result !== null) settled(result);
-  };
+  ) => leadCommandSucceeded(result, title);
 
   const catchUp = async (ref: ScopedThreadRef) => {
     const message = { text: gt`Catch me up`, creationSource: "web" as const };
@@ -140,5 +117,5 @@ export function useLeadThreadActions() {
     await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 
-  return { openThread, setLead, putUnderLead, createLead, catchUp, dismissCatchUp };
+  return { openThread, createLead, catchUp, dismissCatchUp };
 }
