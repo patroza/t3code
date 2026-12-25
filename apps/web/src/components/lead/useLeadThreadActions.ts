@@ -82,10 +82,8 @@ export function useLeadThreadActions() {
   const registry = useContext(RegistryContext);
   const openThread = target?.kind === "server" ? target.threadRef : null;
 
-  const settled = (
-    result: Awaited<ReturnType<typeof leadThreads.setLead>>,
-    title = gt`Could not update the lead thread`,
-  ) => leadCommandSucceeded(result, title);
+  const settled = (result: Awaited<ReturnType<typeof leadThreads.setLead>>, title?: string) =>
+    leadCommandSucceeded(result, title ?? gt`Could not update the lead thread`);
 
   const catchUp = async (ref: ScopedThreadRef) => {
     const message = { text: gt`Catch me up`, creationSource: "web" as const };
