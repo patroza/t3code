@@ -16,6 +16,12 @@ const ownTags = (thread: TaggedThread): ReadonlyArray<string> =>
 export const isLeadThread = (thread: TaggedThread): boolean =>
   ownTags(thread).includes(LEAD_THREAD_TAG);
 
+/** On a lead that may continue with a fresh context once its own grows large. */
+export const FRESH_START_TAG = "fork:fresh-start";
+
+export const mayStartFresh = (thread: TaggedThread): boolean =>
+  isLeadThread(thread) && ownTags(thread).includes(FRESH_START_TAG);
+
 /** On a thread the user put under a lead. Its delegates need no tag: their own record names it. */
 const LED_BY_TAG_PREFIX = "fork:led-by:";
 

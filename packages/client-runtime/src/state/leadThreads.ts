@@ -20,7 +20,14 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import {
+  FRESH_START_TAG,
+  isLeadThread,
+  LEAD_THREAD_TAG,
+  ledByTag,
+  ledByTagOf,
+  mayStartFresh,
+} from "@t3tools/shared/leadThreads";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
@@ -76,6 +83,7 @@ import {
 } from "./threadStatus.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
+export { type LeadBriefView, leadBriefView } from "./leadBrief.ts";
 export { lastHereAgo } from "./leadCatchUp.ts";
 
 /**
@@ -112,9 +120,16 @@ export interface LeadThreadActions {
   readonly toggle: "make" | "stop" | null;
   readonly leads: ReadonlyArray<LeadChoice>;
   readonly canTakeOut: boolean;
+  /** Whether a lead continues with a fresh context once it is long. Null for any other thread. */
+  readonly startsFresh: boolean | null;
 }
 
-export const NO_LEAD_ACTIONS: LeadThreadActions = { toggle: null, leads: [], canTakeOut: false };
+export const NO_LEAD_ACTIONS: LeadThreadActions = {
+  toggle: null,
+  leads: [],
+  canTakeOut: false,
+  startsFresh: null,
+};
 
 export interface LeadChoice {
   readonly ref: ScopedThreadRef;
@@ -730,6 +745,18 @@ export function createLeadThreadAtoms<R, E>(
     ),
   );
 
+  const briefAtom = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "lead-brief",
+    tag: LEAD_THREAD_WS_METHODS.leadThreadBrief,
+    staleTimeMs: 5_000,
+    // A new brief comes with a new turn.
+    refreshTrigger: ({ environmentId, input: { threadId } }) =>
+      Atom.make((get) => {
+        const shell = get(input.threadShellAtom({ environmentId, threadId }));
+        return shell?.latestRun?.runId ?? null;
+      }),
+  });
+
   const isLeadFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get) => get(leadIdsAtom(ref.environmentId)).has(ref.threadId));
@@ -903,6 +930,7 @@ export function createLeadThreadAtoms<R, E>(
         toggle: !listed ? null : get(isLeadFamily(key)) ? "stop" : "make",
         leads: listed ? placement.choices.filter((lead) => !lead.current) : [],
         canTakeOut: placement.tag !== null,
+        startsFresh: get(isLeadFamily(key)) ? mayStartFresh(shell) : null,
       };
     });
   });
@@ -1197,7 +1225,8 @@ export function createLeadThreadAtoms<R, E>(
       ),
   });
 
-  const setLead = (
+  const setTag = (
+    tag: string,
     registry: AtomRegistry.AtomRegistry,
     ref: ScopedThreadRef,
     tagged: boolean,
@@ -1211,12 +1240,22 @@ export function createLeadThreadAtoms<R, E>(
         input: leadTagCommand({
           commandId: CommandId.make(newId()),
           threadId: ref.threadId,
-          tag: LEAD_THREAD_TAG,
+          tag,
           tagged,
         }),
       },
       { reportFailure: false },
     );
+
+  type TagSetter = (
+    registry: AtomRegistry.AtomRegistry,
+    ref: ScopedThreadRef,
+    tagged: boolean,
+    newId: () => string,
+  ) => ReturnType<typeof setTag>;
+  const setLead: TagSetter = (...args) => setTag(LEAD_THREAD_TAG, ...args);
+  /** Lets a lead continue with a fresh context once it is long, or stops that. */
+  const setStartsFresh: TagSetter = (...args) => setTag(FRESH_START_TAG, ...args);
 
   /** Puts a thread under a lead, or with null takes it out of the one it is under. */
   const putUnderLead = (
@@ -1294,8 +1333,10 @@ export function createLeadThreadAtoms<R, E>(
 
   return {
     ...catchUp,
+    briefAtom,
     enabledAtom,
     setLead,
+    setStartsFresh,
     createLead,
     putUnderLead,
     deliverUpdates,

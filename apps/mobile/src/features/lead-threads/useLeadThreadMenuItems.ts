@@ -5,6 +5,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { NO_LEAD_ACTIONS } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useGT, useMessages } from "gt-react-native";
@@ -21,6 +22,7 @@ import { waitForThreadShell, watchShownPage } from "../threads/threadForkNavigat
 import { useLeadCatchUp } from "./useLeadCatchUp";
 
 const DISABLED = Atom.make(false);
+const NO_ACTIONS = Atom.make(NO_LEAD_ACTIONS);
 const NOWHERE = Atom.make({ tag: null, choices: [] });
 
 /**
@@ -44,6 +46,9 @@ export function useLeadThreadMenuItems(
   const { catchUp } = useLeadCatchUp();
   const placement = useAtomValue(
     threadRef === null ? NOWHERE : leadThreads.placementAtom(threadRef),
+  );
+  const { startsFresh } = useAtomValue(
+    threadRef === null ? NO_ACTIONS : leadThreads.actionsAtom(threadRef),
   );
   // A child answers to its lead, so only a listed thread can become one.
   if (
@@ -104,6 +109,21 @@ export function useLeadThreadMenuItems(
       icon: "point.3.connected.trianglepath.dotted",
       onPress: () => void leadThreads.setLead(registry, threadRef, !isLead, uuidv4).then(settled),
     },
+    ...(startsFresh === null
+      ? []
+      : [
+          {
+            id: "lead-fresh-start",
+            title: startsFresh
+              ? gt`Stop starting fresh when it gets long`
+              : gt`Start fresh when it gets long`,
+            icon: "point.3.connected.trianglepath.dotted" as const,
+            onPress: () =>
+              void leadThreads
+                .setStartsFresh(registry, threadRef, !startsFresh, uuidv4)
+                .then(settled),
+          },
+        ]),
     ...(placement.choices.length === 0
       ? []
       : [

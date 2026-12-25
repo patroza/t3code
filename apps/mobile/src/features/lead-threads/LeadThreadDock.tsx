@@ -22,6 +22,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
+import { LeadBrief } from "./LeadBrief";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion";
 import { LeadUpdates } from "./LeadUpdates";
@@ -91,6 +92,7 @@ function ThreadList(props: {
   const [settledShown, setSettledShown] = useState(false);
   return (
     <View className="px-3 pb-1">
+      <LeadBrief threadRef={props.threadRef} />
       {props.rows.length === 0 ? (
         <Text className="px-1 py-2 text-xs text-foreground-muted">
           <T>Threads the lead starts show up here.</T>
