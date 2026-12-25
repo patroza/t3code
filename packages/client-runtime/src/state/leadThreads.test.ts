@@ -18,11 +18,11 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
-import { expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
-import { presentThreadShell } from "./models.ts";
+import { presentThreadShell, type ThreadStructure } from "./models.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 
 import {
@@ -32,10 +32,12 @@ import {
   leadChildPresentation,
   leadChildReason,
   leadChildThreads,
+  leadQueue,
   leadQuestionPage,
   leadStatus,
   leadTimelineEntries,
   leadTurnItems,
+  leadUpdatesLabel,
   stopsWithLead,
   withLeadPlacements,
 } from "./leadThreads.ts";
@@ -438,6 +440,7 @@ it("lists threads on linked machines, and answers only where this app is connect
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
       visibleTurnItemsAtom: () => Atom.make([]),
+      structureValueAtom: (_ref, select) => Atom.make(select(null)),
       subagentsAtom: () =>
         Atom.make({
           subagents: [
@@ -480,7 +483,10 @@ it("lists threads on linked machines, and answers only where this app is connect
   expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
 });
 
-const leadAtoms = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>>) => {
+const leadAtoms = (
+  threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>>,
+  structure: Atom.Atom<ThreadStructure | null> = Atom.make(null),
+) => {
   type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
   const config = (label: string) =>
     [
@@ -499,6 +505,7 @@ const leadAtoms = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadSh
       pendingRequestsAtom: () => Atom.make(null),
       connectionPhaseAtom: () => Atom.make("connected" as const),
       visibleTurnItemsAtom: () => Atom.make([]),
+      structureValueAtom: (_ref, select) => Atom.make((get) => select(get(structure))),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       threadShellAtom: (ref) => {
         const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
@@ -648,4 +655,126 @@ it("keeps a lead in Working while its threads work, and out of it with news for 
   expect(placed(settled(v2Now), asks)).toBe("returning");
   // The user settled it knowing that question.
   expect(placed(settled(DateTime.add(later, { minutes: 1 })), asks)).toBe("active");
+});
+
+it("shows only the user's own queued messages in a lead, in their order", () => {
+  const queued = (id: string, createdBy: string, scheduledTaskId?: string) => ({
+    id,
+    message: { createdBy, ...(scheduledTaskId ? { scheduledTaskId } : {}) },
+  });
+  const queue = {
+    canSendNow: true,
+    queuedRuns: [
+      queued("child result", "agent"),
+      queued("first", "user"),
+      queued("schedule", "user", "task"),
+      queued("restart note", "system"),
+      queued("second", "user"),
+      { id: "not loaded", message: undefined },
+    ],
+  };
+  const shown = leadQueue(queue, "working");
+  expect(shown.queuedRuns.map(({ id }) => id)).toEqual(["first", "second", "not loaded"]);
+  expect(shown.canSendNow).toBe(true);
+  expect(leadQueue(queue, "all")).toBe(queue);
+});
+
+it("says when updates a lead's view leaves out are on hold or stuck", () => {
+  let now = 1_800_000_000_000;
+  vi.useFakeTimers({ now });
+  onTestFinished(() => void vi.useRealTimers());
+  const environmentId = EnvironmentId.make("here");
+  const lead = { environmentId, threadId: ThreadId.make("lead") };
+  const structure = Atom.make<ThreadStructure | null>(null);
+  const atoms = leadAtoms(
+    { here: [{ ...v2ThreadShell, id: lead.threadId, tags: [LEAD_THREAD_TAG] }] },
+    structure,
+  );
+  const registry = AtomRegistry.make();
+  const updates = atoms.updatesAtom(lead);
+  onTestFinished(registry.mount(updates));
+  const minutesAgo = (minutes: number) => DateTime.makeUnsafe(now - minutes * 60_000);
+  const show = (input: {
+    readonly active?: boolean;
+    readonly endedAgo?: number;
+    readonly queued: ReadonlyArray<{
+      readonly by: string;
+      readonly ago: number;
+      readonly held?: true;
+    }>;
+  }) => {
+    const turn = {
+      id: "turn",
+      status: input.active ? "running" : "completed",
+      completedAt: input.active ? null : minutesAgo(input.endedAgo ?? 60),
+    };
+    registry.set(structure, {
+      runs: [
+        turn,
+        ...input.queued.map(({ ago, held }, index) => ({
+          id: `run-${index}`,
+          userMessageId: `message-${index}`,
+          status: "queued",
+          requestedAt: minutesAgo(ago),
+          completedAt: null,
+          ...(held ? { queueHeld: true } : {}),
+        })),
+      ],
+      messages: input.queued.map(({ by }, index) => ({
+        id: `message-${index}`,
+        createdBy: by === "user" ? "user" : "agent",
+        // No client lists a child result, but it can be stuck all the same.
+        ...(by === "child" ? { delegatedCompletion: {} } : {}),
+      })),
+    } as unknown as ThreadStructure);
+    return registry.get(updates);
+  };
+  const pass = (minutes: number) => {
+    now += minutes * 60_000;
+    vi.advanceTimersByTime(minutes * 60_000);
+    return registry.get(updates);
+  };
+
+  expect(show({ queued: [{ by: "child", ago: 1, held: true }] })).toEqual({ kind: "held" });
+  expect(
+    show({
+      queued: [
+        { by: "child", ago: 1, held: true },
+        { by: "user", ago: 1, held: true },
+      ],
+    }),
+  ).toBeNull();
+
+  // A busy lead may take its time, but not longer than ten minutes.
+  expect(
+    show({
+      active: true,
+      queued: [
+        { by: "agent", ago: 9 },
+        { by: "child", ago: 2 },
+      ],
+    }),
+  ).toBeNull();
+  expect(registry.get(atoms.hiddenQueuedAtom(lead))).toBe(1);
+  expect(pass(1)).toMatchObject({ kind: "stuck", count: 2, canDeliver: false });
+  expect(show({ active: true, queued: [{ by: "user", ago: 30 }] })).toBeNull();
+
+  // An idle lead holds grouped updates back for two minutes, counted from the end of its turn.
+  expect(show({ queued: [{ by: "child", ago: 2 }] })).toBeNull();
+  expect(pass(1)).toMatchObject({ kind: "stuck", count: 1, canDeliver: true });
+  expect(show({ endedAgo: 0, queued: [{ by: "child", ago: 6 }] })).toBeNull();
+
+  expect(show({ queued: [{ by: "agent", ago: 20 }] })).not.toBeNull();
+  registry.set(atoms.workShownAtom(lead), true);
+  expect(registry.get(updates)).toBeNull();
+  registry.set(atoms.workShownAtom(lead), false);
+  expect(registry.get(updates)).not.toBeNull();
+  expect(show({ queued: [] })).toBeNull();
+});
+
+it("names how many updates wait and since when", () => {
+  const label = (count: number) =>
+    mSource(leadUpdatesLabel({ kind: "stuck", count, since: 0, canDeliver: true }, () => "15:43"));
+  expect(label(5)).toBe("5 updates waiting since 15:43");
+  expect(label(1)).toBe("1 update waiting since 15:43");
 });

@@ -29,6 +29,17 @@
   "cd5ecc149906cb2e": "Redo att mergas",
   "232f5f67a3168ff1": "Öppna",
   "f8d9f7cd7fdae259": "Klara",
+  "837877995e6e6075": "Uppdateringar från trådarna är pausade",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppdatering har väntat sedan ", ["time"]],
+        "other": [["count"], " uppdateringar har väntat sedan ", ["time"]]
+      }
+    ]
+  ],
   "cb95ee112325eaf6": "Skriv ditt användarnamn och välj sedan en träff i listan.",
   "d861d64bf98ae014": "Den identiteten finns inte i serverns karta. Fortsätt skriva för att se träffar.",
   "760fa78aef152ab9": "Det gick inte att ange identitet på den här servern.",
@@ -73,12 +84,12 @@
   "74a70575448e22cd": "Svara",
   "ff1728d6a7065373": "Arbetar",
   "57788d155c9aa913": "Ny ledartråd",
-  "720f25616c25c759": "Uppdatera mig",
   "d0b71a6a2c291a80": "Sluta leda: gör till en vanlig tråd",
   "1ea942767758594d": "Gör till en ledartråd",
   "10fff980f40428a9": "Lägg under en ledartråd",
   "d6f9e6e87d5d05e8": "Ta bort från ledartråden",
   "b998a797a70a7555": "Det gick inte att uppdatera ledartråden",
+  "720f25616c25c759": "Uppdatera mig",
   "6fa5007a6d5f7dc2": "Det gick inte att fråga ledartråden",
   "ac06379a44c32f70": "Konfigurera en leverantör för att starta en ledartråd",
   "a15e5b4ba0192b0e": [

@@ -55,6 +55,17 @@
   "4b4347a583a51a97": "Behöver dig",
   "cd5ecc149906cb2e": "Redo att mergas",
   "232f5f67a3168ff1": "Öppna",
+  "837877995e6e6075": "Uppdateringar från trådarna är pausade",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppdatering har väntat sedan ", ["time"]],
+        "other": [["count"], " uppdateringar har väntat sedan ", ["time"]]
+      }
+    ]
+  ],
   "d0658380bc59b404": "Ägarskap",
   "54e490eb92751d43": "Mina omfattar",
   "1d76513f510afdad": "Andras omfattar",
@@ -81,6 +92,7 @@
   "33b272aae68c999b": "Trådar som ledaren startar visas här.",
   "47ec85ca745f85a0": "Dölj ledarens eget arbete",
   "1ea3b1694c2f2528": "Visa ledarens eget arbete",
+  "85dce58cc95211df": "Show",
   "2a75a0477e58f02c": ["Projekt: ", ["projects"]],
   "10fff980f40428a9": "Lägg under en ledartråd",
   "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],

@@ -55,6 +55,17 @@
   "4b4347a583a51a97": "Te necesitan",
   "cd5ecc149906cb2e": "Lista para fusionar",
   "232f5f67a3168ff1": "Abiertos",
+  "837877995e6e6075": "Las novedades de los hilos están en pausa",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " novedad en espera desde ", ["time"]],
+        "other": [["count"], " novedades en espera desde ", ["time"]]
+      }
+    ]
+  ],
   "d0658380bc59b404": "Propiedad",
   "54e490eb92751d43": "Míos incluye",
   "1d76513f510afdad": "Suyos incluye",
@@ -81,6 +92,7 @@
   "33b272aae68c999b": "Los hilos que inicia el líder aparecen aquí.",
   "47ec85ca745f85a0": "Ocultar el trabajo propio del líder",
   "1ea3b1694c2f2528": "Mostrar el trabajo propio del líder",
+  "85dce58cc95211df": "Show",
   "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
   "10fff980f40428a9": "Poner bajo un hilo líder",
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],

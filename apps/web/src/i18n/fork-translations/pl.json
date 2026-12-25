@@ -29,6 +29,19 @@
   "cd5ecc149906cb2e": "Gotowe do scalenia",
   "232f5f67a3168ff1": "Otwarte",
   "f8d9f7cd7fdae259": "Dokończone",
+  "837877995e6e6075": "Aktualizacje z wątków są wstrzymane",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktualizacja czeka od ", ["time"]],
+        "few": [["count"], " aktualizacje czekają od ", ["time"]],
+        "many": [["count"], " aktualizacji czeka od ", ["time"]],
+        "other": [["count"], " aktualizacji czeka od ", ["time"]]
+      }
+    ]
+  ],
   "cb95ee112325eaf6": "Wpisz swoją nazwę użytkownika, a potem wybierz dopasowanie z listy.",
   "d861d64bf98ae014": "Tej tożsamości nie ma na liście tożsamości tego serwera. Pisz dalej, aby zobaczyć dopasowania.",
   "760fa78aef152ab9": "Nie udało się przejąć tożsamości na tym serwerze.",
@@ -73,12 +86,12 @@
   "74a70575448e22cd": "Odpowiedz",
   "ff1728d6a7065373": "Działające",
   "57788d155c9aa913": "Nowy wątek prowadzący",
-  "720f25616c25c759": "Co mnie ominęło?",
   "d0b71a6a2c291a80": "Zakończ prowadzenie: zmień w zwykły wątek",
   "1ea942767758594d": "Zmień w wątek prowadzący",
   "10fff980f40428a9": "Przenieś pod wątek prowadzący",
   "d6f9e6e87d5d05e8": "Usuń spod wątku prowadzącego",
   "b998a797a70a7555": "Nie udało się zaktualizować wątku prowadzącego",
+  "720f25616c25c759": "Co mnie ominęło?",
   "6fa5007a6d5f7dc2": "Nie udało się zapytać wątku prowadzącego",
   "ac06379a44c32f70": "Skonfiguruj dostawcę, aby uruchomić wątek prowadzący",
   "a15e5b4ba0192b0e": [

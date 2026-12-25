@@ -55,6 +55,17 @@
   "4b4347a583a51a97": "Needs you",
   "cd5ecc149906cb2e": "Ready to merge",
   "232f5f67a3168ff1": "Open",
+  "837877995e6e6075": "Updates from threads are on hold",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " update waiting since ", ["time"]],
+        "other": [["count"], " updates waiting since ", ["time"]]
+      }
+    ]
+  ],
   "d0658380bc59b404": "Ownership",
   "54e490eb92751d43": "Mine includes",
   "1d76513f510afdad": "Theirs includes",
@@ -81,6 +92,7 @@
   "33b272aae68c999b": "Threads the lead starts show up here.",
   "47ec85ca745f85a0": "Hide the lead's own work",
   "1ea3b1694c2f2528": "Show the lead's own work",
+  "85dce58cc95211df": "Show",
   "2a75a0477e58f02c": ["Projects: ", ["projects"]],
   "10fff980f40428a9": "Put under a lead",
   "38c44edd0ea80fb8": ["Show only ", ["project"], ", needs you"],

@@ -36,7 +36,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
-import { type M, mSource, msg, type Msg } from "gt-i18n";
+import { type M, mSource, msg, type Msg, part, plural } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -51,7 +51,8 @@ import {
 } from "../threadPullRequests.ts";
 import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.ts";
 import { createLeadCatchUp } from "./leadCatchUp.ts";
-import { type EnvironmentThreadShell, presentThreadShell } from "./models.ts";
+import { type EnvironmentThreadShell, presentThreadShell, type ThreadStructure } from "./models.ts";
+import { getUserQueuedThreadRuns, resolveActiveThreadRun } from "./threadWorkflows.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
 import {
   createEnvironmentRpcCommand,
@@ -541,6 +542,139 @@ const leadCreateCommand = (
     worktreePath: null,
   }) satisfies OrchestrationV2Command;
 
+interface LeadQueuedRun {
+  readonly message?:
+    | {
+        readonly createdBy: string;
+        readonly scheduledTaskId?: string | undefined;
+      }
+    | undefined;
+}
+
+/** Schedules send in the user's name. A message that has not loaded yet counts as the user's. */
+const isQueuedByUser = ({ message }: LeadQueuedRun) =>
+  message === undefined || (message.createdBy === "user" && message.scheduledTaskId === undefined);
+
+/** The queue as a lead's view shows it: only the user's own messages. Delivery is not affected. */
+export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<LeadQueuedRun> }>(
+  queue: Queue,
+  view: "all" | "idle" | "working",
+): Queue;
+export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<LeadQueuedRun> }>(
+  queue: Queue | null,
+  view: "all" | "idle" | "working",
+): Queue | null;
+export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<LeadQueuedRun> }>(
+  queue: Queue | null,
+  view: "all" | "idle" | "working",
+): Queue | null {
+  return queue === null || view === "all"
+    ? queue
+    : { ...queue, queuedRuns: queue.queuedRuns.filter(isQueuedByUser) };
+}
+
+type LeadQueueSource = Pick<ThreadStructure, "runs" | "messages">;
+
+interface LeadQueueFacts {
+  readonly held: boolean;
+  readonly hasUserMessage: boolean;
+  /** In the queue of a client, but left out of a lead's view. */
+  readonly hidden: number;
+  /** Everything not from the user, also the child results no client lists. */
+  readonly waiting: number;
+  readonly oldestAt: number;
+  /** When the last turn ended. Null while one is active. */
+  readonly idleSince: number | null;
+}
+
+const EMPTY_LEAD_QUEUE: LeadQueueFacts = {
+  held: false,
+  hasUserMessage: false,
+  hidden: 0,
+  waiting: 0,
+  oldestAt: 0,
+  idleSince: null,
+};
+
+function selectLeadQueue(structure: LeadQueueSource | null): LeadQueueFacts {
+  const queued = structure?.runs.filter((run) => run.status === "queued") ?? [];
+  if (structure === null || queued.length === 0) return EMPTY_LEAD_QUEUE;
+  const messages = new Map(structure.messages.map((message) => [message.id, message]));
+  const updates = queued.filter(
+    (run) => !isQueuedByUser({ message: messages.get(run.userMessageId) }),
+  );
+  const listed = new Set(getUserQueuedThreadRuns(structure));
+  return {
+    held: queued.some((run) => run.queueHeld === true),
+    hasUserMessage: updates.length < queued.length,
+    hidden: updates.filter((run) => listed.has(run)).length,
+    waiting: updates.length,
+    oldestAt: Math.min(...updates.map((run) => DateTime.toEpochMillis(run.requestedAt))),
+    idleSince:
+      resolveActiveThreadRun(structure) !== null
+        ? null
+        : Math.max(
+            0,
+            ...structure.runs.map((run) =>
+              run.completedAt === null ? 0 : DateTime.toEpochMillis(run.completedAt),
+            ),
+          ),
+  };
+}
+
+export type LeadUpdates =
+  | { readonly kind: "held" }
+  | {
+      readonly kind: "stuck";
+      readonly count: number;
+      readonly since: number;
+      /** Only an idle lead: a running turn would have to be interrupted for some of them. */
+      readonly canDeliver: boolean;
+    };
+
+const STUCK_AFTER_MS = 10 * 60_000;
+/** An idle lead starts the next one at once, and holds grouped ones back for two minutes. */
+const STUCK_WHILE_IDLE_AFTER_MS = 3 * 60_000;
+
+function leadUpdatesAt(
+  queue: LeadQueueFacts,
+  now: number,
+): { readonly updates: LeadUpdates | null; readonly checkAt: number | null } {
+  if (queue.held) {
+    return { updates: queue.hasUserMessage ? null : { kind: "held" }, checkAt: null };
+  }
+  if (queue.waiting === 0) return { updates: null, checkAt: null };
+  const { oldestAt, idleSince } = queue;
+  const stuckAt = Math.min(
+    oldestAt + STUCK_AFTER_MS,
+    idleSince === null ? Infinity : Math.max(oldestAt, idleSince) + STUCK_WHILE_IDLE_AFTER_MS,
+  );
+  if (now < stuckAt) return { updates: null, checkAt: stuckAt };
+  return {
+    updates: {
+      kind: "stuck",
+      count: queue.waiting,
+      since: oldestAt,
+      canDeliver: idleSince !== null,
+    },
+    checkAt: null,
+  };
+}
+
+export const leadUpdatesLabel = (
+  updates: LeadUpdates,
+  formatTime: (at: number) => string,
+): Msg | string =>
+  updates.kind === "held"
+    ? msg("Updates from threads are on hold")
+    : msg`${plural(
+        { count: updates.count },
+        {
+          one: part`${{ count: updates.count }} update waiting since ${{ time: formatTime(updates.since) }}`,
+          other: part`${{ count: updates.count }} updates waiting since ${{ time: formatTime(updates.since) }}`,
+        },
+      )}`;
+
 export function createLeadThreadAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
   input: {
@@ -564,6 +698,10 @@ export function createLeadThreadAtoms<R, E>(
     /** A thread's row, with what its own subagents ask rolled up. */
     readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
     /** What the thread's timeline has loaded. */
+    readonly structureValueAtom: <A>(
+      ref: ScopedThreadRef,
+      select: (structure: LeadQueueSource | null) => A,
+    ) => Atom.Atom<A>;
     readonly visibleTurnItemsAtom: (
       ref: ScopedThreadRef,
     ) => Atom.Atom<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>;
@@ -964,6 +1102,30 @@ export function createLeadThreadAtoms<R, E>(
     });
   });
 
+  const hiddenQueuedFamily = Atom.family((key: string) =>
+    Atom.make((get): number =>
+      get(viewFamily(key)) === "all"
+        ? 0
+        : get(input.structureValueAtom(parseThreadKey(key), selectLeadQueue)).hidden,
+    ),
+  );
+
+  const updatesFamily = Atom.family((key: string) =>
+    Atom.make((get): LeadUpdates | null => {
+      if (get(viewFamily(key)) === "all") return null;
+      const queue = get(input.structureValueAtom(parseThreadKey(key), selectLeadQueue));
+      // oxlint-disable-next-line effecttsgo/global-date -- compared with a wait shown to the viewer
+      const now = Date.now();
+      const { updates, checkAt } = leadUpdatesAt(queue, now);
+      if (checkAt !== null) {
+        // oxlint-disable-next-line effecttsgo/global-timers -- a synchronous Atom refresh must be cancellable before its next deadline
+        const timer = setTimeout(() => get.refreshSelf(), checkAt - now);
+        get.addFinalizer(() => clearTimeout(timer));
+      }
+      return updates;
+    }),
+  );
+
   const sinceFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get): number | null => {
@@ -1083,6 +1245,26 @@ export function createLeadThreadAtoms<R, E>(
     );
   };
 
+  /** Starts the next waiting update, as an idle lead's queue does by itself. */
+  const deliverUpdates = (
+    registry: AtomRegistry.AtomRegistry,
+    ref: ScopedThreadRef,
+    newId: () => string,
+  ) =>
+    runAtomCommand(
+      registry,
+      dispatch,
+      {
+        environmentId: ref.environmentId,
+        input: {
+          type: "queue.resume",
+          commandId: CommandId.make(newId()),
+          threadId: ref.threadId,
+        },
+      },
+      { reportFailure: false },
+    );
+
   /** Tagged before its first message, so the first turn already gets the lead rules. */
   const createLead = async (
     registry: AtomRegistry.AtomRegistry,
@@ -1116,6 +1298,7 @@ export function createLeadThreadAtoms<R, E>(
     setLead,
     createLead,
     putUnderLead,
+    deliverUpdates,
     askingLeadsAtom,
     placementsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
@@ -1123,6 +1306,10 @@ export function createLeadThreadAtoms<R, E>(
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
     sinceAtom: (ref: ScopedThreadRef) => sinceFamily(threadKey(ref)),
     earlierMessagesAtom: (ref: ScopedThreadRef) => earlierFamily(threadKey(ref)),
+    /** Why updates the lead's view leaves out do not reach the lead. Null while nothing is wrong. */
+    updatesAtom: (ref: ScopedThreadRef) => updatesFamily(threadKey(ref)),
+    /** How many queued messages a lead's view leaves out. */
+    hiddenQueuedAtom: (ref: ScopedThreadRef) => hiddenQueuedFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
     childrenAtom: (ref: ScopedThreadRef) => childrenFamily(threadKey(ref)),
