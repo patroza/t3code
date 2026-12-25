@@ -21,7 +21,7 @@ apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the devi
 apps/mobile-nitro/src/features/home/ThreadListRow.tsx  # lead-threads: LeadRowStatus puts a lead's thread status under its title
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
-apps/mobile-nitro/src/features/thread/ThreadScreen.tsx  # lead-threads: turn items pass through useLeadTurnItems (state/leadThreads.ts), LeadThreadDock mounts above the composer and useLeadThreadMenuItems joins the thread menu (features/lead-threads/)
+apps/mobile-nitro/src/features/thread/ThreadScreen.tsx  # lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts), LeadThreadDock mounts above the composer and useLeadThreadMenuItems joins the thread menu (features/lead-threads/)
 apps/mobile-nitro/src/i18n/messages.ts  # i18n: wraps the catalog loader with withForkTranslations (forkTranslations.ts)
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
@@ -32,7 +32,7 @@ apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThrea
 apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
-apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed; lead-threads: turn items pass through useLeadTurnItems (state/leadThreads.ts) and LeadThreadDock mounts above the composer (features/lead-threads/)
+apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed; lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts) and LeadThreadDock mounts above the composer (features/lead-threads/)
 apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code; mobile-download: file attachments show the download button (FORK_FILE_ATTACHMENTS_DOWNLOAD) and audio cards get onDownload (threads/fileDownloadFork.tsx)
 apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx  # mobile-download: optional onDownload prop; FileCardHeader is upstream's header wrapped by withForkDownloadButton (threads/fileDownloadFork.tsx)
 apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx  # identity: useOwnershipThreadList filters the sidebar thread list and wraps its filter menu

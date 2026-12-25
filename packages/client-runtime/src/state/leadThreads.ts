@@ -31,7 +31,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
+import { type EnvironmentThreadShell, presentThreadShell } from "./models.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
 import { createEnvironmentRpcCommand, runAtomCommand } from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
@@ -41,14 +41,24 @@ import {
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
 import { subagentRequest } from "./threadShell.ts";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+  shouldRecedeThreadListRow,
+} from "./threadStatus.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
-export type LeadChildState = "needs-you" | "working" | "failed" | "done";
+/** The sidebar's sections, with the threads that need the user on top. */
+export type LeadChildState = "needs-you" | "active" | "working" | "settled";
+export type LeadChildMark = "needs-you" | "working" | "waiting" | "failed" | "done";
 
 export interface LeadChild {
   readonly thread: ScopedThreadRef;
   readonly title: string;
   readonly state: LeadChildState;
+  readonly mark: LeadChildMark;
+  /** Greyed out as in the sidebar: busy, settled, or read with nothing new. */
+  readonly receded: boolean;
   /** The question the child asks, once its detail has loaded. */
   readonly question: ThreadPendingUserInput | null;
   /** The linked machine it runs on, or null when it runs beside the lead. */
@@ -66,18 +76,55 @@ interface RemoteLeadThread {
 const NO_REMOTE_THREADS: ReadonlyMap<ThreadId, ReadonlyArray<RemoteLeadThread>> = new Map();
 const noChildren = (): Record<LeadChildState, number> => ({
   "needs-you": 0,
+  active: 0,
   working: 0,
-  failed: 0,
-  done: 0,
+  settled: 0,
 });
 
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 
-export function leadChildState(thread: OrchestrationV2ThreadShell): LeadChildState {
-  if (subagentRequest(thread) !== null) return "needs-you";
-  if (thread.activeRunId !== null || thread.status === "queued") return "working";
-  if ((thread.runningSubagentCount ?? 0) > 0) return "working";
-  return thread.status === "failed" ? "failed" : "done";
+type LeadChildPresentation = Pick<LeadChild, "state" | "mark" | "receded">;
+
+const NEEDS_YOU: LeadChildPresentation = { state: "needs-you", mark: "needs-you", receded: false };
+const WORKING: LeadChildPresentation = { state: "working", mark: "working", receded: true };
+const FAILED_TASK: LeadChildPresentation = { state: "active", mark: "failed", receded: false };
+const SETTLED: LeadChildPresentation = { state: "settled", mark: "done", receded: true };
+
+/** Where a child is listed and how it looks, by the rules of the sidebar's own rows. */
+export function leadChildPresentation(
+  environmentId: EnvironmentId,
+  thread: OrchestrationV2ThreadShell,
+): LeadChildPresentation {
+  const request = subagentRequest(thread);
+  if (request !== null) return NEEDS_YOU;
+  if (
+    thread.activeRunId !== null ||
+    thread.status === "queued" ||
+    (thread.runningSubagentCount ?? 0) > 0
+  ) {
+    return WORKING;
+  }
+  // Before the row is built, because most of a long-lived lead's threads are settled.
+  if (thread.settledOverride === "settled") return SETTLED;
+  const row = presentThreadShell(environmentId, thread);
+  const status = resolveThreadListRowStatus(row);
+  if (status === "preparing" || status === "working") return WORKING;
+  return {
+    state: "active",
+    mark:
+      status === "waiting"
+        ? "waiting"
+        : status === "failed" || status === "limited"
+          ? "failed"
+          : "done",
+    receded: shouldRecedeThreadListRow({
+      status,
+      isUnread: hasUnseenCompletion(row),
+      isWoke: false,
+      isActive: false,
+      isSelected: false,
+    }),
+  };
 }
 
 const requestedAt = (thread: OrchestrationV2ThreadShell) =>
@@ -148,6 +195,8 @@ const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   left.readOnly === right.readOnly &&
   left.title === right.title &&
   left.state === right.state &&
+  left.mark === right.mark &&
+  left.receded === right.receded &&
   left.question === right.question;
 
 /** What a lead's list row says: its threads that need the user first, then those at work. */
@@ -182,9 +231,9 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   readonly label: Msg | string;
 }> = [
   { state: "needs-you", label: msg("Needs you") },
+  { state: "active", label: msg({ context: "thread list section" })`Active` },
   { state: "working", label: msg("Working") },
-  { state: "failed", label: msg("Failed") },
-  { state: "done", label: msg("Done") },
+  { state: "settled", label: msg({ context: "thread list section" })`Settled` },
 ];
 
 export type AskingLeadChild = LeadChild & { readonly question: ThreadPendingUserInput };
@@ -337,15 +386,22 @@ export function createLeadThreadAtoms<R, E>(
         const thread = { environmentId, threadId: shell.id };
         seen.add(threadKey(thread));
         if (!isListed(shell)) continue;
-        const state = leadChildState(shell);
+        const presentation = leadChildPresentation(environmentId, shell);
         // Only a child that asks something needs a detail subscription.
         const question =
-          state === "needs-you" && shell.pendingRuntimeRequest?.kind === "user_input"
+          presentation.state === "needs-you" && shell.pendingRuntimeRequest?.kind === "user_input"
             ? (get(input.pendingRequestsAtom(thread))?.userInputs[0] ?? null)
             : null;
         rows.push({
           at: requestedAt(shell),
-          child: { thread, title: shell.title, state, question, machine, readOnly: false },
+          child: {
+            thread,
+            title: shell.title,
+            ...presentation,
+            question,
+            machine,
+            readOnly: false,
+          },
         });
       }
       // The lead's own record of the tasks it sent away covers machines this app is not connected to.
@@ -376,13 +432,14 @@ export function createLeadThreadAtoms<R, E>(
           child: {
             thread,
             title: task.title ?? title ?? projection?.thread.title ?? label,
-            state: asks
-              ? "needs-you"
+            // The lead's record does not say whether a finished thread settled over there.
+            ...(asks
+              ? NEEDS_YOU
               : working
-                ? "working"
+                ? WORKING
                 : task.status === "failed"
-                  ? "failed"
-                  : "done",
+                  ? FAILED_TASK
+                  : SETTLED),
             question,
             machine: label,
             readOnly,
@@ -407,20 +464,24 @@ export function createLeadThreadAtoms<R, E>(
       const counts = noChildren();
       if (!get(isLeadFamily(key))) return counts;
       const remote = get(remoteThreadsAtom(lead.environmentId)).get(lead.threadId) ?? [];
-      for (const shell of [
-        ...leadChildThreads(lead.threadId, get(input.descendantSubagentsAtom(lead))),
-        ...remote.map((thread) => thread.shell),
-      ]) {
-        if (isListed(shell)) counts[leadChildState(shell)] += 1;
+      const count = (environmentId: EnvironmentId, shell: OrchestrationV2ThreadShell) => {
+        if (isListed(shell)) counts[leadChildPresentation(environmentId, shell).state] += 1;
+      };
+      for (const shell of leadChildThreads(
+        lead.threadId,
+        get(input.descendantSubagentsAtom(lead)),
+      )) {
+        count(lead.environmentId, shell);
       }
+      for (const { environmentId, shell } of remote) count(environmentId, shell);
       return counts;
     }).pipe(
       Atom.withEquality<Record<LeadChildState, number>>(
         (left, right) =>
           left["needs-you"] === right["needs-you"] &&
+          left.active === right.active &&
           left.working === right.working &&
-          left.failed === right.failed &&
-          left.done === right.done,
+          left.settled === right.settled,
       ),
     );
   });

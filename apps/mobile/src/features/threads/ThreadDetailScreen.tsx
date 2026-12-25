@@ -1,6 +1,6 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
-import { useLeadTurnItems } from "../../state/leadThreads";
+import { useLeadTurnItems, useShowsAgents } from "../../state/leadThreads";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -682,7 +682,10 @@ function ThreadDetailBody(
     ? preferences.value.openThreadsAtLastUserMessage === true
     : false;
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
-  const hasSubagents = useThreadHasSubagents(props.selectedThreadDetailRef);
+  const hasSubagents = useShowsAgents(
+    props.selectedThreadDetailRef,
+    useThreadHasSubagents(props.selectedThreadDetailRef),
+  );
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
   const agentsSegment = hasSubagents ? resolveSubagentPillSegment(turnSubagents, messages) : null;
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);

@@ -3,7 +3,7 @@ import {
   countLeadChildren,
   LEAD_CHILD_GROUPS,
   type LeadChild,
-  type LeadChildState,
+  type LeadChildMark,
   leadActivityLabel,
   leadQuestionPage,
   leadStatus,
@@ -17,6 +17,7 @@ import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-rean
 
 import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
@@ -25,9 +26,10 @@ import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion"
 
 const NO_DRAFTS: LeadQuestionDrafts = {};
 
-const STATE_ICONS: Record<LeadChildState, { name: AppSymbolName; tint: string }> = {
+const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> = {
   "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
   working: { name: "circle.dashed", tint: "accent-foreground-muted" },
+  waiting: { name: "clock", tint: "accent-foreground-muted" },
   failed: { name: "exclamationmark.triangle", tint: "accent-danger-foreground" },
   done: { name: "checkmark.circle", tint: "accent-foreground-muted" },
 };
@@ -41,12 +43,15 @@ function ChildRow({
 }) {
   const openThread = useOpenLinkedThread();
   const openRead = useOpenLinkedThreadRead();
-  const icon = STATE_ICONS[child.state];
+  const icon = MARK_ICONS[child.mark];
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[child.title, child.machine].filter(Boolean).join(", ")}
-      className="min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70"
+      className={cn(
+        "min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70",
+        child.receded && "opacity-55",
+      )}
       onPress={() => {
         if (child.readOnly && child.machine !== null) {
           const linked = { viaEnvironmentId: leadRef.environmentId, label: child.machine };
@@ -76,6 +81,7 @@ function ThreadList(props: {
 }) {
   const m = useMessages();
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(props.threadRef));
+  const [settledShown, setSettledShown] = useState(false);
   return (
     <View className="px-3 pb-1">
       {props.rows.length === 0 ? (
@@ -86,10 +92,29 @@ function ThreadList(props: {
       {LEAD_CHILD_GROUPS.map(({ state, label }) => {
         const group = props.rows.filter((child) => child.state === state);
         if (group.length === 0) return null;
+        const folds = state === "settled";
         return (
           <View key={state}>
-            <Text className="px-1 pt-1.5 text-xs text-foreground-muted">{m(label)}</Text>
-            {group.map((child) => (
+            {folds ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: settledShown }}
+                className="min-h-11 flex-row items-center gap-1.5 px-1 active:opacity-70"
+                onPress={() => setSettledShown(!settledShown)}
+              >
+                <Text className="text-xs text-foreground-muted">{m(label)}</Text>
+                <Text className="text-xs text-foreground-muted">{group.length}</Text>
+                <View className="flex-1" />
+                <SymbolView
+                  name={settledShown ? "chevron.down" : "chevron.right"}
+                  size={11}
+                  tintColorClassName="accent-foreground-muted"
+                />
+              </Pressable>
+            ) : (
+              <Text className="px-1 pt-1.5 text-xs text-foreground-muted">{m(label)}</Text>
+            )}
+            {(folds && !settledShown ? [] : group).map((child) => (
               <ChildRow
                 key={scopedThreadKey(child.thread.environmentId, child.thread.threadId)}
                 child={child}

@@ -168,7 +168,7 @@ import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock.tsx";
 import { useLeadThreadMenuItems } from "../lead-threads/useLeadThreadMenuItems.ts";
-import { useLeadTurnItems } from "../../state/leadThreads.ts";
+import { useLeadTurnItems, useShowsAgents } from "../../state/leadThreads.ts";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
@@ -701,7 +701,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const canShareWithGuest = useCanShareWithGuest(environmentId);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
-  const hasSubagents = useThreadHasSubagents(threadRef);
+  const hasSubagents = useShowsAgents(threadRef, useThreadHasSubagents(threadRef));
   const openAgents = useCallback(() => {
     if (canUseInspectorColumn) toggleInspectorMode("agents");
     else navigation.push("ThreadAgents", threadRef);

@@ -3,7 +3,7 @@ import {
   countLeadChildren,
   LEAD_CHILD_GROUPS,
   type LeadChild,
-  type LeadChildState,
+  type LeadChildMark,
   leadActivityLabel,
   leadQuestionPage,
   leadStatus,
@@ -43,12 +43,13 @@ const PAGER_BUTTON_LAYOUT = {
 } as const;
 const LIST_MAX_HEIGHT = 280;
 
-const STATE_ICONS: Record<
-  LeadChildState,
+const MARK_ICONS: Record<
+  LeadChildMark,
   { readonly name: string; readonly color: (theme: Theme) => string }
 > = {
   "needs-you": { name: "questionmark.circle.fill", color: (theme) => theme.warningForeground },
   working: { name: "circle.dashed", color: (theme) => theme.working },
+  waiting: { name: "clock", color: (theme) => theme.muted },
   failed: { name: "exclamationmark.triangle", color: (theme) => theme.danger },
   done: { name: "checkmark.circle", color: (theme) => theme.muted },
 };
@@ -84,6 +85,7 @@ function ThreadList(props: {
   const m = useMessages();
   const openChild = useOpenChild(props.threadRef);
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(props.threadRef));
+  const [settledShown, setSettledShown] = useState(false);
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="never"
@@ -99,23 +101,44 @@ function ThreadList(props: {
         {LEAD_CHILD_GROUPS.map(({ state, label }) => {
           const group = props.rows.filter((child) => child.state === state);
           if (group.length === 0) return null;
-          const icon = STATE_ICONS[state];
+          const folds = state === "settled";
           return (
             <View key={state}>
-              <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4, paddingTop: 6 }}>
-                {m(label)}
-              </Text>
-              {group.map((child) => (
+              {folds ? (
+                <Pressable
+                  accessibilityTitle={`${m(label)}, ${group.length}`}
+                  onPress={() => setSettledShown(!settledShown)}
+                  layout={{ ...ROW_LAYOUT, gap: 6 }}
+                >
+                  <Text fontSize={12} color={theme.muted} layout={{ flex: 1 }}>
+                    {`${m(label)} ${group.length}`}
+                  </Text>
+                  <Icon
+                    name={settledShown ? "chevron.down" : "chevron.right"}
+                    size={11}
+                    color={theme.iconMuted}
+                  />
+                </Pressable>
+              ) : (
+                <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4, paddingTop: 6 }}>
+                  {m(label)}
+                </Text>
+              )}
+              {(folds && !settledShown ? [] : group).map((child) => (
                 <Pressable
                   key={`${child.thread.environmentId}:${child.thread.threadId}`}
                   accessibilityTitle={[child.title, child.machine].filter(Boolean).join(", ")}
                   onPress={() => openChild(child)}
                   layout={ROW_LAYOUT}
                 >
-                  <Icon name={icon.name} size={15} color={icon.color(theme)} />
+                  <Icon
+                    name={MARK_ICONS[child.mark].name}
+                    size={15}
+                    color={MARK_ICONS[child.mark].color(theme)}
+                  />
                   <Text
                     fontSize={14}
-                    color={theme.foreground}
+                    color={child.receded ? theme.muted : theme.foreground}
                     numberOfLines={1}
                     layout={{ flex: 1 }}
                   >

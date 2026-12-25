@@ -25,7 +25,7 @@ import {
   createLeadThreadAtoms,
   leadActivityLabel,
   type LeadChild,
-  leadChildState,
+  leadChildPresentation,
   leadChildThreads,
   leadQuestionPage,
   leadStatus,
@@ -110,10 +110,20 @@ it("groups the lead's threads by what they need", () => {
       createdAt: v2Now,
     },
   });
-  expect(leadChildState(asking)).toBe("needs-you");
-  expect(leadChildState(child({ ...running, status: "running" }))).toBe("working");
-  expect(leadChildState(child({ status: "failed" }))).toBe("failed");
-  expect(leadChildState(child({ status: "completed" }))).toBe("done");
+  const shown = (thread: OrchestrationV2ThreadShell) =>
+    leadChildPresentation(EnvironmentId.make("here"), thread);
+  expect(shown(asking).state).toBe("needs-you");
+  expect(shown(child({ ...running, status: "running" })).state).toBe("working");
+  expect(shown(child({ status: "failed", latestRunId: RunId.make("run") }))).toMatchObject({
+    state: "active",
+    mark: "failed",
+  });
+  // A finished thread stays active, for its review, until the server settles it.
+  expect(shown(child({ status: "completed" }))).toMatchObject({ state: "active", mark: "done" });
+  expect(shown(child({ status: "completed", settledOverride: "settled" }))).toMatchObject({
+    state: "settled",
+    receded: true,
+  });
   const native = child({ creationSource: "provider" });
   expect(leadChildThreads(v2ThreadId, [asking, native])).toEqual([asking]);
 });
@@ -140,7 +150,7 @@ it("filters a mobile feed's turn items by the same rules", () => {
 });
 
 it("says what needs the user before what is at work", () => {
-  const counts = { "needs-you": 0, working: 2, failed: 0, done: 1 };
+  const counts = { "needs-you": 0, active: 1, working: 2, settled: 1 };
   expect(leadStatus({ ...counts, "needs-you": 1 }, "").needsYou).toBe(true);
   expect(leadStatus(counts, "").needsYou).toBe(false);
 });
@@ -267,7 +277,7 @@ it("lists threads on linked machines, and answers only where this app is connect
     children.map(({ title, state, machine, readOnly }) => [title, state, machine, readOnly]),
   ).toEqual([
     ["answerable", "needs-you", "laptop", false],
-    ["finished", "done", "vps", true],
+    ["finished", "settled", "vps", true],
     ["readable", "needs-you", "vps", true],
   ]);
   expect(leadQuestionPage(children, null)).toMatchObject({

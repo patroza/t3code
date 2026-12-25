@@ -33,3 +33,9 @@ export function useLeadTurnItems(
   const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
   return view === "all" ? items : leadTurnItems(items, view === "working");
 }
+
+/** ThreadDetailScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */
+export function useShowsAgents(ref: ScopedThreadRef | null, hasSubagents: boolean): boolean {
+  const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
+  return hasSubagents && view === "all";
+}
