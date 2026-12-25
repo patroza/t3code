@@ -5,12 +5,13 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
 import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
@@ -71,10 +72,61 @@ export const missedReturn = (shell: OrchestrationV2ThreadShell): boolean => {
   );
 };
 
+// No lead is older than the feature, so older events cannot hold the tag.
+const FIRST_LEAD_AT = "2026-12-24";
+const EVENTS_PER_READ = 1_000;
+
+interface TagEvent {
+  readonly sequence: number;
+  readonly occurred_at: string;
+  readonly tagged: number | null;
+}
+
+/**
+ * When a lead was tagged, from its events: one tagged by an earlier version did not keep it. Read
+ * newest first in small steps, because a busy lead has too many events for one read. Null when no
+ * event tagged it, so it was created as a lead.
+ */
+export const readLeadSince = Effect.fn("LeadThread.readSince")(function* (threadId: ThreadId) {
+  const sql = yield* SqlClient.SqlClient;
+  let before = Number.MAX_SAFE_INTEGER;
+  let since: string | null = null;
+  for (;;) {
+    const events: ReadonlyArray<TagEvent> = yield* sql<TagEvent>`
+      SELECT sequence, occurred_at,
+        CASE WHEN event_type = 'thread.tags-updated'
+          THEN instr(payload_json, ${`"${LEAD_THREAD_TAG}"`}) > 0 END AS tagged
+      FROM orchestration_events
+      WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+        AND stream_id = ${threadId} AND sequence < ${before}
+      ORDER BY sequence DESC LIMIT ${EVENTS_PER_READ}
+    `;
+    for (const event of events) {
+      if (event.occurred_at < FIRST_LEAD_AT || event.tagged === 0) return since;
+      if (event.tagged === 1) since = event.occurred_at;
+      before = event.sequence;
+    }
+    if (events.length < EVENTS_PER_READ) return since;
+    yield* Effect.sleep("20 millis");
+  }
+});
+
 /** @public */
 export const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+
+  const recordLeadSince = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
+    const since = yield* readLeadSince(thread.id);
+    yield* engine.dispatch({
+      type: "thread.tag.set",
+      commandId: CommandId.make(`server:lead-since:${thread.id}`),
+      threadId: thread.id,
+      tag: LEAD_THREAD_TAG,
+      tagged: true,
+      leadSince: since === null ? thread.createdAt : DateTime.makeUnsafe(since),
+    });
+  });
 
   const bringBack = (threadId: ThreadId, cause: string) =>
     engine.dispatch({
@@ -129,6 +181,7 @@ export const make = Effect.gen(function* () {
   const catchUp = Effect.gen(function* () {
     const { threads } = yield* projections.getShellSnapshot({ location: "active" });
     for (const thread of threads) {
+      if (isLeadThread(thread) && thread.leadSince == null) yield* recordLeadSince(thread);
       if (worksWhileSettled(thread) && missedReturn(thread)) {
         yield* bringBack(thread.id, `missed:${DateTime.formatIso(thread.settledAt!)}`);
       }

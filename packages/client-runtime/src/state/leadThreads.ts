@@ -1,5 +1,11 @@
 /** Fork: what a lead thread shows its user. See packages/shared/src/leadThreads.ts. */
-import { CommandId, type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  type EnvironmentId,
+  ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { LEAD_THREAD_WS_METHODS } from "@t3tools/contracts/leadThreadRpc";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isOrchestrationV2WorkActive,
@@ -26,6 +32,7 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
@@ -46,7 +53,11 @@ import { parseThreadKey, threadKey } from "./entities.ts";
 import { createLeadCatchUp } from "./leadCatchUp.ts";
 import { type EnvironmentThreadShell, presentThreadShell } from "./models.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
-import { createEnvironmentRpcCommand, runAtomCommand } from "./runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  runAtomCommand,
+} from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
 import { presentPendingBackgroundWork } from "./threadExecution.ts";
 import {
@@ -120,6 +131,7 @@ const noChildren = (): Record<LeadChildState, number> => ({
 const sameKeys = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
   left.size === right.size && [...left].every((key) => right.has(key));
 
+const NO_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [];
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 
 type LeadChildPresentation = Pick<LeadChild, "state" | "mark" | "receded">;
@@ -542,6 +554,10 @@ export function createLeadThreadAtoms<R, E>(
     ) => Atom.Atom<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> } | null>;
     /** A thread's row, with what its own subagents ask rolled up. */
     readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+    /** What the thread's timeline has loaded. */
+    readonly visibleTurnItemsAtom: (
+      ref: ScopedThreadRef,
+    ) => Atom.Atom<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>;
     /** A linked machine's thread, read through the lead's machine. */
     readonly linkedThreadViewAtom: (
       target: LinkedThreadViewTarget,
@@ -892,6 +908,60 @@ export function createLeadThreadAtoms<R, E>(
     });
   });
 
+  const sinceFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): number | null => {
+      const since = get(input.snapshotAtom(ref.environmentId))?.threads.find(
+        (candidate) => candidate.id === ref.threadId,
+      )?.leadSince;
+      return since == null ? null : DateTime.toEpochMillis(since);
+    });
+  });
+
+  const messagesQuery = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:lead-thread:messages",
+    tag: LEAD_THREAD_WS_METHODS.leadThreadMessages,
+    staleTimeMs: Number.POSITIVE_INFINITY,
+  });
+
+  // Where the loaded history starts, when more of the thread's own can lie before it.
+  const oldestLoadedFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const first = get(input.visibleTurnItemsAtom(parseThreadKey(key)))[0];
+      return first?.visibility === "local"
+        ? { id: first.item.id, ordinal: first.item.ordinal }
+        : null;
+    }).pipe(
+      Atom.withEquality<{ readonly id: TurnItemId; readonly ordinal: number } | null>(
+        (left, right) => left?.id === right?.id,
+      ),
+    ),
+  );
+
+  /** The conversation just before the loaded history, which can hold none of it. */
+  const earlierFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): ReadonlyArray<OrchestrationV2ProjectedTurnItem> => {
+      if (get(viewFamily(key)) === "all") return NO_ITEMS;
+      const oldest = get(oldestLoadedFamily(key));
+      if (oldest === null) return NO_ITEMS;
+      const answer = AsyncResult.value(
+        get(
+          messagesQuery({
+            environmentId: ref.environmentId,
+            input: { threadId: ref.threadId, beforeItemId: oldest.id },
+          }),
+        ),
+      );
+      if (Option.isSome(answer)) return answer.value;
+      // Kept while the next answer loads, so an earlier page does not make the messages jump.
+      return Option.getOrElse(
+        get.self<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>(),
+        () => NO_ITEMS,
+      ).filter(({ item }) => item.ordinal < oldest.ordinal);
+    });
+  });
+
   const dispatch = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:commands:lead-thread",
     tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
@@ -994,6 +1064,8 @@ export function createLeadThreadAtoms<R, E>(
     placementsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
+    sinceAtom: (ref: ScopedThreadRef) => sinceFamily(threadKey(ref)),
+    earlierMessagesAtom: (ref: ScopedThreadRef) => earlierFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
     childrenAtom: (ref: ScopedThreadRef) => childrenFamily(threadKey(ref)),
@@ -1003,6 +1075,7 @@ export function createLeadThreadAtoms<R, E>(
 
 interface LeadTimelineEntry {
   readonly kind: string;
+  readonly createdAt: string;
   readonly message?: {
     readonly role: string;
     readonly createdBy?: string | undefined;
@@ -1030,28 +1103,39 @@ const ADDRESSED_ITEM_TYPES: ReadonlySet<string> = new Set([
   "link_request",
 ]);
 
+export interface LeadView {
+  readonly isWorking: boolean;
+  /** When the thread became a lead, in epoch milliseconds. Null when the server does not say. */
+  readonly leadSince: number | null;
+}
+
 type LeadRowKind = "user" | "reply" | "sent" | "addressed" | "notice" | "hidden";
 
 /**
- * A lead's rows without its own work: the user's messages and what the lead addressed to them.
- * A turn that answers the user with nothing but a normal reply shows that reply once it ends, so a
- * model that forgets `send_to_user` is never silent. Until the first `send_to_user` normal replies
- * were how the thread spoke (it was not a lead yet), so every turn there keeps its last one.
+ * A lead's rows without its own work. A turn that answers the user with a normal reply only still
+ * shows it, and so does every turn from before it was a lead. The time tells those apart, as the
+ * loaded part can lack every message; without it, the first `send_to_user` is the best guess.
  */
 function leadRows<Row>(
   rows: ReadonlyArray<Row>,
-  isWorking: boolean,
+  view: LeadView,
   kindOf: (row: Row) => LeadRowKind,
   runOf: (row: Row) => string | null | undefined,
+  atOf: (row: Row) => number,
 ): ReadonlyArray<Row> {
   const shown: Array<Row> = [];
   let spokeAsLead = false;
-  let awaitingReply = false;
+  let asked: { readonly run: string | null | undefined } | null = null;
   let lastReply: { readonly row: Row } | null = null;
+  const isLeadBy = (row: Row) =>
+    view.leadSince === null ? spokeAsLead : atOf(row) >= view.leadSince;
   const settleReply = () => {
     if (lastReply === null) return;
-    if (awaitingReply || !spokeAsLead) shown.push(lastReply.row);
-    awaitingReply = false;
+    const { row } = lastReply;
+    // The note of a later turn does not answer a turn that ended without a word.
+    const answers = asked !== null && (asked.run == null || asked.run === runOf(row));
+    if (answers || !isLeadBy(row)) shown.push(row);
+    asked = null;
     lastReply = null;
   };
   const settleEarlierRun = (row: Row) => {
@@ -1065,19 +1149,19 @@ function leadRows<Row>(
     } else if (kind === "user") {
       settleReply();
       shown.push(row);
-      awaitingReply = true;
+      asked = { run: runOf(row) };
     } else if (kind === "notice") {
       shown.push(row);
     } else if (kind === "sent" || kind === "addressed") {
       settleEarlierRun(row);
       if (kind === "sent") spokeAsLead = true;
-      if (spokeAsLead) lastReply = null;
+      if (isLeadBy(row)) lastReply = null;
       else settleReply();
       shown.push(row);
-      awaitingReply = false;
+      asked = null;
     }
   }
-  if (!isWorking) settleReply();
+  if (!view.isWorking) settleReply();
   return shown;
 }
 
@@ -1098,11 +1182,11 @@ const itemTypeKind = (type: string | undefined): LeadRowKind =>
 /** The web timeline, which filters its derived entries. */
 export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
   entries: ReadonlyArray<Entry>,
-  isWorking: boolean,
+  view: LeadView,
 ): ReadonlyArray<Entry> =>
   leadRows(
     entries,
-    isWorking,
+    view,
     (entry) => {
       if (entry.kind === "message" && entry.message !== undefined) {
         return entry.message.role === "assistant"
@@ -1114,16 +1198,17 @@ export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
       return itemTypeKind(entry.projectedItem?.item.type ?? entry.entry?.itemType);
     },
     (entry) => entry.message?.runId ?? entry.runId ?? entry.entry?.runId,
+    (entry) => Date.parse(entry.createdAt),
   );
 
 /** The mobile feeds, which are built from turn items. */
 export const leadTurnItems = (
   rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-  isWorking: boolean,
+  view: LeadView,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> =>
   leadRows(
     rows,
-    isWorking,
+    view,
     ({ item }) => {
       if (item.type === "assistant_message") return replyKind(item.text);
       if (item.type === "user_message") return fromUser(item.createdBy);
@@ -1137,4 +1222,5 @@ export const leadTurnItems = (
         : "hidden";
     },
     ({ item }) => item.runId,
+    ({ item }) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
   );

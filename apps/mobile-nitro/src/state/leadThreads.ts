@@ -22,6 +22,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
@@ -31,9 +32,14 @@ export function useLeadTurnItems(
   items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
   const view = useAtomValue(leadThreads.viewAtom(ref));
+  const leadSince = useAtomValue(leadThreads.sinceAtom(ref));
+  const earlier = useAtomValue(leadThreads.earlierMessagesAtom(ref));
   return useMemo(
-    () => (view === "all" ? items : leadTurnItems(items, view === "working")),
-    [items, view],
+    () =>
+      view === "all"
+        ? items
+        : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince }),
+    [earlier, items, leadSince, view],
   );
 }
 

@@ -72,3 +72,19 @@ it("leaves other tags and another machine's delegates alone", () => {
   const kept = setTag(delegated, ledByTag(leadId), true, parent(leadId));
   assert.equal(kept.delegatedFrom?.threadId, otherId);
 });
+
+it("keeps when the thread became a lead, through later tags", () => {
+  const lead = (before: OrchestrationV2AppThread, tagged: boolean, at: DateTime.Utc) =>
+    withLeadParent(
+      before,
+      { ...before, tags: tagged ? [LEAD_THREAD_TAG] : [] },
+      { tag: LEAD_THREAD_TAG, tagged },
+      at,
+    );
+  const later = DateTime.add(now, { hours: 1 });
+  const first = lead(thread(), true, now);
+  assert.deepEqual(first.leadSince, now);
+  assert.deepEqual(lead(first, true, later).leadSince, now);
+  assert.isNull(lead(first, false, later).leadSince);
+  assert.deepEqual(lead(lead(first, false, later), true, later).leadSince, later);
+});

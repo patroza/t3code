@@ -142,6 +142,7 @@ import {
 import {
   leadHasOpenThread,
   leadReplies,
+  leadShell,
   leadShellFields,
   leadWorksWhileSettled,
 } from "./LeadThreadShellFork.ts";
@@ -3037,7 +3038,7 @@ function shellFromState(input: {
     latestRunStopRequested: input.state.latestRunStopRequested,
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
     latestRunQuiet: input.state.latestRunQuiet,
-    ...(input.state.leadSpokeAt == null ? {} : { leadSpokeAt: input.state.leadSpokeAt }),
+    ...leadShell(input.state),
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     ...(input.state.handoffBlocked ? { handoffBlocked: true as const } : {}),
