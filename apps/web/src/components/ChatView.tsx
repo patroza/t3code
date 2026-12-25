@@ -10,6 +10,7 @@ import { useThreadTitle } from "../state/threadTitles";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { HiddenLeadWork } from "./lead/LeadTimeline";
 import { LeadThreadQuestions } from "./lead/LeadThreadQuestions";
+import { LeadSyncStatus, useLeadSyncStatus } from "./lead/LeadSyncStatus";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -491,7 +492,7 @@ import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
-import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
+import { ThreadNow } from "./chat/ThreadNow";
 import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
@@ -773,7 +774,12 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadDetailLoading = threadSyncPhase === "loading";
   // Held back briefly, so a quick sync does not flash a status line at the end of the timeline.
-  const delayedThreadSyncPhase = useDelayedStatus(routeThreadKey, threadSyncPhase);
+  const [syncKey, syncPhase, syncShowDelayMs] = useLeadSyncStatus(
+    routeThreadDetailRef,
+    routeThreadKey,
+    threadSyncPhase,
+  );
+  const delayedThreadSyncPhase = useDelayedStatus(syncKey, syncPhase, syncShowDelayMs);
   const activeProviderThread = serverProjection?.providerThreads.find(
     (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
   );
@@ -4371,7 +4377,10 @@ export default function ChatView(props: ChatViewProps) {
                   footer={timelineFooter}
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
-                      <ThreadSyncStatus phase={shownThreadSyncPhase} />
+                      <LeadSyncStatus
+                        threadRef={routeThreadDetailRef}
+                        phase={shownThreadSyncPhase}
+                      />
                     )
                   }
                   listRef={legendListRef}

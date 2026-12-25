@@ -1,10 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createLeadThreadAtoms, leadTurnItems } from "@t3tools/client-runtime/state/lead-threads";
 import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import {
+  createLeadThreadAtoms,
+  leadSyncStatus,
+  leadTurnItems,
+} from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { msg, useMessages } from "gt-react-native";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { peerLinkEnvironment } from "./peerLinks";
@@ -54,6 +59,22 @@ export function useLeadTurnItems(
 export function useShowsAgents(ref: ScopedThreadRef | null, hasSubagents: boolean): boolean {
   const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
   return hasSubagents && view === "all";
+}
+
+/**
+ * ThreadRouteScreen's hook: `useDelayedStatus` arguments for the sync label. A lead that shows its
+ * saved messages refreshes in silence first, then with a calmer label.
+ */
+export function useLeadSyncLabel(
+  ref: ScopedThreadRef | null,
+  showsMessages: boolean,
+  key: string,
+  label: string | null,
+  showDelayMs: number,
+) {
+  const m = useMessages();
+  const quiet = useIsLeadThread(ref) && showsMessages && label !== null;
+  return leadSyncStatus(quiet, key, quiet ? m(msg("Updating…")) : label, showDelayMs);
 }
 
 /** What useThreadList takes to place leads by what their threads do. */

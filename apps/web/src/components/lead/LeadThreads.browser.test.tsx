@@ -44,6 +44,7 @@ vi.mock("./useLeadThreadActions", () => ({
 import { SidebarProvider } from "../ui/sidebar";
 import { createSearchHighlight } from "../sidebar/SidebarSearchResults";
 import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
+import { LeadSyncStatus } from "./LeadSyncStatus";
 import { LeadThreadDetails } from "./LeadThreadPanel";
 import { LeadThreadQuestions } from "./LeadThreadQuestions";
 
@@ -162,4 +163,9 @@ it("offers a new lead thread in the sidebar header", async () => {
     </SidebarProvider>,
   );
   await expect.element(screen.getByTestId("new-lead-thread")).toBeInTheDocument();
+});
+
+it("hints calmly that a lead refreshes behind its saved messages", async () => {
+  await using screen = await render(<LeadSyncStatus threadRef={lead} phase="syncing" />);
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Updating…");
 });
