@@ -46,3 +46,18 @@ describe("fork identity surfaces", () => {
     );
   });
 });
+
+// Goes with the fork's outbox once pingdotgg/t3code#59089 or its successor replaces it.
+describe("fork message outbox", () => {
+  it.each([
+    ["components/chat/useComposerSend.ts", "outbox.take("],
+    ["components/chat/useComposerSend.ts", "outbox.keepLostTurn("],
+    ["components/ChatView.tsx", "footer={footerWithOutbox}"],
+    ["components/chat/ChatComposer.tsx", "isSendBusy={isSendBusy && !outboxAccepts}"],
+    ["connection/platform.ts", "discardWebThreadOutboxEnvironment(environmentId)"],
+    ["routes/__root.tsx", "<ThreadOutboxDeliveryCoordinator />"],
+    ["components/chat/ThreadOutboxMessagesFork.tsx", 'data-testid="thread-outbox"'],
+  ])("%s keeps %s", (file, hook) => {
+    expect(readSrc(file)).toContain(hook);
+  });
+});
