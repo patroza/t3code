@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import { unattendedSteerAllowed } from "./CommandPolicy.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
 
 type Lead = Parameters<typeof isLeadThread>[0];
 type Dispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
@@ -434,11 +435,21 @@ export const reportsReceived = (
     payload: { ...item, status: "completed", completedAt: now, updatedAt: now },
   }));
 
+/** Whether the provider never got the prompt of this turn, which has ended. */
+export const neverRead = (
+  run: Pick<OrchestrationV2Run, "activeAttemptId">,
+  providerTurns: Parameters<typeof delegatedDeliveryFailedBeforePrompt>[1],
+): boolean =>
+  delegatedDeliveryFailedBeforePrompt(
+    { status: "failed", activeAttemptId: run.activeAttemptId },
+    providerTurns,
+  );
+
 /** Child results that joined a turn, which has ended, and reached the provider with it. */
 export const deliveredChildResults = Effect.fn("LeadReports.deliveredChildResults")(function* (
   store: Store,
   threadId: ThreadId,
-  run: Pick<OrchestrationV2Run, "id" | "userMessageId">,
+  run: Pick<OrchestrationV2Run, "id" | "userMessageId" | "activeAttemptId">,
 ) {
   const { thread, messages } = yield* store.getThreadRecords(threadId, ["messages"], {
     messageRunIds: [run.id],
@@ -448,11 +459,18 @@ export const deliveredChildResults = Effect.fn("LeadReports.deliveredChildResult
     (message) => message.delegatedCompletion !== undefined && message.id !== run.userMessageId,
   );
   if (results.length === 0 || !groupsReports(thread)) return [];
-  const { turnItems } = yield* store.getThreadRecords(threadId, ["turnItems"], {
-    turnItemRunIds: [run.id],
-    turnItemTypes: ["notification"],
-    turnItemStatuses: ["completed"],
-  });
+  const { turnItems, providerTurns } = yield* store.getThreadRecords(
+    threadId,
+    ["turnItems", "providerTurns"],
+    {
+      turnItemRunIds: [run.id],
+      turnItemTypes: ["notification"],
+      turnItemStatuses: ["completed"],
+      providerTurnAttemptIds: run.activeAttemptId === null ? [] : [run.activeAttemptId],
+    },
+  );
+  // A prompt that was dropped after all took its reports along.
+  if (neverRead(run, providerTurns)) return [];
   const received = new Set<string>(turnItems.map(({ id }) => id));
   return results
     .map(({ id }): MessageId => id)

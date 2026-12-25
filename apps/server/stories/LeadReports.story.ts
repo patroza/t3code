@@ -649,6 +649,366 @@ describe("reports to a lead", () => {
     );
   });
 
+  /** However a turn with reports ends, each one reached the lead once or still waits in the queue. */
+  describe.each([1, 2, 5])("with %i of them", (count) => {
+    const names = Array.from({ length: count }, (_, index) => `REPORT_${index + 1}`);
+    const once = (name: string) => `(?=[\\s\\S]*${name})(?![\\s\\S]*${name}[\\s\\S]*${name})`;
+    const all = new RegExp(`^${names.map(once).join("")}`);
+    const none = (text: string) => new RegExp(`^(?![\\s\\S]*REPORT_)[\\s\\S]*${text}`);
+    const { story, worker } = makeFixture(`reports-endings-${count}`);
+    const waits = (lead: ThreadId, expected: ReadonlyArray<string>) =>
+      Story.projection(lead, (p) => {
+        const waiting = p.runs.flatMap((run) =>
+          run.status === "queued"
+            ? p.messages.filter(({ id }) => id === run.userMessageId).map(({ text }) => text)
+            : [],
+        );
+        assert.deepEqual(waiting.toSorted(), [...expected]);
+        const reports = texts(p).filter((text) => text.startsWith("REPORT_"));
+        assert.deepEqual(reports.toSorted(), names);
+      });
+    const due = (lead: ThreadId, minutes = 2) => [
+      Story.advance(`${minutes} minutes`),
+      Story.when(worker(lead)),
+    ];
+    const arrive = (lead: ThreadId) => [
+      ...idleLead(lead),
+      ...names.map((name, index) => Story.when(Thread.send(lead, name, from(`agent-${index}`)))),
+    ];
+    const cannotStart = (lead: ThreadId) => [
+      Story.call(Provider.startTurn, { threadId: lead, text: all }),
+      Story.advance("1 second"),
+      Story.fail(Provider.startTurn, Provider.startError("session died")),
+    ];
+    const startsWithAll = (lead: ThreadId) => [
+      Story.turnStarts(lead, all),
+      ...ends(lead),
+      Story.when(worker(lead)),
+      waits(lead, []),
+    ];
+    const userGoesFirst = (lead: ThreadId) => [
+      Story.when(Thread.send(lead, "how is it going?")),
+      Story.turnStarts(lead, none("how is it going")),
+      ...ends(lead),
+      ...startsWithAll(lead),
+    ];
+
+    it.effect("keeps them while the provider refuses to start", () => {
+      const lead = Thread.ref("refused-lead");
+      return story(
+        ...arrive(lead),
+        ...due(lead),
+        ...[2, 10, 30].flatMap((minutes) => [
+          ...cannotStart(lead),
+          Story.when(worker(lead, minutes * MINUTE)),
+          waits(lead, names),
+          ...due(lead, minutes),
+        ]),
+        ...startsWithAll(lead),
+      );
+    });
+
+    it.effect(
+      "still shows them after the last try, and brings them after the user's message",
+      () => {
+        const lead = Thread.ref("given-up-lead");
+        return story(
+          ...arrive(lead),
+          ...due(lead),
+          ...[2, 10, 30].flatMap((minutes) => [
+            ...cannotStart(lead),
+            Story.when(worker(lead, minutes * MINUTE)),
+            ...due(lead, minutes),
+          ]),
+          ...cannotStart(lead),
+          Story.when(worker(lead)),
+          ...due(lead, 60),
+          waits(lead, names),
+          ...userGoesFirst(lead),
+        );
+      },
+    );
+
+    it.effect("keeps them over a restart after a failed start", () => {
+      const lead = Thread.ref("refused-restart-lead");
+      return story(
+        ...arrive(lead),
+        ...due(lead),
+        ...cannotStart(lead),
+        // The server stops before the worker looked.
+        Story.reconcile("startup"),
+        Story.when(worker(lead, 2 * MINUTE)),
+        waits(lead, names),
+        ...due(lead),
+        ...startsWithAll(lead),
+      );
+    });
+
+    it.effect("does not send them again when the turn fails after it took them", () => {
+      const lead = Thread.ref("accepted-lead");
+      return story(
+        ...arrive(lead),
+        ...due(lead),
+        Story.turnStarts(lead, all),
+        Story.advance("1 second"),
+        Story.emit(
+          Provider.turnFailed(lead, { class: "provider_error", message: "It is overloaded" }),
+        ),
+        Story.when(worker(lead, 2 * MINUTE)),
+        waits(lead, []),
+        ...due(lead),
+        Story.turnStarts(lead, none("Your last turn failed")),
+        ...ends(lead),
+        Story.when(worker(lead)),
+        waits(lead, []),
+      );
+    });
+
+    it.effect("does not send them again when the user stops the turn after it took them", () => {
+      const lead = Thread.ref("stopped-later-lead");
+      return story(
+        ...arrive(lead),
+        ...due(lead),
+        Story.turnStarts(lead, all),
+        Story.when(Thread.stop(lead)),
+        Story.turnInterrupts(lead),
+        ...due(lead, 60),
+        waits(lead, []),
+      );
+    });
+
+    it.effect("keeps them when the user stops the turn before it took them", () => {
+      const lead = Thread.ref("stopped-early-lead");
+      const restarted = Thread.ref("stopped-restarted-lead");
+      const stopped = (thread: ThreadId) => [
+        ...arrive(thread),
+        ...due(thread),
+        Story.call(Provider.startTurn, { threadId: thread, text: all }),
+        Story.when(Thread.stop(thread)),
+      ];
+      return story(
+        ...stopped(lead),
+        Story.when(worker(lead)),
+        ...due(lead, 60),
+        waits(lead, names),
+        ...userGoesFirst(lead),
+
+        ...stopped(restarted),
+        // The server stops before the worker looked.
+        Story.reconcile("startup"),
+        Story.resumeQueuedRuns(),
+        ...due(restarted, 60),
+        waits(restarted, names),
+        ...userGoesFirst(restarted),
+      );
+    });
+
+    it.effect("keeps them when the provider took the prompt and then dropped it", () => {
+      const lead = Thread.ref("dropped-lead");
+      return story(
+        ...arrive(lead),
+        ...due(lead),
+        Story.turnStarts(lead, all),
+        Story.advance("1 second"),
+        Story.emit(
+          Provider.turnFailed(lead, {
+            class: "provider_error",
+            message: "It is overloaded",
+            promptDropped: true,
+          }),
+        ),
+        Story.when(worker(lead, 2 * MINUTE)),
+        waits(lead, names),
+        ...due(lead),
+        ...startsWithAll(lead),
+      );
+    });
+
+    it.effect("brings them once over a restart before the turn starts", () => {
+      const lead = Thread.ref("restart-before-lead");
+      return story(
+        ...arrive(lead),
+        Story.reconcile("startup"),
+        Story.resumeQueuedRuns(),
+        ...startsWithAll(lead),
+      );
+    });
+
+    it.effect("brings them once over a restart while the turn starts", () => {
+      const lead = Thread.ref("restart-during-lead");
+      return story(
+        ...arrive(lead),
+        ...due(lead),
+        Story.call(Provider.startTurn, { threadId: lead, text: all }),
+        Story.reconcile("startup", { abortInFlightCalls: true }),
+        Story.resumeQueuedRuns(),
+        ...startsWithAll(lead),
+      );
+    });
+
+    it.effect("brings them once over a restart after the turn took them", () => {
+      const lead = Thread.ref("restart-after-lead");
+      return story(
+        ...arrive(lead),
+        ...due(lead),
+        Story.turnStarts(lead, all),
+        Story.reconcile("startup"),
+        Story.resumeQueuedRuns(),
+        Story.turnStarts(lead, none("")),
+        ...ends(lead),
+        Story.when(worker(lead)),
+        waits(lead, []),
+      );
+    });
+  });
+
+  // One child result, and plain reports before or after it, so it begins the turn or joins it.
+  describe.each(["first", "last"])("a child's result that came %s", (place) => {
+    const { story, worker } = makeFixture(`reports-child-${place}`);
+    const all = /^(?=[\s\S]*SHIPPING_DONE)(?=[\s\S]*report A)(?=[\s\S]*report B)/;
+    const none = /^(?![\s\S]*(SHIPPING_DONE|report [AB]))/;
+    const arrive = (lead: ThreadId, child: ThreadId) => {
+      const result = [
+        Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+      ];
+      const reports = ["A", "B"].map((name) =>
+        Story.when(Thread.send(lead, `report ${name}`, from(`agent-${name}`))),
+      );
+      return [
+        Story.runningTurn(lead, "launch checkout"),
+        Story.when(tagLead(lead)),
+        Story.when(Thread.delegate(lead, "free shipping", { as: child, completionWake: "always" })),
+        Story.turnStarts(child, /free shipping/),
+        Story.emit(Provider.turnCompleted(lead)),
+        Story.advance("1 second"),
+        ...(place === "first" ? [...result, ...reports] : [...reports, ...result]),
+        Story.advance("2 minutes"),
+        Story.when(worker(lead)),
+      ];
+    };
+    const delivered = (lead: ThreadId) => [
+      Story.turnStarts(lead, all),
+      ...ends(lead),
+      Story.when(worker(lead)),
+      Story.projection(lead, (p) => {
+        assert.equal(p.subagents[0]?.completionDelivery?.state, "delivered");
+        assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+      }),
+    ];
+
+    it.effect("is kept with them while the provider refuses to start", () => {
+      const lead = Thread.ref("child-refused-lead");
+      return story(
+        ...arrive(lead, Thread.ref("child-refused")),
+        ...[2, 10, 30].flatMap((minutes) => [
+          Story.call(Provider.startTurn, { threadId: lead, text: all }),
+          Story.fail(Provider.startTurn, Provider.startError("session died")),
+          Story.advance("30 seconds"),
+          Story.when(worker(lead, minutes * MINUTE - 30_000)),
+          Story.advance(`${minutes} minutes`),
+          Story.when(worker(lead)),
+        ]),
+        ...delivered(lead),
+      );
+    });
+
+    it.effect("is kept with them when the prompt is dropped", () => {
+      const lead = Thread.ref("child-dropped-lead");
+      return story(
+        ...arrive(lead, Thread.ref("child-dropped")),
+        Story.turnStarts(lead, all),
+        Story.emit(
+          Provider.turnFailed(lead, {
+            class: "provider_error",
+            message: "It is overloaded",
+            promptDropped: true,
+          }),
+        ),
+        Story.advance("30 seconds"),
+        Story.when(worker(lead, 2 * MINUTE - 30_000)),
+        Story.advance("2 minutes"),
+        Story.when(worker(lead)),
+        ...delivered(lead),
+      );
+    });
+
+    it.effect("is kept with them when the user stops the start", () => {
+      const lead = Thread.ref("child-stopped-lead");
+      return story(
+        ...arrive(lead, Thread.ref("child-stopped")),
+        Story.call(Provider.startTurn, { threadId: lead, text: all }),
+        Story.when(Thread.stop(lead)),
+        Story.when(worker(lead)),
+        Story.advance("60 minutes"),
+        Story.when(worker(lead)),
+        Story.when(Thread.send(lead, "how is it going?")),
+        Story.turnStarts(lead, none),
+        ...ends(lead),
+        Story.turnStarts(lead, all),
+        ...ends(lead),
+        Story.when(worker(lead)),
+        Story.projection(lead, (p) => {
+          assert.equal(p.runs.filter((run) => run.status === "queued").length, 0);
+        }),
+      );
+    });
+  });
+
+  it.effect("brings children's results alone, however often the start fails or is stopped", () => {
+    const { story, worker } = makeFixture("reports-children");
+    const both =
+      /^(?=[\s\S]*RESULT_1)(?=[\s\S]*RESULT_2)(?![\s\S]*RESULT_1[\s\S]*RESULT_1)(?![\s\S]*RESULT_2[\s\S]*RESULT_2)/;
+    const arrive = (lead: ThreadId) => {
+      const children = [1, 2].map((n) => Thread.ref(`${lead}-child-${n}`));
+      return [
+        Story.runningTurn(lead, "launch checkout"),
+        Story.when(tagLead(lead)),
+        ...children.flatMap((child, index) => [
+          Story.when(
+            Thread.delegate(lead, `task ${index}`, { as: child, completionWake: "always" }),
+          ),
+          Story.turnStarts(child, new RegExp(`task ${index}`)),
+        ]),
+        Story.emit(Provider.turnCompleted(lead)),
+        Story.advance("1 second"),
+        ...children.flatMap((child, index) => [
+          Story.emit(Provider.assistantMessage(child, `RESULT_${index + 1}`)),
+          Story.emit(Provider.turnCompleted(child)),
+        ]),
+        Story.advance("2 minutes"),
+        Story.when(worker(lead)),
+      ];
+    };
+    const refused = Thread.ref("children-refused");
+    const stopped = Thread.ref("children-stopped");
+    return story(
+      ...arrive(refused),
+      ...[2, 10, 30].flatMap((minutes) => [
+        Story.call(Provider.startTurn, { threadId: refused, text: both }),
+        Story.fail(Provider.startTurn, Provider.startError("session died")),
+        Story.advance("30 seconds"),
+        Story.when(worker(refused, minutes * MINUTE - 30_000)),
+        Story.advance(`${minutes} minutes`),
+        Story.when(worker(refused)),
+      ]),
+      Story.turnStarts(refused, both),
+      ...ends(refused),
+      Story.when(worker(refused)),
+
+      ...arrive(stopped),
+      Story.call(Provider.startTurn, { threadId: stopped, text: both }),
+      Story.when(Thread.stop(stopped)),
+      Story.when(worker(stopped)),
+      Story.when(Thread.send(stopped, "how is it going?")),
+      Story.turnStarts(stopped, /^(?![\s\S]*RESULT_)[\s\S]*how is it going/),
+      ...ends(stopped),
+      Story.turnStarts(stopped, both),
+      ...ends(stopped),
+      Story.when(worker(stopped)),
+    );
+  });
+
   it.effect("shows the lead as it was while reports only wait", () => {
     const { story, worker, shell } = makeFixture("reports-state");
     const lead = Thread.ref("shown-lead");

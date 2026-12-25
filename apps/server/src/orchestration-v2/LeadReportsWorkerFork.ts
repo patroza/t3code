@@ -28,18 +28,20 @@ import {
   isReport,
   isUrgent,
   leadTurn,
+  neverRead,
   STEER_COMMAND_PREFIX,
 } from "./LeadReportsFork.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
 
 const LIVE_OR_QUEUED = ["queued", "preparing", "starting", "running", "waiting"] as const;
 /** After each failed turn in a row the queue is tried once more, then it is the user's. */
 const RETRY_MS = [2, 10, 30].map((minutes) => minutes * 60_000);
 /** Enough to find the last turns behind several full groups of reports. */
 const RUNS_BACK = 200;
+/** How many of the last turns are looked at for a report the provider never got. */
+const RUNS_AT_ONCE = RETRY_MS.length + 1;
 const RETRIED = new Set(["provider_error", "transport_error", "unknown"]);
 /** Most providers report a missing sign-in as any other error, so its text has to tell. */
 const SIGN_IN =
@@ -78,16 +80,54 @@ type Move = {
   | {
       readonly type: "resume";
       readonly after: OrchestrationV2Run;
-      /** The report that began the failed turn, which the provider never got. */
-      readonly lost?: OrchestrationV2ConversationMessage | undefined;
       /** The provider got the failed turn's reports, so the lead only has to go on. */
       readonly goesOn: boolean;
-      readonly holds: boolean;
+      readonly queued: boolean;
     }
 );
 
 const started = (run: OrchestrationV2Run) =>
   run.status !== "queued" && (run.status !== "cancelled" || run.startedAt !== null);
+
+interface Unread {
+  readonly run: OrchestrationV2Run;
+  readonly message: OrchestrationV2ConversationMessage;
+}
+
+const wasStopped = (run: OrchestrationV2Run, turnItems: Records["turnItems"]): boolean =>
+  turnItems.some(
+    (item) =>
+      item.type === "run_interrupt_request" && item.runId === run.id && item.status !== "cancelled",
+  );
+
+/**
+ * The reports of turns the provider never got. T3 Code queues steers it knows to be unread again.
+ * The turn's first message, and reports in a prompt that was taken and then dropped, would be gone.
+ */
+const unreadReports = (records: Records): ReadonlyArray<Unread> =>
+  records.runs
+    .filter(started)
+    .toSorted((a, b) => a.ordinal - b.ordinal)
+    .slice(-RUNS_AT_ONCE)
+    .filter(
+      (run) =>
+        // A turn cut off by a restart is cancelled too, but T3 Code continues that one.
+        (run.status === "failed" ||
+          ((run.status === "cancelled" || run.status === "interrupted") &&
+            wasStopped(run, records.turnItems))) &&
+        neverRead(run, records.providerTurns) &&
+        // The note before a fresh start has rules of its own.
+        run.outputSchema === undefined &&
+        run.freshContext !== true,
+    )
+    .flatMap((run) =>
+      records.messages
+        .filter((message) => message.runId === run.id && isReport(message))
+        .toSorted(
+          (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+        )
+        .map((message) => ({ run, message })),
+    );
 
 /** What has to happen with a lead's queue next, and when. Null while an event will decide. */
 function nextMove(records: Records): Move | null {
@@ -122,73 +162,73 @@ function nextMove(records: Records): Move | null {
       ? null
       : { type: "steer", target: turn.run, runs: steers, atMs: now ? 0 : oldest + ANSWER_WAIT_MS };
   }
-  // The user's own messages start by themselves, and the reports follow them.
-  if (waiting.length > 0) {
-    return { type: "start", atMs: urgent ? 0 : oldest + IDLE_WAIT_MS };
-  }
-
   const held = queued.filter((run) => run.queueHeld === true);
   const ended = runs.filter(started).toSorted((a, b) => b.ordinal - a.ordinal);
   const last = ended[0];
+  const retry =
+    last?.status === "failed" ? retryAfter(last, ended, queued.length > 0, records) : null;
+  if (retry !== null) return retry;
+  // Reports the failed turn left behind had their tries. A newer one gets its own, with them.
+  const failedAt =
+    last?.status === "failed" && last.completedAt !== null
+      ? DateTime.toEpochMillis(last.completedAt)
+      : null;
+  const untried =
+    failedAt === null
+      ? waiting
+      : waiting.filter((run) => DateTime.toEpochMillis(messageOf(run)!.createdAt) > failedAt);
+  // The user's own messages start by themselves, and the reports follow them.
+  if (untried.length > 0) {
+    const first = Math.min(...untried.map((run) => DateTime.toEpochMillis(run.requestedAt)));
+    return { type: "start", atMs: urgent ? 0 : first + IDLE_WAIT_MS };
+  }
   // A hold whose cause is long over, such as one from before this rule. The user's own held
   // messages are theirs to send, and a stopped lead stays stopped.
-  if (last?.status === "completed" && last.completedAt !== null) {
-    const onlyReports = held.every((run) => {
-      const message = messageOf(run);
-      return message !== undefined && isReport(message);
-    });
-    return held.length > 0 && onlyReports
-      ? {
-          type: "resume",
-          after: last,
-          goesOn: false,
-          holds: true,
-          atMs: DateTime.toEpochMillis(last.completedAt) + IDLE_WAIT_MS,
-        }
-      : null;
-  }
-  if (last?.status !== "failed" || last.completedAt === null) return null;
-  if (!mayPass(latestRootProviderFailure(last, records.turnItems))) return null;
-  // The user's Stop can still end as a failure.
-  if (
-    records.turnItems.some(
-      (item) =>
-        item.type === "run_interrupt_request" &&
-        item.runId === last.id &&
-        item.status !== "cancelled",
-    )
-  ) {
-    return null;
-  }
-  const sinceSuccess = ended.findIndex((run) => run.status !== "failed");
-  const failures = sinceSuccess === -1 ? ended.length : sinceSuccess;
-  const delay = RETRY_MS[failures - 1];
-  if (delay === undefined) return null;
-  // What the provider never got is back in the queue by now: joined reports and a child's result,
-  // but not the report that began the turn. A failed answer to the user is theirs to repeat, and
-  // the note before a fresh start has rules of its own.
-  const reports =
-    last.outputSchema === undefined
-      ? messages.filter((message) => message.runId === last.id && isReport(message))
-      : [];
-  const unread = delegatedDeliveryFailedBeforePrompt(last, records.providerTurns);
-  const lost = unread
-    ? reports.find(
-        ({ id, delegatedCompletion }) =>
-          id === last.userMessageId && delegatedCompletion === undefined,
-      )
-    : undefined;
-  const goesOn = !unread && reports.length > 0;
-  return lost === undefined && !goesOn && held.length === 0
-    ? null
-    : {
+  if (last?.status !== "completed" || last.completedAt === null) return null;
+  const onlyReports = held.every((run) => {
+    const message = messageOf(run);
+    return message !== undefined && isReport(message);
+  });
+  return held.length > 0 && onlyReports
+    ? {
         type: "resume",
         after: last,
-        lost,
+        goesOn: false,
+        queued: true,
+        atMs: DateTime.toEpochMillis(last.completedAt) + IDLE_WAIT_MS,
+      }
+    : null;
+}
+
+/** The next try after a failed turn, or null when there is nothing to try or no try left. */
+function retryAfter(
+  last: OrchestrationV2Run,
+  ended: ReadonlyArray<OrchestrationV2Run>,
+  queued: boolean,
+  { messages, providerTurns, turnItems }: Records,
+): Move | null {
+  if (last.completedAt === null) return null;
+  if (!mayPass(latestRootProviderFailure(last, turnItems))) return null;
+  // The user's Stop can still end as a failure.
+  if (wasStopped(last, turnItems)) return null;
+  const sinceSuccess = ended.findIndex((run) => run.status !== "failed");
+  const delay = RETRY_MS[(sinceSuccess === -1 ? ended.length : sinceSuccess) - 1];
+  if (delay === undefined) return null;
+  // A failed answer to the user is theirs to repeat, and the note before a fresh start has rules
+  // of its own.
+  const goesOn =
+    last.outputSchema === undefined &&
+    !neverRead(last, providerTurns) &&
+    messages.some((message) => message.runId === last.id && isReport(message));
+  return goesOn || queued
+    ? {
+        type: "resume",
+        after: last,
         goesOn,
-        holds: held.length > 0,
+        queued,
         atMs: DateTime.toEpochMillis(last.completedAt) + delay,
-      };
+      }
+    : null;
 }
 
 /** @public */
@@ -217,14 +257,16 @@ export const make = Effect.gen(function* () {
       runs.length === 0 ||
       !(
         runs.some((run) => run.status === "queued") ||
-        runs.reduce((last, run) => (run.ordinal > last.ordinal ? run : last), runs[0]!).status ===
-          "failed"
+        runs.some((run) => started(run) && run.status !== "completed")
       )
     ) {
       return null;
     }
-    const live = runs.filter((run) => run.status !== "queued");
-    const latest = live.toSorted((a, b) => b.ordinal - a.ordinal).slice(0, 1);
+    // Runs that joined another turn are newer than that turn, but never ran.
+    const latest = runs
+      .filter(started)
+      .toSorted((a, b) => b.ordinal - a.ordinal)
+      .slice(0, RUNS_AT_ONCE);
     const records = yield* projections.getThreadRecords(
       threadId,
       [
@@ -251,12 +293,85 @@ export const make = Effect.gen(function* () {
     return { ...records, runs } satisfies Records;
   });
 
+  /**
+   * T3 Code tries a child's result that began a turn twice more, then calls it delivered, and a
+   * Stop ends its delivery. A lead gets the result as an ordinary report then.
+   */
+  const withoutOwnDelivery = Effect.fn("LeadReports.withoutOwnDelivery")(function* (
+    threadId: ThreadId,
+    records: Records,
+    { run, message }: Unread,
+  ) {
+    const { messages } = records;
+    const result = message.delegatedCompletion;
+    if (result === undefined) return [{ run, message }];
+    const { runs, subagents } = yield* projections.getThreadRecords(
+      threadId,
+      ["runs", "subagents"],
+      { runIds: [result.parentRunId], subagentRunIds: [result.parentRunId] },
+    );
+    const cohort = runs.find(({ id }) => id === result.parentRunId)?.delegatedCompletion;
+    const stopped = wasStopped(run, records.turnItems);
+    if (cohort?.disposition === "open" && cohort.delivery?.messageId === message.id) {
+      return message.id === run.userMessageId ? [] : [{ run, message }];
+    }
+    // Each new try is a new message, so an older one may be all that is left of a try.
+    const later = messages.filter(({ runId }) =>
+      records.runs.some(({ id, ordinal }) => id === runId && ordinal > run.ordinal),
+    );
+    const lost = subagents.filter(
+      ({ id, childThreadId, completionDelivery }) =>
+        result.taskIds.includes(id) &&
+        (completionDelivery?.state === "delivered" ||
+          (stopped && completionDelivery?.state === "disposed")) &&
+        !later.some(
+          ({ delegatedCompletion, text }) =>
+            delegatedCompletion?.taskIds.includes(id) === true ||
+            // An ordinary report by now. Its text names the child and the end of the task's id.
+            text.includes(`${childThreadId} (…${id.slice(-4)})`),
+        ),
+    );
+    if (lost.length === 0) return [];
+    const { delegatedCompletion: _, ...report } = message;
+    return [{ run, message: report }];
+  });
+
+  /** The same message again, first in line, as for a steer that was never read. */
+  const queueAgain = Effect.fn("LeadReports.queueAgain")(function* (
+    threadId: ThreadId,
+    { run, message }: Unread,
+  ) {
+    yield* engine.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:lead-reports-requeue:${run.id}:${message.id}`),
+      threadId,
+      messageId: message.id,
+      steerFollowUpOfRunId: run.id,
+      steerFollowUpAfterRunOrdinal: run.ordinal - 1,
+      text: message.text,
+      attachments: message.attachments,
+      ...(message.context === undefined ? {} : { context: message.context }),
+      ...(message.delegatedCompletion === undefined
+        ? {}
+        : { delegatedCompletion: message.delegatedCompletion }),
+      ...(message.notification === undefined ? {} : { notification: message.notification }),
+      ...(message.scheduledTaskId === undefined
+        ? {}
+        : { scheduledTaskId: message.scheduledTaskId }),
+      ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+      ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+      createdBy: message.createdBy,
+      creationSource: message.creationSource,
+      dispatchMode: { type: "queue_after_active" },
+    });
+  });
+
   const act = Effect.fn("LeadReports.act")(function* (threadId: ThreadId, move: Move) {
     switch (move.type) {
       case "start":
         return yield* engine.startQueuedRuns(threadId);
       case "resume": {
-        const { after, lost, goesOn, holds } = move;
+        const { after, goesOn, queued } = move;
         if (goesOn) {
           // Starts at once. Reports on hold are released behind it and reach the same turn.
           yield* engine.dispatch({
@@ -276,30 +391,7 @@ export const make = Effect.gen(function* () {
             creationSource: "server",
             dispatchMode: { type: "queue_after_active" },
           });
-          if (!holds) return;
-        }
-        if (lost !== undefined) {
-          // The same message again, first in line, as for a steer that was never read.
-          yield* engine.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`server:lead-reports-requeue:${after.id}`),
-            threadId,
-            messageId: lost.id,
-            steerFollowUpOfRunId: after.id,
-            steerFollowUpAfterRunOrdinal: after.ordinal - 1,
-            text: lost.text,
-            attachments: lost.attachments,
-            ...(lost.context === undefined ? {} : { context: lost.context }),
-            ...(lost.notification === undefined ? {} : { notification: lost.notification }),
-            ...(lost.scheduledTaskId === undefined
-              ? {}
-              : { scheduledTaskId: lost.scheduledTaskId }),
-            ...(lost.senderThreadId === undefined ? {} : { senderThreadId: lost.senderThreadId }),
-            ...(lost.linkedSender === undefined ? {} : { linkedSender: lost.linkedSender }),
-            createdBy: lost.createdBy,
-            creationSource: lost.creationSource,
-            dispatchMode: { type: "queue_after_active" },
-          });
+          if (!queued) return;
         }
         return yield* engine.dispatch({
           type: "queue.resume",
@@ -324,7 +416,24 @@ export const make = Effect.gen(function* () {
 
   /** Does what is due now and says when to look again, or null to wait for an event. */
   const step = Effect.fn("LeadReports.step")(function* (threadId: ThreadId) {
-    const records = yield* read(threadId);
+    let records = yield* read(threadId);
+    const found = records;
+    const unread = found === null ? [] : unreadReports(found);
+    if (found !== null && unread.length > 0) {
+      yield* Effect.forEach(
+        unread,
+        (report) =>
+          withoutOwnDelivery(threadId, found, report).pipe(
+            Effect.flatMap(Effect.forEach((again) => queueAgain(threadId, again))),
+            // One that is refused must not keep the others from the lead.
+            Effect.catchCause((cause) =>
+              Effect.logWarning("queueing an unread report again failed", { threadId, cause }),
+            ),
+          ),
+        { discard: true },
+      ).pipe(Effect.uninterruptible);
+      records = yield* read(threadId);
+    }
     const move = records === null ? null : nextMove(records);
     if (move === null) return null;
     const waitMs = move.atMs - DateTime.toEpochMillis(yield* DateTime.now);

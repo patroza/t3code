@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { renderBrief } from "./LeadBriefFork.ts";
 import {
+  contextIsStillEmpty,
   FRESH_MESSAGE_PREFIX,
   latestBrief,
   noticesSince,
@@ -175,11 +176,13 @@ export const freshTurnContext = Effect.fn("LeadFreshTurn.context")(
     const carried = input.message.messageId.startsWith(FRESH_MESSAGE_PREFIX);
     if (!carried && !allowed) return null;
     const { runs } = yield* store.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
-    if (runs[0]?.freshContext !== true) return null;
+    const fresh = runs[0]?.freshContext === true;
+    // The turn meant to bring the brief failed, so this one does.
+    if (!fresh && !(yield* contextIsStillEmpty(threadId, runId))) return null;
     const { messageId } = input.message;
     const message = (yield* store.getMessagesById(threadId, [messageId])).get(messageId);
     // A schedule's fresh session is a side conversation with its own task.
-    if (message?.scheduledTaskId !== undefined) return null;
+    if (fresh && message?.scheduledTaskId !== undefined) return null;
     const brief = yield* latestBrief(threadId);
     return [
       "<lead_state>",

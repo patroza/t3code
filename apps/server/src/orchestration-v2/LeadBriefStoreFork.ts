@@ -37,6 +37,33 @@ export const latestBrief = Effect.fn("LeadBrief.latest")(function* (threadId: Th
   return rows[0] === undefined ? null : parseBrief(rows[0].text);
 });
 
+/** Whether the turn that began this run's fresh context never reached the provider, so it is empty. */
+export const contextIsStillEmpty = Effect.fn("LeadBrief.contextIsStillEmpty")(function* (
+  threadId: ThreadId,
+  runId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`
+    SELECT 1
+    FROM orchestration_v2_projection_runs own
+    JOIN orchestration_v2_projection_runs r
+      ON json_extract(r.payload_json, '$.providerThreadId')
+        = json_extract(own.payload_json, '$.providerThreadId')
+    -- Spelled as orchestration_v2_projection_runs_fresh_context_idx.
+    WHERE r.thread_id = ${threadId}
+      AND json_valid(r.payload_json)
+      AND json_extract(r.payload_json, '$.freshContext') = 1
+      AND own.run_id = ${runId}
+      AND r.ordinal < own.ordinal
+      AND NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_provider_turns t
+        WHERE t.provider_thread_id = json_extract(own.payload_json, '$.providerThreadId')
+          AND json_extract(t.payload_json, '$.promptDropped') IS NOT 1
+      )
+    LIMIT 1`;
+  return rows.length > 0;
+});
+
 export type StatementRow = UserStatement & { readonly runId: string | null };
 
 const Answered = Schema.fromJsonString(
