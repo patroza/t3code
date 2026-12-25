@@ -1,0 +1,244 @@
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import {
+  LEAD_CHILD_GROUPS,
+  type LeadChild,
+  type LeadChildState,
+  leadQuestionPage,
+  leadStatus,
+  leadThreadCountLabel,
+} from "@t3tools/client-runtime/state/lead-threads";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { T, useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
+import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
+
+import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { useQuietThreadShell } from "../../state/entities";
+import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
+import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
+import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion";
+
+const NO_DRAFTS: LeadQuestionDrafts = {};
+
+const STATE_ICONS: Record<LeadChildState, { name: AppSymbolName; tint: string }> = {
+  "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
+  working: { name: "circle.dashed", tint: "accent-foreground-muted" },
+  failed: { name: "exclamationmark.triangle", tint: "accent-danger-foreground" },
+  done: { name: "checkmark.circle", tint: "accent-foreground-muted" },
+};
+
+function ChildRow({ child }: { readonly child: LeadChild }) {
+  const openThread = useOpenLinkedThread();
+  const icon = STATE_ICONS[child.state];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={child.title}
+      className="min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70"
+      onPress={() => openThread(child.thread)}
+    >
+      <SymbolView name={icon.name} size={15} tintColorClassName={icon.tint} />
+      <Text textRole="footnote" className="min-w-0 flex-1" numberOfLines={1}>
+        {child.title}
+      </Text>
+      <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
+    </Pressable>
+  );
+}
+
+function ThreadList(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly rows: ReadonlyArray<LeadChild>;
+}) {
+  const m = useMessages();
+  const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(props.threadRef));
+  return (
+    <View className="pb-1">
+      {props.rows.length === 0 ? (
+        <Text className="px-1 py-2 text-xs text-foreground-muted">
+          <T>Threads the lead starts show up here.</T>
+        </Text>
+      ) : null}
+      {LEAD_CHILD_GROUPS.map(({ state, label }) => {
+        const group = props.rows.filter((child) => child.state === state);
+        if (group.length === 0) return null;
+        return (
+          <View key={state}>
+            <Text className="px-1 pt-1.5 text-xs text-foreground-muted">{m(label)}</Text>
+            {group.map((child) => (
+              <ChildRow
+                key={scopedThreadKey(child.thread.environmentId, child.thread.threadId)}
+                child={child}
+              />
+            ))}
+          </View>
+        );
+      })}
+      <Pressable
+        accessibilityRole="button"
+        className="min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70"
+        onPress={() => setWorkShown(!workShown)}
+      >
+        <SymbolView
+          name={workShown ? "eye.slash" : "eye"}
+          size={15}
+          tintColorClassName="accent-foreground-muted"
+        />
+        <Text textRole="footnote" className="text-foreground-muted">
+          {workShown ? <T>Hide the lead's own work</T> : <T>Show the lead's own work</T>}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function PagerButton(props: {
+  readonly label: string;
+  readonly icon: AppSymbolName;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      className="size-11 items-center justify-center active:opacity-70"
+      onPress={props.onPress}
+    >
+      <SymbolView name={props.icon} size={13} tintColorClassName="accent-foreground-muted" />
+    </Pressable>
+  );
+}
+
+function Questions(props: {
+  readonly rows: ReadonlyArray<LeadChild>;
+  readonly onInputFocusChange: (focused: boolean) => void;
+}) {
+  const gt = useGT();
+  const openThread = useOpenLinkedThread();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Kept per request, so paging between children never loses a half-typed answer.
+  const [drafts, setDrafts] = useState<Record<string, LeadQuestionDrafts>>({});
+  const page = leadQuestionPage(props.rows, selectedId);
+  if (page === null) return null;
+  const { child } = page;
+  const requestId = child.question.requestId;
+  return (
+    <View
+      accessibilityLabel={gt`Question from ${{ title: child.title }}`}
+      className="mb-2 gap-2 rounded-[20px] border border-border bg-card-alt p-4"
+    >
+      <View className="min-h-11 flex-row items-center">
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-11 min-w-0 flex-1 justify-center active:opacity-70"
+          onPress={() => openThread(child.thread)}
+        >
+          <Text className="font-t3-bold text-sm" numberOfLines={1}>
+            {child.title}
+          </Text>
+        </Pressable>
+        {page.count > 1 ? (
+          <>
+            <PagerButton
+              label={gt`Previous question`}
+              icon="chevron.left"
+              onPress={() => setSelectedId(page.previousId)}
+            />
+            <Text className="text-xs text-foreground-muted">
+              {gt`${{ index: page.position }} of ${{ count: page.count }}`}
+            </Text>
+            <PagerButton
+              label={gt`Next question`}
+              icon="chevron.right"
+              onPress={() => setSelectedId(page.nextId)}
+            />
+          </>
+        ) : null}
+      </View>
+      <LeadChildQuestion
+        key={requestId}
+        child={child}
+        drafts={drafts[requestId] ?? NO_DRAFTS}
+        onDraftsChange={(next) => setDrafts((current) => ({ ...current, [requestId]: next }))}
+        onInputFocusChange={props.onInputFocusChange}
+      />
+    </View>
+  );
+}
+
+function Dock(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly maxHeight: DerivedValue<number>;
+  readonly onInputFocusChange: (focused: boolean) => void;
+}) {
+  const m = useMessages();
+  const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
+  const counts = useAtomValue(leadThreads.countsAtom(props.threadRef));
+  const lead = useQuietThreadShell(props.threadRef);
+  const [listShown, setListShown] = useState(false);
+  const { maxHeight } = props;
+  // The lead's own question docks below this and needs the room.
+  const leadAsks = lead?.hasPendingUserInput === true;
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
+  const status = leadStatus(counts, lead?.runtime?.status === "running");
+  return (
+    <Animated.View style={heightStyle} className="overflow-hidden px-4">
+      <Pressable
+        testID="lead-thread-dock"
+        accessibilityRole="button"
+        accessibilityState={{ expanded: listShown }}
+        className="min-h-11 flex-row items-center gap-2 px-1 active:opacity-70"
+        onPress={() => setListShown(!listShown)}
+      >
+        <SymbolView
+          name="point.3.connected.trianglepath.dotted"
+          size={13}
+          tintColorClassName="accent-foreground-muted"
+        />
+        <Text className="text-xs">{m(leadThreadCountLabel(rows.length))}</Text>
+        {rows.length === 0 ? null : (
+          <Text
+            className={
+              status.needsYou
+                ? "min-w-0 shrink text-xs text-warning-foreground"
+                : "min-w-0 shrink text-xs text-foreground-muted"
+            }
+            numberOfLines={1}
+          >
+            {m(status.label)}
+          </Text>
+        )}
+        <View className="flex-1" />
+        <SymbolView
+          name={listShown ? "chevron.down" : "chevron.up"}
+          size={11}
+          tintColorClassName="accent-foreground-muted"
+        />
+      </Pressable>
+      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
+        {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
+        {leadAsks ? null : <Questions rows={rows} onInputFocusChange={props.onInputFocusChange} />}
+      </ScrollView>
+    </Animated.View>
+  );
+}
+
+/** ThreadDetailScreen's hook above the composer: a lead's threads and what they ask. */
+export function LeadThreadDock(props: {
+  readonly threadRef: ScopedThreadRef | null;
+  readonly maxHeight: DerivedValue<number>;
+  readonly onInputFocusChange: (focused: boolean) => void;
+}) {
+  const { threadRef } = props;
+  if (!useIsLeadThread(threadRef) || threadRef === null) return null;
+  return (
+    <Dock
+      key={scopedThreadKey(threadRef.environmentId, threadRef.threadId)}
+      {...props}
+      threadRef={threadRef}
+    />
+  );
+}

@@ -1,4 +1,6 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
+import { useLeadTurnItems } from "../../state/leadThreads";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -499,7 +501,10 @@ function ThreadTimelineFeed(
   const { pendingCreationMessage, ...feedProps } = props;
   const resolve = useMessages();
   const locale = useLocale();
-  const timelineVisibleTurnItems = useTimelineVisibleTurnItems(feedProps.detailRef);
+  const timelineVisibleTurnItems = useLeadTurnItems(
+    feedProps.detailRef,
+    useTimelineVisibleTurnItems(feedProps.detailRef),
+  );
   const structure = useQuietThreadStructure(feedProps.detailRef);
   const acknowledgedMessages = useAtomValue(acknowledgedThreadMessagesAtom);
   const threadKey = scopedThreadKey(feedProps.environmentId, feedProps.threadId);
@@ -2107,6 +2112,11 @@ function ThreadDetailBody(
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}
+                    />
+                    <LeadThreadDock
+                      threadRef={props.selectedThreadDetailRef}
+                      maxHeight={pendingUserInputMaxHeight}
+                      onInputFocusChange={handleOwnedInputFocusChange}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}

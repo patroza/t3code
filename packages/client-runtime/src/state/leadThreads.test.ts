@@ -1,9 +1,20 @@
 import { RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { expect, it } from "vite-plus/test";
 
-import { leadChildState, leadChildThreads, leadTimelineEntries } from "./leadThreads.ts";
-import { v2Now, v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import {
+  type LeadChild,
+  leadChildState,
+  leadChildThreads,
+  leadQuestionPage,
+  leadStatus,
+  leadTimelineEntries,
+  leadTurnItems,
+} from "./leadThreads.ts";
+import { v2MessageRow, v2Now, v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
 const user = { kind: "message", message: { role: "user", createdBy: "user" } };
 const wake = { kind: "message", message: { role: "user", createdBy: "agent" } };
@@ -57,4 +68,45 @@ it("groups the lead's threads by what they need", () => {
   expect(leadChildState(child({ status: "completed" }))).toBe("done");
   const native = child({ creationSource: "provider" });
   expect(leadChildThreads(v2ThreadId, [asking, native])).toEqual([asking]);
+});
+
+it("filters a mobile feed's turn items by the same rules", () => {
+  const row = (text: string, over: object): OrchestrationV2ProjectedTurnItem => {
+    const base = v2MessageRow(text, 1);
+    return { ...base, item: { ...base.item, ...over } } as OrchestrationV2ProjectedTurnItem;
+  };
+  const tool = (text: string, toolName: string, output: unknown) =>
+    row(text, { type: "dynamic_tool", toolName, input: {}, output });
+  const ask = v2MessageRow("ask", 1);
+  const childDone = row("child done", { createdBy: "agent" });
+  const answer = row("answer", { type: "assistant_message", streaming: false });
+  const delegated = tool("delegated", "mcp__t3-code__delegate_task", { taskId: "task" });
+  const message = tool("message", "mcp__t3-code__send_to_user", { sentMessage: "Started two" });
+
+  expect(leadTurnItems([ask, delegated, message, answer, childDone], false)).toEqual([
+    ask,
+    message,
+  ]);
+  expect(leadTurnItems([ask, delegated, answer], true)).toEqual([ask]);
+  expect(leadTurnItems([ask, delegated, answer], false)).toEqual([ask, answer]);
+});
+
+it("says what needs the user before what is at work", () => {
+  const counts = { "needs-you": 0, working: 2, failed: 0, done: 1 };
+  expect(leadStatus({ ...counts, "needs-you": 1 }, true).needsYou).toBe(true);
+  expect(leadStatus(counts, true).needsYou).toBe(false);
+});
+
+it("pages the asked questions around, from the first when the selected one is gone", () => {
+  const asks = (id: string) =>
+    ({ title: id, question: { requestId: RuntimeRequestId.make(id) } }) as LeadChild;
+  const quiet = { title: "quiet", question: null } as LeadChild;
+  expect(leadQuestionPage([quiet], null)).toBeNull();
+  expect(leadQuestionPage([asks("a"), quiet, asks("b"), asks("c")], "gone")).toMatchObject({
+    child: { title: "a" },
+    position: 1,
+    count: 3,
+    previousId: "c",
+    nextId: "b",
+  });
 });

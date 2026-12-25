@@ -1,9 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { LeadChild, LeadChildState } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  LEAD_CHILD_GROUPS,
+  type LeadChild,
+  type LeadChildState,
+  leadThreadCountLabel,
+} from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronRightIcon,
   CircleAlertIcon,
@@ -15,12 +20,7 @@ import {
   ListIcon,
 } from "lucide-react";
 
-import {
-  leadThreads,
-  useIsLeadThread,
-  useLeadWork,
-  useLeadWorkShown,
-} from "../../state/leadThreads";
+import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -34,11 +34,6 @@ const STATE_ICONS = {
   failed: <CircleAlertIcon className="size-3.5 text-destructive" />,
   done: <CircleCheckIcon className="size-3.5 text-muted-foreground" />,
 } satisfies Record<LeadChildState, React.ReactNode>;
-
-function useLeadThreadsLabel(count: number) {
-  const gt = useGT();
-  return count === 0 ? gt`No threads yet` : count === 1 ? gt`1 thread` : gt`${{ count }} threads`;
-}
 
 function ChildRow({ child, onOpenThread }: { child: LeadChild; onOpenThread: OpenThread }) {
   const question = child.question?.questions[0]?.question;
@@ -99,16 +94,13 @@ function PanelBody({
   onOpenThread: OpenThread;
 }) {
   const gt = useGT();
-  const workShown = useLeadWorkShown(threadRef);
-  const toggleWork = useLeadWork((state) => state.toggle);
-  const heading = useLeadThreadsLabel(rows.length);
-  const inState = (...states: ReadonlyArray<LeadChildState>) =>
-    rows.filter((child) => states.includes(child.state));
+  const m = useMessages();
+  const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(threadRef));
   const toggleLabel = workShown ? gt`Hide the lead's own work` : gt`Show the lead's own work`;
   return (
     <div className="flex max-h-[min(28rem,60dvh)] flex-col">
       <div className="flex items-center justify-between ps-2">
-        <h2 className="text-sm font-medium">{heading}</h2>
+        <h2 className="text-sm font-medium">{m(leadThreadCountLabel(rows.length))}</h2>
         <SharedTooltipTrigger
           render={
             <Button
@@ -116,7 +108,7 @@ function PanelBody({
               variant="ghost"
               aria-label={toggleLabel}
               aria-pressed={workShown}
-              onClick={() => toggleWork(threadRef)}
+              onClick={() => setWorkShown(!workShown)}
             />
           }
           label={toggleLabel}
@@ -130,10 +122,15 @@ function PanelBody({
             <T>Threads the lead starts show up here.</T>
           </p>
         ) : null}
-        <ChildGroup label={gt`Needs you`} rows={inState("needs-you")} onOpenThread={onOpenThread} />
-        <ChildGroup label={gt`Working`} rows={inState("working")} onOpenThread={onOpenThread} />
-        <ChildGroup label={gt`Failed`} rows={inState("failed")} onOpenThread={onOpenThread} />
-        <ChildGroup label={gt`Done`} rows={inState("done")} collapsed onOpenThread={onOpenThread} />
+        {LEAD_CHILD_GROUPS.map(({ state, label }) => (
+          <ChildGroup
+            key={state}
+            label={m(label)}
+            rows={rows.filter((child) => child.state === state)}
+            collapsed={state === "done"}
+            onOpenThread={onOpenThread}
+          />
+        ))}
       </div>
     </div>
   );
@@ -147,8 +144,8 @@ function Panel({
   onOpenThread: OpenThread;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const rows = useAtomValue(leadThreads.childrenAtom(threadRef));
-  const label = useLeadThreadsLabel(rows.length);
   const needsYou = rows.filter((child) => child.state === "needs-you").length;
   const body = <PanelBody threadRef={threadRef} rows={rows} onOpenThread={onOpenThread} />;
   return (
@@ -163,7 +160,7 @@ function Panel({
         <Popover>
           <PopoverTrigger render={<Button size="xs" variant="outline" />}>
             <ListIcon className="size-3.5" />
-            {label}
+            {m(leadThreadCountLabel(rows.length))}
             {needsYou > 0 ? (
               <span className="text-warning-foreground">{gt`${{ count: needsYou }} need you`}</span>
             ) : null}

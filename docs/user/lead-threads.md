@@ -6,6 +6,7 @@ A lead thread handles one piece of related work from a single conversation. You 
 
 - Choose **New lead thread** in the sidebar header, or run it from the command palette. It starts in the project you have open.
 - To turn a thread you already have into a lead, open it and run **Make this a lead thread** from the command palette. **Stop leading: make this a normal thread** turns it back.
+- On mobile, both are in an open thread's menu. A new lead starts in that thread's project, with its model.
 
 Then describe the work as you would to a colleague, such as “Get checkout ready to launch. Use one thread for each: the messages, free shipping, the coupon fix.”
 
@@ -13,12 +14,12 @@ Then describe the work as you would to a colleague, such as “Get checkout read
 
 - **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. If a turn ends without a message to you, the lead's last reply shows instead.
 - **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option or type an answer, and use the arrows when several threads are asking. The answer goes straight to that thread.
-- **Threads.** The list beside the conversation groups them into needs you, working, failed and done. Select one to open it.
+- **Threads.** The list beside the conversation groups them into needs you, working, failed and done. Select one to open it. On mobile, tap the thread count above the composer to open the list.
 - **Sidebar.** The lead's row says how many threads need you or are working.
 
 ## Limits
 
-- The lead view is on web and desktop. On mobile a lead looks like a normal thread: its messages and its own work both show, and you answer a question by opening the thread that asks.
+- To attach a file to an answer, open the thread that asks and answer it there.
 - Threads a lead starts on a linked machine are not in the list yet.
 - The lead's rules are sent with every message, which adds a little to each turn's token use.
 - A message that starts with `/` goes to the agent without those rules.
@@ -31,8 +32,8 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/web/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `apps/server/src/orchestration-v2/LeadThreadTurnFork.ts`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `apps/server/src/orchestration-v2/LeadThreadTurnFork.ts`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file.
-3. Run `vp run i18n:generate` in `apps/web` to drop the unused strings.
+3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 
 To carry existing leads over to the official version, look for threads tagged `fork:lead`.

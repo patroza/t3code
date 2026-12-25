@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useGT } from "gt-react";
+import { useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
@@ -21,29 +22,15 @@ export function LeadThreadStatusLine({
 }
 
 function StatusLine({ threadRef, working }: { threadRef: ScopedThreadRef; working: boolean }) {
-  const gt = useGT();
+  const m = useMessages();
   const counts = useAtomValue(leadThreads.countsAtom(threadRef));
-  const needsYou = counts["needs-you"];
-  const label =
-    needsYou === 1
-      ? gt`1 thread needs you`
-      : needsYou > 1
-        ? gt`${{ count: needsYou }} threads need you`
-        : counts.working === 1
-          ? gt`1 thread working`
-          : counts.working > 1
-            ? gt`${{ count: counts.working }} threads working`
-            : working
-              ? gt`Working`
-              : gt`No threads working`;
+  const { needsYou, label } = leadStatus(counts, working);
   return (
     <div
       data-testid="lead-thread-status"
       className="mt-0.5 flex min-h-4 min-w-0 items-center text-secondary-label text-xs"
     >
-      <span className={needsYou > 0 ? "truncate text-warning-foreground" : "truncate"}>
-        {label}
-      </span>
+      <span className={needsYou ? "truncate text-warning-foreground" : "truncate"}>{m(label)}</span>
     </div>
   );
 }

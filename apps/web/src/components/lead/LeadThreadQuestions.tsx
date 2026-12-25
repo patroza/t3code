@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { LeadChild } from "@t3tools/client-runtime/state/lead-threads";
+import { type AskingLeadChild, leadQuestionPage } from "@t3tools/client-runtime/state/lead-threads";
 import {
   buildPendingUserInputAnswers,
   setPendingUserInputCustomAnswer,
@@ -11,7 +11,6 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ThreadPendingUserInput } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -31,7 +30,6 @@ import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
-type AskingChild = LeadChild & { readonly question: ThreadPendingUserInput };
 type Drafts = Record<string, PendingUserInputDraftAnswer>;
 
 const NO_DRAFTS: Drafts = {};
@@ -41,7 +39,7 @@ function ChildQuestion({
   drafts,
   onDraftsChange,
 }: {
-  child: AskingChild;
+  child: AskingLeadChild;
   drafts: Drafts;
   onDraftsChange: (drafts: Drafts) => void;
 }) {
@@ -178,16 +176,10 @@ function Questions({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Kept per request, so paging between children never loses a half-typed answer.
   const [drafts, setDrafts] = useState<Record<string, Drafts>>({});
-  const asking = children.filter((child): child is AskingChild => child.question !== null);
-  if (leadAsks || asking.length === 0) return null;
-  const index = Math.max(
-    0,
-    asking.findIndex((child) => child.question.requestId === selectedId),
-  );
-  const child = asking[index]!;
+  const page = leadQuestionPage(children, selectedId);
+  if (leadAsks || page === null) return null;
+  const { child } = page;
   const requestId = child.question.requestId;
-  const select = (offset: number) =>
-    setSelectedId(asking[(index + offset + asking.length) % asking.length]!.question.requestId);
   return (
     <section
       aria-label={gt`Question from ${{ title: child.title }}`}
@@ -201,22 +193,22 @@ function Questions({
             {child.title}
           </InlineButton>
         </span>
-        {asking.length > 1 ? (
+        {page.count > 1 ? (
           <span className="flex shrink-0 items-center text-xs text-muted-foreground tabular-nums">
             <Button
               size="icon-xs"
               variant="ghost"
               aria-label={gt`Previous question`}
-              onClick={() => select(-1)}
+              onClick={() => setSelectedId(page.previousId)}
             >
               <ChevronLeftIcon className="size-3.5" />
             </Button>
-            {gt`${{ index: index + 1 }} of ${{ count: asking.length }}`}
+            {gt`${{ index: page.position }} of ${{ count: page.count }}`}
             <Button
               size="icon-xs"
               variant="ghost"
               aria-label={gt`Next question`}
-              onClick={() => select(1)}
+              onClick={() => setSelectedId(page.nextId)}
             >
               <ChevronRightIcon className="size-3.5" />
             </Button>

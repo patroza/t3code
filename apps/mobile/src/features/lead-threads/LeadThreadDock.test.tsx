@@ -1,0 +1,111 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- the replaced modules need a device or a live server; this test guards the fork surface against upstream merges
+import type { LeadChild } from "@t3tools/client-runtime/state/lead-threads";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { DerivedValue } from "react-native-reanimated";
+import { expect, it, vi } from "vite-plus/test";
+
+const state = vi.hoisted(() => ({
+  send: vi.fn(),
+  submit: null as (() => void) | null,
+  atoms: null as unknown,
+}));
+
+type BoxProps = { children?: ReactNode };
+type InputProps = { accessibilityLabel?: string; value: string };
+
+vi.mock("react-native", () => ({
+  Pressable: ({ children }: BoxProps) => <div>{children}</div>,
+  ScrollView: ({ children }: BoxProps) => <div>{children}</div>,
+  View: ({ children }: BoxProps) => <div>{children}</div>,
+}));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: ({ children }: BoxProps) => <div>{children}</div> },
+  useAnimatedStyle: () => undefined,
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: BoxProps) => <span>{children}</span>,
+  AppTextInput: ({ accessibilityLabel, value }: InputProps) => (
+    <input aria-label={accessibilityLabel} defaultValue={value} />
+  ),
+}));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => {
+    state.submit = onPress;
+    return <button type="button">{label}</button>;
+  },
+}));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: ({ children }: BoxProps) => <div>{children}</div>,
+}));
+vi.mock("../../state/entities", () => ({ useQuietThreadShell: () => null }));
+vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("../../state/threads", () => ({
+  threadEnvironment: { respondToUserInput: "respond", dismissUserInput: "dismiss" },
+}));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (command: string) => (value: unknown) => state.send(command, value),
+}));
+vi.mock("../../state/leadThreads", () => ({
+  useIsLeadThread: () => true,
+  get leadThreads() {
+    return state.atoms;
+  },
+}));
+vi.mock("../threads/useOpenLinkedThread", () => ({ useOpenLinkedThread: () => vi.fn() }));
+
+import { LeadThreadDock } from "./LeadThreadDock";
+
+const environmentId = EnvironmentId.make("env");
+
+const asking = (id: string, title: string): LeadChild => ({
+  thread: { environmentId, threadId: ThreadId.make(id) },
+  title,
+  state: "needs-you",
+  question: {
+    requestId: RuntimeRequestId.make(`request-${id}`),
+    createdAt: "2026-12-24T00:00:00.000Z",
+    responseCapability: "live",
+    dismissible: false,
+    questions: [
+      {
+        id: "q",
+        header: "Choice",
+        question: `Which one for ${title}?`,
+        multiSelect: false,
+        options: [{ label: "$50", description: "" }],
+        initialAnswer: "$60",
+      },
+    ],
+  },
+});
+
+it("shows a lead's threads and answers a question in the thread that asked", () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  const children = Atom.make<ReadonlyArray<LeadChild>>([
+    asking("shipping", "Free shipping"),
+    { ...asking("docs", "Docs"), state: "done", question: null },
+  ]);
+  const counts = Atom.make({ "needs-you": 1, working: 0, failed: 0, done: 1 });
+  state.atoms = { childrenAtom: () => children, countsAtom: () => counts };
+  const markup = renderToStaticMarkup(
+    <LeadThreadDock
+      threadRef={{ environmentId, threadId: ThreadId.make("lead") }}
+      maxHeight={{ value: 600 } as DerivedValue<number>}
+      onInputFocusChange={() => {}}
+    />,
+  );
+  expect(markup).toContain("2 threads");
+  expect(markup).toContain("1 thread needs you");
+  expect(markup).toContain("Which one for Free shipping?");
+
+  state.submit?.();
+  expect(state.send).toHaveBeenCalledWith("respond", {
+    environmentId,
+    input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$60" } },
+  });
+});

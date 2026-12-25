@@ -1,0 +1,28 @@
+import { useAtomValue } from "@effect/atom-react";
+import { createLeadThreadAtoms, leadTurnItems } from "@t3tools/client-runtime/state/lead-threads";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import { useMemo } from "react";
+
+import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { environmentPresentations } from "./environments.ts";
+import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads.ts";
+
+export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
+  serverConfigsAtom: environmentPresentations.serverConfigsAtom,
+  snapshotAtom: threadEnvironment.snapshotAtom,
+  descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
+  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+});
+
+/** The timeline's hook: a lead's items without its own work, any other thread's unchanged. */
+export function useLeadTurnItems(
+  ref: ScopedThreadRef,
+  items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
+  const view = useAtomValue(leadThreads.viewAtom(ref));
+  return useMemo(
+    () => (view === "all" ? items : leadTurnItems(items, view === "working")),
+    [items, view],
+  );
+}

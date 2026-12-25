@@ -1,0 +1,31 @@
+import { useAtomValue } from "@effect/atom-react";
+import { createLeadThreadAtoms, leadTurnItems } from "@t3tools/client-runtime/state/lead-threads";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import * as Atom from "effect/reactivity/Atom";
+
+import { connectionAtomRuntime } from "../connection/runtime";
+import { environmentPresentations } from "./presentation";
+import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
+
+export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
+  serverConfigsAtom: environmentPresentations.serverConfigsAtom,
+  snapshotAtom: threadEnvironment.snapshotAtom,
+  descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
+  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+});
+
+const NOT_LEAD = Atom.make(false);
+const FULL_VIEW = Atom.make("all" as const);
+
+export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
+  useAtomValue(ref === null ? NOT_LEAD : leadThreads.isLeadAtom(ref));
+
+/** ThreadDetailScreen's hook: a lead's timeline without its own work, any other one unchanged. */
+export function useLeadTurnItems(
+  ref: ScopedThreadRef | null,
+  items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
+  const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
+  return view === "all" ? items : leadTurnItems(items, view === "working");
+}

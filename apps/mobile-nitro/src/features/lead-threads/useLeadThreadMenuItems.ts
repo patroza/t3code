@@ -1,0 +1,84 @@
+import { useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { msg } from "gt-i18n";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
+
+import { useMessages } from "../../i18n/messages.ts";
+import { randomUUID } from "../../platform/native.ts";
+import type { DetailRoutes } from "../../routes.ts";
+import { leadThreads } from "../../state/leadThreads.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { showAlert } from "../../ui/uikit.ts";
+
+/**
+ * ThreadScreen's hook into the thread menu: start a lead with this thread's project and model, or
+ * turn this thread into one and back. Empty while the server has lead threads off.
+ */
+export function useLeadThreadMenuItems(input: {
+  readonly threadRef: ScopedThreadRef;
+  readonly shell: EnvironmentThreadShell | null;
+  readonly canOperate: boolean;
+}) {
+  const { threadRef, shell } = input;
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const enabled = useAtomValue(leadThreads.enabledAtom(threadRef.environmentId));
+  const isLead = useAtomValue(leadThreads.isLeadAtom(threadRef));
+  // A child answers to its lead, so only a listed thread can become one.
+  if (
+    !enabled ||
+    !input.canOperate ||
+    shell === null ||
+    shell.lineage.relationshipToParent === "subagent"
+  ) {
+    return [];
+  }
+  const settled = (result: Awaited<ReturnType<typeof leadThreads.setLead>>) => {
+    if (result._tag !== "Failure") return true;
+    if (!isAtomCommandInterrupted(result)) {
+      void showAlert(
+        m(msg("Could not update the lead thread")),
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
+      );
+    }
+    return false;
+  };
+  const createLead = async () => {
+    const { ref, result } = await leadThreads.createLead(
+      appAtomRegistry,
+      {
+        environmentId: threadRef.environmentId,
+        projectId: shell.projectId,
+        modelSelection: shell.modelSelection,
+        runtimeMode: shell.runtimeMode,
+        creationSource: "mobile",
+      },
+      randomUUID,
+    );
+    if (settled(result)) navigation.push("Thread", { ...ref, title: "", subtitle: "" });
+  };
+  const icon = "point.3.connected.trianglepath.dotted";
+  return [
+    {
+      id: "new-lead-thread",
+      title: m(msg("New lead thread")),
+      icon,
+      onPress: () => void createLead(),
+    },
+    {
+      id: "toggle-lead-thread",
+      title: isLead
+        ? m(msg("Stop leading: make this a normal thread"))
+        : m(msg("Make this a lead thread")),
+      icon,
+      onPress: () =>
+        void leadThreads.setLead(appAtomRegistry, threadRef, !isLead, randomUUID).then(settled),
+    },
+  ];
+}

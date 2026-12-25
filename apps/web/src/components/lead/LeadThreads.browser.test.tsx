@@ -8,7 +8,11 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 
-const state = vi.hoisted(() => ({ send: vi.fn(), childrenAtom: null as unknown }));
+const state = vi.hoisted(() => ({
+  send: vi.fn(),
+  childrenAtom: null as unknown,
+  workShownAtom: null as unknown,
+}));
 
 vi.mock("../../state/session", async (original) => ({
   ...(await original<typeof import("../../state/session")>()),
@@ -18,7 +22,7 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.sen
 vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
   useIsLeadThread: () => true,
-  leadThreads: { childrenAtom: () => state.childrenAtom },
+  leadThreads: { childrenAtom: () => state.childrenAtom, workShownAtom: () => state.workShownAtom },
 }));
 vi.mock("./useLeadThreadActions", () => ({
   useLeadProjectRef: () => ({ environmentId: "env", projectId: "project" }),
@@ -65,6 +69,7 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
     asking("tone", "Rewrite checkout messages", "Which tone?"),
     asking("shipping", "Add free shipping", "Which subtotal?"),
   ]);
+  state.workShownAtom = Atom.make(false);
   const onOpenThread = vi.fn();
   await using screen = await render(
     <>

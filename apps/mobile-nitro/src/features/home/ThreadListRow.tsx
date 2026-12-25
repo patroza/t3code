@@ -1,3 +1,4 @@
+import { LeadRowStatus } from "../lead-threads/LeadRowStatus.tsx";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
@@ -955,7 +956,9 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
       }
       error={threadCardError(thread, card.status, theme, tone)}
       belowTitle={
-        context.searchMatch === undefined ? undefined : (
+        context.searchMatch === undefined ? (
+          <LeadRowStatus thread={thread} tone={tone} inset={project === null ? 0 : TITLE_INSET} />
+        ) : (
           <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
             <SearchMatchExcerpt
               match={context.searchMatch}
@@ -1119,6 +1122,7 @@ function defaultThreadCard(
           })}
         </View>
       </View>
+      <LeadRowStatus thread={thread} tone={tone} inset={project === null ? 0 : TITLE_INSET} />
       {context.searchMatch === undefined ? null : (
         <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
           <SearchMatchExcerpt
