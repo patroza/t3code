@@ -11,7 +11,7 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
 import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -20,6 +20,7 @@ import { expect, it } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
+import { presentThreadShell } from "./models.ts";
 
 import {
   createLeadThreadAtoms,
@@ -245,6 +246,7 @@ it("lists threads on linked machines, and answers only where this app is connect
       snapshotAtom: (id) =>
         Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
       descendantSubagentsAtom: () => Atom.make([]),
+      threadShellAtom: () => Atom.make(null),
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
       subagentsAtom: () =>
@@ -287,4 +289,96 @@ it("lists threads on linked machines, and answers only where this app is connect
   // A finished thread is not worth a stream over the link.
   expect(linkedReads).toEqual(["readable"]);
   expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
+});
+
+it("lists threads put under a lead on any machine, and offers only leads that make sense", () => {
+  const here = EnvironmentId.make("here");
+  const thread = (
+    id: string,
+    tags: ReadonlyArray<string>,
+    over = {},
+  ): OrchestrationV2ThreadShell => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    title: id,
+    tags: [...tags],
+    ...over,
+  });
+  const settled = { status: "completed", settledOverride: "settled" } as const;
+  const threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>> = {
+    here: [
+      thread("top", [LEAD_THREAD_TAG]),
+      thread("child lead", [LEAD_THREAD_TAG, ledByTag("top")], settled),
+      thread("moved", [ledByTag("top")], settled),
+      thread("unrelated", ["mine"]),
+    ],
+    vps: [
+      thread("far away", [ledByTag("top")], settled),
+      thread("asks", [ledByTag("child lead")], {
+        delegatedFrom: { environmentId: here, threadId: ThreadId.make("child lead"), title: "" },
+        activeRunId: RunId.make("run"),
+        latestRunId: RunId.make("run"),
+        status: "waiting",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("request"),
+          kind: "user_input",
+          createdAt: v2Now,
+        },
+      }),
+    ],
+  };
+  type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
+  const config = (label: string) =>
+    [
+      EnvironmentId.make(label),
+      { featureFlags: { leadThreads: true }, environment: { label } },
+    ] as const;
+  const atoms = createLeadThreadAtoms(
+    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    {
+      serverConfigsAtom: Atom.make(
+        new Map([config("here"), config("vps")]) as unknown as ServerConfigs,
+      ),
+      snapshotAtom: (id) =>
+        Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
+      descendantSubagentsAtom: () => Atom.make([]),
+      pendingRequestsAtom: () => Atom.make(null),
+      connectionPhaseAtom: () => Atom.make("connected" as const),
+      subagentsAtom: () => Atom.make({ subagents: [] }),
+      threadShellAtom: (ref) => {
+        const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
+        return Atom.make(shell ? presentThreadShell(ref.environmentId, shell) : null);
+      },
+      linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),
+    },
+  );
+  const registry = AtomRegistry.make();
+  const lead = { environmentId: here, threadId: ThreadId.make("top") };
+  const listed = registry
+    .get(atoms.childrenAtom(lead))
+    .map(({ title, state, machine, linked }) => [title, state, machine, linked]);
+  // The child lead asks for the thread under it, wherever that one runs.
+  expect(listed.sort()).toEqual([
+    ["child lead", "needs-you", null, true],
+    ["far away", "settled", "vps", true],
+    ["moved", "settled", null, true],
+  ]);
+  expect(registry.get(atoms.countsAtom(lead))).toMatchObject({ "needs-you": 1, settled: 2 });
+
+  const choices = (threadId: string, environmentId = here) =>
+    registry
+      .get(atoms.placementAtom({ environmentId, threadId: ThreadId.make(threadId) }))
+      .choices.map(({ title, current }) => [title, current]);
+  expect(choices("moved")).toEqual([["top", true]]);
+  // Not under itself, nor under a lead it already leads.
+  expect(choices("top")).toEqual([]);
+});
+
+it("drops turns that end with a lone mark", () => {
+  const said = (text: string) => ({ kind: "message", message: { role: "assistant", text } });
+  expect(leadTimelineEntries([user, said("Done."), user, said("·")], false)).toEqual([
+    user,
+    said("Done."),
+    user,
+  ]);
 });

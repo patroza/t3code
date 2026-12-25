@@ -47,6 +47,7 @@ const asking = (id: string, title: string, question: string): LeadChild => ({
   receded: false,
   machine: null,
   readOnly: false,
+  linked: false,
   question: {
     requestId: RuntimeRequestId.make(`request-${id}`),
     createdAt: "2026-12-24T00:00:00.000Z",

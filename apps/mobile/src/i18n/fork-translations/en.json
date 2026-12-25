@@ -10,6 +10,8 @@
   "57788d155c9aa913": "New lead thread",
   "d0b71a6a2c291a80": "Stop leading: make this a normal thread",
   "1ea942767758594d": "Make this a lead thread",
+  "894a52ce87f88c65": ["Put under ", ["title"]],
+  "d6f9e6e87d5d05e8": "Take out of its lead",
   "d9f2026c04e5dde9": "Merge as admin",
   "d0bd49a7b51ea82d": "Bypass required reviews, checks and the merge queue?",
   "f3e1b519bac6935c": "GitHub PR actions on this device",
@@ -55,5 +57,6 @@
   "8d0b463ab26e2310": ["Answer for ", ["title"]],
   "33b272aae68c999b": "Threads the lead starts show up here.",
   "47ec85ca745f85a0": "Hide the lead's own work",
-  "1ea3b1694c2f2528": "Show the lead's own work"
+  "1ea3b1694c2f2528": "Show the lead's own work",
+  "10fff980f40428a9": "Put under a lead"
 }

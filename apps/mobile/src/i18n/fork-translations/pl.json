@@ -10,6 +10,8 @@
   "57788d155c9aa913": "Nowy wątek prowadzący",
   "d0b71a6a2c291a80": "Zakończ prowadzenie: zmień w zwykły wątek",
   "1ea942767758594d": "Zmień w wątek prowadzący",
+  "894a52ce87f88c65": ["Przenieś pod ", ["title"]],
+  "d6f9e6e87d5d05e8": "Usuń spod wątku prowadzącego",
   "d9f2026c04e5dde9": "Scal jako administrator",
   "d0bd49a7b51ea82d": "Pominąć wymagane recenzje, kontrole i kolejkę scalania?",
   "f3e1b519bac6935c": "Działania na PR-ach GitHub na tym urządzeniu",
@@ -55,5 +57,6 @@
   "8d0b463ab26e2310": ["Odpowiedź dla: ", ["title"]],
   "33b272aae68c999b": "Tutaj pojawią się wątki uruchomione przez prowadzącego.",
   "47ec85ca745f85a0": "Ukryj własną pracę wątku prowadzącego",
-  "1ea3b1694c2f2528": "Pokaż własną pracę wątku prowadzącego"
+  "1ea3b1694c2f2528": "Pokaż własną pracę wątku prowadzącego",
+  "10fff980f40428a9": "Przenieś pod wątek prowadzący"
 }

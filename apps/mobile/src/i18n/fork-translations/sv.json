@@ -10,6 +10,8 @@
   "57788d155c9aa913": "Ny ledartråd",
   "d0b71a6a2c291a80": "Sluta leda: gör till en vanlig tråd",
   "1ea942767758594d": "Gör till en ledartråd",
+  "894a52ce87f88c65": ["Lägg under ", ["title"]],
+  "d6f9e6e87d5d05e8": "Ta bort från ledartråden",
   "d9f2026c04e5dde9": "Slå ihop som administratör",
   "d0bd49a7b51ea82d": "Hoppa över obligatoriska granskningar, kontroller och sammanslagningskön?",
   "f3e1b519bac6935c": "GitHub-åtgärder för PR på den här enheten",
@@ -55,5 +57,6 @@
   "8d0b463ab26e2310": ["Svar till ", ["title"]],
   "33b272aae68c999b": "Trådar som ledaren startar visas här.",
   "47ec85ca745f85a0": "Dölj ledarens eget arbete",
-  "1ea3b1694c2f2528": "Visa ledarens eget arbete"
+  "1ea3b1694c2f2528": "Visa ledarens eget arbete",
+  "10fff980f40428a9": "Lägg under en ledartråd"
 }

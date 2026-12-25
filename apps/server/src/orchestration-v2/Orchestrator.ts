@@ -1,3 +1,4 @@
+import { withLeadParent } from "./LeadThreadParentFork.ts";
 import {
   delegatedChildSource,
   dispatchThreadAttributionRepair,
@@ -6387,7 +6388,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               };
         case "thread.tag.set": {
           const current = thread.tags ?? [];
-          return {
+          const tagged = {
             ...thread,
             tags: command.tagged
               ? current.includes(command.tag)
@@ -6395,6 +6396,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : [...current, command.tag]
               : current.filter((tag) => tag !== command.tag),
           };
+          return withLeadParent(thread, tagged, command, now);
         }
         case "thread.mark-unread": {
           // Retire the wake before rewinding the visit, preserving its settlement timer.

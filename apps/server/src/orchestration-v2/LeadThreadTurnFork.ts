@@ -4,7 +4,7 @@ import { isLeadThread, LEAD_THREAD_INSTRUCTIONS } from "@t3tools/shared/leadThre
 import * as Effect from "effect/Effect";
 
 type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
-  readonly appThread: Pick<ProviderAdapterTurnInput["appThread"], "tags">;
+  readonly appThread: Pick<ProviderAdapterTurnInput["appThread"], "tags" | "lineage">;
 };
 
 /**

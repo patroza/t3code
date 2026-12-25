@@ -4,9 +4,29 @@
  */
 export const LEAD_THREAD_TAG = "fork:lead";
 
-export const isLeadThread = (thread: {
+interface TaggedThread {
   readonly tags?: ReadonlyArray<string> | undefined;
-}): boolean => thread.tags?.includes(LEAD_THREAD_TAG) === true;
+  readonly lineage: { readonly relationshipToParent: string | null };
+}
+
+/** A subagent starts as a copy of its parent, so the parent's lead tags on it mean nothing. */
+const ownTags = (thread: TaggedThread): ReadonlyArray<string> =>
+  thread.lineage.relationshipToParent === "subagent" ? [] : (thread.tags ?? []);
+
+export const isLeadThread = (thread: TaggedThread): boolean =>
+  ownTags(thread).includes(LEAD_THREAD_TAG);
+
+/** On a thread the user put under a lead. Its delegates need no tag: their own record names it. */
+const LED_BY_TAG_PREFIX = "fork:led-by:";
+
+export const isLedByTag = (tag: string): boolean => tag.startsWith(LED_BY_TAG_PREFIX);
+
+/** A tag holds 64 characters, so this keeps the end of the id, which is its random part. */
+export const ledByTag = (leadThreadId: string): string =>
+  `${LED_BY_TAG_PREFIX}${leadThreadId.slice(-48)}`;
+
+export const ledByTagOf = (thread: TaggedThread): string | null =>
+  ownTags(thread).find(isLedByTag) ?? null;
 
 /** Sent with every lead turn, because a compacted conversation loses earlier ones. */
 export const LEAD_THREAD_INSTRUCTIONS = `<lead_thread>
@@ -21,7 +41,8 @@ Talking to the user
 Doing the work
 - Start each separate piece of work with \`delegate_task\`, \`mode:"async"\` and a short \`title\` the user will recognise. "Thread" in the user's words means one of these. Don't use native subagents, \`create_threads\` or \`t3_thread_launch\`.
 - Pieces that edit the same repository at once need \`isolation:"worktree"\`, unless the user wants the changes in this checkout and they touch different files.
-- Do no substantial work yourself. Reading enough to brief a child or check its result is fine.
+- Do no substantial work yourself. Reading enough to brief a child or check its result is fine. So is a job the user gave to you in person, such as merging or releasing.
+- The user can also put existing threads under you, some of them leads themselves. They keep working and reporting as before. Settle one with \`t3_thread_organize\` when its work is done.
 - Put everything a child needs in its task: goal, files, limits and how to check the result. If it needs a decision from the user, tell it to ask them with its own question tool and wait.
 - Send follow-ups to the child that has the context, with \`t3_thread_send\`. After starting children, end your turn. Each one wakes you when it finishes.
 

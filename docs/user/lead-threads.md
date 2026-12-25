@@ -10,6 +10,16 @@ A lead thread handles one piece of related work from a single conversation. You 
 
 Then describe the work as you would to a colleague, such as “Get checkout ready to launch. Use one thread for each: the messages, free shipping, the coupon fix.”
 
+## Put existing threads under a lead
+
+Open the thread, run **Put under a lead** from the command palette (on mobile, from the thread's menu) and pick the lead. **Take out of its lead** puts it back.
+
+- The thread moves as it is. Its history, running work, schedules, pull requests and its own threads come along, and other agents reach it as before.
+- It leaves the sidebar and shows in the lead's list, where you can answer its questions. A thread that is a lead itself stays in the sidebar as well.
+- You are not notified when a moved thread finishes, because it now belongs to the lead. It stays active until you or the lead settle it.
+- The lead's stop button does not stop it.
+- T3 Code removes the step details of a moved thread after 2 idle days instead of 30. Its messages stay.
+
 ## What you see
 
 - **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. On mobile it is at the end of the list. If a turn ends without a message to you, the lead's last reply shows instead. In a thread you turned into a lead, the answers it gave you before stay visible.

@@ -2,8 +2,12 @@ import { useGT } from "gt-react";
 import { WaypointsIcon } from "lucide-react";
 
 import { useQuietThreadShellSelector } from "../../state/entities";
-import { useIsLeadThread } from "../../state/leadThreads";
-import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "../CommandPalette.logic";
+import { useIsLeadThread, useLeadPlacement } from "../../state/leadThreads";
+import {
+  ITEM_ICON_CLASS,
+  type CommandPaletteActionItem,
+  type CommandPaletteSubmenuItem,
+} from "../CommandPalette.logic";
 import {
   useLeadProjectRef,
   useLeadThreadActions,
@@ -11,12 +15,15 @@ import {
 } from "./useLeadThreadActions";
 
 /** The command palette's hook: start a lead, or turn the open thread into one and back. */
-export function useLeadPaletteItems(): ReadonlyArray<CommandPaletteActionItem> {
+export function useLeadPaletteItems(): ReadonlyArray<
+  CommandPaletteActionItem | CommandPaletteSubmenuItem
+> {
   const gt = useGT();
   const project = useLeadProjectRef();
   const enabled = useLeadThreadsEnabled(project?.environmentId ?? null);
-  const { openThread, setLead, createLead } = useLeadThreadActions();
+  const { openThread, setLead, putUnderLead, createLead } = useLeadThreadActions();
   const isLead = useIsLeadThread(openThread);
+  const placement = useLeadPlacement(openThread);
   // A child answers to its lead, so only a listed thread can become one.
   const canLead = useQuietThreadShellSelector(
     openThread,
@@ -47,6 +54,46 @@ export function useLeadPaletteItems(): ReadonlyArray<CommandPaletteActionItem> {
             run: async () => {
               await setLead(openThread, !isLead);
             },
+          },
+        ]
+      : []),
+    ...(openThread !== null && canLead && placement.choices.some((lead) => !lead.current)
+      ? [
+          {
+            kind: "submenu" as const,
+            value: "submenu:put-under-lead",
+            searchTerms: [...searchTerms, "move", "parent"],
+            title: gt`Put under a lead`,
+            icon,
+            addonIcon: icon,
+            groups: [
+              {
+                value: "leads",
+                label: gt`Lead threads`,
+                items: placement.choices
+                  .filter((lead) => !lead.current)
+                  .map((lead) => ({
+                    kind: "action" as const,
+                    value: `put-under-lead:${lead.ref.environmentId}:${lead.ref.threadId}`,
+                    searchTerms: [lead.title],
+                    title: lead.title,
+                    icon,
+                    run: () => putUnderLead(openThread, lead),
+                  })),
+              },
+            ],
+          },
+        ]
+      : []),
+    ...(openThread !== null && placement.tag !== null
+      ? [
+          {
+            kind: "action" as const,
+            value: "action:take-out-of-lead",
+            searchTerms,
+            title: gt`Take out of its lead`,
+            icon,
+            run: () => putUnderLead(openThread, null),
           },
         ]
       : []),

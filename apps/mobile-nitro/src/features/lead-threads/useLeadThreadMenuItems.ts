@@ -30,6 +30,7 @@ export function useLeadThreadMenuItems(input: {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const enabled = useAtomValue(leadThreads.enabledAtom(threadRef.environmentId));
   const isLead = useAtomValue(leadThreads.isLeadAtom(threadRef));
+  const placement = useAtomValue(leadThreads.placementAtom(threadRef));
   // A child answers to its lead, so only a listed thread can become one.
   if (
     !enabled ||
@@ -80,5 +81,27 @@ export function useLeadThreadMenuItems(input: {
       onPress: () =>
         void leadThreads.setLead(appAtomRegistry, threadRef, !isLead, randomUUID).then(settled),
     },
+    // The native menu is flat, so each lead is an entry of its own.
+    ...placement.choices.map((lead) => ({
+      id: `put-under-lead:${lead.ref.environmentId}:${lead.ref.threadId}`,
+      title: m(msg`Put under ${{ title: lead.title }}`),
+      icon: "arrow.turn.down.right",
+      selected: lead.current,
+      onPress: () =>
+        void leadThreads.putUnderLead(appAtomRegistry, threadRef, lead, randomUUID)?.then(settled),
+    })),
+    ...(placement.tag === null
+      ? []
+      : [
+          {
+            id: "take-out-of-lead",
+            title: m(msg("Take out of its lead")),
+            icon: "arrow.uturn.backward",
+            onPress: () =>
+              void leadThreads
+                .putUnderLead(appAtomRegistry, threadRef, null, randomUUID)
+                ?.then(settled),
+          },
+        ]),
   ];
 }

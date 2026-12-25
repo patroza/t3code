@@ -15,6 +15,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
@@ -25,3 +26,9 @@ export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
 
 export const useLeadWorkShown = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOT_LEAD : leadThreads.workShownAtom(ref));
+
+const NOWHERE = Atom.make({ tag: null, choices: [] });
+
+/** The leads a thread can be put under, and the tag of the one it is under. */
+export const useLeadPlacement = (ref: ScopedThreadRef | null) =>
+  useAtomValue(ref === null ? NOWHERE : leadThreads.placementAtom(ref));

@@ -10,6 +10,8 @@
   "57788d155c9aa913": "Novo thread líder",
   "d0b71a6a2c291a80": "Parar de liderar: tornar um thread normal",
   "1ea942767758594d": "Tornar este um thread líder",
+  "894a52ce87f88c65": ["Colocar sob ", ["title"]],
+  "d6f9e6e87d5d05e8": "Tirar do thread líder",
   "d9f2026c04e5dde9": "Mesclar como administrador",
   "d0bd49a7b51ea82d": "Ignorar revisões, verificações e a fila de mesclagem obrigatórias?",
   "f3e1b519bac6935c": "Ações de PR do GitHub neste dispositivo",
@@ -55,5 +57,6 @@
   "8d0b463ab26e2310": ["Resposta para ", ["title"]],
   "33b272aae68c999b": "Os threads iniciados pelo líder aparecem aqui.",
   "47ec85ca745f85a0": "Ocultar o trabalho do próprio líder",
-  "1ea3b1694c2f2528": "Mostrar o trabalho do próprio líder"
+  "1ea3b1694c2f2528": "Mostrar o trabalho do próprio líder",
+  "10fff980f40428a9": "Colocar sob um thread líder"
 }

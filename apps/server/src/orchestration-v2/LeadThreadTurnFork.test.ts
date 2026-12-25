@@ -5,9 +5,14 @@ import * as Effect from "effect/Effect";
 
 import { leadThreadsEnabled, withLeadInstructions } from "./LeadThreadTurnFork.ts";
 
-const turn = (text: string, tags: ReadonlyArray<string>, inlineContextLength?: number) =>
+const turn = (
+  text: string,
+  tags: ReadonlyArray<string>,
+  inlineContextLength?: number,
+  relationshipToParent: "subagent" | null = null,
+) =>
   ({
-    appThread: { tags },
+    appThread: { tags, lineage: { relationshipToParent } },
     message: { text },
     ...(inlineContextLength === undefined ? {} : { inlineContextLength }),
   }) as unknown as Parameters<typeof withLeadInstructions>[0];
@@ -20,6 +25,9 @@ it("gives only a lead's prompts the lead rules, as inline context", () => {
 
   const normal = turn("ship it", ["other"]);
   assert.strictEqual(withLeadInstructions(normal), normal);
+  // A lead's child is created as a copy of it, tags included.
+  const child = turn("ship it", [LEAD_THREAD_TAG], undefined, "subagent");
+  assert.strictEqual(withLeadInstructions(child), child);
   const command = turn("/compact", [LEAD_THREAD_TAG]);
   assert.strictEqual(withLeadInstructions(command), command);
 });
