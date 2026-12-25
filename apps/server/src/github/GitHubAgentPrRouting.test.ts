@@ -58,6 +58,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { withGitHubAgentRead, withGitHubAgentWrite } from "./GitHubAgentPrRouting.ts";
@@ -207,6 +208,9 @@ const makeToolkitHarness = Effect.fn("makeGitHubAgentPrRoutingHarness")(function
     }),
     Layer.mock(GitManager.GitManager)(options.git ?? {}),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-github-agent-pr-routing-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
     ServerSettings.layerTest({}),
     workspaceFoldersLayer,
     NodeServices.layer,
@@ -1232,6 +1236,9 @@ describe("GitHubAgentPrRouting", () => {
       pullRequestServiceLayer,
       Layer.mock(GitManager.GitManager)({}),
       Layer.succeed(SecureRandom.SecureRandom, testCrypto),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-github-agent-pr-routing-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
       serverSettingsLayer,
       workspaceFoldersLayer,
       NodeServices.layer,
