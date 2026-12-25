@@ -70,6 +70,7 @@ const asking = (id: string, title: string): LeadChild => ({
   title,
   state: "needs-you",
   mark: "needs-you",
+  reason: null,
   receded: false,
   machine: null,
   readOnly: false,

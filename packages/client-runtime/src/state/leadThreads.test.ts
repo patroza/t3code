@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
@@ -27,11 +28,13 @@ import {
   leadActivityLabel,
   type LeadChild,
   leadChildPresentation,
+  leadChildReason,
   leadChildThreads,
   leadQuestionPage,
   leadStatus,
   leadTimelineEntries,
   leadTurnItems,
+  stopsWithLead,
 } from "./leadThreads.ts";
 import {
   v2MessageRow,
@@ -116,17 +119,119 @@ it("groups the lead's threads by what they need", () => {
   expect(shown(asking).state).toBe("needs-you");
   expect(shown(child({ ...running, status: "running" })).state).toBe("working");
   expect(shown(child({ status: "failed", latestRunId: RunId.make("run") }))).toMatchObject({
-    state: "active",
+    state: "open",
     mark: "failed",
   });
-  // A finished thread stays active, for its review, until the server settles it.
-  expect(shown(child({ status: "completed" }))).toMatchObject({ state: "active", mark: "done" });
+  // A finished thread stays open, for its review, until the server settles it.
+  expect(shown(child({ status: "completed" }))).toMatchObject({ state: "open", mark: "done" });
   expect(shown(child({ status: "completed", settledOverride: "settled" }))).toMatchObject({
     state: "settled",
     receded: true,
   });
   const native = child({ creationSource: "provider" });
   expect(leadChildThreads(v2ThreadId, [asking, native])).toEqual([asking]);
+});
+
+const watch = {
+  taskId: "pull-request-watch:github.com/acme/shop#894",
+  kind: "monitor",
+  description: "Watching pull request #894",
+} as const;
+
+type PullRequestLink = NonNullable<OrchestrationV2ThreadShell["pullRequests"]>[number];
+const pullRequest = (
+  number: number,
+  snapshot: Partial<NonNullable<PullRequestLink["snapshot"]>> | null,
+  over: Partial<PullRequestLink> = {},
+): PullRequestLink => ({
+  host: "github.com",
+  repository: "acme/shop",
+  number,
+  url: `https://github.com/acme/shop/pull/${number}`,
+  source: "created",
+  linkedAt: "2026-12-24T00:00:00.000Z",
+  snapshot:
+    snapshot === null
+      ? null
+      : {
+          state: "open",
+          title: "Free shipping",
+          headBranch: "shipping",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: null,
+          syncedAt: "2026-12-24T00:00:00.000Z",
+          ...snapshot,
+        },
+  stack: null,
+  ...over,
+});
+
+const reasonOf = (over: Partial<OrchestrationV2ThreadShell>) => {
+  const thread = child({ status: "completed", latestRunId: RunId.make("run"), ...over });
+  const presentation = leadChildPresentation(EnvironmentId.make("here"), thread);
+  const reason = leadChildReason(thread, presentation);
+  return [presentation.state, presentation.mark, reason === null ? null : reason(mSource)];
+};
+
+it("counts a thread that waits as working, and says what it waits for", () => {
+  const server = { taskId: "server", kind: "command", description: "pnpm dev" } as const;
+  const build = { taskId: "build", kind: "command", description: "pnpm build" } as const;
+  expect(reasonOf({ pendingBackgroundTasks: [{ ...watch, awaited: true }, server] })).toEqual([
+    "working",
+    "waiting",
+    "Waiting on #894",
+  ]);
+  // The server left running is not what it waits for.
+  expect(reasonOf({ pendingBackgroundTasks: [server, { ...build, awaited: true }] })).toEqual([
+    "working",
+    "waiting",
+    "Waiting · pnpm build",
+  ]);
+  expect(reasonOf({ pendingBackgroundTasks: [server] })).toEqual([
+    "open",
+    "done",
+    "Running · pnpm dev",
+  ]);
+});
+
+it("says why a finished thread is still open", () => {
+  const reason = (...pullRequests: ReadonlyArray<PullRequestLink>) =>
+    reasonOf({ pullRequests: [...pullRequests] })[2];
+  expect(reason()).toBe("Nothing open");
+  expect(reason(pullRequest(1, { state: "merged" }))).toBe("Nothing open");
+  expect(reason(pullRequest(1, {}, { source: "stack-dismissed" }))).toBe("Nothing open");
+  expect(reason(pullRequest(1, null))).toBe("PR #1 open");
+  expect(reason(pullRequest(1, { reviewDecision: null, checksState: "passing" }))).toBe(
+    "PR #1 open",
+  );
+  expect(reason(pullRequest(1, { reviewDecision: "review-required" }))).toBe("PR #1 in review");
+  expect(
+    reason(pullRequest(1, { reviewDecision: "review-required", checksState: "pending" })),
+  ).toBe("PR #1 checks running");
+  expect(reason(pullRequest(1, {}), pullRequest(2, {}))).toBe("2 pull requests open");
+  // Its own pull request, not the rest of the stack or one it only mentions.
+  expect(
+    reason(pullRequest(1, {}, { source: "stack" }), pullRequest(2, {}, { source: "agent" })),
+  ).toBe("2 pull requests open");
+  expect(
+    reason(
+      pullRequest(1, {}, { source: "stack" }),
+      pullRequest(2, {}),
+      pullRequest(3, {}, { source: "agent" }),
+    ),
+  ).toBe("PR #2 open");
+  expect(reasonOf({ status: "failed" })).toEqual(["open", "failed", "Failed"]);
+  expect(reasonOf({ settledOverride: "settled" })).toEqual(["settled", "done", null]);
+});
+
+it("stops only the threads that run or ask on the lead's behalf", () => {
+  const row = (over: Partial<LeadChild>) =>
+    ({ mark: "working", readOnly: false, linked: false, ...over }) as LeadChild;
+  expect([row({}), row({ mark: "needs-you" })].every(stopsWithLead)).toBe(true);
+  expect(
+    [row({ mark: "waiting" }), row({ linked: true }), row({ readOnly: true })].some(stopsWithLead),
+  ).toBe(false);
 });
 
 it("filters a mobile feed's turn items by the same rules", () => {
@@ -151,7 +256,7 @@ it("filters a mobile feed's turn items by the same rules", () => {
 });
 
 it("says what needs the user before what is at work", () => {
-  const counts = { "needs-you": 0, active: 1, working: 2, settled: 1 };
+  const counts = { "needs-you": 0, working: 2, open: 1, settled: 1 };
   expect(leadStatus({ ...counts, "needs-you": 1 }, "").needsYou).toBe(true);
   expect(leadStatus(counts, "").needsYou).toBe(false);
 });
@@ -160,11 +265,6 @@ it("tells a lead that waits for something from one that is idle", () => {
   const lead = (
     ...pendingBackgroundTasks: NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>
   ) => leadActivityLabel({ runtime: null, pendingBackgroundTasks });
-  const watch = {
-    taskId: "pull-request-watch:github.com/acme/shop#894",
-    kind: "monitor",
-    description: "Watching pull request #894",
-  } as const;
   const child = { taskId: "child", kind: "subagent", description: "Child" } as const;
   const idle = lead();
   // A watch that holds nothing is not something the lead waits for.

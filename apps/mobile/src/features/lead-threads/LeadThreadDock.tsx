@@ -43,11 +43,13 @@ function ChildRow({
 }) {
   const openThread = useOpenLinkedThread();
   const openRead = useOpenLinkedThreadRead();
+  const m = useMessages();
   const icon = MARK_ICONS[child.mark];
+  const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[child.title, child.machine].filter(Boolean).join(", ")}
+      accessibilityLabel={[child.title, details].filter(Boolean).join(", ")}
       className={cn(
         "min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70",
         child.receded && "opacity-55",
@@ -62,14 +64,16 @@ function ChildRow({
       }}
     >
       <SymbolView name={icon.name} size={15} tintColorClassName={icon.tint} />
-      <Text textRole="footnote" className="min-w-0 flex-1" numberOfLines={1}>
-        {child.title}
-      </Text>
-      {child.machine === null ? null : (
-        <Text className="max-w-32 text-xs text-foreground-muted" numberOfLines={1}>
-          {child.machine}
+      <View className="min-w-0 flex-1">
+        <Text textRole="footnote" numberOfLines={1}>
+          {child.title}
         </Text>
-      )}
+        {details ? (
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {details}
+          </Text>
+        ) : null}
+      </View>
       <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
     </Pressable>
   );

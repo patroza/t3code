@@ -14,7 +14,10 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
-import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  backgroundWorkHoldsCompletion,
+  isPullRequestWatchTask,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
@@ -25,16 +28,24 @@ import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
-import { msg, type Msg } from "gt-i18n";
+import { type M, mSource, msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
+import {
+  legacyThreadPullRequestKey,
+  linkedPullRequestMenuTitle,
+  threadPullRequestKeysEqual,
+  threadPullRequestsOf,
+  visibleThreadPullRequests,
+} from "../threadPullRequests.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { type EnvironmentThreadShell, presentThreadShell } from "./models.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
 import { createEnvironmentRpcCommand, runAtomCommand } from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
+import { presentPendingBackgroundWork } from "./threadExecution.ts";
 import {
   derivePendingThreadRequests,
   type PendingThreadRequests,
@@ -49,15 +60,20 @@ import {
 } from "./threadStatus.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
-/** The sidebar's sections, with the threads that need the user on top. */
-export type LeadChildState = "needs-you" | "active" | "working" | "settled";
+/** "working" carries on by itself, now or once what it waits for ends; "open" ended its turn. */
+export type LeadChildState = "needs-you" | "working" | "open" | "settled";
 export type LeadChildMark = "needs-you" | "working" | "waiting" | "failed" | "done";
+
+/** Resolved where it renders, because it joins messages of its own. */
+export type LeadChildReason = (resolve: M) => string;
 
 export interface LeadChild {
   readonly thread: ScopedThreadRef;
   readonly title: string;
   readonly state: LeadChildState;
   readonly mark: LeadChildMark;
+  /** What a waiting child waits for, or why an open one is not settled. Null when nothing says. */
+  readonly reason: LeadChildReason | null;
   /** Greyed out as in the sidebar: busy, settled, or read with nothing new. */
   readonly receded: boolean;
   /** The question the child asks, once its detail has loaded. */
@@ -86,8 +102,8 @@ const NO_LINKED_THREADS: ReadonlyMap<string, ReadonlyArray<RemoteLeadThread>> = 
 const NO_REMOTE_THREADS: ReadonlyMap<ThreadId, ReadonlyArray<RemoteLeadThread>> = new Map();
 const noChildren = (): Record<LeadChildState, number> => ({
   "needs-you": 0,
-  active: 0,
   working: 0,
+  open: 0,
   settled: 0,
 });
 
@@ -97,7 +113,8 @@ type LeadChildPresentation = Pick<LeadChild, "state" | "mark" | "receded">;
 
 const NEEDS_YOU: LeadChildPresentation = { state: "needs-you", mark: "needs-you", receded: false };
 const WORKING: LeadChildPresentation = { state: "working", mark: "working", receded: true };
-const FAILED_TASK: LeadChildPresentation = { state: "active", mark: "failed", receded: false };
+const WAITING: LeadChildPresentation = { state: "working", mark: "waiting", receded: true };
+const FAILED_TASK: LeadChildPresentation = { state: "open", mark: "failed", receded: false };
 const SETTLED: LeadChildPresentation = { state: "settled", mark: "done", receded: true };
 
 /** Where a child is listed and how it looks, by the rules of the sidebar's own rows. */
@@ -119,14 +136,10 @@ export function leadChildPresentation(
   const row = presentThreadShell(environmentId, thread);
   const status = resolveThreadListRowStatus(row);
   if (status === "preparing" || status === "working") return WORKING;
+  if (status === "waiting") return WAITING;
   return {
-    state: "active",
-    mark:
-      status === "waiting"
-        ? "waiting"
-        : status === "failed" || status === "limited"
-          ? "failed"
-          : "done",
+    state: "open",
+    mark: status === "failed" || status === "limited" ? "failed" : "done",
     receded: shouldRecedeThreadListRow({
       status,
       isUnread: hasUnseenCompletion(row),
@@ -136,6 +149,85 @@ export function leadChildPresentation(
     }),
   };
 }
+
+type PendingTasks = NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>;
+
+/** The checks of a watched pull request, by number: a task's own text is the server's English. */
+function awaitedPullRequestLabel(tasks: PendingTasks): Msg | string | null {
+  const watched = tasks.find((task) => task.awaited === true && isPullRequestWatchTask(task));
+  if (watched === undefined) return null;
+  const number = watched.taskId.slice(watched.taskId.lastIndexOf("#") + 1);
+  return msg`Waiting on #${{ number }}`;
+}
+
+/**
+ * The thread's open pull requests. As when the server settles it, its own go before ones an agent
+ * linked in passing or that only share a stack.
+ */
+function openPullRequests(thread: OrchestrationV2ThreadShell) {
+  const open = visibleThreadPullRequests(threadPullRequestsOf(thread)).filter(
+    ({ snapshot }) => snapshot === null || snapshot.state === "open",
+  );
+  const branch = thread.branchPullRequest && legacyThreadPullRequestKey(thread.branchPullRequest);
+  const own = open.filter(
+    (link) =>
+      link.source === "created" ||
+      link.source === "manual" ||
+      link.reviewTarget === true ||
+      (branch != null && threadPullRequestKeysEqual(link, branch)),
+  );
+  return own.length > 0 ? own : open;
+}
+
+/** One pull request's state, in the order of the pull request list's rows. */
+function pullRequestReason(link: ReturnType<typeof openPullRequests>[number]): Msg | string {
+  const pullRequest = linkedPullRequestMenuTitle(link);
+  const { snapshot } = link;
+  if (snapshot?.checksState === "failing") return msg`${{ pullRequest }} checks failing`;
+  if (snapshot?.reviewDecision === "changes-requested") {
+    return msg`${{ pullRequest }} changes requested`;
+  }
+  if (snapshot?.isDraft === true) return msg`${{ pullRequest }} is a draft`;
+  if (snapshot?.checksState === "pending") return msg`${{ pullRequest }} checks running`;
+  if (snapshot?.reviewDecision === "review-required") return msg`${{ pullRequest }} in review`;
+  if (snapshot?.reviewDecision === "approved") return msg`${{ pullRequest }} approved`;
+  return msg`${{ pullRequest }} open`;
+}
+
+/** The second line of a child's row, from its shell alone: a lead can have a hundred of them. */
+export function leadChildReason(
+  thread: OrchestrationV2ThreadShell,
+  { state, mark }: LeadChildPresentation,
+): LeadChildReason | null {
+  const tasks = thread.pendingBackgroundTasks ?? [];
+  if (mark === "waiting") {
+    const watched = awaitedPullRequestLabel(tasks);
+    if (watched !== null) return (resolve) => resolve(watched);
+    const held = tasks.filter((task) => backgroundWorkHoldsCompletion([task]));
+    return (resolve) =>
+      presentPendingBackgroundWork(held, resolve)?.title ?? resolve(msg("Waiting"));
+  }
+  if (state !== "open") return null;
+  const [first, ...others] = openPullRequests(thread);
+  if (first !== undefined) {
+    const label =
+      others.length === 0
+        ? pullRequestReason(first)
+        : msg`${{ count: others.length + 1 }} pull requests open`;
+    return (resolve) => resolve(label);
+  }
+  if (mark === "failed") {
+    return (resolve) => resolve(msg({ context: "thread status" })`Failed`);
+  }
+  // Such as a dev server left running. A watched pull request already spoke for itself.
+  const running = tasks.filter((task) => !isPullRequestWatchTask(task));
+  return (resolve) =>
+    presentPendingBackgroundWork(running, resolve)?.title ?? resolve(msg("Nothing open"));
+}
+
+/** Whether stopping the lead stops this child: it runs or asks, here, on the lead's behalf. */
+export const stopsWithLead = (child: LeadChild): boolean =>
+  !child.readOnly && !child.linked && (child.mark === "needs-you" || child.mark === "working");
 
 const requestedAt = (thread: OrchestrationV2ThreadShell) =>
   DateTime.toEpochMillis(thread.pendingRuntimeRequest?.createdAt ?? thread.updatedAt);
@@ -189,14 +281,13 @@ export function leadActivityLabel(
   if (lead?.runtime?.status === "running" || tasks.some((task) => task.kind === "subagent")) {
     return msg("Working");
   }
-  const awaited = tasks.filter((task) => task.awaited === true);
-  const watched = awaited.find(isPullRequestWatchTask);
-  if (watched !== undefined) {
-    const number = watched.taskId.slice(watched.taskId.lastIndexOf("#") + 1);
-    return msg`Waiting on #${{ number }}`;
-  }
-  return awaited.length > 0 ? msg("Waiting") : msg("No threads working");
+  return (
+    awaitedPullRequestLabel(tasks) ??
+    (tasks.some((task) => task.awaited === true) ? msg("Waiting") : msg("No threads working"))
+  );
 }
+
+const reasonText = (child: LeadChild) => child.reason?.(mSource);
 
 const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   right !== undefined &&
@@ -206,6 +297,7 @@ const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   left.title === right.title &&
   left.state === right.state &&
   left.mark === right.mark &&
+  reasonText(left) === reasonText(right) &&
   left.receded === right.receded &&
   left.linked === right.linked &&
   left.question === right.question;
@@ -242,8 +334,8 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   readonly label: Msg | string;
 }> = [
   { state: "needs-you", label: msg("Needs you") },
-  { state: "active", label: msg({ context: "thread list section" })`Active` },
   { state: "working", label: msg("Working") },
+  { state: "open", label: msg({ context: "lead thread list section" })`Open` },
   { state: "settled", label: msg({ context: "thread list section" })`Settled` },
 ];
 
@@ -525,6 +617,7 @@ export function createLeadThreadAtoms<R, E>(
             thread,
             title: shell.title,
             ...presentation,
+            reason: leadChildReason(shell, presentation),
             question,
             machine,
             readOnly: false,
@@ -568,6 +661,7 @@ export function createLeadThreadAtoms<R, E>(
                 : task.status === "failed"
                   ? FAILED_TASK
                   : SETTLED),
+            reason: null,
             question,
             machine: label,
             readOnly,
@@ -600,8 +694,8 @@ export function createLeadThreadAtoms<R, E>(
       Atom.withEquality<Record<LeadChildState, number>>(
         (left, right) =>
           left["needs-you"] === right["needs-you"] &&
-          left.active === right.active &&
           left.working === right.working &&
+          left.open === right.open &&
           left.settled === right.settled,
       ),
     );

@@ -44,6 +44,7 @@ const asking = (id: string, title: string, question: string): LeadChild => ({
   title,
   state: "needs-you",
   mark: "needs-you",
+  reason: null,
   receded: false,
   machine: null,
   readOnly: false,
@@ -73,6 +74,13 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([
     asking("tone", "Rewrite checkout messages", "Which tone?"),
     asking("shipping", "Add free shipping", "Which subtotal?"),
+    {
+      ...asking("coupon", "Fix the coupon", ""),
+      state: "open",
+      mark: "done",
+      reason: () => "PR #3414 in review",
+      question: null,
+    },
   ]);
   state.workShownAtom = Atom.make(false);
   const onOpenThread = vi.fn();
@@ -82,7 +90,8 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />
     </>,
   );
-  await expect.element(screen.getByRole("heading", { name: "2 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "3 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByText("PR #3414 in review")).toBeInTheDocument();
   await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Next question" }).click();

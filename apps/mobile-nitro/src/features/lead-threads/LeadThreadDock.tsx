@@ -77,6 +77,41 @@ function useOpenChild(leadRef: ScopedThreadRef) {
   };
 }
 
+function ChildRow(props: {
+  readonly child: LeadChild;
+  readonly onOpen: (child: LeadChild) => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { child } = props;
+  const icon = MARK_ICONS[child.mark];
+  const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+  return (
+    <Pressable
+      accessibilityTitle={[child.title, details].filter(Boolean).join(", ")}
+      onPress={() => props.onOpen(child)}
+      layout={ROW_LAYOUT}
+    >
+      <Icon name={icon.name} size={15} color={icon.color(theme)} />
+      <View layout={{ flex: 1 }}>
+        <Text
+          fontSize={14}
+          color={child.receded ? theme.muted : theme.foreground}
+          numberOfLines={1}
+        >
+          {child.title}
+        </Text>
+        {details ? (
+          <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+            {details}
+          </Text>
+        ) : null}
+      </View>
+      <Icon name="chevron.right" size={11} color={theme.iconMuted} />
+    </Pressable>
+  );
+}
+
 function ThreadList(props: {
   readonly threadRef: ScopedThreadRef;
   readonly rows: ReadonlyArray<LeadChild>;
@@ -125,37 +160,11 @@ function ThreadList(props: {
                 </Text>
               )}
               {(folds && !settledShown ? [] : group).map((child) => (
-                <Pressable
+                <ChildRow
                   key={`${child.thread.environmentId}:${child.thread.threadId}`}
-                  accessibilityTitle={[child.title, child.machine].filter(Boolean).join(", ")}
-                  onPress={() => openChild(child)}
-                  layout={ROW_LAYOUT}
-                >
-                  <Icon
-                    name={MARK_ICONS[child.mark].name}
-                    size={15}
-                    color={MARK_ICONS[child.mark].color(theme)}
-                  />
-                  <Text
-                    fontSize={14}
-                    color={child.receded ? theme.muted : theme.foreground}
-                    numberOfLines={1}
-                    layout={{ flex: 1 }}
-                  >
-                    {child.title}
-                  </Text>
-                  {child.machine === null ? null : (
-                    <Text
-                      fontSize={12}
-                      color={theme.muted}
-                      numberOfLines={1}
-                      layout={{ maxWidth: 128 }}
-                    >
-                      {child.machine}
-                    </Text>
-                  )}
-                  <Icon name="chevron.right" size={11} color={theme.iconMuted} />
-                </Pressable>
+                  child={child}
+                  onOpen={openChild}
+                />
               ))}
             </View>
           );

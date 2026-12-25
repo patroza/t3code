@@ -16,7 +16,7 @@ Open the thread, run **Put under a lead** from the command palette (on mobile, f
 
 - The thread moves as it is. Its history, running work, schedules, pull requests and its own threads come along, and other agents reach it as before.
 - It leaves the sidebar and shows in the lead's list, where you can answer its questions. A thread that is a lead itself stays in the sidebar as well.
-- You are not notified when a moved thread finishes, because it now belongs to the lead. It stays active until you or the lead settle it.
+- You are not notified when a moved thread finishes, because it now belongs to the lead. It stays open until you or the lead settle it.
 - The lead's stop button does not stop it.
 - T3 Code removes the step details of a moved thread after 2 idle days instead of 30. Its messages stay.
 
@@ -24,8 +24,15 @@ Open the thread, run **Put under a lead** from the command palette (on mobile, f
 
 - **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. On mobile it is at the end of the list. If a turn ends without a message to you, the lead's last reply shows instead. In a thread you turned into a lead, the answers it gave you before stay visible.
 - **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when several threads are asking. The answer goes straight to that thread.
-- **Threads.** The list takes the place of the thread details card and groups them like the sidebar: needs you, active, working and settled. A finished thread stays active while its pull request is open, and threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. On mobile, tap the thread count above the composer to open the list.
-- **Sidebar.** The lead's row says how many threads need you or are working.
+- **Threads.** The list takes the place of the thread details card and has up to four groups.
+  - **Needs you:** the thread asks something.
+  - **Working:** the thread runs, or waits for something and carries on by itself. A waiting one says what for, such as “Waiting on #123”.
+  - **Open:** the thread finished its turn and is not settled yet. It says why, such as “PR #123 in review”. “Nothing open” means it can be settled: ask the lead, or settle it yourself. A thread that failed is here too, with a red mark.
+  - **Settled:** done, and folded away.
+
+  Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. On mobile, tap the thread count above the composer to open the list.
+
+- **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting.
 
 ## Threads on linked machines
 
