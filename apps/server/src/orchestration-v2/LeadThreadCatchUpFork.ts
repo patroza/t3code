@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import { leadThreadsEnabled } from "./LeadThreadTurnFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 
-export const LEAD_AWAY_MS = 3 * 60 * 60_000;
+const LEAD_AWAY_MS = 3 * 60 * 60_000;
 // Longer than a client holds back the visits of someone who is watching (VISIT_DISPATCH_THROTTLE_MS).
 const WATCHED_MS = 2 * 60_000;
 

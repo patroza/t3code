@@ -34,7 +34,7 @@ const ASKING_ITEMS: ReadonlySet<string> = new Set([
  * Whether an event makes it the user's turn. "family" also counts for the leads above the thread:
  * their list is the only place its question shows.
  */
-export function returnsLead(event: OrchestrationV2DomainEvent): "own" | "family" | null {
+function returnsLead(event: OrchestrationV2DomainEvent): "own" | "family" | null {
   switch (event.type) {
     case "turn-item.updated": {
       const item = event.payload;
@@ -61,7 +61,7 @@ export function returnsLead(event: OrchestrationV2DomainEvent): "own" | "family"
 }
 
 /** The same rule on a stored row, for what happened just before the server stopped. */
-export const missedReturn = (shell: OrchestrationV2ThreadShell): boolean => {
+const missedReturn = (shell: OrchestrationV2ThreadShell): boolean => {
   const { settledAt } = shell;
   if (shell.settledOverride !== "settled" || settledAt === null) return false;
   const after = (at: DateTime.Utc | null | undefined) =>

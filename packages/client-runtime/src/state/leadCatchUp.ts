@@ -22,7 +22,7 @@ const authoredAt = (lead: OrchestrationV2ThreadShell): number =>
     : DateTime.toEpochMillis(lead.latestUserAuthoredMessageAt);
 
 /** When the user was last here, while that still matters: writing to the lead settles it. */
-export const pendingAwaySince = (lead: OrchestrationV2ThreadShell): number | null => {
+const pendingAwaySince = (lead: OrchestrationV2ThreadShell): number | null => {
   const since = awaySinceOf(lead);
   return since !== null && authoredAt(lead) <= since ? since : null;
 };
