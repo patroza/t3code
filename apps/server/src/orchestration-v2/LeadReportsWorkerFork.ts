@@ -89,6 +89,10 @@ type Move = {
 const started = (run: OrchestrationV2Run) =>
   run.status !== "queued" && (run.status !== "cancelled" || run.startedAt !== null);
 
+/** Taken out of the queue by a person, by a Stop, or because its message joined another turn. */
+const neverStarted = (run: OrchestrationV2Run) =>
+  run.status === "cancelled" && run.startedAt === null;
+
 interface Unread {
   readonly run: OrchestrationV2Run;
   readonly message: OrchestrationV2ConversationMessage;
@@ -102,13 +106,24 @@ const wasStopped = (run: OrchestrationV2Run, turnItems: Records["turnItems"]): b
 
 /**
  * The reports of turns the provider never got. T3 Code queues steers it knows to be unread again.
- * The turn's first message, and reports in a prompt that was taken and then dropped, would be gone.
+ * The turn's first message, and reports in a prompt that was taken and then dropped, would be gone,
+ * and so would children's results that a Stop took out of the queue.
  */
-const unreadReports = (records: Records): ReadonlyArray<Unread> =>
-  records.runs
-    .filter(started)
-    .toSorted((a, b) => a.ordinal - b.ordinal)
-    .slice(-RUNS_AT_ONCE)
+const unreadReports = (records: Records): ReadonlyArray<Unread> => {
+  const runs = records.runs.toSorted((a, b) => a.ordinal - b.ordinal);
+  const ran = runs.filter(started).slice(-RUNS_AT_ONCE);
+  const stopped = ran.at(-1);
+  const waited = runs.filter(
+    (run) =>
+      neverStarted(run) &&
+      stopped !== undefined &&
+      run.ordinal > stopped.ordinal &&
+      records.messages.some(
+        ({ id, runId, delegatedCompletion }) =>
+          id === run.userMessageId && runId === run.id && delegatedCompletion !== undefined,
+      ),
+  );
+  return ran
     .filter(
       (run) =>
         // A turn cut off by a restart is cancelled too, but T3 Code continues that one.
@@ -120,6 +135,7 @@ const unreadReports = (records: Records): ReadonlyArray<Unread> =>
         run.outputSchema === undefined &&
         run.freshContext !== true,
     )
+    .concat(waited)
     .flatMap((run) =>
       records.messages
         .filter((message) => message.runId === run.id && isReport(message))
@@ -128,6 +144,7 @@ const unreadReports = (records: Records): ReadonlyArray<Unread> =>
         )
         .map((message) => ({ run, message })),
     );
+};
 
 /** What has to happen with a lead's queue next, and when. Null while an event will decide. */
 function nextMove(records: Records): Move | null {
@@ -257,7 +274,7 @@ export const make = Effect.gen(function* () {
       runs.length === 0 ||
       !(
         runs.some((run) => run.status === "queued") ||
-        runs.some((run) => started(run) && run.status !== "completed")
+        runs.some((run) => run.status !== "completed")
       )
     ) {
       return null;
@@ -311,7 +328,10 @@ export const make = Effect.gen(function* () {
       { runIds: [result.parentRunId], subagentRunIds: [result.parentRunId] },
     );
     const cohort = runs.find(({ id }) => id === result.parentRunId)?.delegatedCompletion;
-    const stopped = wasStopped(run, records.turnItems);
+    // A person who took the result out of the queue themselves disposed of it.
+    const stopped = neverStarted(run)
+      ? cohort?.disposition === "stopped"
+      : wasStopped(run, records.turnItems);
     if (cohort?.disposition === "open" && cohort.delivery?.messageId === message.id) {
       return message.id === run.userMessageId ? [] : [{ run, message }];
     }

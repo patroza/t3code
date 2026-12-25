@@ -955,6 +955,46 @@ describe("reports to a lead", () => {
     });
   });
 
+  it.effect("keeps children's results that still wait when the user stops the lead", () => {
+    const { story, worker } = makeFixture("reports-children-waiting");
+    const lead = Thread.ref("stopped-waiting-lead");
+    const children = [1, 2].map((n) => Thread.ref(`waiting-child-${n}`));
+    const all =
+      /^(?=[\s\S]*RESULT_1)(?=[\s\S]*RESULT_2)(?=[\s\S]*report A)(?![\s\S]*RESULT_1[\s\S]*RESULT_1)(?![\s\S]*RESULT_2[\s\S]*RESULT_2)/;
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tagLead(lead)),
+      ...children.flatMap((child, index) => [
+        Story.when(Thread.delegate(lead, `task ${index}`, { as: child, completionWake: "always" })),
+        Story.turnStarts(child, new RegExp(`task ${index}`)),
+      ]),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.advance("1 second"),
+      Story.when(Thread.send(lead, "a big question")),
+      Story.turnStarts(lead, /a big question$/),
+      ...children.flatMap((child, index) => [
+        Story.emit(Provider.assistantMessage(child, `RESULT_${index + 1}`)),
+        Story.emit(Provider.turnCompleted(child)),
+      ]),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.when(Thread.stop(lead)),
+      Story.turnInterrupts(lead),
+      Story.when(worker(lead)),
+      Story.advance("60 minutes"),
+      Story.when(worker(lead)),
+      Story.projection(lead, (p) => {
+        const waiting = p.runs.filter((run) => run.status === "queued");
+        assert.isTrue(waiting.length > 1 && waiting.every((run) => run.queueHeld === true));
+      }),
+      Story.when(Thread.send(lead, "how is it going?")),
+      Story.turnStarts(lead, /^(?![\s\S]*RESULT_)[\s\S]*how is it going/),
+      ...ends(lead),
+      Story.turnStarts(lead, all),
+      ...ends(lead),
+      Story.when(worker(lead)),
+    );
+  });
+
   it.effect("brings children's results alone, however often the start fails or is stopped", () => {
     const { story, worker } = makeFixture("reports-children");
     const both =
