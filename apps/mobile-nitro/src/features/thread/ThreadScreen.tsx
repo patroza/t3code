@@ -168,7 +168,13 @@ import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock.tsx";
 import { useLeadThreadMenuItems } from "../lead-threads/useLeadThreadMenuItems.ts";
-import { useLeadTurnItems, useShowsAgents } from "../../state/leadThreads.ts";
+import {
+  useLeadQueuedCount,
+  useLeadSyncDelay,
+  useLeadSyncLabel,
+  useLeadTurnItems,
+  useShowsAgents,
+} from "../../state/leadThreads.ts";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
@@ -460,13 +466,14 @@ function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
     hasDetail &&
     connected &&
     (status === "cached" || status === "synchronizing" || (unconfirmed && status === "live"));
+  const showDelayMs = useLeadSyncDelay(threadRef, SYNCING_SHOW_DELAY_MS);
   const [shown, setShown] = useState(false);
   if (!checkingIn && shown) setShown(false);
   useEffect(() => {
     if (!checkingIn) return;
-    const timer = setTimeout(() => setShown(true), SYNCING_SHOW_DELAY_MS);
+    const timer = setTimeout(() => setShown(true), showDelayMs);
     return () => clearTimeout(timer);
-  }, [checkingIn]);
+  }, [checkingIn, showDelayMs]);
   return checkingIn && shown;
 }
 
@@ -503,6 +510,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const approval = requests?.approvals[0] ?? null;
   const userInput = requests?.userInputs[0] ?? null;
   const runControls = useThreadRunControls(threadRef);
+  const shownQueuedCount = useLeadQueuedCount(threadRef, runControls.queuedCount);
   const guestShare = useThreadGuestShare(threadRef);
 
   // This screen shows one thread of one environment for its lifetime, so the run names the target.
@@ -1236,10 +1244,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
 
   const title = shell?.title ?? params.title;
   // A running git action shows here, like apps/mobile's progress toast.
+  const syncingLabel = useLeadSyncLabel(threadRef, m(msg("Syncing messages…")));
   const subtitle =
     gitMenu.busy ??
     (syncingMessages
-      ? m(msg("Syncing messages…"))
+      ? syncingLabel
       : environmentLabel !== undefined
         ? `${projectTitle} · ${environmentLabel}`
         : projectTitle);
@@ -1330,7 +1339,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         <ThreadInlineWorkflowCards threadRef={threadRef} />
         <ThreadStatusPills
           threadRef={threadRef}
-          queuedCount={runControls.queuedCount}
+          queuedCount={shownQueuedCount}
           hasSubagents={hasSubagents}
           onOpenAgents={canUseInspectorColumn ? toggleAgentsInspector : undefined}
         />
@@ -1357,7 +1366,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       hideAccessory,
       missingWorkspace,
       openThreadReview,
-      runControls.queuedCount,
+      shownQueuedCount,
       shell,
       sideChatsShown,
       threadRef,

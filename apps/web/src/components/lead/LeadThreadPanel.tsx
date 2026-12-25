@@ -35,6 +35,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { LeadBrief } from "./LeadBrief";
 
 const MARK_ICONS = {
   "needs-you": <CircleHelpIcon className="size-4 fill-warning text-card" />,
@@ -189,6 +190,7 @@ function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
         </SharedTooltipTrigger>
         <StopButton threadRef={threadRef} rows={rows} />
       </div>
+      <LeadBrief threadRef={threadRef} />
       {rows.length === 0 ? (
         <p className="px-2 py-1 text-xs text-muted-foreground">
           <T>Threads the lead starts show up here.</T>

@@ -3,12 +3,17 @@
  * more often than the user writes, so the newest history window can hold none of their messages.
  */
 import type { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
-import { LEAD_THREAD_WS_METHODS, LeadThreadMessagesError } from "@t3tools/contracts/leadThreadRpc";
+import {
+  LEAD_THREAD_WS_METHODS,
+  LeadThreadBriefError,
+  LeadThreadMessagesError,
+} from "@t3tools/contracts/leadThreadRpc";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { readLeadBrief } from "./LeadBriefStoreFork.ts";
 import { mayShowUser, showsUser } from "./LeadThreadShellFork.ts";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
 import type { ThreadManagementService } from "./ThreadManagementService.ts";
@@ -20,6 +25,7 @@ const MAX_SCANNED = 5_000;
 
 export const leadThreadRpcAggregates = {
   [LEAD_THREAD_WS_METHODS.leadThreadMessages]: "orchestration-v2",
+  [LEAD_THREAD_WS_METHODS.leadThreadBrief]: "orchestration-v2",
 } as const;
 
 interface MessageRow {
@@ -107,6 +113,19 @@ export const makeLeadThreadWsHandlers = Effect.fnUntraced(function* (
             new LeadThreadMessagesError({
               threadId: input.threadId,
               message: "Failed to load the lead's messages",
+              cause,
+            }),
+        ),
+      ),
+    [LEAD_THREAD_WS_METHODS.leadThreadBrief]: ({ threadId }: { readonly threadId: ThreadId }) =>
+      readLeadBrief(threadId).pipe(
+        Effect.map((brief) => ({ brief })),
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(
+          (cause) =>
+            new LeadThreadBriefError({
+              threadId,
+              message: "Failed to load the lead's brief",
               cause,
             }),
         ),

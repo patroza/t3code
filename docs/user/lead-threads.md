@@ -10,6 +10,8 @@ A lead thread handles one piece of related work from a single conversation. You 
 
 Then describe the work as you would to a colleague, such as “Get checkout ready to launch. Use one thread for each: the messages, free shipping, the coupon fix.”
 
+When you write to a lead, it answers at once if it knows the answer. Otherwise it first tells you in one line what it is going to do, then hands anything longer than a quick look to a thread and comes back with the result.
+
 ## Put existing threads under a lead
 
 Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it back. You find both in the same places.
@@ -23,6 +25,9 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 ## What you see
 
 - **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. On mobile it is at the end of the list. If a turn ends without a message to you, the lead's last reply shows instead. In a thread you turned into a lead, the answers it gave you before stay visible. The last messages between you and the lead are there when you open it, however much its threads did since.
+- **Queue.** Only your own queued messages. Reports from its threads and other automatic messages still wait their turn, but show only with the lead's own work. When they do not get through, a line above the composer says so:
+  - **On hold**, for example after you stopped the lead: select **Resume thread** in the composer to go on.
+  - **Waiting since a time:** the oldest one waits for more than 10 minutes, or the lead does nothing and has not started it for 3 minutes. **Show** brings up the lead's own work. When the lead is idle, **Send now** starts the next one.
 - **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when several threads are asking. The answer goes straight to that thread.
 - **Threads.** The list takes the place of the thread details card and has up to five groups.
   - **Needs you:** the thread asks something or wants an approval.
@@ -57,6 +62,26 @@ Open a lead after three hours or more away, and if something happened in it sinc
 - It is a normal message to the lead, so it uses tokens. Nothing runs until you select it.
 - Coming back does not bring up the offer when the only news is from a thread you put under the lead on another machine.
 
+## Long conversations
+
+A lead can run for weeks, and a long conversation makes every step slow and expensive. To let a lead continue with a fresh context once it reaches about 200,000 tokens, open it and choose **Start fresh when it gets long** from its thread menu or the command palette. The same entry turns it off again.
+
+It is off until you turn it on for a lead. The thread, its link, history, threads, schedules and pull requests stay the same, and you see nothing of the change except “Working” for a moment.
+
+Before that, the lead writes a **brief**. Open **Brief** at the top of the lead's thread list to read it, once there is one:
+
+- the goal, your decisions in your own words, rules and limits, when the work is done, and what is still open
+- your messages the lead did not sort into those parts, in full
+
+To correct the brief, tell the lead. The next brief has the correction.
+
+- In a lead with a very long history, the first brief takes several rounds, one right after the other. The brief says how many of your older messages are still missing.
+- The lead only changes over between turns, with nothing waiting and no question open.
+- T3 Code checks each quote against your messages and keeps every decision until the lead says what replaced it or that it is done. If the brief fails that check twice, the lead goes on with its old context.
+- While it is on, `/clear` in the lead also starts from the last brief, if it has one.
+- It works with every agent that reports how full its context is, such as Claude, Codex and Cursor. Others go on as before.
+- In `T3CODE_FEATURE_FLAGS`, `lead_fresh_start=true` turns it on for every lead on the server, and `lead_fresh_start=false` turns it off for all of them, whatever their menu says.
+
 ## Threads on linked machines
 
 A lead can start threads on a [linked machine](./remote-access.md). They join the same list, with the machine's name.
@@ -78,7 +103,7 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp,leadRow}.ts`, `apps/server/src/orchestration-v2/LeadThread*Fork.ts`, `apps/server/src/mcp/spawnGroupLeadFork.ts`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp,leadRow,leadBrief}.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/mcp/spawnGroupLeadFork.ts`, `evals/lead-threads/`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file.
 3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 

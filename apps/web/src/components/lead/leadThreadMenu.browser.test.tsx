@@ -1,17 +1,23 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the fake socket is the only replaced layer; this test guards the fork entries against upstream merges
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { ServerConfigStreamEvent } from "@t3tools/contracts/server";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { leadThreads } from "~/state/leadThreads";
 import {
   dispatchedCommands,
   ENVIRONMENT_ID,
@@ -21,7 +27,10 @@ import {
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
 
-const server = vi.hoisted(() => ({ leadThreads: true }));
+const server = vi.hoisted(() => ({
+  leadThreads: true,
+  messages: [] as ReadonlyArray<OrchestrationV2ConversationMessage>,
+}));
 
 // The fake socket, on a server with lead threads where "lead" leads.
 vi.mock(
@@ -52,6 +61,10 @@ vi.mock(
             },
           }
         : item;
+    const withMessages = (item: OrchestrationV2ThreadStreamItem) =>
+      item.kind === "snapshot"
+        ? { ...item, projection: { ...item.projection, messages: [...server.messages] } }
+        : item;
     const connect: FakeDriver["connect"] = (entry) =>
       fakeDriver.connect(entry).pipe(
         Effect.map((lease) => ({
@@ -64,6 +77,12 @@ vi.mock(
             client: new Proxy(lease.session.client, {
               get: (client, method, receiver) => {
                 const call = Reflect.get(client, method, receiver);
+                if (method === ORCHESTRATION_V2_WS_METHODS.subscribeThread) {
+                  return (input: unknown) =>
+                    (call(input) as Stream.Stream<OrchestrationV2ThreadStreamItem>).pipe(
+                      StreamModule.map(withMessages),
+                    );
+                }
                 return method === ORCHESTRATION_V2_WS_METHODS.subscribeShell
                   ? (input: unknown) =>
                       (call(input) as Stream.Stream<OrchestrationV2ShellStreamItem>).pipe(
@@ -145,8 +164,20 @@ it("offers the same on the clicked sidebar row, with mouse and keyboard", async 
 
   // The open thread is not a lead; the clicked one is, and has no lead to go under.
   await openRowMenu("lead");
+  await menuItem("Organize").hover();
   await expect.element(menuItem("Stop leading: make this a normal thread")).toBeVisible();
   await expect.element(menuItem("Put under a lead")).not.toBeInTheDocument();
+  await menuItem("Start fresh when it gets long").click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.tag.set",
+        threadId: "lead",
+        tag: "fork:fresh-start",
+        tagged: true,
+      }),
+    ),
+  );
 });
 
 it("offers nothing on a server with lead threads off", async () => {
@@ -156,4 +187,64 @@ it("offers nothing on a server with lead threads off", async () => {
   await expect.element(menuItem("Rename thread")).toBeVisible();
   await expect.element(menuItem("Make this a lead thread")).not.toBeInTheDocument();
   await expect.element(menuItem("Put under a lead")).not.toBeInTheDocument();
+});
+
+it("shows and sends only the user's own queued messages in a lead", async () => {
+  server.leadThreads = true;
+  const lead = threadWithHistory("lead", 1);
+  const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
+  const queued = [
+    { name: "report", text: "Report from a child", createdBy: "agent" as const },
+    { name: "mine", text: "My own question", createdBy: "user" as const },
+  ];
+  server.messages = queued.map(({ name, text, createdBy }) => ({
+    id: MessageId.make(name),
+    threadId: lead.id,
+    runId: RunId.make(`run-${name}`),
+    nodeId: null,
+    role: "user",
+    text,
+    attachments: [],
+    streaming: false,
+    createdBy,
+    creationSource: "web",
+    createdAt: at,
+    updatedAt: at,
+  }));
+  using _environment = installFakeEnvironment(
+    [
+      {
+        ...lead,
+        runs: [
+          ...lead.runs,
+          ...queued.map(({ name }, index) => ({
+            ...lead.runs[0]!,
+            id: RunId.make(`run-${name}`),
+            ordinal: index + 2,
+            userMessageId: MessageId.make(name),
+            status: "queued" as const,
+            startedAt: null,
+            completedAt: null,
+          })),
+        ],
+      },
+    ],
+    { acceptCommands: true },
+  );
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/lead`);
+  await expect.element(page.getByText("My own question")).toBeVisible();
+  await expect.element(page.getByText("Report from a child")).not.toBeInTheDocument();
+
+  // The report is first in the queue, so an unfiltered shortcut would send it instead.
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("{Control>}{Shift>}{Enter}{/Shift}{/Control}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(expect.objectContaining({ runId: "run-mine" })),
+  );
+  expect(dispatchedCommands()).not.toContainEqual(expect.objectContaining({ runId: "run-report" }));
+
+  const ref = { environmentId: ENVIRONMENT_ID, threadId: lead.id };
+  appAtomRegistry.set(leadThreads.workShownAtom(ref), true);
+  await expect.element(page.getByText("Report from a child")).toBeVisible();
 });

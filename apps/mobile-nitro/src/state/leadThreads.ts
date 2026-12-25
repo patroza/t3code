@@ -1,17 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createLeadThreadAtoms,
+  LEAD_SYNC_SHOW_DELAY_MS,
+  leadQueue,
   leadTurnItems,
   withLeadPlacements,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
+import { msg } from "gt-i18n";
 import { useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { useMessages } from "../i18n/messages.ts";
 import { peerLinkEnvironment } from "./peerLinks.ts";
 import { environmentPresentations } from "./environments.ts";
 import { preferencesAtom } from "./preferences.ts";
@@ -31,6 +36,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
+  structureValueAtom: environmentThreadDetails.structureValueAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
@@ -71,6 +77,17 @@ export function useLeadTurnItems(
   );
 }
 
+/** ThreadScreen's hook: a lead that shows its saved messages refreshes in silence for longer. */
+export function useLeadSyncDelay(ref: ScopedThreadRef, showDelayMs: number): number {
+  return useAtomValue(leadThreads.isLeadAtom(ref)) ? LEAD_SYNC_SHOW_DELAY_MS : showDelayMs;
+}
+
+/** ThreadScreen's hook: the calmer label of that refresh. */
+export function useLeadSyncLabel(ref: ScopedThreadRef, label: string): string {
+  const m = useMessages();
+  return useAtomValue(leadThreads.isLeadAtom(ref)) ? m(msg("Updating…")) : label;
+}
+
 /** ThreadScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */
 export function useShowsAgents(ref: ScopedThreadRef, hasSubagents: boolean): boolean {
   const view = useAtomValue(leadThreads.viewAtom(ref));
@@ -87,3 +104,12 @@ export function useLeadInbox<
     [placements, inbox, queuedThreadKeys],
   );
 }
+
+/** The queue sheet's hook: a lead shows only the user's own queued messages. */
+export function useLeadQueue(ref: ScopedThreadRef, queue: ThreadQueueWorkflowState | null) {
+  return leadQueue(queue, useAtomValue(leadThreads.viewAtom(ref)));
+}
+
+/** The queue pill's hook: what useLeadQueue leaves of the count. */
+export const useLeadQueuedCount = (ref: ScopedThreadRef, count: number) =>
+  Math.max(0, count - useAtomValue(leadThreads.hiddenQueuedAtom(ref)));

@@ -638,7 +638,7 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.agentFeedback.mode),
             Effect.orElseSucceed(() => "off" as const),
           );
-      const leadTurn = yield* makeLeadTurn;
+      const leadTurn = yield* makeLeadTurn(projectionStore);
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
         id: thread.projectId,
         servers: new Set(
@@ -3242,7 +3242,9 @@ export const layerWithOptions = (
               prepareTextCache(input.message.attachments).pipe(
                 Effect.andThen(agentFeedbackMode),
                 Effect.flatMap((agentFeedback) =>
-                  runtime.startTurn({ ...leadTurn(input), agentFeedback }),
+                  leadTurn(input).pipe(
+                    Effect.flatMap((turn) => runtime.startTurn({ ...turn, agentFeedback })),
+                  ),
                 ),
                 turnMetrics("send", input.modelSelection.model),
               ),

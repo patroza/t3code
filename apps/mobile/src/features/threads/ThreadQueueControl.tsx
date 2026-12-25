@@ -57,6 +57,7 @@ import {
   useQueuedRunEdit,
   useQueuedRunEditSaving,
 } from "../../state/queued-run-edit";
+import { useLeadQueue, useLeadQueuedCount } from "../../state/leadThreads";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -75,13 +76,14 @@ type QueueTarget = { readonly environmentId: EnvironmentId; readonly threadId: T
 type QueueAction = "steer" | "edit" | "moveUp" | "moveDown" | "remove";
 
 function useThreadQueueWorkflow(target: QueueTarget) {
-  return useAtomValue(environmentThreadDetails.queueWorkflowAtom(target));
+  return useLeadQueue(target, useAtomValue(environmentThreadDetails.queueWorkflowAtom(target)));
 }
 
 export function useThreadQueuedCount(target: QueueTarget | null) {
-  return useAtomValue(
+  const count = useAtomValue(
     target === null ? EMPTY_QUEUED_COUNT_ATOM : environmentThreadDetails.queuedCountAtom(target),
   );
+  return useLeadQueuedCount(target, count);
 }
 
 type QueuedRunMessage = NonNullable<

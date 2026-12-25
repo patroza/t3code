@@ -6,10 +6,12 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
+import { useLeadQueuedCount } from "../state/leadThreads";
 import { useThreadTitle } from "../state/threadTitles";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { HiddenLeadWork } from "./lead/LeadTimeline";
 import { LeadThreadQuestions } from "./lead/LeadThreadQuestions";
+import { LeadSyncStatus, useLeadSyncStatus } from "./lead/LeadSyncStatus";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -435,6 +437,8 @@ import {
   shouldShowThreadErrorBanner,
 } from "./chat/ThreadErrorBanner";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
+import { useOutboxFooter } from "./chat/ThreadOutboxMessagesFork";
+import { useOutboxOpen } from "./chat/useComposerOutboxFork";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
@@ -491,7 +495,7 @@ import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
-import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
+import { ThreadNow } from "./chat/ThreadNow";
 import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
@@ -773,7 +777,12 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadDetailLoading = threadSyncPhase === "loading";
   // Held back briefly, so a quick sync does not flash a status line at the end of the timeline.
-  const delayedThreadSyncPhase = useDelayedStatus(routeThreadKey, threadSyncPhase);
+  const [syncKey, syncPhase, syncShowDelayMs] = useLeadSyncStatus(
+    routeThreadDetailRef,
+    routeThreadKey,
+    threadSyncPhase,
+  );
+  const delayedThreadSyncPhase = useDelayedStatus(syncKey, syncPhase, syncShowDelayMs);
   const activeProviderThread = serverProjection?.providerThreads.find(
     (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
   );
@@ -3940,7 +3949,8 @@ export default function ChatView(props: ChatViewProps) {
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
   const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
-  const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
+  const allQueuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
+  const queuedRunCount = useLeadQueuedCount(activeThreadRef, allQueuedRunCount);
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
   const hasQueuedTurns =
@@ -3951,7 +3961,10 @@ export default function ChatView(props: ChatViewProps) {
         !serverProjection?.messages.some((committed) => committed.id === message.id),
     );
   const threadOwesWorkStable = useStableCallback(
-    () => hasQueuedTurns || backgroundWorkHoldsCompletion(pendingBackgroundTasks),
+    () =>
+      hasQueuedTurns ||
+      allQueuedRunCount > 0 ||
+      backgroundWorkHoldsCompletion(pendingBackgroundTasks),
   );
   const scrollToEndSummary =
     [
@@ -4008,6 +4021,9 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </>
     );
+
+  const footerWithOutbox = useOutboxFooter(routeThreadRef, timelineFooter);
+  const outboxOpen = useOutboxOpen(environmentId, isServerThread);
 
   const pendingSidebarFileDrops = useSidebarPendingFileDropStore((state) => state.pending);
   const consumePendingFileDrop = useSidebarPendingFileDropStore(
@@ -4368,10 +4384,13 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={footerWithOutbox}
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
-                      <ThreadSyncStatus phase={shownThreadSyncPhase} />
+                      <LeadSyncStatus
+                        threadRef={routeThreadDetailRef}
+                        phase={shownThreadSyncPhase}
+                      />
                     )
                   }
                   listRef={legendListRef}
@@ -4575,7 +4594,7 @@ export default function ChatView(props: ChatViewProps) {
                                 canResume={canResume && missingWorkspace === null}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
-                                  !canOperateThread
+                                  !canOperateThread && !outboxOpen
                                     ? gt`This connection cannot change threads.`
                                     : ((missingWorkspace && !queuedRunEdit.isEditing
                                         ? gt`Workspace folder missing`

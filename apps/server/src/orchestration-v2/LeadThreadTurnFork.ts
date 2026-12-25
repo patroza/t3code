@@ -5,9 +5,12 @@ import {
   isLeadThread,
   LEAD_THREAD_INSTRUCTIONS,
   leadCatchUpInstructions,
+  mayStartFresh,
 } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+
+import { type freshTurnContext, makeFreshTurnContext } from "./LeadFreshTurnFork.ts";
 
 type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
   readonly appThread: Pick<ProviderAdapterTurnInput["appThread"], "tags" | "lineage">;
@@ -17,7 +20,10 @@ type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"
  * Puts the lead instructions in front of a lead's turn as inline context, the same way a context
  * handoff travels, so every provider gets them. A slash command must stay first in its prompt.
  */
-export function withLeadInstructions<Input extends LeadTurn>(input: Input): Input {
+export function withLeadInstructions<Input extends LeadTurn>(
+  input: Input,
+  state: string | null = null,
+): Input {
   const userText = input.message.text.slice(input.inlineContextLength ?? 0);
   if (!isLeadThread(input.appThread) || userText.startsWith("/")) return input;
   const since = catchUpSinceOf(input.message.messageId);
@@ -25,7 +31,7 @@ export function withLeadInstructions<Input extends LeadTurn>(input: Input): Inpu
     since === null
       ? LEAD_THREAD_INSTRUCTIONS
       : `${LEAD_THREAD_INSTRUCTIONS}\n\n${leadCatchUpInstructions(DateTime.formatIso(DateTime.makeUnsafe(since)))}`;
-  const prefix = `${rules}\n\n`;
+  const prefix = `${rules}\n\n${state === null ? "" : `${state}\n\n`}`;
   return {
     ...input,
     message: { ...input.message, text: prefix + input.message.text },
@@ -33,10 +39,12 @@ export function withLeadInstructions<Input extends LeadTurn>(input: Input): Inpu
   };
 }
 
-const isOn = (env: NodeJS.ProcessEnv): boolean =>
-  !/(?:^|,)\s*lead_threads\s*=\s*(?:false|0|no|off)\s*(?:,|$)/i.test(
+const flagIs = (env: NodeJS.ProcessEnv, flag: string, values: string): boolean =>
+  new RegExp(`(?:^|,)\\s*${flag}\\s*=\\s*(?:${values})\\s*(?:,|$)`, "i").test(
     env.T3CODE_FEATURE_FLAGS ?? "",
   );
+const isOff = (env: NodeJS.ProcessEnv, flag: string) => flagIs(env, flag, "false|0|no|off");
+const isOn = (env: NodeJS.ProcessEnv): boolean => !isOff(env, "lead_threads");
 
 /**
  * Read from T3CODE_FEATURE_FLAGS here, not in FeatureFlags.ts, whose upstream test pins every flag.
@@ -47,7 +55,37 @@ export const leadThreadsEnabled = Effect.map(HostProcess.Environment, isOn);
 /** For code outside an Effect. Read on each call: the login shell's flags arrive after startup. */
 export const leadThreadsOn = (): boolean => isOn(process.env);
 
-/** Switched off, every lead is a normal thread again. */
-export const makeLeadTurn = Effect.map(leadThreadsEnabled, (enabled) =>
-  enabled ? withLeadInstructions : <Input extends LeadTurn>(input: Input): Input => input,
-);
+const FRESH_START_TOKENS = 200_000;
+
+/**
+ * Which leads start fresh, and at what context size. Only those tagged for it, unless the server
+ * says `lead_fresh_start=true` (every lead) or `=false` (none, whatever their tags say). The tag is
+ * read each time, so switching one lead needs no restart.
+ */
+export const leadFreshStart = Effect.map(HostProcess.Environment, (env) => {
+  const never = !isOn(env) || isOff(env, "lead_fresh_start");
+  const always = flagIs(env, "lead_fresh_start", "true|1|yes|on");
+  // For trying it out without filling a real context.
+  const custom = Number(env.T3CODE_LEAD_FRESH_START_TOKENS);
+  return {
+    never,
+    limit: Number.isSafeInteger(custom) && custom > 0 ? custom : FRESH_START_TOKENS,
+    allows: (thread: Parameters<typeof isLeadThread>[0]): boolean =>
+      !never && (always ? isLeadThread(thread) : mayStartFresh(thread)),
+  };
+});
+
+/** ProviderSessionManager's hook. Switched off, every lead is a normal thread again. */
+export const makeLeadTurn = Effect.fn("LeadThreadTurn.make")(function* (
+  store: Parameters<typeof freshTurnContext>[0],
+) {
+  const enabled = yield* leadThreadsEnabled;
+  const { allows } = yield* leadFreshStart;
+  const freshContext = yield* makeFreshTurnContext;
+  return (input: ProviderAdapterTurnInput): Effect.Effect<ProviderAdapterTurnInput> =>
+    !enabled || !isLeadThread(input.appThread)
+      ? Effect.succeed(input)
+      : Effect.map(freshContext(store, input, allows(input.appThread)), (state) =>
+          withLeadInstructions(input, state),
+        );
+});

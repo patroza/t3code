@@ -1,0 +1,33 @@
+import { leadSyncStatus } from "@t3tools/client-runtime/state/lead-threads";
+import type { ThreadSyncPhase } from "@t3tools/client-runtime/state/threads";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { T } from "gt-react";
+
+import { useIsLeadThread } from "../../state/leadThreads";
+import { ThreadSyncStatus } from "../chat/ThreadNow";
+
+/** ChatView's hook: `useDelayedStatus` arguments, with a longer silence while a lead refreshes. */
+export function useLeadSyncStatus(
+  threadRef: ScopedThreadRef | null,
+  key: string,
+  phase: ThreadSyncPhase | null,
+) {
+  return leadSyncStatus(useIsLeadThread(threadRef) && phase === "syncing", key, phase);
+}
+
+/** ChatView's hook around the sync line: a lead's saved messages stay up, so a hint is enough. */
+export function LeadSyncStatus({
+  threadRef,
+  phase,
+}: {
+  threadRef: ScopedThreadRef | null;
+  phase: ThreadSyncPhase;
+}) {
+  const isLead = useIsLeadThread(threadRef);
+  if (!isLead || phase !== "syncing") return <ThreadSyncStatus phase={phase} />;
+  return (
+    <p role="status" data-testid="lead-updating" className="px-1 text-xs text-muted-foreground">
+      <T>Updating…</T>
+    </p>
+  );
+}

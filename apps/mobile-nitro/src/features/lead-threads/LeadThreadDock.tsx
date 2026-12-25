@@ -26,7 +26,9 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { PendingUserInputCard } from "../thread/RequestCards.tsx";
 import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
+import { LeadBrief } from "./LeadBrief.tsx";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
+import { LeadUpdates } from "./LeadUpdates.tsx";
 
 const ROW_LAYOUT = {
   minHeight: 44,
@@ -130,6 +132,7 @@ function ThreadList(props: {
       layout={{ flex: undefined, flexShrink: 1, maxHeight: LIST_MAX_HEIGHT }}
     >
       <ScrollViewContent>
+        <LeadBrief threadRef={props.threadRef} />
         {props.rows.length === 0 ? (
           <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4 }}>
             {m(msg("Threads the lead starts show up here."))}
@@ -263,6 +266,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
         style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
       >
         <LeadCatchUp threadRef={props.threadRef} />
+        <LeadUpdates threadRef={props.threadRef} />
         <Pressable
           accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
             .map((label) => m(label))
