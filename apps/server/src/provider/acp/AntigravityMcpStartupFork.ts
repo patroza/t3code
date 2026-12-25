@@ -17,7 +17,7 @@ import {
 
 /** The first prompt waits at most this long for the profile's MCP servers. */
 const FIRST_PROMPT_LIMIT_MS = 10_000;
-/** How long a server that missed the first prompt is still timed. */
+/** How long a server that missed the first prompt is still timed and named to later prompts. */
 const LATE_SERVER_LIMIT = "60 seconds";
 
 const McpStates = Schema.Struct({
@@ -89,17 +89,21 @@ const checkMcpServers = Effect.fn("checkAntigravityMcpServers")(function* (logFi
 // prompt per T3 process instead of the first prompt of every agy process.
 const lastSettledMs = new Map<string, number>();
 
+// agy fixes a turn's tools when the turn starts, and declares `call_mcp_tool` only if a server with
+// lazy tools was connected by then, whatever the model.
 const missingServersNote = (names: ReadonlyArray<string>) =>
   [
-    `[T3 Code] These configured MCP servers may still be connecting: ${names.join(", ")}.`,
-    "Their tools are missing from this turn's tool list, but the servers are not lost.",
-    "If you need one, call it with `call_mcp_tool` (its `ServerName` is the name above) once it has connected.",
-    "If that fails, do other work first and try again. Their tools are listed again from the next turn.",
+    `[T3 Code] These configured MCP servers may not be connected yet: ${names.join(", ")}.`,
+    "Their tools are missing from this turn, but the servers are not lost: the first turn that starts after they connect has them.",
+    "If you have the tool `call_mcp_tool`, it also reaches them during this turn once they connect (`ServerName` is the name above); if a call fails, do other work first and try again.",
+    "If you do not have it, they stay out of reach until the next turn: do what you can without them, and say which one you still need.",
   ].join(" ");
 
-/** Waits for one agy process's profile MCP servers and tells its first prompt which are missing. */
+/** Waits for one agy process's profile MCP servers and tells its prompts which are missing. */
 export const makeAntigravityMcpStartup = (scope: Scope.Scope, limitMs = FIRST_PROMPT_LIMIT_MS) => {
-  let missing: ReadonlyArray<string> = [];
+  const none = (): ReadonlyArray<string> => [];
+  let missingNow = none;
+  let noteOnce = false;
 
   const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravityMcpServers")(function* (
     profileDirectory: string,
@@ -140,27 +144,36 @@ export const makeAntigravityMcpStartup = (scope: Scope.Scope, limitMs = FIRST_PR
       );
 
     yield* poll(awaited).pipe(Effect.timeoutOption(limitMs));
-    missing = names.filter(isMissing);
+    const missing = names.filter(isMissing);
     if (missing.length === 0) return;
+    missingNow = () => names.filter(isMissing);
     yield* Effect.logWarning("antigravity.first-prompt-without-mcp-servers", {
       servers: missing,
       waitedMs: (yield* Clock.currentTimeMillis) - startedAt,
       ...(refusal === undefined ? {} : { statusCheck: refusal }),
     });
     // An unanswered check says nothing about how slow a server is.
-    if (refusal !== undefined) return;
+    if (refusal !== undefined) {
+      noteOnce = true;
+      return;
+    }
     for (const name of missing) lastSettledMs.set(key(name), Number.POSITIVE_INFINITY);
-    yield* poll(names).pipe(Effect.timeoutOption(LATE_SERVER_LIMIT), Effect.forkIn(scope));
+    yield* poll(names).pipe(
+      Effect.timeoutOption(LATE_SERVER_LIMIT),
+      Effect.ensuring(Effect.sync(() => (missingNow = none))),
+      Effect.forkIn(scope),
+    );
   });
 
-  /** Adds the note once, unless the prompt is a slash command. */
+  /** Adds the note while T3 sees a server missing, unless the prompt is a slash command. */
   const withMcpNote = (payload: Omit<EffectAcpSchema.PromptRequest, "sessionId">) => {
     const first = payload.prompt[0];
+    const missing = missingNow();
     if (missing.length === 0 || (first?.type === "text" && first.text.startsWith("/"))) {
       return payload;
     }
     const note = missingServersNote(missing);
-    missing = [];
+    if (noteOnce) missingNow = none;
     return { ...payload, prompt: [...payload.prompt, { type: "text" as const, text: note }] };
   };
 
