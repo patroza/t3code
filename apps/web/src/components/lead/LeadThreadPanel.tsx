@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronRightIcon,
@@ -19,7 +20,9 @@ import {
   EyeOffIcon,
   ListIcon,
 } from "lucide-react";
+import { useState } from "react";
 
+import { openLinkedThreadRead } from "../../lib/sideChatPane";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -35,18 +38,21 @@ const STATE_ICONS = {
   done: <CircleCheckIcon className="size-3.5 text-muted-foreground" />,
 } satisfies Record<LeadChildState, React.ReactNode>;
 
-function ChildRow({ child, onOpenThread }: { child: LeadChild; onOpenThread: OpenThread }) {
+function ChildRow({ child, onOpen }: { child: LeadChild; onOpen: (child: LeadChild) => void }) {
   const question = child.question?.questions[0]?.question;
   return (
     <li>
       <button
         type="button"
-        onClick={() => onOpenThread(child.thread.threadId, child.thread.environmentId)}
+        onClick={() => onOpen(child)}
         className="flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
         <span className="flex h-4 shrink-0 items-center">{STATE_ICONS[child.state]}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{child.title}</span>
+          {child.machine === null ? null : (
+            <span className="block truncate text-muted-foreground">{child.machine}</span>
+          )}
           {question ? <span className="line-clamp-2 text-muted-foreground">{question}</span> : null}
         </span>
       </button>
@@ -58,12 +64,12 @@ function ChildGroup({
   label,
   rows,
   collapsed = false,
-  onOpenThread,
+  onOpen,
 }: {
   label: string;
   rows: ReadonlyArray<LeadChild>;
   collapsed?: boolean;
-  onOpenThread: OpenThread;
+  onOpen: (child: LeadChild) => void;
 }) {
   if (rows.length === 0) return null;
   return (
@@ -76,7 +82,7 @@ function ChildGroup({
       <CollapsiblePanel>
         <ul aria-label={label}>
           {rows.map((child) => (
-            <ChildRow key={threadKey(child.thread)} child={child} onOpenThread={onOpenThread} />
+            <ChildRow key={threadKey(child.thread)} child={child} onOpen={onOpen} />
           ))}
         </ul>
       </CollapsiblePanel>
@@ -88,13 +94,34 @@ function PanelBody({
   threadRef,
   rows,
   onOpenThread,
+  onOpened,
 }: {
   threadRef: ScopedThreadRef;
   rows: ReadonlyArray<LeadChild>;
   onOpenThread: OpenThread;
+  onOpened: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigate = useNavigate();
+  const open = (child: LeadChild) => {
+    onOpened();
+    if (child.readOnly && child.machine !== null) {
+      openLinkedThreadRead({
+        panelRef: threadRef,
+        target: {
+          ...child.thread,
+          viaEnvironmentId: threadRef.environmentId,
+          label: child.machine,
+          title: child.title,
+        },
+        intent: "primary",
+        navigate,
+      });
+      return;
+    }
+    onOpenThread(child.thread.threadId, child.thread.environmentId);
+  };
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(threadRef));
   const toggleLabel = workShown ? gt`Hide the lead's own work` : gt`Show the lead's own work`;
   return (
@@ -128,7 +155,7 @@ function PanelBody({
             label={m(label)}
             rows={rows.filter((child) => child.state === state)}
             collapsed={state === "done"}
-            onOpenThread={onOpenThread}
+            onOpen={open}
           />
         ))}
       </div>
@@ -147,7 +174,16 @@ function Panel({
   const m = useMessages();
   const rows = useAtomValue(leadThreads.childrenAtom(threadRef));
   const needsYou = rows.filter((child) => child.state === "needs-you").length;
-  const body = <PanelBody threadRef={threadRef} rows={rows} onOpenThread={onOpenThread} />;
+  // A read-only thread opens beside the lead, which would leave the list covering both.
+  const [listOpen, setListOpen] = useState(false);
+  const body = (
+    <PanelBody
+      threadRef={threadRef}
+      rows={rows}
+      onOpenThread={onOpenThread}
+      onOpened={() => setListOpen(false)}
+    />
+  );
   return (
     <div className="@container pointer-events-none absolute inset-0 z-10">
       <section
@@ -157,7 +193,7 @@ function Panel({
         {body}
       </section>
       <div className="pointer-events-auto absolute start-3 top-2 @min-[82rem]:hidden">
-        <Popover>
+        <Popover open={listOpen} onOpenChange={setListOpen}>
           <PopoverTrigger render={<Button size="xs" variant="outline" />}>
             <ListIcon className="size-3.5" />
             {m(leadThreadCountLabel(rows.length))}

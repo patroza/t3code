@@ -192,6 +192,9 @@ function Questions({
           >
             {child.title}
           </InlineButton>
+          {child.machine === null ? null : (
+            <span className="ms-2 font-normal text-muted-foreground">{child.machine}</span>
+          )}
         </span>
         {page.count > 1 ? (
           <span className="flex shrink-0 items-center text-xs text-muted-foreground tabular-nums">

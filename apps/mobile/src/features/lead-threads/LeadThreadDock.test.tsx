@@ -56,7 +56,10 @@ vi.mock("../../state/leadThreads", () => ({
     return state.atoms;
   },
 }));
-vi.mock("../threads/useOpenLinkedThread", () => ({ useOpenLinkedThread: () => vi.fn() }));
+vi.mock("../threads/useOpenLinkedThread", () => ({
+  useOpenLinkedThread: () => vi.fn(),
+  useOpenLinkedThreadRead: () => vi.fn(),
+}));
 
 import { LeadThreadDock } from "./LeadThreadDock";
 
@@ -66,6 +69,8 @@ const asking = (id: string, title: string): LeadChild => ({
   thread: { environmentId, threadId: ThreadId.make(id) },
   title,
   state: "needs-you",
+  machine: null,
+  readOnly: false,
   question: {
     requestId: RuntimeRequestId.make(`request-${id}`),
     createdAt: "2026-12-24T00:00:00.000Z",
@@ -90,8 +95,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     asking("shipping", "Free shipping"),
     { ...asking("docs", "Docs"), state: "done", question: null },
   ]);
-  const counts = Atom.make({ "needs-you": 1, working: 0, failed: 0, done: 1 });
-  state.atoms = { childrenAtom: () => children, countsAtom: () => counts };
+  state.atoms = { childrenAtom: () => children };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}

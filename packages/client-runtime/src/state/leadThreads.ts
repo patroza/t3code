@@ -2,12 +2,14 @@
 import { CommandId, type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
@@ -19,16 +21,26 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, type Msg } from "gt-i18n";
 
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { LinkedThreadView } from "../linkedThread.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import type { LinkedThreadViewTarget } from "./peerLinks.ts";
 import { createEnvironmentRpcCommand, runAtomCommand } from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
-import type { PendingThreadRequests, ThreadPendingUserInput } from "./threadRequests.ts";
+import {
+  derivePendingThreadRequests,
+  type PendingThreadRequests,
+  type ThreadPendingUserInput,
+} from "./threadRequests.ts";
 import { subagentRequest } from "./threadShell.ts";
+import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
 export type LeadChildState = "needs-you" | "working" | "failed" | "done";
 
@@ -38,7 +50,25 @@ export interface LeadChild {
   readonly state: LeadChildState;
   /** The question the child asks, once its detail has loaded. */
   readonly question: ThreadPendingUserInput | null;
+  /** The linked machine it runs on, or null when it runs beside the lead. */
+  readonly machine: string | null;
+  /** This app is not connected to that machine: it can read the child, not answer it. */
+  readonly readOnly: boolean;
 }
+
+interface RemoteLeadThread {
+  readonly environmentId: EnvironmentId;
+  readonly machine: string;
+  readonly shell: OrchestrationV2ThreadShell;
+}
+
+const NO_REMOTE_THREADS: ReadonlyMap<ThreadId, ReadonlyArray<RemoteLeadThread>> = new Map();
+const noChildren = (): Record<LeadChildState, number> => ({
+  "needs-you": 0,
+  working: 0,
+  failed: 0,
+  done: 0,
+});
 
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 
@@ -58,17 +88,52 @@ export function leadChildThreads(
   descendants: ReadonlyArray<OrchestrationV2ThreadShell>,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   return descendants.filter(
-    (thread) =>
-      thread.lineage.parentThreadId === leadId &&
-      !isProviderNativeSubagentThread(thread) &&
-      thread.archivedAt === null &&
-      thread.deletedAt === null,
+    (thread) => thread.lineage.parentThreadId === leadId && !isProviderNativeSubagentThread(thread),
   );
 }
 
+const isListed = (thread: OrchestrationV2ThreadShell) =>
+  thread.archivedAt === null && thread.deletedAt === null;
+
+type RemoteTask = OrchestrationV2Subagent & {
+  readonly remoteChild: NonNullable<OrchestrationV2Subagent["remoteChild"]>;
+};
+
+/** One task per linked-machine thread: follow-ups share a thread, and the live one speaks for it. */
+export function leadRemoteTasks(
+  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+): ReadonlyArray<RemoteTask> {
+  const byThread = new Map<string, RemoteTask>();
+  for (const task of subagents) {
+    if (task.childThreadId !== null || task.remoteChild === undefined) continue;
+    const key = threadKey(task.remoteChild);
+    const current = byThread.get(key);
+    if (current === undefined || isPreferredRemoteSubagent(task, current)) {
+      byThread.set(key, { ...task, remoteChild: task.remoteChild });
+    }
+  }
+  return [...byThread.values()];
+}
+
+/** How many of a lead's listed children are in each state. */
+export function countLeadChildren(children: ReadonlyArray<LeadChild>) {
+  const counts = noChildren();
+  for (const child of children) counts[child.state] += 1;
+  return counts;
+}
+
+/** Whether the lead or work it waits on runs, for a row that cannot see every child. */
+export const leadIsWorking = (
+  lead: Pick<EnvironmentThreadShell, "runtime" | "pendingBackgroundTasks"> | null,
+) =>
+  lead?.runtime?.status === "running" ||
+  lead?.pendingBackgroundTasks.some((task) => task.kind === "subagent") === true;
+
 const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   right !== undefined &&
-  left.thread.threadId === right.thread.threadId &&
+  threadKey(left.thread) === threadKey(right.thread) &&
+  left.machine === right.machine &&
+  left.readOnly === right.readOnly &&
   left.title === right.title &&
   left.state === right.state &&
   left.question === right.question;
@@ -114,12 +179,14 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
 
 export type AskingLeadChild = LeadChild & { readonly question: ThreadPendingUserInput };
 
-/** The question a lead shows, with the request ids its pager steps to. */
+/** The question a lead can answer, with the request ids its pager steps to. */
 export function leadQuestionPage(
   children: ReadonlyArray<LeadChild>,
   selectedRequestId: string | null,
 ) {
-  const asking = children.filter((child): child is AskingLeadChild => child.question !== null);
+  const asking = children.filter(
+    (child): child is AskingLeadChild => child.question !== null && !child.readOnly,
+  );
   if (asking.length === 0) return null;
   const index = Math.max(
     0,
@@ -176,7 +243,7 @@ export function createLeadThreadAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
   input: {
     readonly serverConfigsAtom: Atom.Atom<
-      ReadonlyMap<EnvironmentId, Pick<ServerConfig, "featureFlags">>
+      ReadonlyMap<EnvironmentId, Pick<ServerConfig, "featureFlags" | "environment">>
     >;
     readonly snapshotAtom: (
       environmentId: EnvironmentId,
@@ -185,6 +252,17 @@ export function createLeadThreadAtoms<R, E>(
       ref: ScopedThreadRef,
     ) => Atom.Atom<ReadonlyArray<OrchestrationV2ThreadShell>>;
     readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+    readonly connectionPhaseAtom: (
+      environmentId: EnvironmentId,
+    ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
+    /** The tasks the lead started, from its own detail. */
+    readonly subagentsAtom: (
+      ref: ScopedThreadRef,
+    ) => Atom.Atom<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> } | null>;
+    /** A linked machine's thread, read through the lead's machine. */
+    readonly linkedThreadViewAtom: (
+      target: LinkedThreadViewTarget,
+    ) => Atom.Atom<AsyncResult.AsyncResult<LinkedThreadView, unknown>>;
   },
 ) {
   const enabledAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -211,22 +289,97 @@ export function createLeadThreadAtoms<R, E>(
     return Atom.make((get) => get(leadIdsAtom(ref.environmentId)).has(ref.threadId));
   });
 
+  // Threads on other connected machines, by the lead here that delegated them.
+  const remoteThreadsAtom = Atom.family((leadEnvironmentId: EnvironmentId) =>
+    Atom.make((get): ReadonlyMap<ThreadId, ReadonlyArray<RemoteLeadThread>> => {
+      const leads = get(leadIdsAtom(leadEnvironmentId));
+      if (leads.size === 0) return NO_REMOTE_THREADS;
+      const byLead = new Map<ThreadId, Array<RemoteLeadThread>>();
+      for (const [environmentId, config] of get(input.serverConfigsAtom)) {
+        if (environmentId === leadEnvironmentId) continue;
+        if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+        for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
+          const from = shell.delegatedFrom;
+          if (from?.environmentId !== leadEnvironmentId || !leads.has(from.threadId)) continue;
+          const remote = { environmentId, machine: config.environment.label, shell };
+          const threads = byLead.get(from.threadId);
+          if (threads === undefined) byLead.set(from.threadId, [remote]);
+          else threads.push(remote);
+        }
+      }
+      return byLead;
+    }),
+  );
+
   const childrenFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
     return Atom.make((get): ReadonlyArray<LeadChild> => {
       if (!get(isLeadFamily(key))) return EMPTY_CHILDREN;
-      return [...leadChildThreads(lead.threadId, get(input.descendantSubagentsAtom(lead)))]
-        .sort((left, right) => requestedAt(left) - requestedAt(right))
-        .map((shell) => {
-          const thread = { environmentId: lead.environmentId, threadId: shell.id };
-          const state = leadChildState(shell);
-          // Only a child that asks something needs a detail subscription.
-          const question =
-            state === "needs-you" && shell.pendingRuntimeRequest?.kind === "user_input"
-              ? (get(input.pendingRequestsAtom(thread))?.userInputs[0] ?? null)
-              : null;
-          return { thread, title: shell.title, state, question };
+      const remote = get(remoteThreadsAtom(lead.environmentId)).get(lead.threadId) ?? [];
+      const seen = new Set<string>();
+      const rows: Array<{ readonly at: number; readonly child: LeadChild }> = [];
+      for (const { environmentId, machine, shell } of [
+        ...leadChildThreads(lead.threadId, get(input.descendantSubagentsAtom(lead))).map(
+          (shell) => ({ environmentId: lead.environmentId, machine: null, shell }),
+        ),
+        ...remote,
+      ]) {
+        const thread = { environmentId, threadId: shell.id };
+        seen.add(threadKey(thread));
+        if (!isListed(shell)) continue;
+        const state = leadChildState(shell);
+        // Only a child that asks something needs a detail subscription.
+        const question =
+          state === "needs-you" && shell.pendingRuntimeRequest?.kind === "user_input"
+            ? (get(input.pendingRequestsAtom(thread))?.userInputs[0] ?? null)
+            : null;
+        rows.push({
+          at: requestedAt(shell),
+          child: { thread, title: shell.title, state, question, machine, readOnly: false },
         });
+      }
+      // The lead's own record of the tasks it sent away covers machines this app is not connected to.
+      for (const task of leadRemoteTasks(get(input.subagentsAtom(lead))?.subagents ?? [])) {
+        const { environmentId, threadId, label, title } = task.remoteChild;
+        const thread = { environmentId, threadId };
+        if (seen.has(threadKey(thread))) continue;
+        const readOnly = get(input.connectionPhaseAtom(environmentId)) !== "connected";
+        const working = isOrchestrationV2WorkActive(normalizeSubagentStatus(task.status));
+        // Reading the thread over the link holds a stream open, so only for one still at work.
+        const projection =
+          readOnly && working
+            ? AsyncResult.getOrElse(
+                get(
+                  input.linkedThreadViewAtom({
+                    environmentId: lead.environmentId,
+                    input: thread,
+                  }),
+                ),
+                () => null,
+              )?.thread.projection
+            : null;
+        const requests = projection ? derivePendingThreadRequests(projection) : null;
+        const question = requests?.userInputs[0] ?? null;
+        const asks = question !== null || (requests?.approvals.length ?? 0) > 0;
+        rows.push({
+          at: DateTime.toEpochMillis(task.startedAt ?? task.updatedAt),
+          child: {
+            thread,
+            title: task.title ?? title ?? projection?.thread.title ?? label,
+            state: asks
+              ? "needs-you"
+              : working
+                ? "working"
+                : task.status === "failed"
+                  ? "failed"
+                  : "done",
+            question,
+            machine: label,
+            readOnly,
+          },
+        });
+      }
+      return rows.sort((left, right) => left.at - right.at).map(({ child }) => child);
     }).pipe(
       Atom.withEquality<ReadonlyArray<LeadChild>>(
         (left, right) =>
@@ -238,15 +391,17 @@ export function createLeadThreadAtoms<R, E>(
 
   const countsFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
-    // Sidebar rows read this, so it stays off the children's details.
+    // Sidebar rows read this, so it stays off the lead's and the children's details, which are all
+    // that names a child on a machine this app is not connected to.
     return Atom.make((get) => {
-      const counts = { "needs-you": 0, working: 0, failed: 0, done: 0 };
+      const counts = noChildren();
       if (!get(isLeadFamily(key))) return counts;
-      for (const shell of leadChildThreads(
-        lead.threadId,
-        get(input.descendantSubagentsAtom(lead)),
-      )) {
-        counts[leadChildState(shell)] += 1;
+      const remote = get(remoteThreadsAtom(lead.environmentId)).get(lead.threadId) ?? [];
+      for (const shell of [
+        ...leadChildThreads(lead.threadId, get(input.descendantSubagentsAtom(lead))),
+        ...remote.map((thread) => thread.shell),
+      ]) {
+        if (isListed(shell)) counts[leadChildState(shell)] += 1;
       }
       return counts;
     }).pipe(

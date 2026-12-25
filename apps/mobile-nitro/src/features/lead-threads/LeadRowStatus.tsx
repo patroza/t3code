@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { leadStatus } from "@t3tools/client-runtime/state/lead-threads";
+import { leadIsWorking, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Text } from "nitro-ui-renderer";
@@ -36,18 +36,21 @@ function Status(props: {
 
 /** ThreadListRow's hook: what a lead's threads are doing, under its title. Nothing on other rows. */
 export function LeadRowStatus(props: {
-  readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "runtime">;
+  readonly thread: Pick<
+    EnvironmentThreadShell,
+    "environmentId" | "id" | "runtime" | "pendingBackgroundTasks"
+  >;
   readonly tone: { readonly muted: string; readonly status: string | null };
   /** Where the title starts, past a project icon. */
   readonly inset: number;
 }) {
-  const { environmentId, id, runtime } = props.thread;
+  const { environmentId, id } = props.thread;
   const threadRef = useMemo(() => ({ environmentId, threadId: id }), [environmentId, id]);
   if (!useAtomValue(leadThreads.isLeadAtom(threadRef))) return null;
   return (
     <Status
       threadRef={threadRef}
-      working={runtime?.status === "running"}
+      working={leadIsWorking(props.thread)}
       tone={props.tone}
       inset={props.inset}
     />

@@ -1,8 +1,10 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
+  countLeadChildren,
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildState,
+  leadIsWorking,
   leadQuestionPage,
   leadStatus,
   leadThreadCountLabel,
@@ -51,10 +53,21 @@ const STATE_ICONS: Record<
   done: { name: "checkmark.circle", color: (theme) => theme.muted },
 };
 
-function useOpenChild() {
+function useOpenChild(leadRef: ScopedThreadRef) {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const openInspectorPreview = useThreadInspectorPreviewOpener();
   return (child: LeadChild) => {
+    if (child.readOnly && child.machine !== null) {
+      const linked = {
+        ...child.thread,
+        viaEnvironmentId: leadRef.environmentId,
+        label: child.machine,
+        title: child.title,
+      };
+      if (openInspectorPreview !== null) openInspectorPreview({ type: "linkedThread", ...linked });
+      else navigation.push("LinkedThread", linked);
+      return;
+    }
     if (openInspectorPreview !== null) {
       openInspectorPreview({ type: "thread", ...child.thread, title: child.title });
       return;
@@ -69,7 +82,7 @@ function ThreadList(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const openChild = useOpenChild();
+  const openChild = useOpenChild(props.threadRef);
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(props.threadRef));
   return (
     <ScrollView
@@ -95,7 +108,7 @@ function ThreadList(props: {
               {group.map((child) => (
                 <Pressable
                   key={`${child.thread.environmentId}:${child.thread.threadId}`}
-                  accessibilityTitle={child.title}
+                  accessibilityTitle={[child.title, child.machine].filter(Boolean).join(", ")}
                   onPress={() => openChild(child)}
                   layout={ROW_LAYOUT}
                 >
@@ -108,6 +121,16 @@ function ThreadList(props: {
                   >
                     {child.title}
                   </Text>
+                  {child.machine === null ? null : (
+                    <Text
+                      fontSize={12}
+                      color={theme.muted}
+                      numberOfLines={1}
+                      layout={{ maxWidth: 128 }}
+                    >
+                      {child.machine}
+                    </Text>
+                  )}
                   <Icon name="chevron.right" size={11} color={theme.iconMuted} />
                 </Pressable>
               ))}
@@ -125,10 +148,13 @@ function ThreadList(props: {
   );
 }
 
-function Questions(props: { readonly rows: ReadonlyArray<LeadChild> }) {
+function Questions(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly rows: ReadonlyArray<LeadChild>;
+}) {
   const theme = useTheme();
   const m = useMessages();
-  const openChild = useOpenChild();
+  const openChild = useOpenChild(props.threadRef);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const page = leadQuestionPage(props.rows, selectedId);
   const canOperate = useEnvironmentScope(
@@ -148,6 +174,11 @@ function Questions(props: { readonly rows: ReadonlyArray<LeadChild> }) {
           <Text fontSize={13} fontWeight="bold" color={theme.foreground} numberOfLines={1}>
             {child.title}
           </Text>
+          {child.machine === null ? null : (
+            <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+              {child.machine}
+            </Text>
+          )}
         </Pressable>
         {page.count > 1 ? (
           <>
@@ -187,10 +218,9 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const theme = useTheme();
   const m = useMessages();
   const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
-  const counts = useAtomValue(leadThreads.countsAtom(props.threadRef));
   const lead = useAtomValue(environmentThreadShells.quietThreadShellAtom(props.threadRef));
   const [listShown, setListShown] = useState(false);
-  const status = leadStatus(counts, lead?.runtime?.status === "running");
+  const status = leadStatus(countLeadChildren(rows), leadIsWorking(lead));
   return (
     <View layout={{ gap: 2 }}>
       <Pressable
@@ -216,7 +246,9 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
       </Pressable>
       {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
       {/* The lead's own question docks in the composer and needs the room; so does the list. */}
-      {listShown || lead?.hasPendingUserInput === true ? null : <Questions rows={rows} />}
+      {listShown || lead?.hasPendingUserInput === true ? null : (
+        <Questions threadRef={props.threadRef} rows={rows} />
+      )}
     </View>
   );
 }

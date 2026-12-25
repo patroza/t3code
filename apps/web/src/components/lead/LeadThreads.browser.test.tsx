@@ -43,6 +43,8 @@ const asking = (id: string, title: string, question: string): LeadChild => ({
   thread: { environmentId, threadId: ThreadId.make(id) },
   title,
   state: "needs-you",
+  machine: null,
+  readOnly: false,
   question: {
     requestId: RuntimeRequestId.make(`request-${id}`),
     createdAt: "2026-12-24T00:00:00.000Z",

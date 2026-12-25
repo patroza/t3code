@@ -5,6 +5,7 @@ import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orches
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
 
@@ -13,6 +14,9 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   snapshotAtom: threadEnvironment.snapshotAtom,
   descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
+  linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
 const NOT_LEAD = Atom.make(false);

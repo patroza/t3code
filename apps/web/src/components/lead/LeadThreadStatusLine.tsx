@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { leadStatus } from "@t3tools/client-runtime/state/lead-threads";
+import { leadIsWorking, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useMessages } from "gt-react";
@@ -13,12 +13,15 @@ export function LeadThreadStatusLine({
   thread,
   children,
 }: {
-  thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "runtime">;
+  thread: Pick<
+    EnvironmentThreadShell,
+    "environmentId" | "id" | "runtime" | "pendingBackgroundTasks"
+  >;
   children: ReactNode;
 }) {
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   if (!useIsLeadThread(threadRef)) return children;
-  return <StatusLine threadRef={threadRef} working={thread.runtime?.status === "running"} />;
+  return <StatusLine threadRef={threadRef} working={leadIsWorking(thread)} />;
 }
 
 function StatusLine({ threadRef, working }: { threadRef: ScopedThreadRef; working: boolean }) {

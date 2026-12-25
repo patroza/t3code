@@ -1,8 +1,10 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
+  countLeadChildren,
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildState,
+  leadIsWorking,
   leadQuestionPage,
   leadStatus,
   leadThreadCountLabel,
@@ -18,7 +20,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
-import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
+import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
 import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion";
 
 const NO_DRAFTS: LeadQuestionDrafts = {};
@@ -30,20 +32,39 @@ const STATE_ICONS: Record<LeadChildState, { name: AppSymbolName; tint: string }>
   done: { name: "checkmark.circle", tint: "accent-foreground-muted" },
 };
 
-function ChildRow({ child }: { readonly child: LeadChild }) {
+function ChildRow({
+  child,
+  leadRef,
+}: {
+  readonly child: LeadChild;
+  readonly leadRef: ScopedThreadRef;
+}) {
   const openThread = useOpenLinkedThread();
+  const openRead = useOpenLinkedThreadRead();
   const icon = STATE_ICONS[child.state];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={child.title}
+      accessibilityLabel={[child.title, child.machine].filter(Boolean).join(", ")}
       className="min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70"
-      onPress={() => openThread(child.thread)}
+      onPress={() => {
+        if (child.readOnly && child.machine !== null) {
+          const linked = { viaEnvironmentId: leadRef.environmentId, label: child.machine };
+          openRead(child.thread, linked, child.title);
+          return;
+        }
+        openThread(child.thread);
+      }}
     >
       <SymbolView name={icon.name} size={15} tintColorClassName={icon.tint} />
       <Text textRole="footnote" className="min-w-0 flex-1" numberOfLines={1}>
         {child.title}
       </Text>
+      {child.machine === null ? null : (
+        <Text className="max-w-32 text-xs text-foreground-muted" numberOfLines={1}>
+          {child.machine}
+        </Text>
+      )}
       <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
     </Pressable>
   );
@@ -72,6 +93,7 @@ function ThreadList(props: {
               <ChildRow
                 key={scopedThreadKey(child.thread.environmentId, child.thread.threadId)}
                 child={child}
+                leadRef={props.threadRef}
               />
             ))}
           </View>
@@ -139,6 +161,11 @@ function Questions(props: {
           <Text className="font-t3-bold text-sm" numberOfLines={1}>
             {child.title}
           </Text>
+          {child.machine === null ? null : (
+            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+              {child.machine}
+            </Text>
+          )}
         </Pressable>
         {page.count > 1 ? (
           <>
@@ -176,14 +203,13 @@ function Dock(props: {
 }) {
   const m = useMessages();
   const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
-  const counts = useAtomValue(leadThreads.countsAtom(props.threadRef));
   const lead = useQuietThreadShell(props.threadRef);
   const [listShown, setListShown] = useState(false);
   const { maxHeight } = props;
   // The lead's own question docks below this and needs the room.
   const leadAsks = lead?.hasPendingUserInput === true;
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
-  const status = leadStatus(counts, lead?.runtime?.status === "running");
+  const status = leadStatus(countLeadChildren(rows), leadIsWorking(lead));
   return (
     <Animated.View style={heightStyle} className="overflow-hidden px-4">
       <Pressable
