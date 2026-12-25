@@ -15,6 +15,7 @@ import { toastManager } from "../ui/toast";
 
 export type LeadMenuId =
   | "lead:toggle"
+  | "lead:fresh-start"
   | "lead:put-under"
   | `lead:put-under:${string}`
   | "lead:take-out";
@@ -24,7 +25,7 @@ const putUnderId = ({ environmentId, threadId }: ScopedThreadRef) =>
 
 /** The lead entries of the thread menus and the command palette. */
 export function buildLeadMenuItems(
-  { toggle, leads, canTakeOut }: LeadThreadActions,
+  { toggle, leads, canTakeOut, startsFresh }: LeadThreadActions,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<LeadMenuId>> {
   return [
@@ -37,6 +38,17 @@ export function buildLeadMenuItems(
               toggle === "stop"
                 ? resolve(msg("Stop leading: make this a normal thread"))
                 : resolve(msg("Make this a lead thread")),
+            icon: "waypoints",
+          },
+        ]),
+    ...(startsFresh === null
+      ? []
+      : [
+          {
+            id: "lead:fresh-start" as const,
+            label: startsFresh
+              ? resolve(msg("Stop starting fresh when it gets long"))
+              : resolve(msg("Start fresh when it gets long")),
             icon: "waypoints",
           },
         ]),
@@ -86,16 +98,20 @@ export const leadThreadMenu = {
   /** Runs a lead entry. False when the choice is not one. */
   run: (ref: ScopedThreadRef, id: string, m: M): boolean => {
     if (!id.startsWith("lead:")) return false;
-    const { toggle, leads } = readActions(ref);
+    const { toggle, leads, startsFresh } = readActions(ref);
     // Read again: a lead can stop leading while the menu is open.
     const lead = leads.find((candidate) => putUnderId(candidate.ref) === id);
     const sent =
       id === "lead:toggle"
         ? toggle && leadThreads.setLead(appAtomRegistry, ref, toggle === "make", randomUUID)
-        : id === "lead:take-out"
-          ? leadThreads.putUnderLead(appAtomRegistry, ref, null, randomUUID)
-          : lead && leadThreads.putUnderLead(appAtomRegistry, ref, lead, randomUUID);
-    void sent?.then((result) =>
+        : id === "lead:fresh-start"
+          ? startsFresh !== null &&
+            leadThreads.setStartsFresh(appAtomRegistry, ref, !startsFresh, randomUUID)
+          : id === "lead:take-out"
+            ? leadThreads.putUnderLead(appAtomRegistry, ref, null, randomUUID)
+            : lead && leadThreads.putUnderLead(appAtomRegistry, ref, lead, randomUUID);
+    if (!sent) return true;
+    void sent.then((result) =>
       leadCommandSucceeded(result, m(msg("Could not update the lead thread"))),
     );
     return true;

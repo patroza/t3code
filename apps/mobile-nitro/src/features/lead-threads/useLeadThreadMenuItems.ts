@@ -33,6 +33,7 @@ export function useLeadThreadMenuItems(input: {
   const isLead = useAtomValue(leadThreads.isLeadAtom(threadRef));
   const { catchUp } = useLeadCatchUp();
   const placement = useAtomValue(leadThreads.placementAtom(threadRef));
+  const { startsFresh } = useAtomValue(leadThreads.actionsAtom(threadRef));
   // A child answers to its lead, so only a listed thread can become one.
   if (
     !enabled ||
@@ -93,6 +94,21 @@ export function useLeadThreadMenuItems(input: {
       onPress: () =>
         void leadThreads.setLead(appAtomRegistry, threadRef, !isLead, randomUUID).then(settled),
     },
+    ...(startsFresh === null
+      ? []
+      : [
+          {
+            id: "lead-fresh-start",
+            title: startsFresh
+              ? m(msg("Stop starting fresh when it gets long"))
+              : m(msg("Start fresh when it gets long")),
+            icon,
+            onPress: () =>
+              void leadThreads
+                .setStartsFresh(appAtomRegistry, threadRef, !startsFresh, randomUUID)
+                .then(settled),
+          },
+        ]),
     // The native menu is flat, so each lead is an entry of its own.
     ...placement.choices.map((lead) => ({
       id: `put-under-lead:${lead.ref.environmentId}:${lead.ref.threadId}`,

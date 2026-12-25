@@ -1,6 +1,7 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the replaced atoms need a live server connection; this test guards the fork surfaces against upstream merges
 import type { LeadChild } from "@t3tools/client-runtime/state/lead-threads";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { createRef } from "react";
@@ -15,6 +16,7 @@ const state = vi.hoisted(() => ({
   childrenAtom: null as unknown,
   workShownAtom: null as unknown,
   awaySinceAtom: null as unknown,
+  briefAtom: null as unknown,
 }));
 
 vi.mock("../../state/session", async (original) => ({
@@ -29,6 +31,7 @@ vi.mock("../../state/leadThreads", async (original) => ({
     childrenAtom: () => state.childrenAtom,
     workShownAtom: () => state.workShownAtom,
     awaySinceAtom: () => state.awaySinceAtom,
+    briefAtom: () => state.briefAtom,
   },
 }));
 vi.mock("./useLeadThreadActions", () => ({
@@ -101,6 +104,27 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   ]);
   state.workShownAtom = Atom.make(false);
   state.awaySinceAtom = Atom.make(null);
+  state.briefAtom = Atom.make(
+    AsyncResult.success({
+      brief: {
+        writtenAt: DateTime.makeUnsafe("2026-12-24T18:00:00.000Z"),
+        goal: "Launch checkout.",
+        decisions: [
+          {
+            id: "1",
+            at: DateTime.makeUnsafe("2026-12-24T17:00:00.000Z"),
+            quote: "never touch production",
+            about: "where to work",
+          },
+        ],
+        rules: [],
+        doneWhen: ["Free shipping is live"],
+        openQuestions: [],
+        unsorted: [],
+        unreadCount: 0,
+      },
+    }),
+  );
   const onOpenThread = vi.fn();
   await using screen = await render(
     <>
@@ -113,6 +137,15 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   await expect.element(screen.getByText("PR #3414 in review")).toBeInTheDocument();
   await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();
   await expect.element(screen.getByTestId("lead-catch-up")).not.toBeInTheDocument();
+
+  await expect.element(screen.getByText("Your decisions")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Brief" }).click();
+  await expect
+    .element(screen.getByRole("region", { name: "Your decisions" }).getByText(/production/))
+    .toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("region", { name: "Open questions" }))
+    .not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Next question" }).click();
   await screen.getByLabelText("Answer for Add free shipping").fill("$60");

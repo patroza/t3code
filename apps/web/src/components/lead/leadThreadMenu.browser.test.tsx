@@ -145,8 +145,20 @@ it("offers the same on the clicked sidebar row, with mouse and keyboard", async 
 
   // The open thread is not a lead; the clicked one is, and has no lead to go under.
   await openRowMenu("lead");
+  await menuItem("Organize").hover();
   await expect.element(menuItem("Stop leading: make this a normal thread")).toBeVisible();
   await expect.element(menuItem("Put under a lead")).not.toBeInTheDocument();
+  await menuItem("Start fresh when it gets long").click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.tag.set",
+        threadId: "lead",
+        tag: "fork:fresh-start",
+        tagged: true,
+      }),
+    ),
+  );
 });
 
 it("offers nothing on a server with lead threads off", async () => {
