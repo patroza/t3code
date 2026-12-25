@@ -442,6 +442,9 @@ it("lists threads put under a lead on any machine, and offers only leads that ma
       thread("child lead", [LEAD_THREAD_TAG, ledByTag("top")], settled),
       thread("moved", [ledByTag("top")], settled),
       thread("unrelated", ["mine"]),
+      thread("subagent", [], {
+        lineage: { ...v2ThreadShell.lineage, relationshipToParent: "subagent" },
+      }),
     ],
     vps: [
       thread("far away", [ledByTag("top")], settled),
@@ -479,6 +482,18 @@ it("lists threads put under a lead on any machine, and offers only leads that ma
   expect(choices("moved")).toEqual([["top", true]]);
   // Not under itself, nor under a lead it already leads.
   expect(choices("top")).toEqual([]);
+
+  const actions = (threadId: string) => {
+    const offered = registry.get(
+      atoms.actionsAtom({ environmentId: here, threadId: ThreadId.make(threadId) }),
+    );
+    return [offered.toggle, offered.leads.map(({ title }) => title), offered.canTakeOut];
+  };
+  expect(actions("unrelated")).toEqual(["make", ["top"], false]);
+  expect(actions("top")).toEqual(["stop", [], false]);
+  // No way to put it where it already is.
+  expect(actions("child lead")).toEqual(["stop", [], true]);
+  expect(actions("subagent")).toEqual([null, [], false]);
 });
 
 it("drops turns that end with a lone mark", () => {

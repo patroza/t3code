@@ -5,14 +5,14 @@ A lead thread handles one piece of related work from a single conversation. You 
 ## Start one
 
 - Choose **New lead thread** in the sidebar header, or run it from the command palette. It starts in the project you have open.
-- To turn a thread you already have into a lead, open it and run **Make this a lead thread** from the command palette. **Stop leading: make this a normal thread** turns it back.
-- On mobile, both are in an open thread's menu. A new lead starts in that thread's project, with its model.
+- To turn a thread you already have into a lead, choose **Make this a lead thread**. **Stop leading: make this a normal thread** turns it back. Both are in the menu behind the open thread's title, in the command palette, and under **Organize** when you right-click a thread in the sidebar.
+- On mobile, they are in an open thread's menu. A new lead starts in that thread's project, with its model.
 
 Then describe the work as you would to a colleague, such as “Get checkout ready to launch. Use one thread for each: the messages, free shipping, the coupon fix.”
 
 ## Put existing threads under a lead
 
-Open the thread, run **Put under a lead** from the command palette (on mobile, from the thread's menu) and pick the lead. **Take out of its lead** puts it back.
+Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it back. You find both in the same places.
 
 - The thread moves as it is. Its history, running work, schedules, pull requests and its own threads come along, and other agents reach it as before.
 - It leaves the sidebar and shows in the lead's list, where you can answer its questions. A thread that is a lead itself stays in the sidebar as well.
