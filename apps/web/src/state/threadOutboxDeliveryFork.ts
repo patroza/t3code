@@ -773,23 +773,13 @@ export function createWebThreadOutboxDelivery(runtime: WebOutboxDeliveryRuntime)
   };
 }
 
-let activeDelivery: ReturnType<typeof createWebThreadOutboxDelivery> | null = null;
-
-export function triggerWebThreadOutboxDrain(threadKey: string): void {
-  void activeDelivery?.drainThread(threadKey);
-}
-
 export function ThreadOutboxDeliveryCoordinator() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the global outbox delivery coordinator to IndexedDB and environment readiness while mounted
   useEffect(() => {
     const delivery = createWebThreadOutboxDelivery(createDefaultRuntime());
-    activeDelivery = delivery;
     // Storage that cannot open is reported by the send that needs it.
     void loadWebThreadOutbox().catch(() => undefined);
-    return () => {
-      if (activeDelivery === delivery) activeDelivery = null;
-      delivery.dispose();
-    };
+    return () => delivery.dispose();
   }, []);
   return null;
 }

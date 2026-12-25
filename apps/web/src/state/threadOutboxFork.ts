@@ -693,6 +693,16 @@ export function removeWebOutboxMessage(
   });
 }
 
+export function refuseWebOutboxMessage(messageId: MessageId, reason: string) {
+  return updateWebOutboxMessage(messageId, (current) => ({
+    ...current,
+    status: "failed",
+    dispatchAttempted: undefined,
+    claimedAt: undefined,
+    failureReason: reason,
+  }));
+}
+
 export function retryWebOutboxMessage(
   messageId: MessageId,
 ): Promise<WebQueuedThreadMessage | null> {

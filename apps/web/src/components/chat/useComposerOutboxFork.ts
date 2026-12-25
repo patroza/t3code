@@ -44,11 +44,13 @@ import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import { buildMessageContext, responseContextReference } from "../../lib/composerContextRecords";
 import { newMessageId, randomUUID } from "../../lib/utils";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { readEnvironmentScopeDenied } from "../../state/session";
+import { readEnvironmentScopeDenied, useEnvironmentScopeDenied } from "../../state/session";
 import {
   enqueueWebOutboxMessage,
   hasWebOutboxBacklog,
   isWebOutboxSynced,
+  refuseWebOutboxMessage,
+  removeWebOutboxMessage,
   type WebQueuedThreadMessageDraftInput,
 } from "../../state/threadOutboxFork";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
@@ -81,11 +83,15 @@ interface TurnTarget {
   readonly input: StartThreadTurnInput;
 }
 
+/** Longer than a healthy server takes, so normal sends never touch the queue. */
+const SLOW_ANSWER_MS = 1_500;
+
 /** What the composer gets in place of the server's answer: the queue has the message now. */
 const KEPT = { sequence: 0 };
 
 /** What the steps before a turn could not tell the server; the queued turn repeats it. */
 interface UnsentTurnSetup {
+  readonly failure: AtomCommandResult<never, unknown>;
   readonly branch?: string | undefined;
   readonly compactCommandId?: CommandId;
   readonly compactMessageId?: MessageId;
@@ -151,6 +157,15 @@ function holdThreadDuring(threadKey: string, sending: () => boolean): Promise<vo
       })
       .catch(() => resolve());
   });
+}
+
+/**
+ * Whether the outbox may take this composer's messages. While the server has not said what this
+ * device may do, as after opening the app without it, that counts as yes: the server decides.
+ */
+export function useOutboxOpen(environmentId: EnvironmentId, existingThread: boolean): boolean {
+  const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
+  return existingThread && !denied;
 }
 
 /**
@@ -366,7 +381,10 @@ export function useComposerOutbox(input: ComposerSendInput) {
       unsentSetupRef.current.delete(settings.threadId);
       const result = await input.persistThreadSettingsForNextTurn(settings);
       if (!connectionWasLost(environmentId, result)) return result;
-      unsentSetupRef.current.set(settings.threadId, { branch: settings.branch });
+      unsentSetupRef.current.set(settings.threadId, {
+        failure: result as AtomCommandResult<never, unknown>,
+        branch: settings.branch,
+      });
       return AsyncResult.success(undefined);
     };
 
@@ -445,39 +463,67 @@ export function useComposerOutbox(input: ComposerSendInput) {
       const setup = unsentSetupRef.current.get(threadId);
       const kept = AsyncResult.success(KEPT);
       const compacts = message.idleCompaction !== undefined;
-      const rememberCompaction = () => {
+      const rememberCompaction = (failure: AtomCommandResult<never, unknown>) => {
         unsentSetupRef.current.set(threadId, {
           ...setup,
+          failure,
           compactCommandId: turn.commandId,
           compactMessageId: message.messageId,
         });
         return kept;
       };
-      if (compacts && setup) return rememberCompaction();
+      if (compacts && setup) return rememberCompaction(setup.failure);
       const draft =
         useComposerDraftStore.getState().sendingDraftsByThreadKey[
           composerTargetKey(composerDraftTarget)
         ];
       if (draft) sendingDrafts.set(message.messageId, draft);
-      try {
+      const deliver = async (): Promise<AtomCommandResult<A | typeof KEPT, E>> => {
         // The steps before it were lost, so sending now would run it with other settings.
-        if (setup && (await storeLostTurn(turn, setup, undefined))) return kept;
-        const result = await send({ ...value, input: turn });
-        if (result._tag !== "Failure") return result;
+        if (setup) {
+          return (await storeLostTurn(turn, setup, undefined))
+            ? kept
+            : (setup.failure as AtomCommandResult<never, E>);
+        }
+        // Until the server answers, only this window's memory has a message that left; a reload
+        // would lose it. The stored copy has its id, so a second delivery is recognised.
+        let storing: Promise<boolean> | null = null;
+        const slow = compacts
+          ? undefined
+          : setTimeout(() => {
+              storing = storeLostTurn(turn, undefined, undefined);
+            }, SLOW_ANSWER_MS);
+        const result = await send({ ...value, input: { ...turn, resendAfterSocketLoss: false } });
+        clearTimeout(slow);
+        const stored = (await (storing as Promise<boolean> | null)) ?? false;
+        if (result._tag !== "Failure") {
+          if (stored) {
+            await removeWebOutboxMessage(message.messageId, { allowSending: true }).catch(
+              () => undefined,
+            );
+          }
+          return result;
+        }
         if (connectionWasLost(environmentId, result)) {
-          if (compacts) return rememberCompaction();
-          return (await storeLostTurn(turn, undefined, undefined)) ? kept : result;
+          if (compacts) return rememberCompaction(result as AtomCommandResult<never, unknown>);
+          if (stored || (await storeLostTurn(turn, undefined, undefined))) return kept;
+          // What cannot be stored keeps upstream's resend for as long as this window is open.
+          return send({ ...value, input: turn });
+        }
+        const refusal = errorDisplayMessage(squashAtomCommandFailure(result), m);
+        const reason = refusal ?? m(msg("Failed to send message."));
+        if (stored) {
+          await refuseWebOutboxMessage(message.messageId, reason);
+          return kept;
         }
         // With messages waiting behind it, a refused one keeps its place so they do not overtake it.
         if (compacts || !hasWebOutboxBacklog(environmentId, threadId)) return result;
-        const reason = errorDisplayMessage(squashAtomCommandFailure(result), m);
-        return (await storeLostTurn(turn, undefined, reason ?? m(msg("Failed to send message."))))
-          ? kept
-          : result;
-      } finally {
+        return (await storeLostTurn(turn, undefined, reason)) ? kept : result;
+      };
+      return deliver().finally(() => {
         if (!compacts) unsentSetupRef.current.delete(threadId);
         sendingDrafts.delete(message.messageId);
-      }
+      });
     };
 
   return {
