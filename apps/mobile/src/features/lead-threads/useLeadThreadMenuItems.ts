@@ -18,6 +18,7 @@ import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { waitForThreadShell, watchShownPage } from "../threads/threadForkNavigation";
+import { useLeadCatchUp } from "./useLeadCatchUp";
 
 const DISABLED = Atom.make(false);
 const NOWHERE = Atom.make({ tag: null, choices: [] });
@@ -40,6 +41,7 @@ export function useLeadThreadMenuItems(
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const threadRef = thread === null ? null : scopeThreadRef(thread.environmentId, thread.id);
   const isLead = useIsLeadThread(threadRef);
+  const { catchUp } = useLeadCatchUp();
   const placement = useAtomValue(
     threadRef === null ? NOWHERE : leadThreads.placementAtom(threadRef),
   );
@@ -80,6 +82,16 @@ export function useLeadThreadMenuItems(
     selectDetail({ name: "Thread", params: ref });
   };
   return [
+    ...(isLead
+      ? [
+          {
+            id: "lead-catch-me-up",
+            title: gt`Catch me up`,
+            icon: "clock.arrow.circlepath" as const,
+            onPress: () => void catchUp(threadRef),
+          },
+        ]
+      : []),
     {
       id: "new-lead-thread",
       title: gt`New lead thread`,

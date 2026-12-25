@@ -1,3 +1,4 @@
+import { leadAwayTags } from "./LeadThreadCatchUpFork.ts";
 import { withLeadParent } from "./LeadThreadParentFork.ts";
 import { staysSettled, worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import {
@@ -5222,6 +5223,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         )
       : null;
     if (!movesForward && opens === null) return;
+    const awayTags = yield* leadAwayTags(projectionStore, thread, opens !== null, occurredAt);
+    if (awayTags !== null) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.tags-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt,
+        payload: { ...thread, tags: awayTags },
+      });
+    }
     // Viewing a thread changes read state only. Loading its transcript, bumping
     // updatedAt, or copying the thread into the event makes a read receipt scale with it.
     yield* emit(

@@ -15,6 +15,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { showAlert } from "../../ui/uikit.ts";
+import { useLeadCatchUp } from "./useLeadCatchUp.ts";
 
 /**
  * ThreadScreen's hook into the thread menu: start a lead with this thread's project and model, or
@@ -30,6 +31,7 @@ export function useLeadThreadMenuItems(input: {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const enabled = useAtomValue(leadThreads.enabledAtom(threadRef.environmentId));
   const isLead = useAtomValue(leadThreads.isLeadAtom(threadRef));
+  const { catchUp } = useLeadCatchUp();
   const placement = useAtomValue(leadThreads.placementAtom(threadRef));
   // A child answers to its lead, so only a listed thread can become one.
   if (
@@ -66,6 +68,16 @@ export function useLeadThreadMenuItems(input: {
   };
   const icon = "point.3.connected.trianglepath.dotted";
   return [
+    ...(isLead
+      ? [
+          {
+            id: "lead-catch-me-up",
+            title: m(msg("Catch me up")),
+            icon: "clock.arrow.circlepath",
+            onPress: () => void catchUp(threadRef),
+          },
+        ]
+      : []),
     {
       id: "new-lead-thread",
       title: m(msg("New lead thread")),

@@ -86,13 +86,16 @@ export function useLeadThreadActions() {
   const registry = useContext(RegistryContext);
   const openThread = target?.kind === "server" ? target.threadRef : null;
 
-  const settled = (result: Awaited<ReturnType<typeof leadThreads.setLead>>) => {
+  const settled = (
+    result: Awaited<ReturnType<typeof leadThreads.setLead>>,
+    title = gt`Could not update the lead thread`,
+  ) => {
     if (result._tag !== "Failure") return true;
     if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt`Could not update the lead thread`,
+        title,
         description: failure instanceof Error ? failure.message : undefined,
       });
     }
@@ -104,6 +107,17 @@ export function useLeadThreadActions() {
 
   const putUnderLead = async (ref: ScopedThreadRef, lead: LeadChoice | null) => {
     const result = await leadThreads.putUnderLead(registry, ref, lead, randomUUID);
+    if (result !== null) settled(result);
+  };
+
+  const catchUp = async (ref: ScopedThreadRef) => {
+    const message = { text: gt`Catch me up`, creationSource: "web" as const };
+    const result = await leadThreads.catchUp(registry, ref, message);
+    if (result !== null) settled(result, gt`Could not ask the lead`);
+  };
+
+  const dismissCatchUp = async (ref: ScopedThreadRef) => {
+    const result = await leadThreads.dismissCatchUp(registry, ref, randomUUID);
     if (result !== null) settled(result);
   };
 
@@ -126,5 +140,5 @@ export function useLeadThreadActions() {
     await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 
-  return { openThread, setLead, putUnderLead, createLead };
+  return { openThread, setLead, putUnderLead, createLead, catchUp, dismissCatchUp };
 }

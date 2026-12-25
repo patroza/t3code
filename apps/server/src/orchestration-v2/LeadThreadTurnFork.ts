@@ -1,6 +1,12 @@
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { isLeadThread, LEAD_THREAD_INSTRUCTIONS } from "@t3tools/shared/leadThreads";
+import {
+  catchUpSinceOf,
+  isLeadThread,
+  LEAD_THREAD_INSTRUCTIONS,
+  leadCatchUpInstructions,
+} from "@t3tools/shared/leadThreads";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
@@ -14,7 +20,12 @@ type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"
 export function withLeadInstructions<Input extends LeadTurn>(input: Input): Input {
   const userText = input.message.text.slice(input.inlineContextLength ?? 0);
   if (!isLeadThread(input.appThread) || userText.startsWith("/")) return input;
-  const prefix = `${LEAD_THREAD_INSTRUCTIONS}\n\n`;
+  const since = catchUpSinceOf(input.message.messageId);
+  const rules =
+    since === null
+      ? LEAD_THREAD_INSTRUCTIONS
+      : `${LEAD_THREAD_INSTRUCTIONS}\n\n${leadCatchUpInstructions(DateTime.formatIso(DateTime.makeUnsafe(since)))}`;
+  const prefix = `${rules}\n\n`;
   return {
     ...input,
     message: { ...input.message, text: prefix + input.message.text },

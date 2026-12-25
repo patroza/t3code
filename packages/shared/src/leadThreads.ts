@@ -50,3 +50,41 @@ Children's questions
 - The user already sees a child's question here and answers it here. A notice that a child is blocked on a question may tell you to ask the user: don't. Never ask it again, with your question tool or in a message.
 - Answer it yourself with \`t3_pending_request\` only when the user already gave you that answer, or tells you now. Otherwise end your turn at once.
 </lead_thread>`;
+
+/**
+ * On a lead the user came back to after a while: when they were last there. A tag, because opening
+ * the lead overwrites its visit times, and tags reach every device and can be taken off again.
+ */
+const AWAY_TAG_PREFIX = "fork:away:";
+
+export const isAwayTag = (tag: string): boolean => tag.startsWith(AWAY_TAG_PREFIX);
+
+export const awayTag = (sinceMs: number): string => `${AWAY_TAG_PREFIX}${sinceMs}`;
+
+export const awaySinceOf = (thread: TaggedThread): number | null => {
+  const tag = ownTags(thread).find(isAwayTag);
+  const since = tag === undefined ? Number.NaN : Number(tag.slice(AWAY_TAG_PREFIX.length));
+  return Number.isSafeInteger(since) && since > 0 ? since : null;
+};
+
+/** Names the moment, so the server knows it, and every device asking about it sends one message. */
+export const catchUpMessageId = (leadThreadId: string, sinceMs: number): string =>
+  `catch-me-up:${sinceMs}:${leadThreadId}`;
+
+export const catchUpSinceOf = (messageId: string): number | null => {
+  const since = /^catch-me-up:(\d{1,15}):/.exec(messageId)?.[1];
+  return since === undefined ? null : Number(since);
+};
+
+/** Sent with a catch-up message only. The user sees just the words "Catch me up". */
+export const leadCatchUpInstructions = (since: string): string => `<catch_me_up>
+The user has been away and pressed "Catch me up". They were last here at ${since}. This message asks for a summary, sent with \`send_to_user\`, and nothing else.
+- Look up what changed after that moment: \`t3_thread_list\` shows your threads with their status, \`link\` and pull requests, \`t3_thread_read\` shows what one did. Count only your own threads. What happened before that moment is old news, unless it still waits for the user.
+- Write one message in the language you use with this user, at most 150 words, easy to read on a phone. Use up to three short lists in this order, and leave out an empty one: what needs the user, what got done, what is still running.
+- One line per thread, starting with its real title as its \`link\`, copied exactly from the tool. Say the result in plain words. Link each pull request you mention by its full URL.
+- For a thread that waits on a question, say what it is about and that it waits for an answer. This does not break the rule about children's questions, but don't ask it yourself.
+- If nothing changed, say so in one sentence.
+- Write nothing about how you looked this up, and no advice or offers.
+- Do no other work for this message: start, change, settle, merge and message nothing.
+- Your last tool call is \`send_to_user\`, with the whole summary as its message. A summary in your normal reply is hidden from them.
+</catch_me_up>`;

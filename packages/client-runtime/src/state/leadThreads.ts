@@ -42,6 +42,7 @@ import {
   visibleThreadPullRequests,
 } from "../threadPullRequests.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
+import { createLeadCatchUp } from "./leadCatchUp.ts";
 import { type EnvironmentThreadShell, presentThreadShell } from "./models.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
 import { createEnvironmentRpcCommand, runAtomCommand } from "./runtime.ts";
@@ -61,6 +62,8 @@ import {
   shouldRecedeThreadListRow,
 } from "./threadStatus.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
+
+export { lastHereAgo } from "./leadCatchUp.ts";
 
 /** "working" carries on by itself, now or once what it waits for ends; "open" ended its turn. */
 export type LeadChildState = "needs-you" | "working" | "open" | "settled";
@@ -808,6 +811,18 @@ export function createLeadThreadAtoms<R, E>(
     tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
   });
 
+  const catchUp = createLeadCatchUp({
+    isLeadAtom: isLeadFamily,
+    snapshotAtom: input.snapshotAtom,
+    dispatch: (registry, environmentId, command) =>
+      runAtomCommand(
+        registry,
+        dispatch,
+        { environmentId, input: command },
+        { reportFailure: false },
+      ),
+  });
+
   const setLead = (
     registry: AtomRegistry.AtomRegistry,
     ref: ScopedThreadRef,
@@ -884,6 +899,7 @@ export function createLeadThreadAtoms<R, E>(
   };
 
   return {
+    ...catchUp,
     enabledAtom,
     setLead,
     createLead,

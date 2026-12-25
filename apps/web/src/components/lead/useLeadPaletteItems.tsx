@@ -1,8 +1,10 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useGT } from "gt-react";
 import { WaypointsIcon } from "lucide-react";
 
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { useIsLeadThread, useLeadPlacement } from "../../state/leadThreads";
+import { useEnvironmentScope } from "../../state/session";
 import {
   ITEM_ICON_CLASS,
   type CommandPaletteActionItem,
@@ -21,9 +23,13 @@ export function useLeadPaletteItems(): ReadonlyArray<
   const gt = useGT();
   const project = useLeadProjectRef();
   const enabled = useLeadThreadsEnabled(project?.environmentId ?? null);
-  const { openThread, setLead, putUnderLead, createLead } = useLeadThreadActions();
+  const { openThread, setLead, putUnderLead, createLead, catchUp } = useLeadThreadActions();
   const isLead = useIsLeadThread(openThread);
   const placement = useLeadPlacement(openThread);
+  const canOperate = useEnvironmentScope(
+    openThread?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
   // A child answers to its lead, so only a listed thread can become one.
   const canLead = useQuietThreadShellSelector(
     openThread,
@@ -41,6 +47,18 @@ export function useLeadPaletteItems(): ReadonlyArray<
       icon,
       run: () => createLead(project),
     },
+    ...(openThread !== null && isLead && canOperate
+      ? [
+          {
+            kind: "action" as const,
+            value: "action:lead-catch-me-up",
+            searchTerms: [...searchTerms, "summary", "recap", "away", "news"],
+            title: gt`Catch me up`,
+            icon,
+            run: () => catchUp(openThread),
+          },
+        ]
+      : []),
     ...(openThread !== null && canLead
       ? [
           {

@@ -56,6 +56,7 @@ vi.mock("../../state/leadThreads", () => ({
     return state.atoms;
   },
 }));
+vi.mock("./useLeadCatchUp", () => ({ useLeadCatchUp: () => ({}) }));
 vi.mock("../threads/useOpenLinkedThread", () => ({
   useOpenLinkedThread: () => vi.fn(),
   useOpenLinkedThreadRead: () => vi.fn(),
@@ -99,7 +100,8 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     asking("shipping", "Free shipping"),
     { ...asking("docs", "Docs"), state: "settled", mark: "done", receded: true, question: null },
   ]);
-  state.atoms = { childrenAtom: () => children };
+  const awaySince = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
+  state.atoms = { childrenAtom: () => children, awaySinceAtom: () => awaySince };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}
@@ -107,6 +109,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
       onInputFocusChange={() => {}}
     />,
   );
+  expect(markup).toContain("Catch me up");
   expect(markup).toContain("2 threads");
   expect(markup).toContain("1 thread needs you");
   expect(markup).toContain("Which one for Free shipping?");
