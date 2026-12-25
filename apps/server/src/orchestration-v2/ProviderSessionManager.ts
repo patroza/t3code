@@ -84,6 +84,7 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
+import { makeLeadTurn } from "./LeadThreadTurnFork.ts";
 import {
   awaitingProviderThreadId,
   cancelledRosterTaskWork,
@@ -637,6 +638,7 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.agentFeedback.mode),
             Effect.orElseSucceed(() => "off" as const),
           );
+      const leadTurn = yield* makeLeadTurn;
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
         id: thread.projectId,
         servers: new Set(
@@ -3239,7 +3241,9 @@ export const layerWithOptions = (
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
                 Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                Effect.flatMap((agentFeedback) =>
+                  runtime.startTurn({ ...leadTurn(input), agentFeedback }),
+                ),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),

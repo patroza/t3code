@@ -110,6 +110,7 @@ import {
   type ThreadRowItemContent,
   TITLE_TEXT_LAYOUT,
 } from "./ThreadRowLines.tsx";
+import { LeadRowStatus } from "../lead-threads/LeadRowStatus.tsx";
 
 // apps/mobile's ThreadListRow (features/threads/thread-list-items.tsx) and its metrics: body
 // text 16/23, label text 13/17, a 20 pt project icon, 20/10 row padding.
@@ -946,7 +947,9 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
       }
       error={threadCardError(thread, card.status, theme, tone)}
       belowTitle={
-        context.searchMatch === undefined ? undefined : (
+        context.searchMatch === undefined ? (
+          <LeadRowStatus thread={thread} tone={tone} inset={project === null ? 0 : TITLE_INSET} />
+        ) : (
           <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
             <SearchMatchExcerpt
               match={context.searchMatch}
@@ -1110,6 +1113,7 @@ function defaultThreadCard(
           })}
         </View>
       </View>
+      <LeadRowStatus thread={thread} tone={tone} inset={project === null ? 0 : TITLE_INSET} />
       {context.searchMatch === undefined ? null : (
         <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
           <SearchMatchExcerpt

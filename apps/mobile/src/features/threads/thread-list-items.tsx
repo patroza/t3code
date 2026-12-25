@@ -1,3 +1,4 @@
+import { useLeadRowLine } from "../lead-threads/leadRowLine";
 import {
   threadGroupRowLayout,
   type ThreadGroupRow,
@@ -2466,6 +2467,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     </View>
   ) : null;
 
+  const leadRowLine = useLeadRowLine(thread, selected);
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
@@ -2522,7 +2524,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             query={props.searchQuery ?? ""}
             selected={selected}
           />
-        ) : null
+        ) : (
+          leadRowLine
+        )
       }
     />
   );

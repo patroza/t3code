@@ -166,6 +166,9 @@ import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
+import { LeadThreadDock } from "../lead-threads/LeadThreadDock.tsx";
+import { useLeadThreadMenuItems } from "../lead-threads/useLeadThreadMenuItems.ts";
+import { useLeadTurnItems } from "../../state/leadThreads.ts";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
@@ -794,6 +797,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   // apps/mobile reaches these from its command palette and the thread row; Nitro has no palette.
   const threadMenuItems = [
     ...activityMenuItems,
+    ...useLeadThreadMenuItems({ threadRef, shell, canOperate }),
     ...(hasDevin && editorCwd !== null
       ? [
           {
@@ -1305,6 +1309,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         <ChildThreadApprovals threadRef={threadRef} />
+        <LeadThreadDock threadRef={threadRef} />
         {guestShare !== null ? (
           <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
         ) : null}
@@ -1572,8 +1577,9 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const embedWidth = useTimelineEmbedWidth();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
 
-  const items = useAtomValue(
-    environmentThreadDetails.isolatedTimelineVisibleTurnItemsAtom(threadRef),
+  const items = useLeadTurnItems(
+    threadRef,
+    useAtomValue(environmentThreadDetails.isolatedTimelineVisibleTurnItemsAtom(threadRef)),
   );
   const windowsHost =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.platform.os ===

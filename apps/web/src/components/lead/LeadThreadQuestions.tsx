@@ -1,0 +1,289 @@
+import { useAtomValue } from "@effect/atom-react";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { type AskingLeadChild, leadQuestionPage } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  buildPendingUserInputAnswers,
+  setPendingUserInputCustomAnswer,
+  togglePendingUserInputOptionSelection,
+  type PendingUserInputDraftAnswer,
+} from "@t3tools/client-runtime/state/pending-user-input";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { T, useGT } from "gt-react";
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleHelpIcon,
+  XIcon,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { derivePendingUserInputProgress } from "../../pendingUserInput";
+import { useQuietThreadShellSelector } from "../../state/entities";
+import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
+import { useEnvironmentScope } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
+import { Button, InlineButton } from "../ui/button";
+import { Input } from "../ui/input";
+
+type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+type Drafts = Record<string, PendingUserInputDraftAnswer>;
+
+const NO_DRAFTS: Drafts = {};
+
+function ChildQuestion({
+  child,
+  drafts,
+  onDraftsChange,
+  onOpenThread,
+  pager,
+}: {
+  child: AskingLeadChild;
+  drafts: Drafts;
+  onDraftsChange: (drafts: Drafts) => void;
+  onOpenThread: OpenThread;
+  pager: ReactNode;
+}) {
+  const gt = useGT();
+  const { thread, question: request } = child;
+  const canRespond = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+  const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
+  const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
+  const [responding, setResponding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const progress = derivePendingUserInputProgress(request.questions, drafts, questionIndex);
+  const active = progress.activeQuestion;
+  const locked = !canRespond || responding || request.responseCapability === "not_resumable";
+
+  const settle = async (send: () => ReturnType<typeof respond> | ReturnType<typeof dismiss>) => {
+    setResponding(true);
+    setError(null);
+    const result = await send();
+    // The card leaves with the request, so only a failure needs the controls back.
+    if (result._tag !== "Failure") return;
+    setResponding(false);
+    if (isAtomCommandInterrupted(result)) return;
+    const failure = squashAtomCommandFailure(result);
+    setError(failure instanceof Error ? failure.message : gt`Failed to submit the answer.`);
+  };
+  const advance = () => {
+    if (locked || !progress.canAdvance) return;
+    if (!progress.isLastQuestion) {
+      setQuestionIndex(progress.questionIndex + 1);
+      return;
+    }
+    const answers = buildPendingUserInputAnswers(request.questions, drafts);
+    if (answers === null) return;
+    void settle(() =>
+      respond({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.threadId, requestId: request.requestId, answers },
+      }),
+    );
+  };
+
+  // An option answers by itself; typed text and several choices need sending.
+  const needsSending =
+    progress.canAdvance && (active?.multiSelect === true || progress.customAnswer.trim() !== "");
+  const collapseLabel = collapsed
+    ? gt`Show the question and its options`
+    : gt`Hide the question and its options`;
+
+  return (
+    <section
+      aria-label={gt`Question from ${{ title: child.title }}`}
+      className="mb-2 overflow-hidden rounded-xl border border-warning/50 bg-card"
+    >
+      <div className="flex min-h-8 items-center gap-1 ps-3 pe-1.5 pt-1 text-sm font-medium">
+        <CircleHelpIcon aria-hidden className="size-4 shrink-0 fill-warning text-card" />
+        <span className="ms-1 min-w-0 flex-1 truncate">
+          <InlineButton onClick={() => onOpenThread(thread.threadId, thread.environmentId)}>
+            {child.title}
+          </InlineButton>
+          {request.questions.length > 1 ? (
+            <span className="ms-2 text-xs font-normal text-muted-foreground tabular-nums">
+              {progress.questionIndex + 1}/{request.questions.length}
+            </span>
+          ) : null}
+        </span>
+        {pager}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={collapseLabel}
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          <ChevronDownIcon className={collapsed ? "size-3.5 rotate-180" : "size-3.5"} />
+        </Button>
+        {request.dismissible ? (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Dismiss question without answering`}
+            disabled={!canRespond || responding}
+            onClick={() =>
+              void settle(() =>
+                dismiss({
+                  environmentId: thread.environmentId,
+                  input: { threadId: thread.threadId, requestId: request.requestId },
+                }),
+              )
+            }
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        ) : null}
+      </div>
+      {collapsed ? null : (
+        // The panel's own header repeats this one's controls under the question's short label.
+        <div className="[&_[data-pending-user-input-toggle]]:hidden">
+          <ComposerPendingUserInputPanel
+            pendingUserInputs={[request]}
+            cwd={undefined}
+            threadRef={thread}
+            disabled={!canRespond}
+            respondingRequestIds={responding ? [request.requestId] : []}
+            answers={drafts}
+            questionIndex={progress.questionIndex}
+            onToggleOption={(questionId, optionValue) => {
+              const question = request.questions.find((candidate) => candidate.id === questionId);
+              if (question === undefined || locked) return false;
+              onDraftsChange({
+                ...drafts,
+                [questionId]: togglePendingUserInputOptionSelection(
+                  question,
+                  drafts[questionId],
+                  optionValue,
+                ),
+              });
+              return true;
+            }}
+            onAdvance={advance}
+            onDismiss={() => {}}
+          />
+          {active === null || (active.allowCustomAnswer === false && !needsSending) ? null : (
+            <form
+              className="flex items-center gap-2 px-3 pt-1 pb-2.5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                advance();
+              }}
+            >
+              {active.allowCustomAnswer === false ? (
+                <span className="flex-1" />
+              ) : (
+                <Input
+                  size="sm"
+                  className="flex-1"
+                  aria-label={gt`Answer for ${{ title: child.title }}`}
+                  placeholder={gt`Or type another answer`}
+                  disabled={locked}
+                  value={progress.customAnswer}
+                  onChange={(event) =>
+                    onDraftsChange({
+                      ...drafts,
+                      [active.id]: setPendingUserInputCustomAnswer(
+                        active,
+                        drafts[active.id],
+                        event.currentTarget.value,
+                      ),
+                    })
+                  }
+                />
+              )}
+              {needsSending ? (
+                <Button type="submit" size="sm" disabled={locked}>
+                  {progress.isLastQuestion ? <T>Answer</T> : <T>Next</T>}
+                </Button>
+              ) : null}
+            </form>
+          )}
+        </div>
+      )}
+      {error === null ? null : (
+        <p role="alert" className="px-3 pb-2.5 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Questions({
+  threadRef,
+  onOpenThread,
+}: {
+  threadRef: ScopedThreadRef;
+  onOpenThread: OpenThread;
+}) {
+  const gt = useGT();
+  const children = useAtomValue(leadThreads.childrenAtom(threadRef));
+  // The lead's own question already docks here and owns the number keys.
+  const leadAsks = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell?.hasPendingUserInput === true,
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Kept per request, so paging between children never loses a half-typed answer.
+  const [drafts, setDrafts] = useState<Record<string, Drafts>>({});
+  const page = leadQuestionPage(children, selectedId);
+  if (leadAsks || page === null) return null;
+  const { child } = page;
+  const requestId = child.question.requestId;
+  return (
+    <ChildQuestion
+      key={requestId}
+      child={child}
+      drafts={drafts[requestId] ?? NO_DRAFTS}
+      onDraftsChange={(next) => setDrafts((current) => ({ ...current, [requestId]: next }))}
+      onOpenThread={onOpenThread}
+      pager={
+        page.count > 1 ? (
+          <span className="flex shrink-0 items-center text-xs font-normal text-muted-foreground tabular-nums">
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Previous question`}
+              onClick={() => setSelectedId(page.previousId)}
+            >
+              <ChevronLeftIcon className="size-3.5" />
+            </Button>
+            {gt`${{ index: page.position }} of ${{ count: page.count }}`}
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Next question`}
+              onClick={() => setSelectedId(page.nextId)}
+            >
+              <ChevronRightIcon className="size-3.5" />
+            </Button>
+          </span>
+        ) : null
+      }
+    />
+  );
+}
+
+/** ChatView's hook above the composer: what a lead's threads ask, answered in the lead. */
+export function LeadThreadQuestions({
+  threadRef,
+  onOpenThread,
+}: {
+  threadRef: ScopedThreadRef | null;
+  onOpenThread: OpenThread;
+}) {
+  const isLead = useIsLeadThread(threadRef);
+  if (threadRef === null || !isLead) return null;
+  return <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />;
+}

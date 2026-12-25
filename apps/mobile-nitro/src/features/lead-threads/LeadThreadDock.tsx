@@ -1,0 +1,233 @@
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import {
+  LEAD_CHILD_GROUPS,
+  type LeadChild,
+  type LeadChildState,
+  leadQuestionPage,
+  leadStatus,
+  leadThreadCountLabel,
+} from "@t3tools/client-runtime/state/lead-threads";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { msg } from "gt-i18n";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
+import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import { useState } from "react";
+
+import { useMessages } from "../../i18n/messages.ts";
+import type { DetailRoutes } from "../../routes.ts";
+import { leadThreads } from "../../state/leadThreads.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
+import { environmentThreadShells } from "../../state/threads.ts";
+import { Icon } from "../../ui/Icon.tsx";
+import { Pressable } from "../../ui/Pressable.tsx";
+import { type Theme, useTheme } from "../../ui/theme.ts";
+import { PendingUserInputCard } from "../thread/RequestCards.tsx";
+import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
+
+const ROW_LAYOUT = {
+  minHeight: 44,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 10,
+  paddingLeft: 4,
+  paddingRight: 4,
+} as const;
+const PAGER_BUTTON_LAYOUT = {
+  width: 44,
+  height: 44,
+  alignItems: "center",
+  justifyContent: "center",
+} as const;
+const LIST_MAX_HEIGHT = 280;
+
+const STATE_ICONS: Record<
+  LeadChildState,
+  { readonly name: string; readonly color: (theme: Theme) => string }
+> = {
+  "needs-you": { name: "questionmark.circle.fill", color: (theme) => theme.warningForeground },
+  working: { name: "circle.dashed", color: (theme) => theme.working },
+  failed: { name: "exclamationmark.triangle", color: (theme) => theme.danger },
+  done: { name: "checkmark.circle", color: (theme) => theme.muted },
+};
+
+function useOpenChild() {
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const openInspectorPreview = useThreadInspectorPreviewOpener();
+  return (child: LeadChild) => {
+    if (openInspectorPreview !== null) {
+      openInspectorPreview({ type: "thread", ...child.thread, title: child.title });
+      return;
+    }
+    navigation.push("Thread", { ...child.thread, title: child.title, subtitle: "" });
+  };
+}
+
+function ThreadList(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly rows: ReadonlyArray<LeadChild>;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const openChild = useOpenChild();
+  const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(props.threadRef));
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="never"
+      isNestedScrollingEnabled
+      layout={{ flex: undefined, flexShrink: 1, maxHeight: LIST_MAX_HEIGHT }}
+    >
+      <ScrollViewContent>
+        {props.rows.length === 0 ? (
+          <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4 }}>
+            {m(msg("Threads the lead starts show up here."))}
+          </Text>
+        ) : null}
+        {LEAD_CHILD_GROUPS.map(({ state, label }) => {
+          const group = props.rows.filter((child) => child.state === state);
+          if (group.length === 0) return null;
+          const icon = STATE_ICONS[state];
+          return (
+            <View key={state}>
+              <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4, paddingTop: 6 }}>
+                {m(label)}
+              </Text>
+              {group.map((child) => (
+                <Pressable
+                  key={`${child.thread.environmentId}:${child.thread.threadId}`}
+                  accessibilityTitle={child.title}
+                  onPress={() => openChild(child)}
+                  layout={ROW_LAYOUT}
+                >
+                  <Icon name={icon.name} size={15} color={icon.color(theme)} />
+                  <Text
+                    fontSize={14}
+                    color={theme.foreground}
+                    numberOfLines={1}
+                    layout={{ flex: 1 }}
+                  >
+                    {child.title}
+                  </Text>
+                  <Icon name="chevron.right" size={11} color={theme.iconMuted} />
+                </Pressable>
+              ))}
+            </View>
+          );
+        })}
+        <Pressable onPress={() => setWorkShown(!workShown)} layout={ROW_LAYOUT}>
+          <Icon name={workShown ? "eye.slash" : "eye"} size={15} color={theme.muted} />
+          <Text fontSize={14} color={theme.muted}>
+            {workShown ? m(msg("Hide the lead's own work")) : m(msg("Show the lead's own work"))}
+          </Text>
+        </Pressable>
+      </ScrollViewContent>
+    </ScrollView>
+  );
+}
+
+function Questions(props: { readonly rows: ReadonlyArray<LeadChild> }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const openChild = useOpenChild();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const page = leadQuestionPage(props.rows, selectedId);
+  const canOperate = useEnvironmentScope(
+    page?.child.thread.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  if (page === null) return null;
+  const { child } = page;
+  return (
+    <View layout={{ gap: 2 }}>
+      <View layout={{ flexDirection: "row", alignItems: "center", paddingLeft: 4 }}>
+        <Pressable
+          accessibilityTitle={m(msg`Question from ${{ title: child.title }}`)}
+          onPress={() => openChild(child)}
+          layout={{ flex: 1, minHeight: 44, justifyContent: "center" }}
+        >
+          <Text fontSize={13} fontWeight="bold" color={theme.foreground} numberOfLines={1}>
+            {child.title}
+          </Text>
+        </Pressable>
+        {page.count > 1 ? (
+          <>
+            <Pressable
+              accessibilityTitle={m(msg("Previous question"))}
+              onPress={() => setSelectedId(page.previousId)}
+              layout={PAGER_BUTTON_LAYOUT}
+            >
+              <Icon name="chevron.left" size={13} color={theme.icon} />
+            </Pressable>
+            <Text fontSize={12} color={theme.muted}>
+              {m(msg`${{ index: page.position }} of ${{ count: page.count }}`)}
+            </Text>
+            <Pressable
+              accessibilityTitle={m(msg("Next question"))}
+              onPress={() => setSelectedId(page.nextId)}
+              layout={PAGER_BUTTON_LAYOUT}
+            >
+              <Icon name="chevron.right" size={13} color={theme.icon} />
+            </Pressable>
+          </>
+        ) : null}
+      </View>
+      <PendingUserInputCard
+        key={child.question.requestId}
+        threadRef={child.thread}
+        request={child.question}
+        canOperate={canOperate}
+        onStop={null}
+        composerShowsStop={false}
+      />
+    </View>
+  );
+}
+
+function Dock(props: { readonly threadRef: ScopedThreadRef }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
+  const counts = useAtomValue(leadThreads.countsAtom(props.threadRef));
+  const lead = useAtomValue(environmentThreadShells.quietThreadShellAtom(props.threadRef));
+  const [listShown, setListShown] = useState(false);
+  const status = leadStatus(counts, lead?.runtime?.status === "running");
+  return (
+    <View layout={{ gap: 2 }}>
+      <Pressable
+        accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
+          .map((label) => m(label))
+          .join(", ")}
+        onPress={() => setListShown(!listShown)}
+        layout={{ ...ROW_LAYOUT, gap: 8 }}
+      >
+        <Icon name="point.3.connected.trianglepath.dotted" size={13} color={theme.muted} />
+        <Text fontSize={12} color={theme.foreground}>
+          {m(leadThreadCountLabel(rows.length))}
+        </Text>
+        <Text
+          fontSize={12}
+          color={status.needsYou ? theme.warningForeground : theme.muted}
+          numberOfLines={1}
+          layout={{ flex: 1 }}
+        >
+          {rows.length === 0 ? "" : m(status.label)}
+        </Text>
+        <Icon name={listShown ? "chevron.down" : "chevron.up"} size={11} color={theme.iconMuted} />
+      </Pressable>
+      {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
+      {/* The lead's own question docks in the composer and needs the room; so does the list. */}
+      {listShown || lead?.hasPendingUserInput === true ? null : <Questions rows={rows} />}
+    </View>
+  );
+}
+
+/** ThreadScreen's hook above the composer: a lead's threads and what they ask. */
+export function LeadThreadDock(props: { readonly threadRef: ScopedThreadRef }) {
+  if (!useAtomValue(leadThreads.isLeadAtom(props.threadRef))) return null;
+  return (
+    <Dock
+      key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
+      threadRef={props.threadRef}
+    />
+  );
+}

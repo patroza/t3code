@@ -217,6 +217,7 @@
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
     "./discordProjectTopic": "./src/discordProjectTopic.ts",
     "./identityAvatar": "./src/identityAvatar.ts",
+    "./leadThreads": "./src/leadThreads.ts",
     "./identityMap": "./src/identityMap.ts",
     "./sourceAttribution": "./src/sourceAttribution.ts",
     "./integrationThreadView": "./src/integrationThreadView.ts",

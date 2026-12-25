@@ -304,7 +304,8 @@
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
     "./message-sender": "./src/messageSender.ts",
-    "./state/identity": "./src/state/identity.ts"
+    "./state/identity": "./src/state/identity.ts",
+    "./state/lead-threads": "./src/state/leadThreads.ts"
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",

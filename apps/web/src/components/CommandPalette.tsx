@@ -271,6 +271,7 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
+import { useLeadPaletteItems } from "./lead/useLeadPaletteItems";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -997,6 +998,7 @@ function OpenCommandPaletteDialog(props: {
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
   });
+  const leadItems = useLeadPaletteItems();
   const currentProjectCwdForBrowse =
     workspaceFolder === null &&
     browseEnvironmentId &&
@@ -1748,6 +1750,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+  actionItems.push(...leadItems);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"
