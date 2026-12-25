@@ -168,7 +168,11 @@ import {
 } from "./sidebarRowLayout";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { SidebarThreadIdentityMark } from "../identity/ParticipantStack";
-import { LeadThreadStatusLine } from "../lead/LeadThreadStatusLine";
+import {
+  leadCardClassName,
+  LeadThreadStatusLine,
+  useLeadRowProps,
+} from "../lead/LeadThreadStatusLine";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
@@ -1019,7 +1023,8 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
-export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: SidebarThreadRowProps) {
+  const props = useLeadRowProps(rowProps);
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -2185,6 +2190,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        leadCardClassName(props.layout)?.item,
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
@@ -2204,7 +2210,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
-            className={rowSurfaceClassName}
+            className={cn(rowSurfaceClassName, leadCardClassName(props.layout)?.card)}
             onClick={handleClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}

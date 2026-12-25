@@ -33,7 +33,7 @@ vi.mock("./useLeadThreadActions", () => ({
 import { SidebarProvider } from "../ui/sidebar";
 import { createSearchHighlight } from "../sidebar/SidebarSearchResults";
 import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
-import { LeadThreadPanel } from "./LeadThreadPanel";
+import { LeadThreadDetails } from "./LeadThreadPanel";
 import { LeadThreadQuestions } from "./LeadThreadQuestions";
 
 const environmentId = EnvironmentId.make("env");
@@ -73,11 +73,12 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   const onOpenThread = vi.fn();
   await using screen = await render(
     <>
-      <LeadThreadPanel threadRef={lead} onOpenThread={onOpenThread} />
+      <LeadThreadDetails threadRef={lead}>Branch and workspace</LeadThreadDetails>
       <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />
     </>,
   );
-  await expect.element(screen.getByRole("button", { name: /2 threads/ })).toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "2 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Next question" }).click();
   await screen.getByLabelText("Answer for Add free shipping").fill("$60");

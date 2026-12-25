@@ -12,9 +12,9 @@ Then describe the work as you would to a colleague, such as “Get checkout read
 
 ## What you see
 
-- **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. If a turn ends without a message to you, the lead's last reply shows instead.
-- **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option or type an answer, and use the arrows when several threads are asking. The answer goes straight to that thread.
-- **Threads.** The list beside the conversation groups them into needs you, working, failed and done. Select one to open it. On mobile, tap the thread count above the composer to open the list.
+- **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. On mobile it is at the end of the list. If a turn ends without a message to you, the lead's last reply shows instead.
+- **Questions.** When a thread needs a decision, its question appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when several threads are asking. The answer goes straight to that thread.
+- **Threads.** The list takes the place of the thread details card and groups them into needs you, working, failed and done. Select one to open it, or use the stop button to stop the lead and everything still running. On mobile, tap the thread count above the composer to open the list.
 - **Sidebar.** The lead's row says how many threads need you or are working.
 
 ## Limits

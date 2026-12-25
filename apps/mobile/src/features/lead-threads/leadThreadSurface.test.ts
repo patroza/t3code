@@ -16,11 +16,13 @@ it.each([
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useLeadThreadMenuItems("],
   ["../../../../mobile-nitro/src/features/home/ThreadListRow.tsx", "<LeadRowStatus"],
   ["../../../../mobile-nitro/src/i18n/messages.ts", "withForkTranslations("],
-  ["../../../../web/src/components/ChatView.tsx", "<LeadThreadPanel"],
+  ["../../../../web/src/components/ChatView.tsx", "<HiddenLeadWork"],
   ["../../../../web/src/components/ChatView.tsx", "<LeadThreadQuestions"],
   ["../../../../web/src/components/CommandPalette.tsx", "useLeadPaletteItems("],
-  ["../../../../web/src/components/chat/ThreadTimeline.tsx", "useLeadTimelineEntries("],
+  ["../../../../web/src/components/chat/ThreadTimeline.tsx", "useLeadTimeline("],
+  ["../../../../web/src/components/chat/ThreadDetailsCard.tsx", "<LeadThreadDetails"],
   ["../../../../web/src/components/sidebar/SidebarThreadRow.tsx", "<LeadThreadStatusLine"],
+  ["../../../../web/src/components/sidebar/SidebarThreadRow.tsx", "useLeadRowProps(rowProps)"],
 ])("%s keeps %s", (file, hook) => {
   expect(readSource(file)).toContain(hook);
 });

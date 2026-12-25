@@ -11,7 +11,7 @@ import {
 } from "../ChatView.logic";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
-import { useLeadTimelineEntries } from "../lead/useLeadTimelineEntries";
+import { useLeadTimeline } from "../lead/LeadTimeline";
 import { MessagesTimeline } from "./MessagesTimeline";
 
 /**
@@ -58,11 +58,7 @@ export function ThreadTimeline({
     nextEntries: entries,
     rememberedForActive: remembered,
   });
-  const shownEntries = useLeadTimelineEntries(
-    threadDetailRef,
-    displayedEntries,
-    timelineProps.isWorking,
-  );
+  const shown = useLeadTimeline(threadDetailRef, timelineProps, displayedEntries);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the committed ready timeline in the module-level cache used during thread switches
   useLayoutEffect(() => {
     if (detailLoading || entries.length === 0 || timelineHasEphemeralPreviewUrls(entries)) {
@@ -72,7 +68,7 @@ export function ThreadTimeline({
   }, [activeThreadKey, detailLoading, entries]);
   return (
     <FileLinkOpenerContext value={openFileLinkFromChat}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={shownEntries} />
+      <MessagesTimeline {...shown} syncing={syncing} />
     </FileLinkOpenerContext>
   );
 }

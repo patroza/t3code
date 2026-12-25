@@ -6,8 +6,9 @@ import {
   type LeadChildState,
   leadThreadCountLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronRightIcon,
@@ -17,90 +18,130 @@ import {
   CircleHelpIcon,
   EyeIcon,
   EyeOffIcon,
-  ListIcon,
+  SquareIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
+import { useQuietThreadShellSelector } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
+import { useEnvironmentScope } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
-
 const STATE_ICONS = {
-  "needs-you": <CircleHelpIcon className="size-3.5 text-warning" />,
-  working: <CircleDotDashedIcon className="size-3.5 text-info" />,
-  failed: <CircleAlertIcon className="size-3.5 text-destructive" />,
-  done: <CircleCheckIcon className="size-3.5 text-muted-foreground" />,
-} satisfies Record<LeadChildState, React.ReactNode>;
+  "needs-you": <CircleHelpIcon className="size-4 fill-warning text-card" />,
+  working: <CircleDotDashedIcon className="size-4 text-info" />,
+  failed: <CircleAlertIcon className="size-4 text-destructive" />,
+  done: <CircleCheckIcon className="size-4 text-muted-foreground" />,
+} satisfies Record<LeadChildState, ReactNode>;
 
-function ChildRow({ child, onOpenThread }: { child: LeadChild; onOpenThread: OpenThread }) {
-  const question = child.question?.questions[0]?.question;
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={() => onOpenThread(child.thread.threadId, child.thread.environmentId)}
-        className="flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-      >
-        <span className="flex h-4 shrink-0 items-center">{STATE_ICONS[child.state]}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{child.title}</span>
-          {question ? <span className="line-clamp-2 text-muted-foreground">{question}</span> : null}
-        </span>
-      </button>
-    </li>
-  );
-}
+type OpenChild = (child: LeadChild) => void;
 
-function ChildGroup({
+function ChildRows({
   label,
   rows,
-  collapsed = false,
-  onOpenThread,
+  onOpen,
 }: {
   label: string;
   rows: ReadonlyArray<LeadChild>;
-  collapsed?: boolean;
-  onOpenThread: OpenThread;
+  onOpen: OpenChild;
 }) {
-  if (rows.length === 0) return null;
   return (
-    <Collapsible defaultOpen={!collapsed}>
-      <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
-        <span>{label}</span>
-        <span className="tabular-nums">{rows.length}</span>
-        <ChevronRightIcon className="ms-auto size-3 group-data-[panel-open]:rotate-90" />
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <ul aria-label={label}>
-          {rows.map((child) => (
-            <ChildRow key={threadKey(child.thread)} child={child} onOpenThread={onOpenThread} />
-          ))}
-        </ul>
-      </CollapsiblePanel>
-    </Collapsible>
+    <ul aria-label={label}>
+      {rows.map((child) => {
+        const question = child.question?.questions[0]?.question;
+        return (
+          <li key={threadKey(child.thread)}>
+            <button
+              type="button"
+              onClick={() => onOpen(child)}
+              className="flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            >
+              <span className="flex h-4 shrink-0 items-center">{STATE_ICONS[child.state]}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm/4 font-medium">{child.title}</span>
+                {question ? (
+                  <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
+                ) : null}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-function PanelBody({
+const GROUP_HEADING_CLASS_NAME =
+  "flex w-full items-center gap-1.5 px-2 py-1.5 text-xs text-muted-foreground";
+
+function StopButton({
   threadRef,
   rows,
-  onOpenThread,
 }: {
   threadRef: ScopedThreadRef;
   rows: ReadonlyArray<LeadChild>;
-  onOpenThread: OpenThread;
 }) {
   const gt = useGT();
+  const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+  const leadRuns = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell?.runtime?.status === "running",
+  );
+  const interrupt = useAtomCommand(threadEnvironment.interruptTurn, "stop lead thread");
+  const running = rows.filter((child) => child.state === "needs-you" || child.state === "working");
+  if (!canOperate || (!leadRuns && running.length === 0)) return null;
+  const label = gt`Stop the lead and its threads`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={label}
+          onClick={() => {
+            // The lead first, or a stopped thread's result would wake it into starting another.
+            for (const target of [
+              ...(leadRuns ? [threadRef] : []),
+              ...running.map((child) => child.thread),
+            ]) {
+              void interrupt({
+                environmentId: target.environmentId,
+                input: { threadId: target.threadId },
+              });
+            }
+          }}
+        />
+      }
+      label={label}
+    >
+      <SquareIcon className="size-3 fill-current" />
+    </SharedTooltipTrigger>
+  );
+}
+
+function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const gt = useGT();
   const m = useMessages();
+  const navigate = useNavigate();
+  const rows = useAtomValue(leadThreads.childrenAtom(threadRef));
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(threadRef));
+  const open: OpenChild = (child) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(child.thread),
+    });
   const toggleLabel = workShown ? gt`Hide the lead's own work` : gt`Show the lead's own work`;
   return (
-    <div className="flex max-h-[min(28rem,60dvh)] flex-col">
-      <div className="flex items-center justify-between ps-2">
-        <h2 className="text-sm font-medium">{m(leadThreadCountLabel(rows.length))}</h2>
+    <section aria-label={gt`Lead threads`} className="p-2">
+      <div className="flex items-center ps-2">
+        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
+          {m(leadThreadCountLabel(rows.length))}
+        </h2>
         <SharedTooltipTrigger
           render={
             <Button
@@ -115,74 +156,55 @@ function PanelBody({
         >
           {workShown ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
         </SharedTooltipTrigger>
+        <StopButton threadRef={threadRef} rows={rows} />
       </div>
-      <div className="min-h-0 overflow-y-auto">
-        {rows.length === 0 ? (
-          <p className="px-2 py-1 text-xs text-muted-foreground">
-            <T>Threads the lead starts show up here.</T>
-          </p>
-        ) : null}
-        {LEAD_CHILD_GROUPS.map(({ state, label }) => (
-          <ChildGroup
-            key={state}
-            label={m(label)}
-            rows={rows.filter((child) => child.state === state)}
-            collapsed={state === "done"}
-            onOpenThread={onOpenThread}
-          />
-        ))}
-      </div>
-    </div>
+      {rows.length === 0 ? (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          <T>Threads the lead starts show up here.</T>
+        </p>
+      ) : null}
+      {LEAD_CHILD_GROUPS.map(({ state, label }) => {
+        const group = rows.filter((child) => child.state === state);
+        if (group.length === 0) return null;
+        const heading = (
+          <>
+            <span>{m(label)}</span>
+            <span className="tabular-nums">{group.length}</span>
+          </>
+        );
+        const list = <ChildRows label={m(label)} rows={group} onOpen={open} />;
+        return state === "done" ? (
+          <Collapsible key={state}>
+            <CollapsibleTrigger
+              className={`group cursor-pointer rounded-lg hover:bg-accent/60 ${GROUP_HEADING_CLASS_NAME}`}
+            >
+              {heading}
+              <ChevronRightIcon className="ms-auto size-3.5 group-data-[panel-open]:rotate-90" />
+            </CollapsibleTrigger>
+            <CollapsiblePanel>{list}</CollapsiblePanel>
+          </Collapsible>
+        ) : (
+          <div key={state}>
+            <div className={GROUP_HEADING_CLASS_NAME}>{heading}</div>
+            {list}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
-function Panel({
+/** ThreadDetailsCard's hook: a lead's threads take the place of the thread's own details. */
+export function LeadThreadDetails({
   threadRef,
-  onOpenThread,
+  children,
 }: {
   threadRef: ScopedThreadRef;
-  onOpenThread: OpenThread;
+  children: ReactNode;
 }) {
-  const gt = useGT();
-  const m = useMessages();
-  const rows = useAtomValue(leadThreads.childrenAtom(threadRef));
-  const needsYou = rows.filter((child) => child.state === "needs-you").length;
-  const body = <PanelBody threadRef={threadRef} rows={rows} onOpenThread={onOpenThread} />;
-  return (
-    <div className="@container pointer-events-none absolute inset-0 z-10">
-      <section
-        aria-label={gt`Lead threads`}
-        className="pointer-events-auto absolute start-4 top-4 hidden w-64 rounded-xl border border-border bg-card p-2 @min-[82rem]:block"
-      >
-        {body}
-      </section>
-      <div className="pointer-events-auto absolute start-3 top-2 @min-[82rem]:hidden">
-        <Popover>
-          <PopoverTrigger render={<Button size="xs" variant="outline" />}>
-            <ListIcon className="size-3.5" />
-            {m(leadThreadCountLabel(rows.length))}
-            {needsYou > 0 ? (
-              <span className="text-warning-foreground">{gt`${{ count: needsYou }} need you`}</span>
-            ) : null}
-          </PopoverTrigger>
-          <PopoverPopup align="start" className="w-72">
-            {body}
-          </PopoverPopup>
-        </Popover>
-      </div>
-    </div>
+  return useIsLeadThread(threadRef) ? (
+    <Panel key={threadKey(threadRef)} threadRef={threadRef} />
+  ) : (
+    children
   );
-}
-
-/** ChatView's hook over the timeline: the threads a lead manages, grouped by what they need. */
-export function LeadThreadPanel({
-  threadRef,
-  onOpenThread,
-}: {
-  threadRef: ScopedThreadRef | null;
-  onOpenThread: OpenThread;
-}) {
-  const isLead = useIsLeadThread(threadRef);
-  if (threadRef === null || !isLead) return null;
-  return <Panel key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />;
 }
