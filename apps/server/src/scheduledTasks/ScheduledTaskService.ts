@@ -93,6 +93,7 @@ import {
   nextScheduledRunAt,
   rezonedFixedTimeSlot,
 } from "./Schedule.ts";
+import { storedAuthor } from "./taskAuthorFork.ts";
 import {
   redactHeaders,
   redactQuery,
@@ -866,6 +867,16 @@ export const layer = Layer.effect(
         DO UPDATE SET
           title = excluded.title,
           prompt = excluded.prompt,
+          -- Fork: only an agent takes a task over (taskAuthorFork.ts).
+          creation_source = CASE
+            WHEN excluded.created_by = 'agent' AND scheduled_tasks.created_by != 'agent'
+            THEN excluded.creation_source
+            ELSE scheduled_tasks.creation_source
+          END,
+          created_by = CASE
+            WHEN excluded.created_by = 'agent' THEN 'agent'
+            ELSE scheduled_tasks.created_by
+          END,
           enabled = excluded.enabled,
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
@@ -2446,7 +2457,11 @@ export const layer = Layer.effect(
         modelSelection: input.modelSelection,
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
-        createdBy: existingTask?.createdBy ?? initial?.createdBy ?? input.createdBy ?? "user",
+        createdBy:
+          storedAuthor(existingTask?.createdBy, input.createdBy) ??
+          initial?.createdBy ??
+          input.createdBy ??
+          "user",
         creationSource: input.creationSource ?? "web",
         ...(createdFrom === undefined ? {} : { createdFrom }),
         createdAt: existingTask?.createdAt ?? iso(now),

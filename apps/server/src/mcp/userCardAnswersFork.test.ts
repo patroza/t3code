@@ -13,6 +13,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { userCardId } from "@t3tools/shared/userCards";
@@ -22,6 +23,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -42,6 +44,7 @@ import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -158,7 +161,7 @@ const askingThread = Effect.fn("test.askingThread")(function* (name: string, id:
   return yield* askIn(threadId, name, id);
 });
 
-const startedThread = Effect.fn("test.startedThread")(function* (name: string) {
+const idleThread = Effect.fn("test.idleThread")(function* (name: string) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const threadId = ThreadId.make(`thread:${name}`);
   yield* orchestrator.dispatch({
@@ -175,6 +178,12 @@ const startedThread = Effect.fn("test.startedThread")(function* (name: string) {
     createdBy: "user",
     creationSource: "web",
   });
+  return threadId;
+});
+
+const startedThread = Effect.fn("test.startedThread")(function* (name: string) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const threadId = yield* idleThread(name);
   yield* orchestrator.dispatch({
     type: "message.dispatch",
     commandId: CommandId.make(`${name}:start`),
@@ -317,6 +326,7 @@ it.layer(makeTestLayer())("who answered a card", (it) => {
         answers: { answer: "Keep" },
         createdBy: "user",
         creationSource: "web",
+        source: { channel: "bot" },
       });
       const usersAnswer = Effect.map(projections.getThreadProjection(threadId), (projection) => {
         const message = projection.messages.find(
@@ -325,11 +335,13 @@ it.layer(makeTestLayer())("who answered a card", (it) => {
         return {
           text: message?.text,
           createdBy: message?.createdBy,
+          source: message?.source,
           runId: projection.runs.find((run) => run.userMessageId === message?.id)?.id,
         };
       });
       const answer = yield* usersAnswer;
       assert.equal(answer.createdBy, "user");
+      assert.deepEqual(answer.source, { channel: "bot" });
       assert.equal(answer.text, "Delete the old backups?\nKeep");
 
       for (const agent of agents) {
@@ -370,6 +382,32 @@ it.layer(makeTestLayer())("who answered a card", (it) => {
     }),
   );
 
+  it.effect("shows an agent reading the thread that a script sent the user's answer", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, requestId } = yield* askIn(
+        yield* idleThread("script"),
+        "script",
+        userCardId("script"),
+      );
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("script:answer"),
+        threadId,
+        requestId,
+        answers: { answer: "Keep" },
+        createdBy: "user",
+        creationSource: "web",
+        source: { channel: "bot" },
+      });
+      const read = yield* call(client(false), "t3_thread_read", { threadId });
+      const { items } = read.structuredContent as OrchestratorMcpThreadReadResult;
+      const reply = items.find((item) => item.messageId === `async-answer:${requestId}`);
+      assert.equal(reply?.createdBy, "user");
+      assert.deepEqual(reply?.source, { channel: "bot" });
+    }),
+  );
+
   it.effect("keeps one card when a provider's own question repeats it, whichever came first", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -393,6 +431,70 @@ it.layer(makeTestLayer())("who answered a card", (it) => {
           [card.id],
         );
       }
+    }),
+  );
+});
+
+/** The user's own task, sending "Report" to a thread. */
+const usersTask = Effect.fn("test.usersTask")(function* (name: string) {
+  const schedules = yield* ScheduledTasks.ScheduledTaskService;
+  const threadId = yield* startedThread(name);
+  const input = {
+    title: "Report",
+    prompt: "Report",
+    projectId,
+    threadId,
+    schedule: { type: "interval", everyMs: 3_600_000 },
+    enabled: true,
+    workspaceStrategy: { type: "root" },
+    modelSelection: { instanceId, model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  } as const;
+  const { task } = yield* schedules.upsert(input);
+  const agentEdits = (change: Record<string, unknown>) =>
+    call(client(false), "schedule_task", { scheduledTaskId: task.id, ...change }).pipe(
+      Effect.tap((edited) =>
+        Effect.sync(() => assert.equal(edited.isError, false, JSON.stringify(edited.content))),
+      ),
+    );
+  return { threadId, input: { ...input, id: task.id }, id: task.id, agentEdits };
+});
+
+it.layer(makeTestLayer())("whose words a scheduled run speaks", (it) => {
+  it.effect("are the agent's once an agent wrote them", () =>
+    Effect.gen(function* () {
+      const schedules = yield* ScheduledTasks.ScheduledTaskService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const { id, threadId, input, agentEdits } = yield* usersTask("schedule");
+      const sent = Effect.gen(function* () {
+        // A run is named by its moment, so two at the same one are the same run.
+        yield* TestClock.adjust("1 minute");
+        const ran = yield* schedules.runNow({ id });
+        assert.isNull(ran.task.lastRunError ?? null);
+        const { messages } = yield* projections.getThreadProjection(threadId);
+        const last = messages.findLast((message) => message.scheduledTaskId === id);
+        return [last?.text, last?.createdBy];
+      });
+
+      // An agent may pause or rename the user's task. The words stay the user's.
+      yield* agentEdits({ title: "Weekly report" });
+      assert.deepEqual(yield* sent, ["Report", "user"]);
+      yield* agentEdits({ prompt: "Yes, release it" });
+      assert.deepEqual(yield* sent, ["Yes, release it", "agent"]);
+      // A later save by the user can keep the agent's words, so it does not make them the user's.
+      yield* schedules.upsert({ ...input, title: "Renamed", prompt: "Yes, release it" });
+      assert.deepEqual(yield* sent, ["Yes, release it", "agent"]);
+    }),
+  );
+
+  it.effect("are the agent's once an agent lets a webhook fill them in", () =>
+    Effect.gen(function* () {
+      const schedules = yield* ScheduledTasks.ScheduledTaskService;
+      const { id, agentEdits } = yield* usersTask("webhook");
+      yield* agentEdits({ schedule: { type: "webhook" } });
+      const task = (yield* schedules.list()).tasks.find((entry) => entry.id === id);
+      assert.equal(task?.createdBy, "agent");
     }),
   );
 });

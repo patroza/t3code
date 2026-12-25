@@ -1,7 +1,12 @@
 import { leadAwayTags } from "./LeadThreadCatchUpFork.ts";
 import { withLeadParent } from "./LeadThreadParentFork.ts";
 import { staysSettled, worksWhileSettled } from "./LeadThreadSettledFork.ts";
-import { answeredByAgent, answerSender, refusedCardAnswer } from "./UserCardAnswerFork.ts";
+import {
+  answeredByAgent,
+  answerSender,
+  answerSource,
+  refusedCardAnswer,
+} from "./UserCardAnswerFork.ts";
 import {
   delegatedChildSource,
   dispatchThreadAttributionRepair,
@@ -14147,6 +14152,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             streaming: false,
             createdBy: userReply.createdBy,
             creationSource: userReply.creationSource,
+            ...answerSource(command),
             createdAt: now,
             updatedAt: now,
           },
@@ -14186,6 +14192,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             attachments: [],
             createdBy: userReply.createdBy,
             creationSource: userReply.creationSource,
+            ...answerSource(command),
           },
         });
       }

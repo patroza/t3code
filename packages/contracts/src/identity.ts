@@ -142,6 +142,13 @@ export const MessageSourceFields = {
   source: Schema.optional(SourceRef),
 };
 
+/** What `t3_thread_read` shows of it: enough to tell a script from a person, no platform ids. */
+export const ReadSourceFields = {
+  source: Schema.optional(
+    Schema.Struct({ channel: SourceChannel, username: Schema.optional(IdentityUsername) }),
+  ),
+};
+
 export const ThreadCreateSourceFields = {
   originSource: Schema.optional(SourceRef),
 };
