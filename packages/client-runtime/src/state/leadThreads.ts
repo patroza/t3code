@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { isLeadThread, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
@@ -122,12 +123,23 @@ export function countLeadChildren(children: ReadonlyArray<LeadChild>) {
   return counts;
 }
 
-/** Whether the lead or work it waits on runs, for a row that cannot see every child. */
-export const leadIsWorking = (
+/** What the lead itself does while none of its listed children need the user or work. */
+export function leadActivityLabel(
   lead: Pick<EnvironmentThreadShell, "runtime" | "pendingBackgroundTasks"> | null,
-) =>
-  lead?.runtime?.status === "running" ||
-  lead?.pendingBackgroundTasks.some((task) => task.kind === "subagent") === true;
+): Msg | string {
+  const tasks = lead?.pendingBackgroundTasks ?? [];
+  // A row cannot see every child, so a pending one counts as work.
+  if (lead?.runtime?.status === "running" || tasks.some((task) => task.kind === "subagent")) {
+    return msg("Working");
+  }
+  const awaited = tasks.filter((task) => task.awaited === true);
+  const watched = awaited.find(isPullRequestWatchTask);
+  if (watched !== undefined) {
+    const number = watched.taskId.slice(watched.taskId.lastIndexOf("#") + 1);
+    return msg`Waiting on #${{ number }}`;
+  }
+  return awaited.length > 0 ? msg("Waiting") : msg("No threads working");
+}
 
 const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   right !== undefined &&
@@ -141,7 +153,7 @@ const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
 /** What a lead's list row says: its threads that need the user first, then those at work. */
 export function leadStatus(
   counts: Record<LeadChildState, number>,
-  leadWorking: boolean,
+  leadActivity: Msg | string,
 ): { readonly needsYou: boolean; readonly label: Msg | string } {
   const { "needs-you": needsYou, working } = counts;
   if (needsYou > 0) {
@@ -158,9 +170,7 @@ export function leadStatus(
         ? msg("1 thread working")
         : working > 1
           ? msg`${{ count: working }} threads working`
-          : leadWorking
-            ? msg("Working")
-            : msg("No threads working"),
+          : leadActivity,
   };
 }
 

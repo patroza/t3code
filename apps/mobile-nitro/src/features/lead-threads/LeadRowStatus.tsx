@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { leadIsWorking, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
+import { leadActivityLabel, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Text } from "nitro-ui-renderer";
@@ -11,7 +11,7 @@ import { useTheme } from "../../ui/theme.ts";
 
 function Status(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly working: boolean;
+  readonly activity: ReturnType<typeof leadActivityLabel>;
   readonly tone: { readonly muted: string; readonly status: string | null };
   readonly inset: number;
 }) {
@@ -19,7 +19,7 @@ function Status(props: {
   const m = useMessages();
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(props.threadRef)),
-    props.working,
+    props.activity,
   );
   return (
     <Text
@@ -50,7 +50,7 @@ export function LeadRowStatus(props: {
   return (
     <Status
       threadRef={threadRef}
-      working={leadIsWorking(props.thread)}
+      activity={leadActivityLabel(props.thread)}
       tone={props.tone}
       inset={props.inset}
     />

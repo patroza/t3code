@@ -23,6 +23,7 @@ import type { LinkedThreadView } from "../linkedThread.ts";
 
 import {
   createLeadThreadAtoms,
+  leadActivityLabel,
   type LeadChild,
   leadChildState,
   leadChildThreads,
@@ -140,8 +141,25 @@ it("filters a mobile feed's turn items by the same rules", () => {
 
 it("says what needs the user before what is at work", () => {
   const counts = { "needs-you": 0, working: 2, failed: 0, done: 1 };
-  expect(leadStatus({ ...counts, "needs-you": 1 }, true).needsYou).toBe(true);
-  expect(leadStatus(counts, true).needsYou).toBe(false);
+  expect(leadStatus({ ...counts, "needs-you": 1 }, "").needsYou).toBe(true);
+  expect(leadStatus(counts, "").needsYou).toBe(false);
+});
+
+it("tells a lead that waits for something from one that is idle", () => {
+  const lead = (
+    ...pendingBackgroundTasks: NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>
+  ) => leadActivityLabel({ runtime: null, pendingBackgroundTasks });
+  const watch = {
+    taskId: "pull-request-watch:github.com/acme/shop#894",
+    kind: "monitor",
+    description: "Watching pull request #894",
+  } as const;
+  const child = { taskId: "child", kind: "subagent", description: "Child" } as const;
+  const idle = lead();
+  // A watch that holds nothing is not something the lead waits for.
+  expect(lead(watch)).toBe(idle);
+  expect(lead({ ...watch, awaited: true })).not.toBe(idle);
+  expect(lead({ ...watch, awaited: true }, child)).toBe(lead(child));
 });
 
 it("pages the asked questions around, from the first when the selected one is gone", () => {
