@@ -499,14 +499,15 @@ interface LeadTimelineEntry {
   readonly message?: {
     readonly role: string;
     readonly createdBy?: string | undefined;
+    readonly runId?: string | null;
   };
-  readonly entry?: { readonly itemType?: string | undefined };
+  readonly runId?: string | null;
+  readonly entry?: { readonly itemType?: string | undefined; readonly runId?: string | null };
   readonly projectedItem?: { readonly item: { readonly type: string } } | undefined;
 }
 
 // Rows the agent addresses to the user, beside its sent messages.
 const ADDRESSED_KINDS: ReadonlySet<string> = new Set([
-  "sent-message",
   "html-render",
   "home-widget",
   "mcp-app",
@@ -521,29 +522,37 @@ const ADDRESSED_ITEM_TYPES: ReadonlySet<string> = new Set([
   "link_request",
 ]);
 
-type LeadRowKind = "user" | "reply" | "addressed" | "notice" | "hidden";
+type LeadRowKind = "user" | "reply" | "sent" | "addressed" | "notice" | "hidden";
 
 /**
  * A lead's rows without its own work: the user's messages and what the lead addressed to them.
  * A turn that answers the user with nothing but a normal reply shows that reply once it ends, so a
- * model that forgets `send_to_user` is never silent.
+ * model that forgets `send_to_user` is never silent. Until the first `send_to_user` normal replies
+ * were how the thread spoke (it was not a lead yet), so every turn there keeps its last one.
  */
 function leadRows<Row>(
   rows: ReadonlyArray<Row>,
   isWorking: boolean,
   kindOf: (row: Row) => LeadRowKind,
+  runOf: (row: Row) => string | null | undefined,
 ): ReadonlyArray<Row> {
   const shown: Array<Row> = [];
+  let spokeAsLead = false;
   let awaitingReply = false;
   let lastReply: { readonly row: Row } | null = null;
   const settleReply = () => {
-    if (awaitingReply && lastReply !== null) shown.push(lastReply.row);
+    if (lastReply === null) return;
+    if (awaitingReply || !spokeAsLead) shown.push(lastReply.row);
     awaitingReply = false;
     lastReply = null;
+  };
+  const settleEarlierRun = (row: Row) => {
+    if (lastReply !== null && runOf(lastReply.row) !== runOf(row)) settleReply();
   };
   for (const row of rows) {
     const kind = kindOf(row);
     if (kind === "reply") {
+      settleEarlierRun(row);
       lastReply = { row };
     } else if (kind === "user") {
       settleReply();
@@ -551,10 +560,13 @@ function leadRows<Row>(
       awaitingReply = true;
     } else if (kind === "notice") {
       shown.push(row);
-    } else if (kind === "addressed") {
+    } else if (kind === "sent" || kind === "addressed") {
+      settleEarlierRun(row);
+      if (kind === "sent") spokeAsLead = true;
+      if (spokeAsLead) lastReply = null;
+      else settleReply();
       shown.push(row);
       awaitingReply = false;
-      lastReply = null;
     }
   }
   if (!isWorking) settleReply();
@@ -576,28 +588,39 @@ export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
   entries: ReadonlyArray<Entry>,
   isWorking: boolean,
 ): ReadonlyArray<Entry> =>
-  leadRows(entries, isWorking, (entry) => {
-    if (entry.kind === "message" && entry.message !== undefined) {
-      return entry.message.role === "assistant" ? "reply" : fromUser(entry.message.createdBy);
-    }
-    if (ADDRESSED_KINDS.has(entry.kind)) return "addressed";
-    return itemTypeKind(entry.projectedItem?.item.type ?? entry.entry?.itemType);
-  });
+  leadRows(
+    entries,
+    isWorking,
+    (entry) => {
+      if (entry.kind === "message" && entry.message !== undefined) {
+        return entry.message.role === "assistant" ? "reply" : fromUser(entry.message.createdBy);
+      }
+      if (entry.kind === "sent-message") return "sent";
+      if (ADDRESSED_KINDS.has(entry.kind)) return "addressed";
+      return itemTypeKind(entry.projectedItem?.item.type ?? entry.entry?.itemType);
+    },
+    (entry) => entry.message?.runId ?? entry.runId ?? entry.entry?.runId,
+  );
 
 /** The mobile feeds, which are built from turn items. */
 export const leadTurnItems = (
   rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   isWorking: boolean,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> =>
-  leadRows(rows, isWorking, ({ item }) => {
-    if (item.type === "assistant_message") return "reply";
-    if (item.type === "user_message") return fromUser(item.createdBy);
-    if (item.type !== "dynamic_tool") return itemTypeKind(item.type);
-    return item.status === "completed" &&
-      (sentMessageFromToolItem(item) !== undefined ||
-        htmlRenderFromToolItem(item) !== undefined ||
+  leadRows(
+    rows,
+    isWorking,
+    ({ item }) => {
+      if (item.type === "assistant_message") return "reply";
+      if (item.type === "user_message") return fromUser(item.createdBy);
+      if (item.type !== "dynamic_tool") return itemTypeKind(item.type);
+      if (item.status !== "completed") return "hidden";
+      if (sentMessageFromToolItem(item) !== undefined) return "sent";
+      return htmlRenderFromToolItem(item) !== undefined ||
         homeWidgetIdFromToolItem(item) !== undefined ||
-        mcpAppFromToolItem(item) !== undefined)
-      ? "addressed"
-      : "hidden";
-  });
+        mcpAppFromToolItem(item) !== undefined
+        ? "addressed"
+        : "hidden";
+    },
+    ({ item }) => item.runId,
+  );

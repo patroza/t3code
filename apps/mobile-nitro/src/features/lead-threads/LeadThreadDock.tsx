@@ -222,29 +222,39 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const [listShown, setListShown] = useState(false);
   const status = leadStatus(countLeadChildren(rows), leadIsWorking(lead));
   return (
-    <View layout={{ gap: 2 }}>
-      <Pressable
-        accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
-          .map((label) => m(label))
-          .join(", ")}
-        onPress={() => setListShown(!listShown)}
-        layout={{ ...ROW_LAYOUT, gap: 8 }}
+    <View layout={{ gap: 6 }}>
+      {/* Opaque, because the timeline scrolls underneath. */}
+      <View
+        layout={{ paddingLeft: 12, paddingRight: 12, borderWidth: 1 }}
+        style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
       >
-        <Icon name="point.3.connected.trianglepath.dotted" size={13} color={theme.muted} />
-        <Text fontSize={12} color={theme.foreground}>
-          {m(leadThreadCountLabel(rows.length))}
-        </Text>
-        <Text
-          fontSize={12}
-          color={status.needsYou ? theme.warningForeground : theme.muted}
-          numberOfLines={1}
-          layout={{ flex: 1 }}
+        <Pressable
+          accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
+            .map((label) => m(label))
+            .join(", ")}
+          onPress={() => setListShown(!listShown)}
+          layout={{ ...ROW_LAYOUT, gap: 8 }}
         >
-          {rows.length === 0 ? "" : m(status.label)}
-        </Text>
-        <Icon name={listShown ? "chevron.down" : "chevron.up"} size={11} color={theme.iconMuted} />
-      </Pressable>
-      {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
+          <Icon name="point.3.connected.trianglepath.dotted" size={13} color={theme.muted} />
+          <Text fontSize={12} color={theme.foreground}>
+            {m(leadThreadCountLabel(rows.length))}
+          </Text>
+          <Text
+            fontSize={12}
+            color={status.needsYou ? theme.warningForeground : theme.muted}
+            numberOfLines={1}
+            layout={{ flex: 1 }}
+          >
+            {rows.length === 0 ? "" : m(status.label)}
+          </Text>
+          <Icon
+            name={listShown ? "chevron.down" : "chevron.up"}
+            size={11}
+            color={theme.iconMuted}
+          />
+        </Pressable>
+        {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
+      </View>
       {/* The lead's own question docks in the composer and needs the room; so does the list. */}
       {listShown || lead?.hasPendingUserInput === true ? null : (
         <Questions threadRef={props.threadRef} rows={rows} />
