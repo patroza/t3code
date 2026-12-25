@@ -16,6 +16,39 @@ const ownTags = (thread: TaggedThread): ReadonlyArray<string> =>
 export const isLeadThread = (thread: TaggedThread): boolean =>
   ownTags(thread).includes(LEAD_THREAD_TAG);
 
+interface LeadProjection {
+  readonly thread: TaggedThread;
+  readonly runs: ReadonlyArray<{ readonly status: string; readonly userMessageId: string }>;
+  readonly messages: ReadonlyArray<{
+    readonly id: string;
+    readonly createdBy: string;
+    readonly scheduledTaskId?: string | undefined;
+  }>;
+}
+
+/**
+ * A lead as if no report waited for it. Reports wait on purpose, and nothing runs for them until
+ * their turn starts, so they never change the state the lead shows. The user's own messages do.
+ * LeadThreadShellFork.ts has the SQL twin.
+ */
+export function withoutWaitingReports<Projection extends LeadProjection>(
+  projection: Projection,
+): Projection {
+  const { thread, runs, messages } = projection;
+  if (!isLeadThread(thread) || !runs.some((run) => run.status === "queued")) return projection;
+  return {
+    ...projection,
+    runs: runs.filter((run) => {
+      if (run.status !== "queued") return true;
+      const message = messages.find(({ id }) => id === run.userMessageId);
+      return (
+        message === undefined ||
+        (message.createdBy === "user" && message.scheduledTaskId === undefined)
+      );
+    }),
+  };
+}
+
 /** On a lead that may continue with a fresh context once its own grows large. */
 export const FRESH_START_TAG = "fork:fresh-start";
 

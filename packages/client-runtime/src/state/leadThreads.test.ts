@@ -25,6 +25,7 @@ import { threadKey } from "./entities.ts";
 import { createLeadAsks } from "./leadAsks.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
 import { presentThreadShell, type ThreadStructure } from "./models.ts";
+import { deriveLatestThreadRun, deriveThreadRuntime } from "./threadExecution.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 
 import {
@@ -809,4 +810,40 @@ it("names how many updates wait and since when", () => {
     mSource(leadUpdatesLabel({ kind: "stuck", count, since: 0, canDeliver: true }, () => "15:43"));
   expect(label(5)).toBe("5 updates waiting since 15:43");
   expect(label(1)).toBe("1 update waiting since 15:43");
+});
+
+it("shows a lead as it was while reports only wait for it", () => {
+  const show = (tags: ReadonlyArray<string>, createdBy: "user" | "agent", scheduled = false) => {
+    const run = { userMessageId: "asked", requestedAt: v2Now, startedAt: v2Now };
+    const projection = {
+      ...v2Projection,
+      thread: { ...v2Projection.thread, tags },
+      runs: [
+        { ...run, id: "ended", ordinal: 1, status: "completed", completedAt: v2Now },
+        {
+          ...run,
+          id: "waiting",
+          userMessageId: "report",
+          ordinal: 2,
+          status: "queued",
+          startedAt: null,
+          completedAt: null,
+        },
+      ],
+      messages: [
+        { id: "asked", role: "user", createdBy: "user" },
+        {
+          id: "report",
+          role: "user",
+          createdBy,
+          ...(scheduled ? { scheduledTaskId: "hourly" } : {}),
+        },
+      ],
+    } as unknown as typeof v2Projection;
+    return [deriveThreadRuntime(projection)?.status, deriveLatestThreadRun(projection)?.status];
+  };
+  expect(show([LEAD_THREAD_TAG], "agent")).toEqual(["completed", "completed"]);
+  expect(show([LEAD_THREAD_TAG], "user", true)).toEqual(["completed", "completed"]);
+  expect(show([LEAD_THREAD_TAG], "user")).toEqual(["queued", "queued"]);
+  expect(show([], "agent")).toEqual(["queued", "queued"]);
 });

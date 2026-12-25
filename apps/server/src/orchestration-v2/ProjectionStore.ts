@@ -86,6 +86,7 @@ import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullReq
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
+import { withoutWaitingReports } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
 import { makeThreadFind } from "./ThreadFind.ts";
@@ -145,6 +146,7 @@ import {
   leadShell,
   leadShellFields,
   leadWorksWhileSettled,
+  waitsAsReport,
 } from "./LeadThreadShellFork.ts";
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
@@ -2587,7 +2589,9 @@ export function threadShellFromProjection(
       )[0] ?? null;
   // T3 Code's own idle compactions stay out of the shell unless they fail, so thread lists,
   // notifications and the relay keep presenting the user's last turn.
-  const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
+  const runs = withoutWaitingReports(projection).runs.filter(
+    (run) => !isSilentRunForShell(run, projection),
+  );
   const latestRun =
     usageLimitRunPresentedAsLatest(
       runs,
@@ -13080,7 +13084,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
     // The newest run not held or outlived before it started, matching latestUnheldRun.
-    const presentedShellRunId = (threadId: Statement.Fragment) => sql`(
+    const presentedShellRunId = (threadId: Statement.Fragment, thread?: string) => sql`(
       SELECT candidate.run_id
       FROM orchestration_v2_projection_runs candidate
       WHERE candidate.thread_id = ${threadId}
@@ -13088,6 +13092,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           candidate.status = 'queued'
           AND json_extract(candidate.payload_json, '$.queueHeld') IS 1
         )
+        AND NOT ${waitsAsReport(sql, "candidate", thread)}
         AND NOT (
           candidate.status = 'cancelled'
           AND json_extract(candidate.payload_json, '$.startedAt') IS NULL
@@ -13412,7 +13417,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               LIMIT 1
             )
             LEFT JOIN orchestration_v2_projection_runs presented
-              ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"))}
+              ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"), "t")}
             LEFT JOIN orchestration_v2_projection_runs blocked ON blocked.run_id = (
               SELECT candidate.run_id
               FROM orchestration_v2_projection_runs candidate

@@ -83,14 +83,15 @@ Open a lead after three hours or more away, and if something happened in it sinc
 
 Everything that is not from you is a report: a finished thread, a message from another agent, a pull request update, a scheduled task. A busy lead gets many, so T3 Code groups them.
 
-- **While the lead is idle,** a report waits up to 2 minutes for others. They then arrive together, each with its sender's name.
+- **While the lead is idle,** a report waits up to 2 minutes for others. They then arrive together, each with its sender's name. Until then the lead does not show as working.
 - **While the lead handles reports,** a new one joins that turn. With an agent that cannot take messages during a turn, such as Grok, it waits for the end of the turn.
 - **While the lead answers you,** reports wait until it is done, for 5 minutes at most.
 - **Your messages always go first.** Failed work and questions from the lead's threads do not wait either.
 
-Reports survive a restart of the server. When a turn fails because of the agent or the connection, T3 Code tries again after 2, 10 and 30 minutes. Some cases need you:
+Reports survive a restart of the server. When a turn fails because of the agent or the connection, T3 Code tries again after 2, 10 and 30 minutes. If the lead had already read the reports, it goes on from there and does not get them twice. Some cases need you:
 
 - You stopped the lead. Its reports go out with your next message.
+- The turn that failed was the lead's answer to you. Send your message again.
 - The lead waits for your answer or approval.
 - The agent has reached its usage limit and T3 Code is not set to resume by itself, or it needs you to sign in.
 - Three tries have failed.
