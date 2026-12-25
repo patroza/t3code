@@ -51,6 +51,7 @@ vi.mock("./useLeadThreadActions", () => ({
 import { SidebarProvider } from "../ui/sidebar";
 import { createSearchHighlight } from "../sidebar/SidebarSearchResults";
 import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
+import { LeadSyncStatus } from "./LeadSyncStatus";
 import { LeadThreadDetails } from "./LeadThreadPanel";
 import { LeadThreadQuestions } from "./LeadThreadQuestions";
 
@@ -218,4 +219,9 @@ it("says when updates are stuck, and offers to send or show them", async () => {
   expect(state.deliverUpdates.mock.calls[0]?.[1]).toEqual(lead);
   await screen.getByRole("button", { name: "Show" }).click();
   expect(state.deliverUpdates.mock.calls[0]?.[0].get(workShown)).toBe(true);
+});
+
+it("hints calmly that a lead refreshes behind its saved messages", async () => {
+  await using screen = await render(<LeadSyncStatus threadRef={lead} phase="syncing" />);
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Updating…");
 });

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createLeadThreadAtoms,
+  LEAD_SYNC_SHOW_DELAY_MS,
   leadQueue,
   leadTurnItems,
   withLeadPlacements,
@@ -11,9 +12,11 @@ import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thr
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
+import { msg } from "gt-i18n";
 import { useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { useMessages } from "../i18n/messages.ts";
 import { peerLinkEnvironment } from "./peerLinks.ts";
 import { environmentPresentations } from "./environments.ts";
 import { preferencesAtom } from "./preferences.ts";
@@ -72,6 +75,17 @@ export function useLeadTurnItems(
         : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince }),
     [earlier, items, leadSince, view],
   );
+}
+
+/** ThreadScreen's hook: a lead that shows its saved messages refreshes in silence for longer. */
+export function useLeadSyncDelay(ref: ScopedThreadRef, showDelayMs: number): number {
+  return useAtomValue(leadThreads.isLeadAtom(ref)) ? LEAD_SYNC_SHOW_DELAY_MS : showDelayMs;
+}
+
+/** ThreadScreen's hook: the calmer label of that refresh. */
+export function useLeadSyncLabel(ref: ScopedThreadRef, label: string): string {
+  const m = useMessages();
+  return useAtomValue(leadThreads.isLeadAtom(ref)) ? m(msg("Updating…")) : label;
 }
 
 /** ThreadScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */

@@ -1,10 +1,5 @@
 /** Fork: what a lead thread shows its user. See packages/shared/src/leadThreads.ts. */
-import {
-  CommandId,
-  type EnvironmentId,
-  ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts/baseSchemas";
+import { CommandId, type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LEAD_THREAD_WS_METHODS } from "@t3tools/contracts/leadThreadRpc";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -39,7 +34,6 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
@@ -58,6 +52,7 @@ import {
 } from "../threadPullRequests.ts";
 import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.ts";
 import { createLeadCatchUp } from "./leadCatchUp.ts";
+import { createLeadConversation, leadMessagesPersistence } from "./leadConversation.ts";
 import { type EnvironmentThreadShell, presentThreadShell, type ThreadStructure } from "./models.ts";
 import { getUserQueuedThreadRuns, resolveActiveThreadRun } from "./threadWorkflows.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
@@ -85,6 +80,7 @@ import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSuba
 
 export { type LeadBriefView, leadBriefView } from "./leadBrief.ts";
 export { lastHereAgo } from "./leadCatchUp.ts";
+export { LEAD_SYNC_SHOW_DELAY_MS, leadSyncStatus } from "./leadConversation.ts";
 
 /**
  * "working" carries on by itself, now or once what it waits for ends; "open" ended its turn, and
@@ -155,7 +151,6 @@ const noChildren = (): Record<LeadChildState, number> => ({
 const sameKeys = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
   left.size === right.size && [...left].every((key) => right.has(key));
 
-const NO_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [];
 const NO_PROJECT_REFS: ReadonlyArray<ScopedProjectRef> = [];
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 
@@ -1168,44 +1163,15 @@ export function createLeadThreadAtoms<R, E>(
     label: "environment-data:lead-thread:messages",
     tag: LEAD_THREAD_WS_METHODS.leadThreadMessages,
     staleTimeMs: Number.POSITIVE_INFINITY,
+    persistence: leadMessagesPersistence,
   });
 
-  // Where the loaded history starts, when more of the thread's own can lie before it.
-  const oldestLoadedFamily = Atom.family((key: string) =>
-    Atom.make((get) => {
-      const first = get(input.visibleTurnItemsAtom(parseThreadKey(key)))[0];
-      return first?.visibility === "local"
-        ? { id: first.item.id, ordinal: first.item.ordinal }
-        : null;
-    }).pipe(
-      Atom.withEquality<{ readonly id: TurnItemId; readonly ordinal: number } | null>(
-        (left, right) => left?.id === right?.id,
-      ),
-    ),
-  );
-
-  /** The conversation just before the loaded history, which can hold none of it. */
-  const earlierFamily = Atom.family((key: string) => {
-    const ref = parseThreadKey(key);
-    return Atom.make((get): ReadonlyArray<OrchestrationV2ProjectedTurnItem> => {
-      if (get(viewFamily(key)) === "all") return NO_ITEMS;
-      const oldest = get(oldestLoadedFamily(key));
-      if (oldest === null) return NO_ITEMS;
-      const answer = AsyncResult.value(
-        get(
-          messagesQuery({
-            environmentId: ref.environmentId,
-            input: { threadId: ref.threadId, beforeItemId: oldest.id },
-          }),
-        ),
-      );
-      if (Option.isSome(answer)) return answer.value;
-      // Kept while the next answer loads, so an earlier page does not make the messages jump.
-      return Option.getOrElse(
-        get.self<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>(),
-        () => NO_ITEMS,
-      ).filter(({ item }) => item.ordinal < oldest.ordinal);
-    });
+  const conversation = createLeadConversation({
+    hidesWorkAtom: Atom.family((key: string) => Atom.make((get) => get(viewFamily(key)) !== "all")),
+    rowsAtom: (key) => input.visibleTurnItemsAtom(parseThreadKey(key)),
+    leadSinceAtom: sinceFamily,
+    answerAtom: ({ environmentId, ...query }) => messagesQuery({ environmentId, input: query }),
+    shownRows: (rows, leadSince) => leadTurnItems(rows, { isWorking: false, leadSince }),
   });
 
   const dispatch = createEnvironmentRpcCommand(runtime, {
@@ -1346,7 +1312,7 @@ export function createLeadThreadAtoms<R, E>(
     actionsAtom: (ref: ScopedThreadRef) => actionsFamily(threadKey(ref)),
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
     sinceAtom: (ref: ScopedThreadRef) => sinceFamily(threadKey(ref)),
-    earlierMessagesAtom: (ref: ScopedThreadRef) => earlierFamily(threadKey(ref)),
+    earlierMessagesAtom: (ref: ScopedThreadRef) => conversation.earlierMessagesAtom(threadKey(ref)),
     /** Why updates the lead's view leaves out do not reach the lead. Null while nothing is wrong. */
     updatesAtom: (ref: ScopedThreadRef) => updatesFamily(threadKey(ref)),
     /** How many queued messages a lead's view leaves out. */
