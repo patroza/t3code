@@ -20,6 +20,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { waitForThreadShell, watchShownPage } from "../threads/threadForkNavigation";
 
 const DISABLED = Atom.make(false);
+const NOWHERE = Atom.make({ tag: null, choices: [] });
 
 /**
  * ThreadRouteScreen's hook into the thread's actions menu: start a lead with this thread's project
@@ -39,6 +40,9 @@ export function useLeadThreadMenuItems(
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const threadRef = thread === null ? null : scopeThreadRef(thread.environmentId, thread.id);
   const isLead = useIsLeadThread(threadRef);
+  const placement = useAtomValue(
+    threadRef === null ? NOWHERE : leadThreads.placementAtom(threadRef),
+  );
   // A child answers to its lead, so only a listed thread can become one.
   if (
     thread === null ||
@@ -88,5 +92,32 @@ export function useLeadThreadMenuItems(
       icon: "point.3.connected.trianglepath.dotted",
       onPress: () => void leadThreads.setLead(registry, threadRef, !isLead, uuidv4).then(settled),
     },
+    ...(placement.choices.length === 0
+      ? []
+      : [
+          {
+            id: "put-under-lead",
+            title: gt`Put under a lead`,
+            icon: "arrow.turn.down.right",
+            items: placement.choices.map((lead) => ({
+              id: `${lead.ref.environmentId}:${lead.ref.threadId}`,
+              title: lead.title,
+              selected: lead.current,
+              onPress: () =>
+                void leadThreads.putUnderLead(registry, threadRef, lead, uuidv4)?.then(settled),
+            })),
+          },
+        ]),
+    ...(placement.tag === null
+      ? []
+      : [
+          {
+            id: "take-out-of-lead",
+            title: gt`Take out of its lead`,
+            icon: "arrow.uturn.backward",
+            onPress: () =>
+              void leadThreads.putUnderLead(registry, threadRef, null, uuidv4)?.then(settled),
+          },
+        ]),
   ];
 }

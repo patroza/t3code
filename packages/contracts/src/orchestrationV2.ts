@@ -3811,6 +3811,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     tag: ThreadTag,
     tagged: Schema.Boolean,
+    /** Fork: the lead a `fork:led-by:` tag moves the thread under. */
+    leadParent: Schema.optional(OrchestrationV2DelegatedFrom),
   }),
   Schema.Struct({
     /** Joins a group (object) or leaves it (null). Rejected when the thread is not in `expectedGroup`. */

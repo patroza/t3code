@@ -13,7 +13,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
-import { isLeadThread, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   homeWidgetIdFromToolItem,
@@ -44,6 +44,7 @@ import { subagentRequest } from "./threadShell.ts";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
+  resolveThreadRequest,
   shouldRecedeThreadListRow,
 } from "./threadStatus.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
@@ -65,6 +66,14 @@ export interface LeadChild {
   readonly machine: string | null;
   /** This app is not connected to that machine: it can read the child, not answer it. */
   readonly readOnly: boolean;
+  /** The user put it under the lead. It has a life of its own, so stopping the lead spares it. */
+  readonly linked: boolean;
+}
+
+/** A lead another thread can be put under. */
+export interface LeadChoice {
+  readonly ref: ScopedThreadRef;
+  readonly title: string;
 }
 
 interface RemoteLeadThread {
@@ -73,6 +82,7 @@ interface RemoteLeadThread {
   readonly shell: OrchestrationV2ThreadShell;
 }
 
+const NO_LINKED_THREADS: ReadonlyMap<string, ReadonlyArray<RemoteLeadThread>> = new Map();
 const NO_REMOTE_THREADS: ReadonlyMap<ThreadId, ReadonlyArray<RemoteLeadThread>> = new Map();
 const noChildren = (): Record<LeadChildState, number> => ({
   "needs-you": 0,
@@ -197,6 +207,7 @@ const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   left.state === right.state &&
   left.mark === right.mark &&
   left.receded === right.receded &&
+  left.linked === right.linked &&
   left.question === right.question;
 
 /** What a lead's list row says: its threads that need the user first, then those at work. */
@@ -262,18 +273,9 @@ export function leadQuestionPage(
   };
 }
 
-const leadTagCommand = (input: {
-  readonly commandId: CommandId;
-  readonly threadId: ThreadId;
-  readonly tagged: boolean;
-}) =>
-  ({
-    type: "thread.tag.set",
-    commandId: input.commandId,
-    threadId: input.threadId,
-    tag: LEAD_THREAD_TAG,
-    tagged: input.tagged,
-  }) satisfies OrchestrationV2Command;
+const leadTagCommand = (
+  input: Omit<Extract<OrchestrationV2Command, { readonly type: "thread.tag.set" }>, "type">,
+) => ({ type: "thread.tag.set", ...input }) satisfies OrchestrationV2Command;
 
 const leadCreateCommand = (
   input: Pick<
@@ -318,6 +320,8 @@ export function createLeadThreadAtoms<R, E>(
     readonly subagentsAtom: (
       ref: ScopedThreadRef,
     ) => Atom.Atom<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> } | null>;
+    /** A thread's row, with what its own subagents ask rolled up. */
+    readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
     /** A linked machine's thread, read through the lead's machine. */
     readonly linkedThreadViewAtom: (
       target: LinkedThreadViewTarget,
@@ -370,23 +374,146 @@ export function createLeadThreadAtoms<R, E>(
     }),
   );
 
+  // Threads the user put under a lead, on any connected machine, by the lead's tag.
+  const linkedThreadsAtom = Atom.make(
+    (get): ReadonlyMap<string, ReadonlyArray<RemoteLeadThread>> => {
+      let byTag: Map<string, Array<RemoteLeadThread>> | undefined;
+      for (const [environmentId, config] of get(input.serverConfigsAtom)) {
+        if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+        for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
+          const tag = ledByTagOf(shell);
+          if (tag === null) continue;
+          byTag ??= new Map();
+          const linked = { environmentId, machine: config.environment.label, shell };
+          const threads = byTag.get(tag);
+          if (threads === undefined) byTag.set(tag, [linked]);
+          else threads.push(linked);
+        }
+      }
+      return byTag ?? NO_LINKED_THREADS;
+    },
+  );
+
+  /** The threads a lead's row and list both show, each once. */
+  const listedThreads = (get: Atom.AtomContext, lead: ScopedThreadRef) => {
+    const linkedByTag = get(linkedThreadsAtom);
+    const seen = new Set([threadKey(lead)]);
+    const listed: Array<{
+      readonly thread: ScopedThreadRef;
+      readonly machine: string | null;
+      readonly shell: OrchestrationV2ThreadShell;
+      readonly linked: boolean;
+      readonly presentation: LeadChildPresentation;
+    }> = [];
+    const add = (
+      environmentId: EnvironmentId,
+      machine: string,
+      shell: OrchestrationV2ThreadShell,
+      linked: boolean,
+    ) => {
+      const thread = { environmentId, threadId: shell.id };
+      const key = threadKey(thread);
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (!isListed(shell)) return;
+      // A linked thread runs threads of its own, so it also asks for them, one level down.
+      const row = linked ? get(input.threadShellAtom(thread)) : null;
+      const asks =
+        row !== null &&
+        (resolveThreadRequest(row) !== null ||
+          (linkedByTag.get(ledByTag(shell.id)) ?? []).some(
+            (child) =>
+              isListed(child.shell) &&
+              leadChildPresentation(child.environmentId, child.shell).state === "needs-you",
+          ));
+      listed.push({
+        thread,
+        machine: environmentId === lead.environmentId ? null : machine,
+        shell,
+        linked,
+        presentation: asks ? NEEDS_YOU : leadChildPresentation(environmentId, shell),
+      });
+    };
+    for (const { environmentId, machine, shell } of linkedByTag.get(ledByTag(lead.threadId)) ??
+      []) {
+      add(environmentId, machine, shell, true);
+    }
+    for (const shell of leadChildThreads(lead.threadId, get(input.descendantSubagentsAtom(lead)))) {
+      add(lead.environmentId, "", shell, false);
+    }
+    for (const { environmentId, machine, shell } of get(remoteThreadsAtom(lead.environmentId)).get(
+      lead.threadId,
+    ) ?? []) {
+      add(environmentId, machine, shell, false);
+    }
+    return { listed, seen };
+  };
+
+  // Every lead a thread can be put under, most recently used first.
+  const leadChoicesAtom = Atom.make((get): ReadonlyArray<LeadChoice> => {
+    const choices: Array<LeadChoice & { readonly at: number }> = [];
+    for (const [environmentId] of get(input.serverConfigsAtom)) {
+      if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+      const leads = get(leadIdsAtom(environmentId));
+      if (leads.size === 0) continue;
+      for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
+        if (!leads.has(shell.id) || !isListed(shell) || shell.settledOverride === "settled") {
+          continue;
+        }
+        choices.push({
+          ref: { environmentId, threadId: shell.id },
+          title: shell.title,
+          at: DateTime.toEpochMillis(shell.updatedAt),
+        });
+      }
+    }
+    return choices.sort((left, right) => right.at - left.at);
+  }).pipe(
+    Atom.withEquality<ReadonlyArray<LeadChoice>>(
+      (left, right) =>
+        left.length === right.length &&
+        left.every(
+          (choice, index) =>
+            threadKey(choice.ref) === threadKey(right[index]!.ref) &&
+            choice.title === right[index]!.title,
+        ),
+    ),
+  );
+
+  /** Where a thread can go: the other leads, and the one it is under now. */
+  const placementFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const tag = get(ledByFamily(key));
+      const own = ledByTag(parseThreadKey(key).threadId);
+      return {
+        tag,
+        choices: get(leadChoicesAtom)
+          .filter((lead) => threadKey(lead.ref) !== key)
+          // Two leads under each other would each hide where the other belongs.
+          .filter((lead) => get(ledByFamily(threadKey(lead.ref))) !== own)
+          .map((lead) => ({ ...lead, current: ledByTag(lead.ref.threadId) === tag })),
+      };
+    }),
+  );
+
+  /** The tag of the lead the user put this thread under. */
+  const ledByFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get) => {
+      const thread = get(input.snapshotAtom(ref.environmentId))?.threads.find(
+        (candidate) => candidate.id === ref.threadId,
+      );
+      return thread === undefined ? null : ledByTagOf(thread);
+    });
+  });
+
   const childrenFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
     return Atom.make((get): ReadonlyArray<LeadChild> => {
       if (!get(isLeadFamily(key))) return EMPTY_CHILDREN;
-      const remote = get(remoteThreadsAtom(lead.environmentId)).get(lead.threadId) ?? [];
-      const seen = new Set<string>();
+      const { listed, seen } = listedThreads(get, lead);
       const rows: Array<{ readonly at: number; readonly child: LeadChild }> = [];
-      for (const { environmentId, machine, shell } of [
-        ...leadChildThreads(lead.threadId, get(input.descendantSubagentsAtom(lead))).map(
-          (shell) => ({ environmentId: lead.environmentId, machine: null, shell }),
-        ),
-        ...remote,
-      ]) {
-        const thread = { environmentId, threadId: shell.id };
-        seen.add(threadKey(thread));
-        if (!isListed(shell)) continue;
-        const presentation = leadChildPresentation(environmentId, shell);
+      for (const { thread, machine, shell, linked, presentation } of listed) {
         // Only a child that asks something needs a detail subscription.
         const question =
           presentation.state === "needs-you" && shell.pendingRuntimeRequest?.kind === "user_input"
@@ -401,6 +528,7 @@ export function createLeadThreadAtoms<R, E>(
             question,
             machine,
             readOnly: false,
+            linked,
           },
         });
       }
@@ -443,6 +571,7 @@ export function createLeadThreadAtoms<R, E>(
             question,
             machine: label,
             readOnly,
+            linked: false,
           },
         });
       }
@@ -463,17 +592,9 @@ export function createLeadThreadAtoms<R, E>(
     return Atom.make((get) => {
       const counts = noChildren();
       if (!get(isLeadFamily(key))) return counts;
-      const remote = get(remoteThreadsAtom(lead.environmentId)).get(lead.threadId) ?? [];
-      const count = (environmentId: EnvironmentId, shell: OrchestrationV2ThreadShell) => {
-        if (isListed(shell)) counts[leadChildPresentation(environmentId, shell).state] += 1;
-      };
-      for (const shell of leadChildThreads(
-        lead.threadId,
-        get(input.descendantSubagentsAtom(lead)),
-      )) {
-        count(lead.environmentId, shell);
+      for (const { presentation } of listedThreads(get, lead).listed) {
+        counts[presentation.state] += 1;
       }
-      for (const { environmentId, shell } of remote) count(environmentId, shell);
       return counts;
     }).pipe(
       Atom.withEquality<Record<LeadChildState, number>>(
@@ -520,11 +641,39 @@ export function createLeadThreadAtoms<R, E>(
         input: leadTagCommand({
           commandId: CommandId.make(newId()),
           threadId: ref.threadId,
+          tag: LEAD_THREAD_TAG,
           tagged,
         }),
       },
       { reportFailure: false },
     );
+
+  /** Puts a thread under a lead, or with null takes it out of the one it is under. */
+  const putUnderLead = (
+    registry: AtomRegistry.AtomRegistry,
+    ref: ScopedThreadRef,
+    lead: LeadChoice | null,
+    newId: () => string,
+  ) => {
+    const tag =
+      lead === null ? registry.get(ledByFamily(threadKey(ref))) : ledByTag(lead.ref.threadId);
+    if (tag === null) return null;
+    return runAtomCommand(
+      registry,
+      dispatch,
+      {
+        environmentId: ref.environmentId,
+        input: leadTagCommand({
+          commandId: CommandId.make(newId()),
+          threadId: ref.threadId,
+          tag,
+          tagged: lead !== null,
+          ...(lead === null ? {} : { leadParent: { ...lead.ref, title: lead.title } }),
+        }),
+      },
+      { reportFailure: false },
+    );
+  };
 
   /** Tagged before its first message, so the first turn already gets the lead rules. */
   const createLead = async (
@@ -557,6 +706,8 @@ export function createLeadThreadAtoms<R, E>(
     enabledAtom,
     setLead,
     createLead,
+    putUnderLead,
+    placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
@@ -571,6 +722,7 @@ interface LeadTimelineEntry {
     readonly role: string;
     readonly createdBy?: string | undefined;
     readonly runId?: string | null;
+    readonly text?: string;
   };
   readonly runId?: string | null;
   readonly entry?: { readonly itemType?: string | undefined; readonly runId?: string | null };
@@ -644,6 +796,10 @@ function leadRows<Row>(
   return shown;
 }
 
+/** Agents end a turn that has nothing to say with a lone mark, such as "·". */
+const replyKind = (text: string | undefined): LeadRowKind =>
+  text === undefined || /[\p{L}\p{N}]/u.test(text) ? "reply" : "hidden";
+
 const fromUser = (createdBy: string | undefined): LeadRowKind =>
   createdBy === undefined || createdBy === "user" ? "user" : "hidden";
 
@@ -664,7 +820,9 @@ export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
     isWorking,
     (entry) => {
       if (entry.kind === "message" && entry.message !== undefined) {
-        return entry.message.role === "assistant" ? "reply" : fromUser(entry.message.createdBy);
+        return entry.message.role === "assistant"
+          ? replyKind(entry.message.text)
+          : fromUser(entry.message.createdBy);
       }
       if (entry.kind === "sent-message") return "sent";
       if (ADDRESSED_KINDS.has(entry.kind)) return "addressed";
@@ -682,7 +840,7 @@ export const leadTurnItems = (
     rows,
     isWorking,
     ({ item }) => {
-      if (item.type === "assistant_message") return "reply";
+      if (item.type === "assistant_message") return replyKind(item.text);
       if (item.type === "user_message") return fromUser(item.createdBy);
       if (item.type !== "dynamic_tool") return itemTypeKind(item.type);
       if (item.status !== "completed") return "hidden";

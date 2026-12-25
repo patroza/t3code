@@ -10,6 +10,8 @@
   "57788d155c9aa913": "Neuer Lead-Thread",
   "d0b71a6a2c291a80": "Lead beenden: in normalen Thread umwandeln",
   "1ea942767758594d": "In Lead-Thread umwandeln",
+  "894a52ce87f88c65": [["title"], " unterstellen"],
+  "d6f9e6e87d5d05e8": "Vom Lead lösen",
   "d9f2026c04e5dde9": "Als Admin zusammenführen",
   "d0bd49a7b51ea82d": "Erforderliche Reviews, Prüfungen und die Merge-Warteschlange umgehen?",
   "f3e1b519bac6935c": "GitHub-PR-Aktionen auf diesem Gerät",
@@ -55,5 +57,6 @@
   "8d0b463ab26e2310": ["Antwort für ", ["title"]],
   "33b272aae68c999b": "Threads, die der Lead startet, erscheinen hier.",
   "47ec85ca745f85a0": "Eigene Arbeit des Leads ausblenden",
-  "1ea3b1694c2f2528": "Eigene Arbeit des Leads anzeigen"
+  "1ea3b1694c2f2528": "Eigene Arbeit des Leads anzeigen",
+  "10fff980f40428a9": "Einem Lead unterstellen"
 }

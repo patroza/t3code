@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import type { LeadChoice } from "@t3tools/client-runtime/state/lead-threads";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -101,6 +102,11 @@ export function useLeadThreadActions() {
   const setLead = async (ref: ScopedThreadRef, tagged: boolean) =>
     settled(await leadThreads.setLead(registry, ref, tagged, randomUUID));
 
+  const putUnderLead = async (ref: ScopedThreadRef, lead: LeadChoice | null) => {
+    const result = await leadThreads.putUnderLead(registry, ref, lead, randomUUID);
+    if (result !== null) settled(result);
+  };
+
   const createLead = async (project: ScopedProjectRef) => {
     if (!readEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope)) return;
     const { modelSelection, runtimeMode } = modelForLead(
@@ -120,5 +126,5 @@ export function useLeadThreadActions() {
     await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 
-  return { openThread, setLead, createLead };
+  return { openThread, setLead, putUnderLead, createLead };
 }

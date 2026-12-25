@@ -16,6 +16,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 

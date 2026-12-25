@@ -107,7 +107,10 @@ function StopButton({
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn, "stop lead thread");
   // A machine this app is not connected to takes no commands from it.
   const running = rows.filter(
-    (child) => !child.readOnly && (child.state === "needs-you" || child.state === "working"),
+    (child) =>
+      !child.readOnly &&
+      !child.linked &&
+      (child.state === "needs-you" || child.state === "working"),
   );
   if (!canOperate || (!leadRuns && running.length === 0)) return null;
   const label = gt`Stop the lead and its threads`;

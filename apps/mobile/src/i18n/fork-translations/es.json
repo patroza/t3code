@@ -10,6 +10,8 @@
   "57788d155c9aa913": "Nuevo hilo líder",
   "d0b71a6a2c291a80": "Dejar de liderar: convertir en hilo normal",
   "1ea942767758594d": "Convertir en hilo líder",
+  "894a52ce87f88c65": ["Poner bajo ", ["title"]],
+  "d6f9e6e87d5d05e8": "Sacar de su hilo líder",
   "d9f2026c04e5dde9": "Fusionar como administrador",
   "d0bd49a7b51ea82d": "¿Omitir las revisiones, las comprobaciones y la cola de fusión obligatorias?",
   "f3e1b519bac6935c": "Acciones de PR de GitHub en este dispositivo",
@@ -55,5 +57,6 @@
   "8d0b463ab26e2310": ["Respuesta para ", ["title"]],
   "33b272aae68c999b": "Los hilos que inicia el líder aparecen aquí.",
   "47ec85ca745f85a0": "Ocultar el trabajo propio del líder",
-  "1ea3b1694c2f2528": "Mostrar el trabajo propio del líder"
+  "1ea3b1694c2f2528": "Mostrar el trabajo propio del líder",
+  "10fff980f40428a9": "Poner bajo un hilo líder"
 }

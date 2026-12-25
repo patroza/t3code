@@ -1,0 +1,74 @@
+import { assert, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import * as DateTime from "effect/DateTime";
+
+import { withLeadParent } from "./LeadThreadParentFork.ts";
+
+const now = DateTime.makeUnsafe("2026-12-25T10:00:00.000Z");
+const leadId = ThreadId.make("lead");
+const otherId = ThreadId.make("other-lead");
+const parent = (threadId: ThreadId) => ({
+  environmentId: EnvironmentId.make("env"),
+  threadId,
+  title: "Lead",
+});
+const thread = (over: Partial<OrchestrationV2AppThread> = {}) =>
+  ({
+    id: ThreadId.make("child"),
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "child" },
+    tags: ["mine"],
+    ...over,
+  }) as unknown as OrchestrationV2AppThread;
+
+const setTag = (
+  before: OrchestrationV2AppThread,
+  tag: string,
+  tagged: boolean,
+  leadParent?: ReturnType<typeof parent>,
+) => {
+  const tags = (before.tags ?? []).filter((candidate) => candidate !== tag);
+  return withLeadParent(
+    before,
+    { ...before, tags: tagged ? [...tags, tag] : tags },
+    { tag, tagged, leadParent },
+    now,
+  );
+};
+
+it("moves a thread under a lead, to another one, and out again", () => {
+  const moved = setTag(thread(), ledByTag(leadId), true, parent(leadId));
+  assert.deepEqual(moved.delegatedFrom, parent(leadId));
+  assert.deepEqual(moved.autoSettleDisabledAt, now);
+
+  const again = setTag(moved, ledByTag(otherId), true, parent(otherId));
+  assert.deepEqual(again.tags, ["mine", ledByTag(otherId)]);
+  assert.equal(again.delegatedFrom?.threadId, otherId);
+
+  const released = setTag(again, ledByTag(otherId), false);
+  assert.deepEqual(released.tags, ["mine"]);
+  assert.isFalse("delegatedFrom" in released);
+  assert.isNull(released.autoSettleDisabledAt);
+});
+
+it("only links a child that is a lead, so it stays in the thread list", () => {
+  const lead = thread({ tags: [LEAD_THREAD_TAG] });
+  const linked = setTag(lead, ledByTag(leadId), true, parent(leadId));
+  assert.isTrue(linked.tags?.includes(ledByTag(leadId)));
+  assert.isUndefined(linked.delegatedFrom);
+
+  // A moved thread that becomes a lead comes back to the list and keeps its link.
+  const moved = setTag(thread(), ledByTag(leadId), true, parent(leadId));
+  const promoted = setTag(moved, LEAD_THREAD_TAG, true);
+  assert.isFalse("delegatedFrom" in promoted);
+  assert.isTrue(promoted.tags?.includes(ledByTag(leadId)));
+});
+
+it("leaves other tags and another machine's delegates alone", () => {
+  const tagged = thread({ tags: ["mine", "more"] });
+  assert.strictEqual(withLeadParent(thread(), tagged, { tag: "more", tagged: true }, now), tagged);
+  const delegated = thread({ delegatedFrom: parent(otherId) });
+  const kept = setTag(delegated, ledByTag(leadId), true, parent(leadId));
+  assert.equal(kept.delegatedFrom?.threadId, otherId);
+});
