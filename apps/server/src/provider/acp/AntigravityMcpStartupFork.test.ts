@@ -78,7 +78,11 @@ describe("makeAntigravityMcpStartup", () => {
       const noted = first.withMcpNote(prompt).prompt;
       assert.lengthOf(noted, 2);
       assert.include(JSON.stringify(noted[1]), "company");
-      assert.deepEqual(first.withMcpNote(prompt), prompt);
+      assert.lengthOf(
+        first.withMcpNote(prompt).prompt,
+        2,
+        "the next turn starts too early as well",
+      );
 
       const next = makeAntigravityMcpStartup(yield* Effect.scope);
       const startedAt = yield* Clock.currentTimeMillis;
