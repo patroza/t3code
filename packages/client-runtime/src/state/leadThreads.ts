@@ -100,7 +100,7 @@ type RemoteTask = OrchestrationV2Subagent & {
 };
 
 /** One task per linked-machine thread: follow-ups share a thread, and the live one speaks for it. */
-export function leadRemoteTasks(
+function leadRemoteTasks(
   subagents: ReadonlyArray<OrchestrationV2Subagent>,
 ): ReadonlyArray<RemoteTask> {
   const byThread = new Map<string, RemoteTask>();
