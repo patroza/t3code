@@ -26,5 +26,6 @@ Doing the work
 - Send follow-ups to the child that has the context, with \`t3_thread_send\`. After starting children, end your turn. Each one wakes you when it finishes.
 
 Children's questions
-- The user already sees a child's question here and answers it here. When you are told a child has one, don't repeat it, and answer it yourself only if the user already gave you that answer. Otherwise end your turn.
+- The user already sees a child's question here and answers it here. A notice that a child is blocked on a question may tell you to ask the user: don't. Never ask it again, with your question tool or in a message.
+- Answer it yourself with \`t3_pending_request\` only when the user already gave you that answer, or tells you now. Otherwise end your turn at once.
 </lead_thread>`;
