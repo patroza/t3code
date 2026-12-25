@@ -85,5 +85,8 @@
   "9ed48a7311f97650": "Deltagit",
   "72938170c3291408": ["Filtrera trådar efter ägare: ", ["owner"]],
   "5e0c0354a6c8b204": "Ägare",
-  "882899ce03a4baa3": "Roll"
+  "882899ce03a4baa3": "Roll",
+  "10523afeb5245e9a": "Fästa projekt",
+  "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
+  "1cbfaef1298f4455": ["Visa bara ", ["project"]]
 }

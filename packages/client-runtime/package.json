@@ -305,7 +305,8 @@
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
     "./message-sender": "./src/messageSender.ts",
     "./state/identity": "./src/state/identity.ts",
-    "./state/lead-threads": "./src/state/leadThreads.ts"
+    "./state/lead-threads": "./src/state/leadThreads.ts",
+    "./state/project-shortcuts": "./src/state/projectShortcuts.ts"
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",

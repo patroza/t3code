@@ -58,5 +58,7 @@
   "33b272aae68c999b": "Threads the lead starts show up here.",
   "47ec85ca745f85a0": "Hide the lead's own work",
   "1ea3b1694c2f2528": "Show the lead's own work",
-  "10fff980f40428a9": "Put under a lead"
+  "10fff980f40428a9": "Put under a lead",
+  "38c44edd0ea80fb8": ["Show only ", ["project"], ", needs you"],
+  "1cbfaef1298f4455": ["Show only ", ["project"]]
 }

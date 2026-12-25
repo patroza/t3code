@@ -85,5 +85,8 @@
   "9ed48a7311f97650": "Z udziałem",
   "72938170c3291408": ["Filtruj wątki według właściciela: ", ["owner"]],
   "5e0c0354a6c8b204": "Właściciel",
-  "882899ce03a4baa3": "Rola"
+  "882899ce03a4baa3": "Rola",
+  "10523afeb5245e9a": "Przypięte projekty",
+  "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]]
 }
