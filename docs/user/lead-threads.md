@@ -55,6 +55,10 @@ Some agents also ask with their own question tool. Another agent, such as the le
 
 This keeps agents from answering through T3 Code's tools. It is not a barrier against an agent with full access to your computer: it can sign in as you with the `t3` command, use a browser where you are signed in, or change the database.
 
+In a thread, agents can see where your messages and answers came from. One sent through a session made with the `t3` command, or by a bot, is marked as coming from a bot.
+
+The same goes for scheduled tasks. Once an agent changes the prompt of a task you made, or lets a webhook fill it in, its runs count as messages from an agent.
+
 ## When it is your turn
 
 A lead comes back to you only when it has something for you.

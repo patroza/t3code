@@ -22,10 +22,15 @@ export const refusedCardAnswer = (command: Respond): string | null =>
 export const answeredByAgent = ({ createdBy }: Respond) =>
   createdBy === "agent" ? { answeredByAgent: true as const } : {};
 
+/** Where the user's answer came from, as on a message they type. */
+export const answerSource = ({ createdBy, source }: Respond) =>
+  createdBy === "user" && source !== undefined ? { source } : {};
+
 /** An agent's answer to a question answered by message goes out as that agent's message. */
-export const answerSender = ({ createdBy, answeredBy }: Respond) =>
-  createdBy !== "agent"
-    ? {}
+export const answerSender = (command: Respond) => {
+  const { createdBy, answeredBy } = command;
+  return createdBy !== "agent"
+    ? answerSource(command)
     : {
         createdBy: "agent" as const,
         ...(answeredBy === undefined
@@ -40,6 +45,7 @@ export const answerSender = ({ createdBy, answeredBy }: Respond) =>
                 },
               }),
       };
+};
 
 /** An answer that waits in the queue as the user's words. An agent may not reword it. */
 export const isUsersQueuedAnswer = (
