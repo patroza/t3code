@@ -22,17 +22,19 @@ export function withLeadInstructions<Input extends LeadTurn>(input: Input): Inpu
   };
 }
 
+const isOn = (env: NodeJS.ProcessEnv): boolean =>
+  !/(?:^|,)\s*lead_threads\s*=\s*(?:false|0|no|off)\s*(?:,|$)/i.test(
+    env.T3CODE_FEATURE_FLAGS ?? "",
+  );
+
 /**
  * Read from T3CODE_FEATURE_FLAGS here, not in FeatureFlags.ts, whose upstream test pins every flag.
  * On unless the list says `lead_threads=false`.
  */
-export const leadThreadsEnabled = Effect.map(
-  HostProcess.Environment,
-  (env) =>
-    !/(?:^|,)\s*lead_threads\s*=\s*(?:false|0|no|off)\s*(?:,|$)/i.test(
-      env.T3CODE_FEATURE_FLAGS ?? "",
-    ),
-);
+export const leadThreadsEnabled = Effect.map(HostProcess.Environment, isOn);
+
+/** For code outside an Effect. Read on each call: the login shell's flags arrive after startup. */
+export const leadThreadsOn = (): boolean => isOn(process.env);
 
 /** Switched off, every lead is a normal thread again. */
 export const makeLeadTurn = Effect.map(leadThreadsEnabled, (enabled) =>

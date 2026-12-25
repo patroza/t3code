@@ -32,6 +32,7 @@ import { type M, mSource, msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
 import {
   legacyThreadPullRequestKey,
@@ -51,6 +52,7 @@ import {
   type PendingThreadRequests,
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
+import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import { subagentRequest } from "./threadShell.ts";
 import {
   hasUnseenCompletion,
@@ -106,6 +108,9 @@ const noChildren = (): Record<LeadChildState, number> => ({
   open: 0,
   settled: 0,
 });
+
+const sameKeys = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
+  left.size === right.size && [...left].every((key) => right.has(key));
 
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 
@@ -228,6 +233,41 @@ export function leadChildReason(
 /** Whether stopping the lead stops this child: it runs or asks, here, on the lead's behalf. */
 export const stopsWithLead = (child: LeadChild): boolean =>
   !child.readOnly && !child.linked && (child.mark === "needs-you" || child.mark === "working");
+
+/** Where the thread list puts leads, by its own scoped keys, beyond what their own rows say. */
+export interface LeadPlacements {
+  /** Threads under it work and none asks: it waits in Working, unless it has news itself. */
+  readonly working: ReadonlySet<string>;
+  /** Settled, but a thread under it has asked something since. */
+  readonly returning: ReadonlySet<string>;
+}
+
+export const NO_LEAD_PLACEMENTS: LeadPlacements = { working: new Set(), returning: new Set() };
+
+/** The thread list's hook: upstream's inbox rules, with leads placed by their threads. */
+export function withLeadPlacements<T extends EnvironmentThreadShell, Inbox extends object>(
+  { working, returning }: LeadPlacements,
+  inbox: Inbox & { readonly isWorking: (thread: T) => boolean },
+  queuedThreadKeys?: ReadonlySet<string>,
+) {
+  const keyOf = (thread: T) =>
+    scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
+  return {
+    ...inbox,
+    isWorking: (thread: T): boolean => {
+      if (leadSpokeUnseen(thread)) return false;
+      if (inbox.isWorking(thread)) return true;
+      if (!working.has(keyOf(thread)) || hasUnseenCompletion(thread)) return false;
+      const status = resolveThreadListRowStatus(thread);
+      return status === "ready" || status === "waiting";
+    },
+    // Upstream keeps a settled thread with an unsent message out of Settled the same way.
+    queuedThreadKeys:
+      returning.size === 0
+        ? queuedThreadKeys
+        : new Set([...(queuedThreadKeys ?? []), ...returning]),
+  };
+}
 
 const requestedAt = (thread: OrchestrationV2ThreadShell) =>
   DateTime.toEpochMillis(thread.pendingRuntimeRequest?.createdAt ?? thread.updatedAt);
@@ -711,9 +751,40 @@ export function createLeadThreadAtoms<R, E>(
       }
     }
     return asking;
+  }).pipe(Atom.withEquality<ReadonlySet<string>>(sameKeys));
+
+  const placementsAtom = Atom.make((get): LeadPlacements => {
+    const working = new Set<string>();
+    const returning = new Set<string>();
+    for (const environmentId of get(input.serverConfigsAtom).keys()) {
+      const leads = get(leadIdsAtom(environmentId));
+      if (leads.size === 0) continue;
+      for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
+        if (!leads.has(shell.id)) continue;
+        const ref = { environmentId, threadId: shell.id };
+        const key = scopedThreadKey(ref);
+        const counts = get(countsFamily(threadKey(ref)));
+        if (shell.settledOverride !== "settled") {
+          if (counts["needs-you"] === 0 && counts.working > 0) working.add(key);
+          continue;
+        }
+        // The server brings a lead back for its own machine's threads; only a client sees the rest.
+        const { settledAt } = shell;
+        if (counts["needs-you"] === 0 || settledAt === null) continue;
+        const asksSince = listedThreads(get, ref).listed.some(
+          ({ presentation, shell: child }) =>
+            presentation.state === "needs-you" &&
+            child.pendingRuntimeRequest != null &&
+            DateTime.isGreaterThan(child.pendingRuntimeRequest.createdAt, settledAt),
+        );
+        if (asksSince) returning.add(key);
+      }
+    }
+    return { working, returning };
   }).pipe(
-    Atom.withEquality<ReadonlySet<string>>(
-      (left, right) => left.size === right.size && [...left].every((key) => right.has(key)),
+    Atom.withEquality<LeadPlacements>(
+      (left, right) =>
+        sameKeys(left.working, right.working) && sameKeys(left.returning, right.returning),
     ),
   );
 
@@ -818,6 +889,7 @@ export function createLeadThreadAtoms<R, E>(
     createLead,
     putUnderLead,
     askingLeadsAtom,
+    placementsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),

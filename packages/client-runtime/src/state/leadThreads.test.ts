@@ -12,6 +12,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -22,6 +23,7 @@ import { expect, it } from "vite-plus/test";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
 import { presentThreadShell } from "./models.ts";
+import { isThreadWorking } from "./threadInbox.ts";
 
 import {
   createLeadThreadAtoms,
@@ -35,6 +37,7 @@ import {
   leadTimelineEntries,
   leadTurnItems,
   stopsWithLead,
+  withLeadPlacements,
 } from "./leadThreads.ts";
 import {
   v2MessageRow,
@@ -391,6 +394,34 @@ it("lists threads on linked machines, and answers only where this app is connect
   expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
 });
 
+const leadAtoms = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>>) => {
+  type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
+  const config = (label: string) =>
+    [
+      EnvironmentId.make(label),
+      { featureFlags: { leadThreads: true }, environment: { label } },
+    ] as const;
+  return createLeadThreadAtoms(
+    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    {
+      serverConfigsAtom: Atom.make(
+        new Map([config("here"), config("vps")]) as unknown as ServerConfigs,
+      ),
+      snapshotAtom: (id) =>
+        Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
+      descendantSubagentsAtom: () => Atom.make([]),
+      pendingRequestsAtom: () => Atom.make(null),
+      connectionPhaseAtom: () => Atom.make("connected" as const),
+      subagentsAtom: () => Atom.make({ subagents: [] }),
+      threadShellAtom: (ref) => {
+        const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
+        return Atom.make(shell ? presentThreadShell(ref.environmentId, shell) : null);
+      },
+      linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),
+    },
+  );
+};
+
 it("lists threads put under a lead on any machine, and offers only leads that make sense", () => {
   const here = EnvironmentId.make("here");
   const thread = (
@@ -427,31 +458,7 @@ it("lists threads put under a lead on any machine, and offers only leads that ma
       }),
     ],
   };
-  type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
-  const config = (label: string) =>
-    [
-      EnvironmentId.make(label),
-      { featureFlags: { leadThreads: true }, environment: { label } },
-    ] as const;
-  const atoms = createLeadThreadAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
-    {
-      serverConfigsAtom: Atom.make(
-        new Map([config("here"), config("vps")]) as unknown as ServerConfigs,
-      ),
-      snapshotAtom: (id) =>
-        Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
-      descendantSubagentsAtom: () => Atom.make([]),
-      pendingRequestsAtom: () => Atom.make(null),
-      connectionPhaseAtom: () => Atom.make("connected" as const),
-      subagentsAtom: () => Atom.make({ subagents: [] }),
-      threadShellAtom: (ref) => {
-        const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
-        return Atom.make(shell ? presentThreadShell(ref.environmentId, shell) : null);
-      },
-      linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),
-    },
-  );
+  const atoms = leadAtoms(threads);
   const registry = AtomRegistry.make();
   const lead = { environmentId: here, threadId: ThreadId.make("top") };
   const listed = registry
@@ -481,4 +488,58 @@ it("drops turns that end with a lone mark", () => {
     said("Done."),
     user,
   ]);
+});
+
+it("keeps a lead in Working while its threads work, and out of it with news for the user", () => {
+  const here = EnvironmentId.make("here");
+  const thread = (id: string, over: Partial<OrchestrationV2ThreadShell> = {}) => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    status: "completed" as const,
+    latestRunId: RunId.make("run"),
+    latestRunCompletedAt: v2Now,
+    lastVisitedAt: v2Now,
+    ...over,
+  });
+  const running = { activeRunId: RunId.make("run"), status: "running" as const };
+  const later = DateTime.add(v2Now, { minutes: 1 });
+  const placed = (
+    lead: Partial<OrchestrationV2ThreadShell>,
+    moved: Partial<OrchestrationV2ThreadShell>,
+    machine = "vps",
+  ) => {
+    const top = thread("top", { tags: [LEAD_THREAD_TAG], ...lead });
+    const child = thread("moved", { tags: [ledByTag("top")], ...moved });
+    const atoms = leadAtoms(
+      machine === "here" ? { here: [top, child], vps: [] } : { here: [top], vps: [child] },
+    );
+    const { isWorking, queuedThreadKeys } = withLeadPlacements(
+      AtomRegistry.make().get(atoms.placementsAtom),
+      { isWorking: isThreadWorking },
+    );
+    if (queuedThreadKeys?.has("here:top")) return "returning";
+    return isWorking(presentThreadShell(here, top)) ? "working" : "active";
+  };
+  const asks = {
+    ...running,
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("request"),
+      kind: "user_input" as const,
+      createdAt: later,
+    },
+  };
+  expect(placed({}, running, "here")).toBe("working");
+  expect(placed({}, running)).toBe("working");
+  expect(placed({}, {})).toBe("active");
+  expect(placed({}, asks)).toBe("active");
+  expect(placed({ status: "failed", latestRunCompletedAt: later }, running)).toBe("active");
+  // Its message is unread, even after a later turn that said nothing.
+  const quiet = { latestRunQuiet: true, latestRunCompletedAt: DateTime.add(later, { minutes: 1 }) };
+  expect(placed({ ...quiet, leadSpokeAt: v2Now }, running)).toBe("working");
+  expect(placed({ ...quiet, leadSpokeAt: later }, running)).toBe("active");
+
+  const settled = (settledAt: DateTime.Utc) => ({ settledOverride: "settled" as const, settledAt });
+  expect(placed(settled(v2Now), asks)).toBe("returning");
+  // The user settled it knowing that question.
+  expect(placed(settled(DateTime.add(later, { minutes: 1 })), asks)).toBe("active");
 });

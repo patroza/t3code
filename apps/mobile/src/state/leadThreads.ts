@@ -40,3 +40,6 @@ export function useShowsAgents(ref: ScopedThreadRef | null, hasSubagents: boolea
   const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
   return hasSubagents && view === "all";
 }
+
+/** What useThreadList takes to place leads by what their threads do. */
+export const useLeadPlacements = () => useAtomValue(leadThreads.placementsAtom);

@@ -32,7 +32,17 @@ Open the thread, run **Put under a lead** from the command palette (on mobile, f
 
   Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. On mobile, tap the thread count above the composer to open the list.
 
-- **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting.
+- **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting. See below for the section it is in.
+
+## When it is your turn
+
+A lead comes back to you only when it has something for you.
+
+- **Working:** its threads work and there is nothing new for you.
+- **Active, marked unread:** it wrote to you, one of its threads or the lead itself asks something, or it failed. A turn it ends without a message to you is not marked and sends no notification.
+- **Settled:** settle a lead to put it away while its threads go on. It keeps working: finished threads, messages from other agents, schedules and watched pull requests still reach it. It returns to Active when it writes to you, something needs your answer or it fails, and when you write in it.
+
+You settle a lead between its turns, like any thread. It never settles by itself while a thread under it is open.
 
 ## Threads on linked machines
 
@@ -49,13 +59,13 @@ A lead can start threads on a [linked machine](./remote-access.md). They join th
 
 ## Turn it off
 
-Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The buttons and the lead view go away, and every lead behaves as a normal thread. Nothing is deleted.
+Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The buttons and the lead view go away, and every lead behaves as a normal thread, also when you settle it. Nothing is deleted.
 
 ## Remove it when T3 Code ships its own
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `apps/server/src/orchestration-v2/LeadThreadTurnFork.ts`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/client-runtime/src/state/leadThreadUnread.ts`, `apps/server/src/orchestration-v2/LeadThread*Fork.ts`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file.
 3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 
