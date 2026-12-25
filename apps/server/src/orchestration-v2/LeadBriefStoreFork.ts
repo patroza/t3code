@@ -190,7 +190,10 @@ export const saidToUser = Effect.fn("LeadBrief.saidToUser")(function* (
   ];
 });
 
-/** What other agents and T3 Code told the lead after `since`, oldest first. */
+/**
+ * What other agents and T3 Code told the lead after `since`, oldest first. One that came while the
+ * lead wrote its note waited, and reached it in a turn after that.
+ */
 export const noticesSince = Effect.fn("LeadBrief.noticesSince")(function* (
   threadId: ThreadId,
   since: DateTime.Utc,
@@ -202,7 +205,8 @@ export const noticesSince = Effect.fn("LeadBrief.noticesSince")(function* (
     FROM orchestration_v2_projection_messages m
     LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = m.run_id
     WHERE m.thread_id = ${threadId} AND m.role = 'user'
-      AND m.created_at > ${DateTime.formatIso(since)}
+      AND MAX(m.created_at, COALESCE(json_extract(r.payload_json, '$.startedAt'), ''))
+        > ${DateTime.formatIso(since)}
       AND m.run_id IS NOT ${exceptRunId}
       AND json_extract(m.payload_json, '$.createdBy') <> 'user'
       AND m.message_id NOT LIKE ${`${NOTE_MESSAGE_PREFIX}%`}

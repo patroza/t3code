@@ -334,6 +334,31 @@ describe("lead fresh start", () => {
     );
   });
 
+  it.effect("carries over reports that waited while the note was written", () => {
+    const { story, worker } = makeFixture("lead-fresh-reports");
+    const lead = Thread.ref("reported-lead");
+    const agent = { createdBy: "agent", creationSource: "mcp" } as const;
+    return story(
+      ...fullLead(lead),
+      ...turnEnds(lead),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /lead_note_request/),
+      Story.when(submitNote(lead, { noDecision: [1] })),
+      Story.when(Thread.send(lead, "report A", agent)),
+      Story.when(Thread.send(lead, "report B", agent)),
+      ...turnEnds(lead),
+      // The old context reads both, after the note.
+      Story.turnStarts(lead, /^(?![\s\S]*lead_fresh_start)[\s\S]*report A[\s\S]*report B/),
+      ...turnEnds(lead),
+      Story.when(worker(lead, "restarted")),
+      Story.turnStarts(
+        lead,
+        /What else reached you[\s\S]*report A[\s\S]*report B[\s\S]*lead_fresh_start/,
+      ),
+      ...turnEnds(lead),
+    );
+  });
+
   it.effect("reads a history too long for one note back at once, not hours later", () => {
     const { story, worker, brief } = makeFixture("lead-fresh-long-history");
     const lead = Thread.ref("old-lead");
