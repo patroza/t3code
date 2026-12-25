@@ -19,7 +19,8 @@ apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory ins
 apps/desktop/src/window/DesktopWindow.ts  # webauthn: preview guests disable the WebAuth blink feature when no authenticator works (preview/WebAuthnPolicy.ts)
 apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile-nitro/src/features/home/HomeScreen.tsx  # project-shortcuts: useProjectShortcutChips puts the pinned projects in front of the filter chips (features/project-shortcuts/); lead-threads: useLeadInbox places leads by what their threads do (state/leadThreads.ts)
-apps/mobile-nitro/src/features/home/ThreadListRow.tsx  # lead-threads: LeadRowStatus puts a lead's thread status under its title
+apps/mobile-nitro/src/features/home/ThreadListRow.tsx  # lead-threads: passes leadThread to ThreadRowLines, which draws every lead's card
+apps/mobile-nitro/src/features/home/ThreadRowLines.tsx  # lead-threads: useLeadRowLayout and leadRowItem put a lead's projects and thread status into the row layout (features/lead-threads/LeadRow.tsx)
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
 apps/mobile-nitro/src/features/thread/ThreadScreen.tsx  # lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts), LeadThreadDock mounts above the composer and useLeadThreadMenuItems joins the thread menu (features/lead-threads/)
@@ -41,7 +42,7 @@ apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx  # identity: useOwn
 apps/mobile/src/features/threads/ThreadRouteScreen.tsx  # lead-threads: spreads useLeadThreadMenuItems into the thread's actions menu
 apps/mobile/src/features/threads/fileChipMenu.test.ts  # mobile-download: file-chip save covers files the preview endpoint will not inline
 apps/mobile/src/features/threads/fileChipMenu.ts  # mobile-download: every file chip offers Save or share through an attachment asset URL
-apps/mobile/src/features/threads/thread-list-items.tsx  # identity: thread rows show the creator/participant mark (features/identity/ParticipantStack.tsx), counted in hasTopTrailing; lead-threads: useLeadRowLine puts a lead's thread status under its title
+apps/mobile/src/features/threads/thread-list-items.tsx  # identity: thread rows show the creator/participant mark (features/identity/ParticipantStack.tsx), counted in hasTopTrailing; lead-threads: ThreadRowLines puts a lead's projects and thread status into the row layout and useLeadRowLabel names the projects (features/lead-threads/leadRow.tsx)
 apps/mobile/src/features/threads/useThreadList.ts  # lead-threads: optional leadPlacements input goes through withLeadPlacements, which places leads by what their threads do (client-runtime state/leadThreads.ts)
 apps/mobile/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine/Theirs ownership choice (features/identity/ownershipFilterOptions.ts)
@@ -109,7 +110,7 @@ apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-aut
 apps/web/src/components/settings/AccessClientsSettings.tsx  # identity: each environment row of a client shows who its MCP client sessions act as (McpClientIdentityControl.tsx McpClientPlaceIdentity)
 apps/web/src/components/settings/SourceControlSettings.tsx  # github-pr-actions: mount the device GitHub token field
 apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx); lead-threads: mounts NewLeadThreadButton
-apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx); lead-threads: useLeadRowProps and leadCardClassName give a lead its card, LeadThreadStatusLine fills the last line
+apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx); lead-threads: useLeadRowProps and leadRowItem put a lead's projects and thread status into the row layout (components/lead/LeadRow.tsx)
 apps/web/src/components/threadActionMenu.logic.ts  # lead-threads: optional leadItems, shown after Add to group and at the end of Organize; the ids must live inside upstream's ThreadActionMenuId (components/lead/leadThreadMenu.ts)
 apps/web/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/web/src/contextMenuFallback.ts  # lead-threads: the waypoints icon in the in-page menu's icon table

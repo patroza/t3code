@@ -306,6 +306,7 @@
     "./message-sender": "./src/messageSender.ts",
     "./state/identity": "./src/state/identity.ts",
     "./state/lead-threads": "./src/state/leadThreads.ts",
+    "./state/lead-row": "./src/state/leadRow.ts",
     "./state/project-shortcuts": "./src/state/projectShortcuts.ts"
   },
   "dependencies": {

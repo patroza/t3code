@@ -168,11 +168,7 @@ import {
 } from "./sidebarRowLayout";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { SidebarThreadIdentityMark } from "../identity/ParticipantStack";
-import {
-  leadCardClassName,
-  LeadThreadStatusLine,
-  useLeadRowProps,
-} from "../lead/LeadThreadStatusLine";
+import { leadRowItem, useLeadRowProps } from "../lead/LeadRow";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
@@ -1754,7 +1750,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   // Each item is built once per render, though line folding asks for it before the line draws it.
   const builtNodes = new Map<string, ReactNode>();
   const nodeFor = (token: SidebarRowToken) => {
-    if (!builtNodes.has(token.key)) builtNodes.set(token.key, itemNode(token));
+    if (!builtNodes.has(token.key))
+      builtNodes.set(token.key, leadRowItem(token, thread) ?? itemNode(token));
     return builtNodes.get(token.key) ?? null;
   };
   const renderLine = (
@@ -2190,7 +2187,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
-        leadCardClassName(props.layout)?.item,
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
@@ -2210,7 +2206,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
-            className={cn(rowSurfaceClassName, leadCardClassName(props.layout)?.card)}
+            className={rowSurfaceClassName}
             onClick={handleClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
@@ -2364,7 +2360,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
               {titleLineItems}
             </div>
           )}
-          <LeadThreadStatusLine thread={thread}>{metaLine}</LeadThreadStatusLine>
+          {metaLine}
         </div>
       </ThreadHoverCardTrigger>
     </li>
