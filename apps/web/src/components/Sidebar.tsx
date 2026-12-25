@@ -15,6 +15,10 @@ import {
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
+import {
+  type LeadPlacements,
+  withLeadPlacements,
+} from "@t3tools/client-runtime/state/lead-threads";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
@@ -169,6 +173,7 @@ import {
   useQuietThreadShells,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
+import { leadThreads } from "../state/leadThreads";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
@@ -204,6 +209,7 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import { leadThreadMenu } from "./lead/leadThreadMenu";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
@@ -449,6 +455,7 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
+  readonly leadPlacements: LeadPlacements;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes and the Working shelf's exit grace depend on the clock, so the
@@ -610,6 +617,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
+    leadPlacements: useAtomValue(leadThreads.placementsAtom),
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
@@ -760,7 +768,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
-  const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
+  const inboxObservation = withLeadPlacements(
+    input.leadPlacements,
+    inboxReturns.observe(workingShelfEnabled ? threads : null),
+  );
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
     threads,
@@ -770,6 +781,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     workingShelfEnabled,
     sortActiveBySend,
     isWorking: inboxObservation.isWorking,
+    queuedThreadKeys: inboxObservation.queuedThreadKeys,
     inboxReturnAt: inboxObservation.returnedAt,
     sortSettled,
     overrideThread:
@@ -3435,6 +3447,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
+                leadItems: leadThreadMenu.items(threadRef, messages),
                 branch: thread.branch ?? null,
                 isPinned,
                 isSettled,
@@ -3480,6 +3493,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
         )
           return;
+        if (leadThreadMenu.run(threadRef, clicked.value, messages)) return;
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
             clicked.value === "snooze:custom"

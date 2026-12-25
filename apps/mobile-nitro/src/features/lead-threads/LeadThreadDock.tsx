@@ -26,6 +26,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { PendingUserInputCard } from "../thread/RequestCards.tsx";
 import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
+import { LeadCatchUp } from "./LeadCatchUp.tsx";
 
 const ROW_LAYOUT = {
   minHeight: 44,
@@ -48,6 +49,7 @@ const MARK_ICONS: Record<
   { readonly name: string; readonly color: (theme: Theme) => string }
 > = {
   "needs-you": { name: "questionmark.circle.fill", color: (theme) => theme.warningForeground },
+  ready: { name: "checkmark.circle.fill", color: (theme) => theme.done },
   working: { name: "circle.dashed", color: (theme) => theme.working },
   waiting: { name: "clock", color: (theme) => theme.muted },
   failed: { name: "exclamationmark.triangle", color: (theme) => theme.danger },
@@ -75,6 +77,41 @@ function useOpenChild(leadRef: ScopedThreadRef) {
     }
     navigation.push("Thread", { ...child.thread, title: child.title, subtitle: "" });
   };
+}
+
+function ChildRow(props: {
+  readonly child: LeadChild;
+  readonly onOpen: (child: LeadChild) => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { child } = props;
+  const icon = MARK_ICONS[child.mark];
+  const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+  return (
+    <Pressable
+      accessibilityTitle={[child.title, details].filter(Boolean).join(", ")}
+      onPress={() => props.onOpen(child)}
+      layout={ROW_LAYOUT}
+    >
+      <Icon name={icon.name} size={15} color={icon.color(theme)} />
+      <View layout={{ flex: 1 }}>
+        <Text
+          fontSize={14}
+          color={child.receded ? theme.muted : theme.foreground}
+          numberOfLines={1}
+        >
+          {child.title}
+        </Text>
+        {details ? (
+          <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+            {details}
+          </Text>
+        ) : null}
+      </View>
+      <Icon name="chevron.right" size={11} color={theme.iconMuted} />
+    </Pressable>
+  );
 }
 
 function ThreadList(props: {
@@ -125,37 +162,11 @@ function ThreadList(props: {
                 </Text>
               )}
               {(folds && !settledShown ? [] : group).map((child) => (
-                <Pressable
+                <ChildRow
                   key={`${child.thread.environmentId}:${child.thread.threadId}`}
-                  accessibilityTitle={[child.title, child.machine].filter(Boolean).join(", ")}
-                  onPress={() => openChild(child)}
-                  layout={ROW_LAYOUT}
-                >
-                  <Icon
-                    name={MARK_ICONS[child.mark].name}
-                    size={15}
-                    color={MARK_ICONS[child.mark].color(theme)}
-                  />
-                  <Text
-                    fontSize={14}
-                    color={child.receded ? theme.muted : theme.foreground}
-                    numberOfLines={1}
-                    layout={{ flex: 1 }}
-                  >
-                    {child.title}
-                  </Text>
-                  {child.machine === null ? null : (
-                    <Text
-                      fontSize={12}
-                      color={theme.muted}
-                      numberOfLines={1}
-                      layout={{ maxWidth: 128 }}
-                    >
-                      {child.machine}
-                    </Text>
-                  )}
-                  <Icon name="chevron.right" size={11} color={theme.iconMuted} />
-                </Pressable>
+                  child={child}
+                  onOpen={openChild}
+                />
               ))}
             </View>
           );
@@ -251,6 +262,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
         layout={{ paddingLeft: 12, paddingRight: 12, borderWidth: 1 }}
         style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
       >
+        <LeadCatchUp threadRef={props.threadRef} />
         <Pressable
           accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
             .map((label) => m(label))

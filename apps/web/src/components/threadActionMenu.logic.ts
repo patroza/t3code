@@ -5,6 +5,7 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
+import type { LeadMenuId } from "./lead/leadThreadMenu";
 
 export type ThreadActionMenuId =
   | "find"
@@ -23,6 +24,7 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | GroupMenuId
+  | LeadMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -116,6 +118,7 @@ export interface ThreadActionMenuState {
   readonly grouped?: boolean;
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
+  readonly leadItems?: ReadonlyArray<ContextMenuItem<LeadMenuId>>;
   readonly branch: string | null;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
@@ -448,6 +451,7 @@ export function buildSidebarThreadMenuItems(
           },
         ]
       : []),
+    ...(state.leadItems ?? []).map(({ icon: _icon, ...item }) => item),
   ];
   const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canContinueElsewhere
@@ -605,6 +609,7 @@ export function buildThreadActionMenuItems(
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
+    ...(state.leadItems ?? []),
     {
       id: "rename",
       label: resolve(msg("Rename thread")),

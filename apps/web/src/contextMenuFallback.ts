@@ -186,6 +186,15 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "line", attrs: { x1: "10", x2: "10", y1: "11", y2: "17" } },
     { tag: "line", attrs: { x1: "14", x2: "14", y1: "11", y2: "17" } },
   ],
+  waypoints: [
+    { tag: "path", attrs: { d: "m10.586 5.414-5.172 5.172" } },
+    { tag: "path", attrs: { d: "m18.586 13.414-5.172 5.172" } },
+    { tag: "path", attrs: { d: "M6 12h12" } },
+    { tag: "circle", attrs: { cx: "12", cy: "20", r: "2" } },
+    { tag: "circle", attrs: { cx: "12", cy: "4", r: "2" } },
+    { tag: "circle", attrs: { cx: "20", cy: "12", r: "2" } },
+    { tag: "circle", attrs: { cx: "4", cy: "12", r: "2" } },
+  ],
 };
 
 function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSVGElement | null {

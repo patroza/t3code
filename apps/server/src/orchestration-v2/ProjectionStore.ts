@@ -139,6 +139,13 @@ import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
+import {
+  leadHasOpenThread,
+  leadReplies,
+  leadShell,
+  leadShellFields,
+  leadWorksWhileSettled,
+} from "./LeadThreadShellFork.ts";
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
 import {
@@ -275,7 +282,14 @@ type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunM
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
-  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests" | "handoff"
+  | "id"
+  | "projectId"
+  | "lineage"
+  | "settledOverride"
+  | "settledAt"
+  | "pullRequests"
+  | "handoff"
+  | "tags"
 >;
 
 export type ProjectionSettlementCandidate = Pick<
@@ -1882,6 +1896,7 @@ type ShellThreadRow = {
   readonly latest_run_stop_requested: number;
   readonly latest_run_background_wake: number;
   readonly latest_run_quiet_tools_json: string | null;
+  readonly lead_replies_json: string | null;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly handoff_blocked: number;
@@ -2097,6 +2112,7 @@ const SweepThread = OrchestrationV2AppThreadJsonSchema.mapFields((fields) => ({
   handoff: fields.handoff,
   activeProviderThreadId: fields.activeProviderThreadId,
   delegatedFrom: fields.delegatedFrom,
+  tags: fields.tags,
   guestShare: fields.guestShare,
   pinnedAt: fields.pinnedAt,
   autoSettleDisabledAt: fields.autoSettleDisabledAt,
@@ -2926,6 +2942,7 @@ type ShellThreadState = {
   readonly latestRunStopRequested: boolean;
   readonly latestRunBackgroundWake: boolean;
   readonly latestRunQuiet: boolean;
+  readonly leadSpokeAt?: OrchestrationV2ThreadShell["leadSpokeAt"];
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
   readonly handoffBlocked: boolean;
@@ -3021,6 +3038,7 @@ function shellFromState(input: {
     latestRunStopRequested: input.state.latestRunStopRequested,
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
     latestRunQuiet: input.state.latestRunQuiet,
+    ...leadShell(input.state),
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     ...(input.state.handoffBlocked ? { handoffBlocked: true as const } : {}),
@@ -7656,7 +7674,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   WHERE json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                     AND parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
                     AND (
-                      json_extract(parent.payload_json, '$.settledOverride') = 'settled'
+                      (
+                        json_extract(parent.payload_json, '$.settledOverride') = 'settled'
+                        AND NOT ${leadWorksWhileSettled(sql, "parent")}
+                      )
                       OR json_extract(parent.payload_json, '$.archivedAt') IS NOT NULL
                       OR parent.deleted_at IS NOT NULL
                     )
@@ -13253,6 +13274,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
               ${quietShellRunTools("presented")} AS latest_run_quiet_tools_json,
+              ${leadReplies(sql)} AS lead_replies_json,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               -- Mirrors ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES over every run, held ones too.
@@ -13753,6 +13775,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               AND ${indexedField("$.pinnedAt")} IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              AND NOT ${leadHasOpenThread(sql, "t")}
               AND (
                 ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
                 OR NOT EXISTS (
@@ -13760,7 +13783,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   WHERE parent.thread_id = ${indexedField("$.lineage.parentThreadId")}
                     AND parent.deleted_at IS NULL
                     AND parent.archived_at IS NULL
-                    AND json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'
+                    AND (
+                      json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'
+                      OR ${leadWorksWhileSettled(sql, "parent")}
+                    )
                 )
                 -- A pinned or long-lived parent may never settle, so a child also settles once
                 -- its own run has ended and its parent holds every result it produced. A
@@ -13957,6 +13983,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   lineage: thread.lineage,
                   settledOverride: thread.settledOverride,
                   settledAt: thread.settledAt,
+                  ...(thread.tags === undefined ? {} : { tags: thread.tags }),
                   ...(thread.handoff === undefined ? {} : { handoff: thread.handoff }),
                   pullRequests: thread.pullRequests ?? [],
                 })),
@@ -14152,7 +14179,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunCompletedAt,
           latestRunStopRequested,
           latestRunBackgroundWake,
-          latestRunQuiet,
+          ...(yield* leadShellFields(row.lead_replies_json, {
+            status: latestRunStatus,
+            startedAt: latestRunStartedAt ?? latestRunRequestedAt,
+            quiet: latestRunQuiet,
+          })),
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
             activeRun:

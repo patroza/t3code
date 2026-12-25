@@ -1,4 +1,9 @@
-import { useLeadRowLine } from "../lead-threads/leadRowLine";
+import {
+  leadRowItem,
+  type LeadRowThread,
+  useLeadRowLabel,
+  useLeadRowLayout,
+} from "../lead-threads/leadRow";
 import {
   threadGroupRowLayout,
   type ThreadGroupRow,
@@ -1664,10 +1669,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
     m,
   );
-  const rowAccessibilityLabel =
+  const rowAccessibilityLabel = useLeadRowLabel(
+    thread,
     hostPressure === null
       ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+      : `${baseAccessibilityLabel}, ${hostPressure.title}`,
+  );
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -2467,9 +2474,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     </View>
   ) : null;
 
-  const leadRowLine = useLeadRowLine(thread, selected);
   const cardContent = (
     <ThreadRowLines
+      leadThread={thread}
       content={rowItemContent}
       layout={
         props.outline ? threadGroupRowLayout(props.outline.differences, rowLayout) : rowLayout
@@ -2524,9 +2531,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             query={props.searchQuery ?? ""}
             selected={selected}
           />
-        ) : (
-          leadRowLine
-        )
+        ) : undefined
       }
     />
   );
@@ -3207,6 +3212,7 @@ const VISIBLE_ROW_LINES = ["top", "middle", "bottom"] as const;
 
 /** The lines of a thread card, laid out as `layout` says. */
 export function ThreadRowLines(props: {
+  readonly leadThread?: LeadRowThread;
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
   /** Replaces the project icon in place (e.g. multi-select checkbox without shifting titles). */
@@ -3219,7 +3225,8 @@ export function ThreadRowLines(props: {
   readonly belowTitle?: ReactNode;
 }) {
   const m = useMessages();
-  const { content, layout } = props;
+  const { content } = props;
+  const layout = useLeadRowLayout(props.leadThread, props.layout);
   const { metrics } = content;
   const status = props.status ?? null;
   const titleLine =
@@ -3235,7 +3242,7 @@ export function ThreadRowLines(props: {
             props.projectIconReplacement !== undefined &&
             content.project
           ? props.projectIconReplacement
-          : threadRowItemNode(token, content, m);
+          : (leadRowItem(token, props.leadThread, content) ?? threadRowItemNode(token, content, m));
     nodes.set(token, node);
     return node;
   };

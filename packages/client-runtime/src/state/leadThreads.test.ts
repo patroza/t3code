@@ -12,26 +12,32 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
 import { presentThreadShell } from "./models.ts";
+import { isThreadWorking } from "./threadInbox.ts";
 
 import {
   createLeadThreadAtoms,
   leadActivityLabel,
   type LeadChild,
   leadChildPresentation,
+  leadChildReason,
   leadChildThreads,
   leadQuestionPage,
   leadStatus,
   leadTimelineEntries,
   leadTurnItems,
+  stopsWithLead,
+  withLeadPlacements,
 } from "./leadThreads.ts";
 import {
   v2MessageRow,
@@ -41,33 +47,69 @@ import {
   v2ThreadShell,
 } from "./orchestrationV2TestFixtures.ts";
 
-const user = { kind: "message", message: { role: "user", createdBy: "user" } };
-const wake = { kind: "message", message: { role: "user", createdBy: "agent" } };
-const reply = { kind: "message", message: { role: "assistant" } };
-const work = { kind: "work", entry: { itemType: "command_execution" } };
-const question = { kind: "work", entry: { itemType: "user_input_request" } };
-const failure = { kind: "work", entry: { itemType: "error" } };
-const sent = { kind: "sent-message" };
+// What an older server says: nothing about when the thread became a lead.
+const idle = { isWorking: false, leadSince: null };
+const working = { ...idle, isWorking: true };
+
+const createdAt = "2026-12-25T12:00:00.000Z";
+const user = { kind: "message", createdAt, message: { role: "user", createdBy: "user" } };
+const wake = { kind: "message", createdAt, message: { role: "user", createdBy: "agent" } };
+const reply = { kind: "message", createdAt, message: { role: "assistant" } };
+const work = { kind: "work", createdAt, entry: { itemType: "command_execution" } };
+const question = { kind: "work", createdAt, entry: { itemType: "user_input_request" } };
+const failure = { kind: "work", createdAt, entry: { itemType: "error" } };
+const sent = { kind: "sent-message", createdAt };
 
 it("shows a lead's messages, questions and errors, and hides its own work", () => {
   expect(
     leadTimelineEntries(
       [user, reply, work, sent, reply, wake, work, reply, question, failure],
-      false,
+      idle,
     ),
   ).toEqual([user, sent, question, failure]);
 });
 
 it("falls back to the last reply when a finished turn sent the user nothing", () => {
   const last = { ...reply };
-  expect(leadTimelineEntries([user, reply, work, last], false)).toEqual([user, last]);
-  expect(leadTimelineEntries([user, reply, work, last], true)).toEqual([user]);
-  expect(leadTimelineEntries([user, sent, wake, reply], false)).toEqual([user, sent]);
+  expect(leadTimelineEntries([user, reply, work, last], idle)).toEqual([user, last]);
+  expect(leadTimelineEntries([user, reply, work, last], working)).toEqual([user]);
+  expect(leadTimelineEntries([user, sent, wake, reply], idle)).toEqual([user, sent]);
+});
+
+it("never shows a lead's notes, however little of its history is loaded", () => {
+  const at = (hour: number, role: string, runId: string, createdBy?: string) => ({
+    kind: "message",
+    createdAt: `2026-12-25T${hour}:00:00.000Z`,
+    message: { role, runId, createdBy, text: "Nothing new for the user." },
+  });
+  const lead = { isWorking: false, leadSince: Date.parse("2026-12-25T11:30:00.000Z") };
+  // Only turns its threads started, and no message to the user among them.
+  const woken = [
+    at(12, "user", "2", "agent"),
+    at(12, "assistant", "2"),
+    at(13, "user", "3", "agent"),
+    at(13, "assistant", "3"),
+  ];
+  expect(leadTimelineEntries(woken, lead)).toEqual([]);
+
+  // Before it was a lead, that is how it reported, with or without `send_to_user`.
+  const earlier = [at(11, "user", "1", "agent"), at(11, "assistant", "1")];
+  const message = { ...sent, createdAt: "2026-12-25T10:00:00.000Z", runId: "0" };
+  expect(leadTimelineEntries([message, ...earlier, ...woken], lead)).toEqual([message, earlier[1]]);
+
+  // A lead that forgot `send_to_user` still answers, but not with the note of a later turn.
+  const ask = at(14, "user", "4", "user");
+  const answer = at(14, "assistant", "4");
+  expect(leadTimelineEntries([...woken, ask, answer], lead)).toEqual([ask, answer]);
+  expect(
+    leadTimelineEntries([ask, at(15, "user", "5", "agent"), at(15, "assistant", "5")], lead),
+  ).toEqual([ask]);
 });
 
 it("keeps what each turn answered before the thread became a lead", () => {
   const inRun = (role: string, runId: string, createdBy?: string) => ({
     kind: "message",
+    createdAt,
     message: { role, runId, createdBy },
   });
   const ask = inRun("user", "1", "user");
@@ -79,8 +121,8 @@ it("keeps what each turn answered before the thread became a lead", () => {
   const note = inRun("assistant", "4");
   const silentWake = inRun("assistant", "5");
   const before = [ask, progress, work, answer, wake, report];
-  expect(leadTimelineEntries(before, false)).toEqual([ask, answer, report]);
-  expect(leadTimelineEntries([...before, asked, told, note, silentWake], false)).toEqual([
+  expect(leadTimelineEntries(before, idle)).toEqual([ask, answer, report]);
+  expect(leadTimelineEntries([...before, asked, told, note, silentWake], idle)).toEqual([
     ask,
     answer,
     report,
@@ -116,17 +158,171 @@ it("groups the lead's threads by what they need", () => {
   expect(shown(asking).state).toBe("needs-you");
   expect(shown(child({ ...running, status: "running" })).state).toBe("working");
   expect(shown(child({ status: "failed", latestRunId: RunId.make("run") }))).toMatchObject({
-    state: "active",
+    state: "open",
     mark: "failed",
   });
-  // A finished thread stays active, for its review, until the server settles it.
-  expect(shown(child({ status: "completed" }))).toMatchObject({ state: "active", mark: "done" });
+  // A finished thread stays open, for its review, until the server settles it.
+  expect(shown(child({ status: "completed" }))).toMatchObject({ state: "open", mark: "done" });
   expect(shown(child({ status: "completed", settledOverride: "settled" }))).toMatchObject({
     state: "settled",
     receded: true,
   });
   const native = child({ creationSource: "provider" });
   expect(leadChildThreads(v2ThreadId, [asking, native])).toEqual([asking]);
+});
+
+const watch = {
+  taskId: "pull-request-watch:github.com/acme/shop#894",
+  kind: "monitor",
+  description: "Watching pull request #894",
+} as const;
+
+type PullRequestLink = NonNullable<OrchestrationV2ThreadShell["pullRequests"]>[number];
+const pullRequest = (
+  number: number,
+  snapshot: Partial<NonNullable<PullRequestLink["snapshot"]>> | null,
+  over: Partial<PullRequestLink> = {},
+): PullRequestLink => ({
+  host: "github.com",
+  repository: "acme/shop",
+  number,
+  url: `https://github.com/acme/shop/pull/${number}`,
+  source: "created",
+  linkedAt: "2026-12-24T00:00:00.000Z",
+  snapshot:
+    snapshot === null
+      ? null
+      : {
+          state: "open",
+          title: "Free shipping",
+          headBranch: "shipping",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: null,
+          syncedAt: "2026-12-24T00:00:00.000Z",
+          ...snapshot,
+        },
+  stack: null,
+  ...over,
+});
+
+const reasonOf = (over: Partial<OrchestrationV2ThreadShell>) => {
+  const thread = child({ status: "completed", latestRunId: RunId.make("run"), ...over });
+  const presentation = leadChildPresentation(EnvironmentId.make("here"), thread);
+  const reason = leadChildReason(thread, presentation);
+  return [presentation.state, presentation.mark, reason === null ? null : reason(mSource)];
+};
+
+it("counts a thread that waits as working, and says what it waits for", () => {
+  const server = { taskId: "server", kind: "command", description: "pnpm dev" } as const;
+  const build = { taskId: "build", kind: "command", description: "pnpm build" } as const;
+  expect(reasonOf({ pendingBackgroundTasks: [{ ...watch, awaited: true }, server] })).toEqual([
+    "working",
+    "waiting",
+    "Waiting on #894",
+  ]);
+  // The server left running is not what it waits for.
+  expect(reasonOf({ pendingBackgroundTasks: [server, { ...build, awaited: true }] })).toEqual([
+    "working",
+    "waiting",
+    "Waiting · pnpm build",
+  ]);
+  expect(reasonOf({ pendingBackgroundTasks: [server] })).toEqual([
+    "open",
+    "done",
+    "Running · pnpm dev",
+  ]);
+});
+
+it("says why a finished thread is still open", () => {
+  const reason = (...pullRequests: ReadonlyArray<PullRequestLink>) =>
+    reasonOf({ pullRequests: [...pullRequests] })[2];
+  expect(reason()).toBe("Nothing open");
+  expect(reason(pullRequest(1, { state: "merged" }))).toBe("Nothing open");
+  expect(reason(pullRequest(1, {}, { source: "stack-dismissed" }))).toBe("Nothing open");
+  expect(reason(pullRequest(1, null))).toBe("PR #1 open");
+  expect(reason(pullRequest(1, { reviewDecision: null, checksState: "passing" }))).toBe(
+    "PR #1 checks passed",
+  );
+  expect(reason(pullRequest(1, { reviewDecision: "review-required" }))).toBe("PR #1 in review");
+  expect(
+    reason(pullRequest(1, { reviewDecision: "review-required", checksState: "pending" })),
+  ).toBe("PR #1 checks running");
+  expect(reason(pullRequest(1, {}), pullRequest(2, {}))).toBe("PR #1 open · 1 more open");
+  // Its own pull request, not the rest of the stack or one it only mentions.
+  expect(
+    reason(pullRequest(1, {}, { source: "stack" }), pullRequest(2, {}, { source: "agent" })),
+  ).toBe("PR #1 open · 1 more open");
+  expect(
+    reason(
+      pullRequest(1, {}, { source: "stack" }),
+      pullRequest(2, {}),
+      pullRequest(3, {}, { source: "agent" }),
+    ),
+  ).toBe("PR #2 open");
+  expect(reasonOf({ status: "failed" })).toEqual(["open", "failed", "Failed"]);
+  expect(reasonOf({ settledOverride: "settled" })).toEqual(["settled", "done", null]);
+});
+
+it("is ready to merge only when the host would merge every pull request of its own", () => {
+  const green = {
+    checksState: "passing",
+    reviewDecision: "approved",
+    mergeability: "mergeable",
+    mergeAllowed: true,
+  } as const;
+  const shown = (...pullRequests: ReadonlyArray<PullRequestLink>) =>
+    reasonOf({ pullRequests: [...pullRequests] });
+  const ready = pullRequest(1, green);
+  expect(shown(ready)).toEqual(["ready", "ready", "PR #1 checks passed"]);
+  // No review rule and no checks: the host still says nothing is missing.
+  expect(shown(pullRequest(1, { ...green, reviewDecision: null, checksState: null }))).toEqual([
+    "ready",
+    "ready",
+    "PR #1 has no checks",
+  ]);
+  const missing: ReadonlyArray<readonly [Parameters<typeof pullRequest>[1], string]> = [
+    [{ ...green, mergeability: "conflicting", checksState: "failing" }, "PR #1 has conflicts"],
+    [{ ...green, checksState: "failing" }, "PR #1 checks failing"],
+    [{ ...green, reviewDecision: "changes-requested" }, "PR #1 changes requested"],
+    [{ ...green, isDraft: true }, "PR #1 is a draft"],
+    [{ ...green, checksState: "pending" }, "PR #1 checks running"],
+    [{ ...green, reviewDecision: "review-required" }, "PR #1 in review"],
+    [{ ...green, mergeAllowed: false }, "PR #1 can't merge yet"],
+    // An older server or another host does not say whether required checks are missing.
+    [{ ...green, mergeAllowed: undefined }, "PR #1 checks passed"],
+    [{ ...green, mergeability: "unknown" }, "PR #1 checks passed"],
+  ];
+  for (const [snapshot, label] of missing) {
+    expect(shown(pullRequest(1, snapshot))).toEqual(["open", "done", label]);
+  }
+
+  expect(shown(ready, pullRequest(2, green))).toEqual(["ready", "ready", "2 pull requests ready"]);
+  expect(shown(ready, pullRequest(2, { ...green, checksState: "pending" }))).toEqual([
+    "open",
+    "done",
+    "1 of 2 ready · PR #2 checks running",
+  ]);
+  // The rest of its stack does not hold it back, and what it only reviews or mentions is not its.
+  expect(shown(ready, pullRequest(2, { isDraft: true }, { source: "stack" }))[0]).toBe("ready");
+  expect(shown(pullRequest(1, green, { source: "agent", reviewTarget: true }))[0]).toBe("open");
+  expect(shown(pullRequest(1, green, { source: "agent" }))[0]).toBe("open");
+
+  const over = { pullRequests: [ready] };
+  expect(reasonOf({ ...over, status: "failed" }).slice(0, 2)).toEqual(["open", "failed"]);
+  expect(reasonOf({ ...over, status: "running", activeRunId: RunId.make("run") })[0]).toBe(
+    "working",
+  );
+  expect(reasonOf({ ...over, settledOverride: "settled" })[0]).toBe("settled");
+});
+
+it("stops only the threads that run or ask on the lead's behalf", () => {
+  const row = (over: Partial<LeadChild>) =>
+    ({ mark: "working", readOnly: false, linked: false, ...over }) as LeadChild;
+  expect([row({}), row({ mark: "needs-you" })].every(stopsWithLead)).toBe(true);
+  expect(
+    [row({ mark: "waiting" }), row({ linked: true }), row({ readOnly: true })].some(stopsWithLead),
+  ).toBe(false);
 });
 
 it("filters a mobile feed's turn items by the same rules", () => {
@@ -142,16 +338,13 @@ it("filters a mobile feed's turn items by the same rules", () => {
   const delegated = tool("delegated", "mcp__t3-code__delegate_task", { taskId: "task" });
   const message = tool("message", "mcp__t3-code__send_to_user", { sentMessage: "Started two" });
 
-  expect(leadTurnItems([ask, delegated, message, answer, childDone], false)).toEqual([
-    ask,
-    message,
-  ]);
-  expect(leadTurnItems([ask, delegated, answer], true)).toEqual([ask]);
-  expect(leadTurnItems([ask, delegated, answer], false)).toEqual([ask, answer]);
+  expect(leadTurnItems([ask, delegated, message, answer, childDone], idle)).toEqual([ask, message]);
+  expect(leadTurnItems([ask, delegated, answer], working)).toEqual([ask]);
+  expect(leadTurnItems([ask, delegated, answer], idle)).toEqual([ask, answer]);
 });
 
 it("says what needs the user before what is at work", () => {
-  const counts = { "needs-you": 0, active: 1, working: 2, settled: 1 };
+  const counts = { "needs-you": 0, ready: 1, working: 2, open: 1, settled: 1 };
   expect(leadStatus({ ...counts, "needs-you": 1 }, "").needsYou).toBe(true);
   expect(leadStatus(counts, "").needsYou).toBe(false);
 });
@@ -160,11 +353,6 @@ it("tells a lead that waits for something from one that is idle", () => {
   const lead = (
     ...pendingBackgroundTasks: NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>
   ) => leadActivityLabel({ runtime: null, pendingBackgroundTasks });
-  const watch = {
-    taskId: "pull-request-watch:github.com/acme/shop#894",
-    kind: "monitor",
-    description: "Watching pull request #894",
-  } as const;
   const child = { taskId: "child", kind: "subagent", description: "Child" } as const;
   const idle = lead();
   // A watch that holds nothing is not something the lead waits for.
@@ -249,6 +437,7 @@ it("lists threads on linked machines, and answers only where this app is connect
       threadShellAtom: () => Atom.make(null),
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
+      visibleTurnItemsAtom: () => Atom.make([]),
       subagentsAtom: () =>
         Atom.make({
           subagents: [
@@ -291,6 +480,35 @@ it("lists threads on linked machines, and answers only where this app is connect
   expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
 });
 
+const leadAtoms = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>>) => {
+  type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
+  const config = (label: string) =>
+    [
+      EnvironmentId.make(label),
+      { featureFlags: { leadThreads: true }, environment: { label } },
+    ] as const;
+  return createLeadThreadAtoms(
+    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    {
+      serverConfigsAtom: Atom.make(
+        new Map([config("here"), config("vps")]) as unknown as ServerConfigs,
+      ),
+      snapshotAtom: (id) =>
+        Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
+      descendantSubagentsAtom: () => Atom.make([]),
+      pendingRequestsAtom: () => Atom.make(null),
+      connectionPhaseAtom: () => Atom.make("connected" as const),
+      visibleTurnItemsAtom: () => Atom.make([]),
+      subagentsAtom: () => Atom.make({ subagents: [] }),
+      threadShellAtom: (ref) => {
+        const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
+        return Atom.make(shell ? presentThreadShell(ref.environmentId, shell) : null);
+      },
+      linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),
+    },
+  );
+};
+
 it("lists threads put under a lead on any machine, and offers only leads that make sense", () => {
   const here = EnvironmentId.make("here");
   const thread = (
@@ -311,6 +529,9 @@ it("lists threads put under a lead on any machine, and offers only leads that ma
       thread("child lead", [LEAD_THREAD_TAG, ledByTag("top")], settled),
       thread("moved", [ledByTag("top")], settled),
       thread("unrelated", ["mine"]),
+      thread("subagent", [], {
+        lineage: { ...v2ThreadShell.lineage, relationshipToParent: "subagent" },
+      }),
     ],
     vps: [
       thread("far away", [ledByTag("top")], settled),
@@ -327,31 +548,7 @@ it("lists threads put under a lead on any machine, and offers only leads that ma
       }),
     ],
   };
-  type ServerConfigs = Atom.Type<Parameters<typeof createLeadThreadAtoms>[1]["serverConfigsAtom"]>;
-  const config = (label: string) =>
-    [
-      EnvironmentId.make(label),
-      { featureFlags: { leadThreads: true }, environment: { label } },
-    ] as const;
-  const atoms = createLeadThreadAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
-    {
-      serverConfigsAtom: Atom.make(
-        new Map([config("here"), config("vps")]) as unknown as ServerConfigs,
-      ),
-      snapshotAtom: (id) =>
-        Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
-      descendantSubagentsAtom: () => Atom.make([]),
-      pendingRequestsAtom: () => Atom.make(null),
-      connectionPhaseAtom: () => Atom.make("connected" as const),
-      subagentsAtom: () => Atom.make({ subagents: [] }),
-      threadShellAtom: (ref) => {
-        const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
-        return Atom.make(shell ? presentThreadShell(ref.environmentId, shell) : null);
-      },
-      linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),
-    },
-  );
+  const atoms = leadAtoms(threads);
   const registry = AtomRegistry.make();
   const lead = { environmentId: here, threadId: ThreadId.make("top") };
   const listed = registry
@@ -372,13 +569,83 @@ it("lists threads put under a lead on any machine, and offers only leads that ma
   expect(choices("moved")).toEqual([["top", true]]);
   // Not under itself, nor under a lead it already leads.
   expect(choices("top")).toEqual([]);
+
+  const actions = (threadId: string) => {
+    const offered = registry.get(
+      atoms.actionsAtom({ environmentId: here, threadId: ThreadId.make(threadId) }),
+    );
+    return [offered.toggle, offered.leads.map(({ title }) => title), offered.canTakeOut];
+  };
+  expect(actions("unrelated")).toEqual(["make", ["top"], false]);
+  expect(actions("top")).toEqual(["stop", [], false]);
+  // No way to put it where it already is.
+  expect(actions("child lead")).toEqual(["stop", [], true]);
+  expect(actions("subagent")).toEqual([null, [], false]);
 });
 
 it("drops turns that end with a lone mark", () => {
-  const said = (text: string) => ({ kind: "message", message: { role: "assistant", text } });
-  expect(leadTimelineEntries([user, said("Done."), user, said("·")], false)).toEqual([
+  const said = (text: string) => ({
+    kind: "message",
+    createdAt,
+    message: { role: "assistant", text },
+  });
+  expect(leadTimelineEntries([user, said("Done."), user, said("·")], idle)).toEqual([
     user,
     said("Done."),
     user,
   ]);
+});
+
+it("keeps a lead in Working while its threads work, and out of it with news for the user", () => {
+  const here = EnvironmentId.make("here");
+  const thread = (id: string, over: Partial<OrchestrationV2ThreadShell> = {}) => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    status: "completed" as const,
+    latestRunId: RunId.make("run"),
+    latestRunCompletedAt: v2Now,
+    lastVisitedAt: v2Now,
+    ...over,
+  });
+  const running = { activeRunId: RunId.make("run"), status: "running" as const };
+  const later = DateTime.add(v2Now, { minutes: 1 });
+  const placed = (
+    lead: Partial<OrchestrationV2ThreadShell>,
+    moved: Partial<OrchestrationV2ThreadShell>,
+    machine = "vps",
+  ) => {
+    const top = thread("top", { tags: [LEAD_THREAD_TAG], ...lead });
+    const child = thread("moved", { tags: [ledByTag("top")], ...moved });
+    const atoms = leadAtoms(
+      machine === "here" ? { here: [top, child], vps: [] } : { here: [top], vps: [child] },
+    );
+    const { isWorking, queuedThreadKeys } = withLeadPlacements(
+      AtomRegistry.make().get(atoms.placementsAtom),
+      { isWorking: isThreadWorking },
+    );
+    if (queuedThreadKeys?.has("here:top")) return "returning";
+    return isWorking(presentThreadShell(here, top)) ? "working" : "active";
+  };
+  const asks = {
+    ...running,
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("request"),
+      kind: "user_input" as const,
+      createdAt: later,
+    },
+  };
+  expect(placed({}, running, "here")).toBe("working");
+  expect(placed({}, running)).toBe("working");
+  expect(placed({}, {})).toBe("active");
+  expect(placed({}, asks)).toBe("active");
+  expect(placed({ status: "failed", latestRunCompletedAt: later }, running)).toBe("active");
+  // Its message is unread, even after a later turn that said nothing.
+  const quiet = { latestRunQuiet: true, latestRunCompletedAt: DateTime.add(later, { minutes: 1 }) };
+  expect(placed({ ...quiet, leadSpokeAt: v2Now }, running)).toBe("working");
+  expect(placed({ ...quiet, leadSpokeAt: later }, running)).toBe("active");
+
+  const settled = (settledAt: DateTime.Utc) => ({ settledOverride: "settled" as const, settledAt });
+  expect(placed(settled(v2Now), asks)).toBe("returning");
+  // The user settled it knowing that question.
+  expect(placed(settled(DateTime.add(later, { minutes: 1 })), asks)).toBe("active");
 });

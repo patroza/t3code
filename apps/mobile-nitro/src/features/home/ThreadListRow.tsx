@@ -101,6 +101,7 @@ import {
   removeThreadFromGroup,
 } from "./threadGroupActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
+import { useIsLeadThread } from "../../state/leadThreads.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
 import {
   HighlightedTitle,
@@ -110,7 +111,6 @@ import {
   type ThreadRowItemContent,
   TITLE_TEXT_LAYOUT,
 } from "./ThreadRowLines.tsx";
-import { LeadRowStatus } from "../lead-threads/LeadRowStatus.tsx";
 
 // apps/mobile's ThreadListRow (features/threads/thread-list-items.tsx) and its metrics: body
 // text 16/23, label text 13/17, a 20 pt project icon, 20/10 row padding.
@@ -844,6 +844,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
     tone.status ?? (card.showsWoke ? theme.working : (card.entry?.color(theme) ?? tone.time));
   return (
     <ThreadRowLines
+      leadThread={thread}
       layout={
         outline ? threadGroupRowLayout(outline.differences, context.rowLayout) : context.rowLayout
       }
@@ -947,9 +948,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
       }
       error={threadCardError(thread, card.status, theme, tone)}
       belowTitle={
-        context.searchMatch === undefined ? (
-          <LeadRowStatus thread={thread} tone={tone} inset={project === null ? 0 : TITLE_INSET} />
-        ) : (
+        context.searchMatch === undefined ? undefined : (
           <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
             <SearchMatchExcerpt
               match={context.searchMatch}
@@ -1113,7 +1112,6 @@ function defaultThreadCard(
           })}
         </View>
       </View>
-      <LeadRowStatus thread={thread} tone={tone} inset={project === null ? 0 : TITLE_INSET} />
       {context.searchMatch === undefined ? null : (
         <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
           <SearchMatchExcerpt
@@ -1669,6 +1667,7 @@ function ThreadListRowView(props: ThreadRowData) {
   const usesCustomLayout =
     variant === "card" &&
     !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT);
+  const isLead = useIsLeadThread({ environmentId: thread.environmentId, threadId: thread.id });
   const showsSlimIssues =
     variant !== "card" &&
     firstIssue !== undefined &&
@@ -1723,7 +1722,7 @@ function ThreadListRowView(props: ThreadRowData) {
           ) : null}
         </View>
       ) : (
-        (usesCustomLayout ? threadCardLines : defaultThreadCard)(
+        (usesCustomLayout || isLead ? threadCardLines : defaultThreadCard)(
           {
             thread,
             wokeAt: item.item.wokeAt,

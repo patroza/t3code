@@ -53,6 +53,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import { makeGitHubAwareGroup } from "./githubActionRpc.ts";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { IdentityRpcGroup } from "./identityRpc.ts";
+import { LeadThreadRpcGroup } from "./leadThreadRpc.ts";
 import { PreviewAutomationHostRpcGroup } from "./previewAutomationHostRpc.ts";
 import {
   EnvironmentId,
@@ -3082,5 +3083,5 @@ export const WsRpcGroup = makeGitHubAwareGroup(
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 )
-  .merge(IdentityRpcGroup, PreviewAutomationHostRpcGroup)
+  .merge(IdentityRpcGroup, LeadThreadRpcGroup, PreviewAutomationHostRpcGroup)
   .middleware(RpcScopeAuthorization);

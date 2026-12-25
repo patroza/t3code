@@ -22,12 +22,14 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
+import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion";
 
 const NO_DRAFTS: LeadQuestionDrafts = {};
 
 const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> = {
   "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
+  ready: { name: "checkmark.circle.fill", tint: "accent-adaptive-emerald-600-400" },
   working: { name: "circle.dashed", tint: "accent-foreground-muted" },
   waiting: { name: "clock", tint: "accent-foreground-muted" },
   failed: { name: "exclamationmark.triangle", tint: "accent-danger-foreground" },
@@ -43,11 +45,13 @@ function ChildRow({
 }) {
   const openThread = useOpenLinkedThread();
   const openRead = useOpenLinkedThreadRead();
+  const m = useMessages();
   const icon = MARK_ICONS[child.mark];
+  const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[child.title, child.machine].filter(Boolean).join(", ")}
+      accessibilityLabel={[child.title, details].filter(Boolean).join(", ")}
       className={cn(
         "min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70",
         child.receded && "opacity-55",
@@ -62,14 +66,16 @@ function ChildRow({
       }}
     >
       <SymbolView name={icon.name} size={15} tintColorClassName={icon.tint} />
-      <Text textRole="footnote" className="min-w-0 flex-1" numberOfLines={1}>
-        {child.title}
-      </Text>
-      {child.machine === null ? null : (
-        <Text className="max-w-32 text-xs text-foreground-muted" numberOfLines={1}>
-          {child.machine}
+      <View className="min-w-0 flex-1">
+        <Text textRole="footnote" numberOfLines={1}>
+          {child.title}
         </Text>
-      )}
+        {details ? (
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {details}
+          </Text>
+        ) : null}
+      </View>
       <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
     </Pressable>
   );
@@ -241,6 +247,7 @@ function Dock(props: {
       style={heightStyle}
       className="mx-4 mb-2 overflow-hidden rounded-[20px] border-continuous border border-border bg-card"
     >
+      <LeadCatchUp threadRef={props.threadRef} />
       <Pressable
         testID="lead-thread-dock"
         accessibilityRole="button"

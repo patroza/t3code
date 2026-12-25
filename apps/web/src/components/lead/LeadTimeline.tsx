@@ -4,7 +4,7 @@ import { T } from "gt-react";
 import type { ReactNode } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
-import { useIsLeadThread, useLeadWorkShown } from "../../state/leadThreads";
+import { useIsLeadThread, useLeadSince, useLeadWorkShown } from "../../state/leadThreads";
 
 function LeadWorking() {
   return (
@@ -40,10 +40,11 @@ export function useLeadTimeline<
   props: Props,
   entries: ReadonlyArray<TimelineEntry>,
 ): Props & { readonly timelineEntries: ReadonlyArray<TimelineEntry> } {
+  const leadSince = useLeadSince(threadRef);
   if (!useHidesLeadWork(threadRef)) return { ...props, timelineEntries: entries };
   return {
     ...props,
-    timelineEntries: leadTimelineEntries(entries, props.isWorking),
+    timelineEntries: leadTimelineEntries(entries, { isWorking: props.isWorking, leadSince }),
     isWorking: false,
     footer: (
       <>

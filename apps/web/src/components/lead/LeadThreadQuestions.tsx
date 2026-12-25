@@ -33,6 +33,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
+import { LeadCatchUp } from "./LeadCatchUp";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 type Drafts = Record<string, PendingUserInputDraftAnswer>;
@@ -278,7 +279,7 @@ function Questions({
   );
 }
 
-/** ChatView's hook above the composer: what a lead's threads ask, answered in the lead. */
+/** ChatView's hook above the composer: the catch-up offer and what a lead's threads ask. */
 export function LeadThreadQuestions({
   threadRef,
   onOpenThread,
@@ -288,5 +289,10 @@ export function LeadThreadQuestions({
 }) {
   const isLead = useIsLeadThread(threadRef);
   if (threadRef === null || !isLead) return null;
-  return <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />;
+  return (
+    <>
+      <LeadCatchUp threadRef={threadRef} />
+      <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
+    </>
+  );
 }

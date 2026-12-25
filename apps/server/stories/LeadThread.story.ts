@@ -1,0 +1,298 @@
+import { assert, describe, it } from "@effect/vitest";
+import { ScheduledTaskId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import { vi } from "vite-plus/test";
+
+import * as LeadThreadReturn from "../src/orchestration-v2/LeadThreadReturnFork.ts";
+import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import type { CommandBuilder } from "../testkit/story/ThreadCommands.ts";
+
+const tag = (threadId: ThreadId, name: string): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label: `tag ${name}`,
+  threadId,
+  build: (ctx, tid) =>
+    Effect.succeed({
+      type: "thread.tag.set",
+      commandId: ctx.nextCommandId("tag"),
+      threadId: tid,
+      tag: name,
+      tagged: true,
+    }),
+});
+
+const sendToUser = (threadId: ThreadId, text: string) => {
+  const base = Provider.assistantMessage(threadId, text);
+  return {
+    ...base,
+    label: `send_to_user ${text}`,
+    build: Effect.fnUntraced(function* (...args: Parameters<typeof base.build>) {
+      const [turn] = args;
+      const now = yield* DateTime.now;
+      const id = TurnItemId.make(`item:sent:${text}`);
+      return {
+        events: [
+          {
+            type: "turn_item.updated" as const,
+            driver: turn.driver,
+            turnItem: {
+              id,
+              threadId: turn.threadId,
+              runId: turn.runId,
+              nodeId: turn.rootNodeId,
+              providerThreadId: turn.providerThreadId,
+              providerTurnId: turn.providerTurnId,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: turn.runOrdinal * 100 + 50,
+              type: "dynamic_tool" as const,
+              toolName: "mcp__t3-code__send_to_user",
+              input: { message: text },
+              output: { sentMessage: text },
+              status: "completed" as const,
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+        ingested: (event: { readonly type: string }) => event.type === "turn-item.updated",
+      };
+    }),
+  };
+};
+
+/** Stories run no background workers, so this step does what the worker does with each event. */
+const makeReactions = () => {
+  let projections: ProjectionStore.ProjectionStoreV2["Service"] | undefined;
+  let after = 0;
+  return {
+    wrapProjectionStore: (store: ProjectionStore.ProjectionStoreV2["Service"]) => {
+      projections = store;
+      return store;
+    },
+    /** Whether the settlement sweep would look at the thread at all. */
+    maySettleItself: (threadId: ThreadId, expected: boolean): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: `may settle itself: ${expected}`,
+      threadId,
+      build: Effect.fnUntraced(function* (ctx, tid) {
+        const candidates = yield* projections!.getSettlementCandidates().pipe(Effect.orDie);
+        assert.equal(
+          candidates.some(({ id }) => id === tid),
+          expected,
+        );
+        return {
+          type: "thread.auto-settle.set",
+          commandId: ctx.nextCommandId("noop"),
+          threadId: tid,
+          enabled: true,
+        };
+      }),
+    }),
+    react: (threadId: ThreadId): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: "lead return worker catches up",
+      threadId,
+      build: Effect.fnUntraced(function* (ctx, tid) {
+        const { handle } = yield* LeadThreadReturn.make.pipe(
+          Effect.provideService(Orchestrator.OrchestratorV2, ctx.orchestrator),
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, projections!),
+        );
+        const last = yield* ctx.orchestrator.getThreadEventSequence(tid).pipe(Effect.orDie);
+        yield* ctx.orchestrator
+          .streamStoredEventsFrom({ afterSequence: after, throughSequence: last })
+          .pipe(
+            Stream.runForEach((stored) => handle(stored.event)),
+            Effect.orDie,
+          );
+        after = last;
+        return {
+          type: "thread.auto-settle.set",
+          commandId: ctx.nextCommandId("noop"),
+          threadId: tid,
+          enabled: true,
+        };
+      }),
+    }),
+  };
+};
+
+describe("lead threads", () => {
+  const settled = (threadId: ThreadId, expected: "settled" | "active" | null) =>
+    Story.projection(threadId, (p) => {
+      assert.equal(p.thread.settledOverride, expected);
+    });
+
+  /** A lead or normal thread with a child at work, which the user then settles. */
+  const settledWithChild = (parent: ThreadId, child: ThreadId, lead: boolean) => [
+    Story.runningTurn(parent, "launch checkout"),
+    ...(lead ? [Story.when(tag(parent, LEAD_THREAD_TAG))] : []),
+    Story.when(Thread.delegate(parent, "free shipping", { as: child, completionWake: "always" })),
+    Story.turnStarts(child, /free shipping/),
+    Story.emit(Provider.turnCompleted(parent)),
+    Story.when(Thread.watchPr(parent, 7)),
+    Story.advance("1 second"),
+    Story.when(Thread.settle(parent)),
+    settled(parent, "settled"),
+  ];
+
+  const childFinishes = (child: ThreadId) => [
+    Story.advance("1 second"),
+    Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
+    Story.emit(Provider.turnCompleted(child)),
+  ];
+
+  it.effect("keeps a settled lead settled while its work goes on, and quiet", () => {
+    const { wrapProjectionStore, react } = makeReactions();
+    const story = Story.make({ name: "lead-stays-settled", wrapProjectionStore });
+    const lead = Thread.ref("quiet-lead");
+    const child = Thread.ref("quiet-child");
+    return story(
+      ...settledWithChild(lead, child, true),
+      Story.projection(lead, (p) => {
+        assert.isDefined(p.thread.pullRequests?.[0]?.watch);
+      }),
+      ...childFinishes(child),
+      // The wake runs in the session the lead still has.
+      Story.turnStarts(lead, /SHIPPING_DONE/),
+      Story.emit(Provider.assistantMessage(lead, "Noted, nothing for the user.")),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.when(react(lead)),
+      settled(lead, "settled"),
+      Story.runs(lead, ["completed", "completed"]),
+      Story.shell(lead, (shell) => {
+        assert.isTrue(shell.latestRunQuiet);
+      }),
+
+      Story.when(
+        Thread.send(lead, "hourly check", { scheduledTaskId: ScheduledTaskId.make("hourly") }),
+      ),
+      Story.turnStarts(lead, /hourly check/),
+      Story.emit(Provider.turnCompleted(lead)),
+      settled(lead, "settled"),
+
+      Story.when(Thread.send(lead, "how is it going?")),
+      settled(lead, null),
+      Story.turnStarts(lead, /how is it going/),
+      Story.emit(Provider.assistantMessage(lead, "Fine.")),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.shell(lead, (shell) => {
+        assert.isFalse(shell.latestRunQuiet);
+      }),
+    );
+  });
+
+  it.effect("brings a settled lead back once it writes to the user", () => {
+    const { wrapProjectionStore, react } = makeReactions();
+    const story = Story.make({ name: "lead-writes", wrapProjectionStore });
+    const lead = Thread.ref("writing-lead");
+    const child = Thread.ref("writing-child");
+    return story(
+      ...settledWithChild(lead, child, true),
+      ...childFinishes(child),
+      Story.turnStarts(lead, /SHIPPING_DONE/),
+      Story.emit(sendToUser(lead, "Free shipping works")),
+      Story.when(react(lead)),
+      settled(lead, "active"),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.shell(lead, (shell) => {
+        assert.isFalse(shell.latestRunQuiet);
+        assert.isNotNull(shell.leadSpokeAt ?? null);
+      }),
+
+      // A later silent turn does not take back what the user has not read.
+      Story.advance("1 second"),
+      Story.when(Thread.send(lead, "checks passed", { createdBy: "agent" })),
+      Story.turnStarts(lead, /checks passed/),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.shell(lead, (shell) => {
+        assert.isTrue(shell.latestRunQuiet);
+        assert.isTrue(
+          DateTime.isLessThan(shell.leadSpokeAt ?? shell.updatedAt, shell.latestRunStartedAt!),
+        );
+      }),
+    );
+  });
+
+  it.effect("brings a settled lead back when its thread asks the user", () => {
+    const { wrapProjectionStore, react } = makeReactions();
+    const story = Story.make({ name: "lead-child-asks", wrapProjectionStore });
+    const lead = Thread.ref("asking-lead");
+    const child = Thread.ref("asking-child");
+    return story(
+      ...settledWithChild(lead, child, true),
+      Story.advance("1 second"),
+      Story.emit(Provider.approvalRequest(child, { id: "deploy" })),
+      Story.when(react(child)),
+      settled(lead, "active"),
+    );
+  });
+
+  it.effect("brings a settled lead back when its turn fails", () => {
+    const { wrapProjectionStore, react } = makeReactions();
+    const story = Story.make({ name: "lead-fails", wrapProjectionStore });
+    const lead = Thread.ref("failing-lead");
+    const child = Thread.ref("failing-child");
+    return story(
+      ...settledWithChild(lead, child, true),
+      ...childFinishes(child),
+      Story.turnStarts(lead, /SHIPPING_DONE/),
+      Story.emit(Provider.turnFailed(lead, { message: "The model is overloaded" })),
+      Story.when(react(lead)),
+      settled(lead, "active"),
+    );
+  });
+
+  it.effect("never lets a lead settle itself while a thread under it is open", () => {
+    const { wrapProjectionStore, maySettleItself } = makeReactions();
+    const story = Story.make({ name: "lead-self-settle", wrapProjectionStore });
+    const lead = Thread.ref("open-lead");
+    const child = Thread.ref("open-child");
+    return story(
+      Story.when(Thread.create(lead)),
+      Story.when(Thread.create(child)),
+      Story.when(maySettleItself(lead, true)),
+      Story.when(tag(lead, LEAD_THREAD_TAG)),
+      Story.when(tag(child, ledByTag(lead))),
+      Story.when(maySettleItself(lead, false)),
+      Story.when(Thread.settle(child)),
+      Story.when(maySettleItself(lead, true)),
+    );
+  });
+
+  it.effect.each([
+    { name: "a normal thread", lead: false, flags: undefined },
+    { name: "a lead with the feature off", lead: true, flags: "lead_threads=false" },
+  ])("settles and reopens $name as before", ({ lead, flags }) => {
+    vi.stubEnv("T3CODE_FEATURE_FLAGS", flags);
+    const { wrapProjectionStore, react } = makeReactions();
+    const story = Story.make({ name: "normal-thread", wrapProjectionStore });
+    const parent = Thread.ref("normal-parent");
+    const child = Thread.ref("normal-child");
+    return story(
+      ...settledWithChild(parent, child, lead),
+      Story.call(Provider.unloadThread, { threadId: parent }),
+      Story.succeed(Provider.unloadThread),
+      Story.projection(parent, (p) => {
+        assert.isUndefined(p.thread.pullRequests?.[0]?.watch);
+      }),
+      ...childFinishes(child),
+      settled(parent, null),
+      Story.turnStarts(parent, /SHIPPING_DONE/),
+      Story.emit(Provider.assistantMessage(parent, "Noted.")),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(react(parent)),
+      Story.shell(parent, (shell) => {
+        assert.isFalse(shell.latestRunQuiet);
+        assert.isUndefined(shell.leadSpokeAt);
+      }),
+    ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
+  });
+});

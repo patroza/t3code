@@ -9,7 +9,20 @@ interface LeadTagCommand {
   readonly tag: string;
   readonly tagged: boolean;
   readonly leadParent?: OrchestrationV2DelegatedFrom | undefined;
+  readonly leadSince?: DateTime.Utc | undefined;
 }
+
+/** Keeps when the thread became a lead, which tells its hidden notes from its earlier answers. */
+const withLeadSince = <Thread extends OrchestrationV2AppThread>(
+  before: Thread,
+  after: Thread,
+  { leadSince }: LeadTagCommand,
+  now: DateTime.Utc,
+): Thread => {
+  if (!isLeadThread(after)) return after.leadSince == null ? after : { ...after, leadSince: null };
+  if (isLeadThread(before) && (before.leadSince != null || leadSince === undefined)) return after;
+  return { ...after, leadSince: leadSince ?? now };
+};
 
 /**
  * Moves a thread under a lead or out again, keeping its id and so everything attached to it.
@@ -18,11 +31,13 @@ interface LeadTagCommand {
  */
 export function withLeadParent<Thread extends OrchestrationV2AppThread>(
   before: Thread,
-  after: Thread,
+  tagged: Thread,
   command: LeadTagCommand,
   now: DateTime.Utc,
 ): Thread {
   const setsLeader = isLedByTag(command.tag);
+  const after =
+    command.tag === LEAD_THREAD_TAG ? withLeadSince(before, tagged, command, now) : tagged;
   if (!setsLeader && command.tag !== LEAD_THREAD_TAG) return after;
   const wasMoved = ledByTagOf(before) !== null && before.delegatedFrom != null;
   // A thread has one lead.

@@ -5,6 +5,7 @@ import {
   type LeadChild,
   type LeadChildMark,
   leadThreadCountLabel,
+  stopsWithLead,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -37,6 +38,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const MARK_ICONS = {
   "needs-you": <CircleHelpIcon className="size-4 fill-warning text-card" />,
+  ready: <CircleCheckIcon className="size-4 fill-success text-card" />,
   working: <CircleDashedIcon className="size-4 text-info" />,
   waiting: <CircleDotDashedIcon className="size-4 text-muted-foreground" />,
   failed: <CircleAlertIcon className="size-4 text-destructive" />,
@@ -54,10 +56,12 @@ function ChildRows({
   rows: ReadonlyArray<LeadChild>;
   onOpen: OpenChild;
 }) {
+  const m = useMessages();
   return (
     <ul aria-label={label}>
       {rows.map((child) => {
         const question = child.question?.questions[0]?.question;
+        const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
         return (
           <li key={threadKey(child.thread)}>
             <button
@@ -73,9 +77,9 @@ function ChildRows({
               <span className="flex h-4 shrink-0 items-center">{MARK_ICONS[child.mark]}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm/4 font-medium">{child.title}</span>
-                {child.machine === null ? null : (
-                  <span className="mt-1 block truncate text-muted-foreground">{child.machine}</span>
-                )}
+                {details ? (
+                  <span className="mt-1 block truncate text-muted-foreground">{details}</span>
+                ) : null}
                 {question ? (
                   <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
                 ) : null}
@@ -105,13 +109,7 @@ function StopButton({
     (shell) => shell?.runtime?.status === "running",
   );
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn, "stop lead thread");
-  // A machine this app is not connected to takes no commands from it.
-  const running = rows.filter(
-    (child) =>
-      !child.readOnly &&
-      !child.linked &&
-      (child.state === "needs-you" || child.state === "working"),
-  );
+  const running = rows.filter(stopsWithLead);
   if (!canOperate || (!leadRuns && running.length === 0)) return null;
   const label = gt`Stop the lead and its threads`;
   return (

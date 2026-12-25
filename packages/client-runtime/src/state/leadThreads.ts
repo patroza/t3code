@@ -1,6 +1,12 @@
 /** Fork: what a lead thread shows its user. See packages/shared/src/leadThreads.ts. */
-import { CommandId, type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import {
+  CommandId,
+  type EnvironmentId,
+  ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { LEAD_THREAD_WS_METHODS } from "@t3tools/contracts/leadThreadRpc";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
@@ -13,8 +19,12 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
-import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  backgroundWorkHoldsCompletion,
+  isPullRequestWatchTask,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
@@ -22,24 +32,40 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
-import { msg, type Msg } from "gt-i18n";
+import { type M, mSource, msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
-import { parseThreadKey, threadKey } from "./entities.ts";
+import {
+  legacyThreadPullRequestKey,
+  linkedPullRequestMenuTitle,
+  threadPullRequestKeysEqual,
+  threadPullRequestsOf,
+  visibleThreadPullRequests,
+} from "../threadPullRequests.ts";
+import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.ts";
+import { createLeadCatchUp } from "./leadCatchUp.ts";
 import { type EnvironmentThreadShell, presentThreadShell } from "./models.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
-import { createEnvironmentRpcCommand, runAtomCommand } from "./runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  runAtomCommand,
+} from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
+import { presentPendingBackgroundWork } from "./threadExecution.ts";
 import {
   derivePendingThreadRequests,
   type PendingThreadRequests,
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
+import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import { subagentRequest } from "./threadShell.ts";
 import {
   hasUnseenCompletion,
@@ -49,15 +75,25 @@ import {
 } from "./threadStatus.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
-/** The sidebar's sections, with the threads that need the user on top. */
-export type LeadChildState = "needs-you" | "active" | "working" | "settled";
-export type LeadChildMark = "needs-you" | "working" | "waiting" | "failed" | "done";
+export { lastHereAgo } from "./leadCatchUp.ts";
+
+/**
+ * "working" carries on by itself, now or once what it waits for ends; "open" ended its turn, and
+ * "ready" did so with nothing left but merging its pull requests.
+ */
+export type LeadChildState = "needs-you" | "ready" | "working" | "open" | "settled";
+export type LeadChildMark = "needs-you" | "ready" | "working" | "waiting" | "failed" | "done";
+
+/** Resolved where it renders, because it joins messages of its own. */
+export type LeadChildReason = (resolve: M) => string;
 
 export interface LeadChild {
   readonly thread: ScopedThreadRef;
   readonly title: string;
   readonly state: LeadChildState;
   readonly mark: LeadChildMark;
+  /** What a waiting child waits for, or why an open one is not settled. Null when nothing says. */
+  readonly reason: LeadChildReason | null;
   /** Greyed out as in the sidebar: busy, settled, or read with nothing new. */
   readonly receded: boolean;
   /** The question the child asks, once its detail has loaded. */
@@ -71,6 +107,14 @@ export interface LeadChild {
 }
 
 /** A lead another thread can be put under. */
+export interface LeadThreadActions {
+  readonly toggle: "make" | "stop" | null;
+  readonly leads: ReadonlyArray<LeadChoice>;
+  readonly canTakeOut: boolean;
+}
+
+export const NO_LEAD_ACTIONS: LeadThreadActions = { toggle: null, leads: [], canTakeOut: false };
+
 export interface LeadChoice {
   readonly ref: ScopedThreadRef;
   readonly title: string;
@@ -86,18 +130,26 @@ const NO_LINKED_THREADS: ReadonlyMap<string, ReadonlyArray<RemoteLeadThread>> = 
 const NO_REMOTE_THREADS: ReadonlyMap<ThreadId, ReadonlyArray<RemoteLeadThread>> = new Map();
 const noChildren = (): Record<LeadChildState, number> => ({
   "needs-you": 0,
-  active: 0,
+  ready: 0,
   working: 0,
+  open: 0,
   settled: 0,
 });
 
+const sameKeys = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
+  left.size === right.size && [...left].every((key) => right.has(key));
+
+const NO_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [];
+const NO_PROJECT_REFS: ReadonlyArray<ScopedProjectRef> = [];
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 
 type LeadChildPresentation = Pick<LeadChild, "state" | "mark" | "receded">;
 
 const NEEDS_YOU: LeadChildPresentation = { state: "needs-you", mark: "needs-you", receded: false };
+const READY: LeadChildPresentation = { state: "ready", mark: "ready", receded: false };
 const WORKING: LeadChildPresentation = { state: "working", mark: "working", receded: true };
-const FAILED_TASK: LeadChildPresentation = { state: "active", mark: "failed", receded: false };
+const WAITING: LeadChildPresentation = { state: "working", mark: "waiting", receded: true };
+const FAILED_TASK: LeadChildPresentation = { state: "open", mark: "failed", receded: false };
 const SETTLED: LeadChildPresentation = { state: "settled", mark: "done", receded: true };
 
 /** Where a child is listed and how it looks, by the rules of the sidebar's own rows. */
@@ -119,14 +171,12 @@ export function leadChildPresentation(
   const row = presentThreadShell(environmentId, thread);
   const status = resolveThreadListRowStatus(row);
   if (status === "preparing" || status === "working") return WORKING;
+  if (status === "waiting") return WAITING;
+  const failed = status === "failed" || status === "limited";
+  if (!failed && isReadyToMerge(thread)) return READY;
   return {
-    state: "active",
-    mark:
-      status === "waiting"
-        ? "waiting"
-        : status === "failed" || status === "limited"
-          ? "failed"
-          : "done",
+    state: "open",
+    mark: failed ? "failed" : "done",
     receded: shouldRecedeThreadListRow({
       status,
       isUnread: hasUnseenCompletion(row),
@@ -134,6 +184,196 @@ export function leadChildPresentation(
       isActive: false,
       isSelected: false,
     }),
+  };
+}
+
+type PendingTasks = NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>;
+
+/** The checks of a watched pull request, by number: a task's own text is the server's English. */
+function awaitedPullRequestLabel(tasks: PendingTasks): Msg | string | null {
+  const watched = tasks.find((task) => task.awaited === true && isPullRequestWatchTask(task));
+  if (watched === undefined) return null;
+  const number = watched.taskId.slice(watched.taskId.lastIndexOf("#") + 1);
+  return msg`Waiting on #${{ number }}`;
+}
+
+/** What stands between a pull request and its merge, most pressing first. */
+const PULL_REQUEST_STEPS = [
+  "conflict",
+  "failing",
+  "changes-requested",
+  "draft",
+  "pending",
+  "in-review",
+  "blocked",
+  "unknown",
+  "approved",
+  "passing",
+  "ready",
+] as const;
+
+interface OpenPullRequest {
+  readonly link: ThreadPullRequestLink;
+  readonly step: (typeof PULL_REQUEST_STEPS)[number];
+}
+
+function pullRequestStep(link: ThreadPullRequestLink, authored: boolean): OpenPullRequest["step"] {
+  const { snapshot } = link;
+  if (snapshot === null) return "unknown";
+  const { checksState = null, reviewDecision = null } = snapshot;
+  if (snapshot.mergeability === "conflicting") return "conflict";
+  // Also when only an optional check fails: the snapshot does not say which ones are required.
+  if (checksState === "failing") return "failing";
+  if (reviewDecision === "changes-requested") return "changes-requested";
+  if (snapshot.isDraft) return "draft";
+  if (checksState === "pending") return "pending";
+  if (reviewDecision === "review-required") return "in-review";
+  // Such as a required check that never reported, or a branch that must be updated first.
+  if (snapshot.mergeAllowed === false) return "blocked";
+  if (authored && snapshot.mergeAllowed === true && snapshot.mergeability === "mergeable") {
+    return "ready";
+  }
+  if (checksState === "passing") return "passing";
+  return reviewDecision === "approved" ? "approved" : "unknown";
+}
+
+/**
+ * The thread's open pull requests, most pressing first. As when the server settles it, its own go
+ * before ones an agent linked in passing or that only share a stack.
+ */
+function openPullRequests(thread: OrchestrationV2ThreadShell): ReadonlyArray<OpenPullRequest> {
+  const branch = thread.branchPullRequest && legacyThreadPullRequestKey(thread.branchPullRequest);
+  const open = visibleThreadPullRequests(threadPullRequestsOf(thread))
+    .filter(({ snapshot }) => snapshot === null || snapshot.state === "open")
+    .map((link) => {
+      const authored =
+        link.source === "created" ||
+        link.source === "manual" ||
+        (branch != null && threadPullRequestKeysEqual(link, branch));
+      const step = pullRequestStep(link, authored);
+      // One it only reviews is its business, but not its to merge.
+      return { link, step, own: authored || link.reviewTarget === true };
+    })
+    .sort(
+      (left, right) =>
+        PULL_REQUEST_STEPS.indexOf(left.step) - PULL_REQUEST_STEPS.indexOf(right.step),
+    );
+  const own = open.filter((pullRequest) => pullRequest.own);
+  return own.length > 0 ? own : open;
+}
+
+/** Only on the host's own word that it would merge every one of them now. */
+function isReadyToMerge(thread: OrchestrationV2ThreadShell): boolean {
+  const open = openPullRequests(thread);
+  return open.length > 0 && open.every(({ step }) => step === "ready");
+}
+
+function pullRequestReason({ link, step }: OpenPullRequest): Msg | string {
+  const pullRequest = linkedPullRequestMenuTitle(link);
+  switch (step) {
+    case "conflict":
+      return msg`${{ pullRequest }} has conflicts`;
+    case "failing":
+      return msg`${{ pullRequest }} checks failing`;
+    case "changes-requested":
+      return msg`${{ pullRequest }} changes requested`;
+    case "draft":
+      return msg`${{ pullRequest }} is a draft`;
+    case "pending":
+      return msg`${{ pullRequest }} checks running`;
+    case "in-review":
+      return msg`${{ pullRequest }} in review`;
+    case "blocked":
+      return msg`${{ pullRequest }} can't merge yet`;
+    case "approved":
+      return msg`${{ pullRequest }} approved`;
+    case "unknown":
+      return msg`${{ pullRequest }} open`;
+    case "passing":
+      return msg`${{ pullRequest }} checks passed`;
+    case "ready":
+      return link.snapshot?.checksState === "passing"
+        ? msg`${{ pullRequest }} checks passed`
+        : msg`${{ pullRequest }} has no checks`;
+  }
+}
+
+/** One line for all of them: how many are ready, then what the most pressing one still needs. */
+function pullRequestsReason(open: ReadonlyArray<OpenPullRequest>): LeadChildReason | null {
+  const [first, ...others] = open;
+  if (first === undefined) return null;
+  const count = open.length;
+  if (count === 1) return (resolve) => resolve(pullRequestReason(first));
+  if (first.step === "ready") return (resolve) => resolve(msg`${{ count }} pull requests ready`);
+  const ready = others.filter(({ step }) => step === "ready").length;
+  return (resolve) =>
+    (ready > 0
+      ? [resolve(msg`${{ ready }} of ${{ count }} ready`), resolve(pullRequestReason(first))]
+      : [resolve(pullRequestReason(first)), resolve(msg`${{ count: others.length }} more open`)]
+    ).join(" · ");
+}
+
+/** The second line of a child's row, from its shell alone: a lead can have a hundred of them. */
+export function leadChildReason(
+  thread: OrchestrationV2ThreadShell,
+  { state, mark }: LeadChildPresentation,
+): LeadChildReason | null {
+  const tasks = thread.pendingBackgroundTasks ?? [];
+  if (mark === "waiting") {
+    const watched = awaitedPullRequestLabel(tasks);
+    if (watched !== null) return (resolve) => resolve(watched);
+    const held = tasks.filter((task) => backgroundWorkHoldsCompletion([task]));
+    return (resolve) =>
+      presentPendingBackgroundWork(held, resolve)?.title ?? resolve(msg("Waiting"));
+  }
+  if (state !== "open" && state !== "ready") return null;
+  const pullRequests = pullRequestsReason(openPullRequests(thread));
+  if (pullRequests !== null) return pullRequests;
+  if (mark === "failed") {
+    return (resolve) => resolve(msg({ context: "thread status" })`Failed`);
+  }
+  // Such as a dev server left running. A watched pull request already spoke for itself.
+  const running = tasks.filter((task) => !isPullRequestWatchTask(task));
+  return (resolve) =>
+    presentPendingBackgroundWork(running, resolve)?.title ?? resolve(msg("Nothing open"));
+}
+
+/** Whether stopping the lead stops this child: it runs or asks, here, on the lead's behalf. */
+export const stopsWithLead = (child: LeadChild): boolean =>
+  !child.readOnly && !child.linked && (child.mark === "needs-you" || child.mark === "working");
+
+/** Where the thread list puts leads, by its own scoped keys, beyond what their own rows say. */
+export interface LeadPlacements {
+  /** Threads under it work and none asks: it waits in Working, unless it has news itself. */
+  readonly working: ReadonlySet<string>;
+  /** Settled, but a thread under it has asked something since. */
+  readonly returning: ReadonlySet<string>;
+}
+
+export const NO_LEAD_PLACEMENTS: LeadPlacements = { working: new Set(), returning: new Set() };
+
+/** The thread list's hook: upstream's inbox rules, with leads placed by their threads. */
+export function withLeadPlacements<T extends EnvironmentThreadShell, Inbox extends object>(
+  { working, returning }: LeadPlacements,
+  inbox: Inbox & { readonly isWorking: (thread: T) => boolean },
+  queuedThreadKeys?: ReadonlySet<string>,
+) {
+  const keyOf = (thread: T) =>
+    scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
+  return {
+    ...inbox,
+    isWorking: (thread: T): boolean => {
+      if (leadSpokeUnseen(thread)) return false;
+      if (inbox.isWorking(thread)) return true;
+      if (!working.has(keyOf(thread)) || hasUnseenCompletion(thread)) return false;
+      const status = resolveThreadListRowStatus(thread);
+      return status === "ready" || status === "waiting";
+    },
+    // Upstream keeps a settled thread with an unsent message out of Settled the same way.
+    queuedThreadKeys:
+      returning.size === 0
+        ? queuedThreadKeys
+        : new Set([...(queuedThreadKeys ?? []), ...returning]),
   };
 }
 
@@ -189,14 +429,13 @@ export function leadActivityLabel(
   if (lead?.runtime?.status === "running" || tasks.some((task) => task.kind === "subagent")) {
     return msg("Working");
   }
-  const awaited = tasks.filter((task) => task.awaited === true);
-  const watched = awaited.find(isPullRequestWatchTask);
-  if (watched !== undefined) {
-    const number = watched.taskId.slice(watched.taskId.lastIndexOf("#") + 1);
-    return msg`Waiting on #${{ number }}`;
-  }
-  return awaited.length > 0 ? msg("Waiting") : msg("No threads working");
+  return (
+    awaitedPullRequestLabel(tasks) ??
+    (tasks.some((task) => task.awaited === true) ? msg("Waiting") : msg("No threads working"))
+  );
 }
+
+const reasonText = (child: LeadChild) => child.reason?.(mSource);
 
 const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   right !== undefined &&
@@ -206,6 +445,7 @@ const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   left.title === right.title &&
   left.state === right.state &&
   left.mark === right.mark &&
+  reasonText(left) === reasonText(right) &&
   left.receded === right.receded &&
   left.linked === right.linked &&
   left.question === right.question;
@@ -242,8 +482,9 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   readonly label: Msg | string;
 }> = [
   { state: "needs-you", label: msg("Needs you") },
-  { state: "active", label: msg({ context: "thread list section" })`Active` },
+  { state: "ready", label: msg("Ready to merge") },
   { state: "working", label: msg("Working") },
+  { state: "open", label: msg({ context: "lead thread list section" })`Open` },
   { state: "settled", label: msg({ context: "thread list section" })`Settled` },
 ];
 
@@ -322,6 +563,10 @@ export function createLeadThreadAtoms<R, E>(
     ) => Atom.Atom<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> } | null>;
     /** A thread's row, with what its own subagents ask rolled up. */
     readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+    /** What the thread's timeline has loaded. */
+    readonly visibleTurnItemsAtom: (
+      ref: ScopedThreadRef,
+    ) => Atom.Atom<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>;
     /** A linked machine's thread, read through the lead's machine. */
     readonly linkedThreadViewAtom: (
       target: LinkedThreadViewTarget,
@@ -507,6 +752,23 @@ export function createLeadThreadAtoms<R, E>(
     });
   });
 
+  /** What the menus and the command palette offer on a thread. */
+  const actionsFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): LeadThreadActions => {
+      const shell = get(input.threadShellAtom(ref));
+      if (shell === null || !get(enabledAtom(ref.environmentId))) return NO_LEAD_ACTIONS;
+      const placement = get(placementFamily(key));
+      // A child answers to its lead, so only a listed thread can become or join one.
+      const listed = shell.lineage.relationshipToParent !== "subagent";
+      return {
+        toggle: !listed ? null : get(isLeadFamily(key)) ? "stop" : "make",
+        leads: listed ? placement.choices.filter((lead) => !lead.current) : [],
+        canTakeOut: placement.tag !== null,
+      };
+    });
+  });
+
   const childrenFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
     return Atom.make((get): ReadonlyArray<LeadChild> => {
@@ -525,6 +787,7 @@ export function createLeadThreadAtoms<R, E>(
             thread,
             title: shell.title,
             ...presentation,
+            reason: leadChildReason(shell, presentation),
             question,
             machine,
             readOnly: false,
@@ -568,6 +831,7 @@ export function createLeadThreadAtoms<R, E>(
                 : task.status === "failed"
                   ? FAILED_TASK
                   : SETTLED),
+            reason: null,
             question,
             machine: label,
             readOnly,
@@ -600,9 +864,40 @@ export function createLeadThreadAtoms<R, E>(
       Atom.withEquality<Record<LeadChildState, number>>(
         (left, right) =>
           left["needs-you"] === right["needs-you"] &&
-          left.active === right.active &&
+          left.ready === right.ready &&
           left.working === right.working &&
+          left.open === right.open &&
           left.settled === right.settled,
+      ),
+    );
+  });
+
+  // The lead's own project first, then those of its open threads, in an order that says nothing
+  // about the threads. Sidebar rows read this too.
+  const projectRefsFamily = Atom.family((key: string) => {
+    const lead = parseThreadKey(key);
+    return Atom.make((get): ReadonlyArray<ScopedProjectRef> => {
+      if (!get(isLeadFamily(key))) return NO_PROJECT_REFS;
+      const own = get(input.snapshotAtom(lead.environmentId))?.threads.find(
+        (thread) => thread.id === lead.threadId,
+      );
+      if (own === undefined) return NO_PROJECT_REFS;
+      const others = new Map<string, ScopedProjectRef>();
+      for (const { thread, shell, presentation } of listedThreads(get, lead).listed) {
+        if (presentation.state === "settled") continue;
+        const { environmentId } = thread;
+        others.set(`${environmentId}:${shell.projectId}`, {
+          environmentId,
+          projectId: shell.projectId,
+        });
+      }
+      return [
+        { environmentId: lead.environmentId, projectId: own.projectId },
+        ...[...others].sort(([left], [right]) => left.localeCompare(right)).map(([, ref]) => ref),
+      ];
+    }).pipe(
+      Atom.withEquality<ReadonlyArray<ScopedProjectRef>>(
+        (left, right) => projectRefCollectionKey(left) === projectRefCollectionKey(right),
       ),
     );
   });
@@ -617,9 +912,40 @@ export function createLeadThreadAtoms<R, E>(
       }
     }
     return asking;
+  }).pipe(Atom.withEquality<ReadonlySet<string>>(sameKeys));
+
+  const placementsAtom = Atom.make((get): LeadPlacements => {
+    const working = new Set<string>();
+    const returning = new Set<string>();
+    for (const environmentId of get(input.serverConfigsAtom).keys()) {
+      const leads = get(leadIdsAtom(environmentId));
+      if (leads.size === 0) continue;
+      for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
+        if (!leads.has(shell.id)) continue;
+        const ref = { environmentId, threadId: shell.id };
+        const key = scopedThreadKey(ref);
+        const counts = get(countsFamily(threadKey(ref)));
+        if (shell.settledOverride !== "settled") {
+          if (counts["needs-you"] === 0 && counts.working > 0) working.add(key);
+          continue;
+        }
+        // The server brings a lead back for its own machine's threads; only a client sees the rest.
+        const { settledAt } = shell;
+        if (counts["needs-you"] === 0 || settledAt === null) continue;
+        const asksSince = listedThreads(get, ref).listed.some(
+          ({ presentation, shell: child }) =>
+            presentation.state === "needs-you" &&
+            child.pendingRuntimeRequest != null &&
+            DateTime.isGreaterThan(child.pendingRuntimeRequest.createdAt, settledAt),
+        );
+        if (asksSince) returning.add(key);
+      }
+    }
+    return { working, returning };
   }).pipe(
-    Atom.withEquality<ReadonlySet<string>>(
-      (left, right) => left.size === right.size && [...left].every((key) => right.has(key)),
+    Atom.withEquality<LeadPlacements>(
+      (left, right) =>
+        sameKeys(left.working, right.working) && sameKeys(left.returning, right.returning),
     ),
   );
 
@@ -638,9 +964,75 @@ export function createLeadThreadAtoms<R, E>(
     });
   });
 
+  const sinceFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): number | null => {
+      const since = get(input.snapshotAtom(ref.environmentId))?.threads.find(
+        (candidate) => candidate.id === ref.threadId,
+      )?.leadSince;
+      return since == null ? null : DateTime.toEpochMillis(since);
+    });
+  });
+
+  const messagesQuery = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:lead-thread:messages",
+    tag: LEAD_THREAD_WS_METHODS.leadThreadMessages,
+    staleTimeMs: Number.POSITIVE_INFINITY,
+  });
+
+  // Where the loaded history starts, when more of the thread's own can lie before it.
+  const oldestLoadedFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const first = get(input.visibleTurnItemsAtom(parseThreadKey(key)))[0];
+      return first?.visibility === "local"
+        ? { id: first.item.id, ordinal: first.item.ordinal }
+        : null;
+    }).pipe(
+      Atom.withEquality<{ readonly id: TurnItemId; readonly ordinal: number } | null>(
+        (left, right) => left?.id === right?.id,
+      ),
+    ),
+  );
+
+  /** The conversation just before the loaded history, which can hold none of it. */
+  const earlierFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): ReadonlyArray<OrchestrationV2ProjectedTurnItem> => {
+      if (get(viewFamily(key)) === "all") return NO_ITEMS;
+      const oldest = get(oldestLoadedFamily(key));
+      if (oldest === null) return NO_ITEMS;
+      const answer = AsyncResult.value(
+        get(
+          messagesQuery({
+            environmentId: ref.environmentId,
+            input: { threadId: ref.threadId, beforeItemId: oldest.id },
+          }),
+        ),
+      );
+      if (Option.isSome(answer)) return answer.value;
+      // Kept while the next answer loads, so an earlier page does not make the messages jump.
+      return Option.getOrElse(
+        get.self<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>(),
+        () => NO_ITEMS,
+      ).filter(({ item }) => item.ordinal < oldest.ordinal);
+    });
+  });
+
   const dispatch = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:commands:lead-thread",
     tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+  });
+
+  const catchUp = createLeadCatchUp({
+    isLeadAtom: isLeadFamily,
+    snapshotAtom: input.snapshotAtom,
+    dispatch: (registry, environmentId, command) =>
+      runAtomCommand(
+        registry,
+        dispatch,
+        { environmentId, input: command },
+        { reportFailure: false },
+      ),
   });
 
   const setLead = (
@@ -719,22 +1111,29 @@ export function createLeadThreadAtoms<R, E>(
   };
 
   return {
+    ...catchUp,
     enabledAtom,
     setLead,
     createLead,
     putUnderLead,
     askingLeadsAtom,
+    placementsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
+    actionsAtom: (ref: ScopedThreadRef) => actionsFamily(threadKey(ref)),
     workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
+    sinceAtom: (ref: ScopedThreadRef) => sinceFamily(threadKey(ref)),
+    earlierMessagesAtom: (ref: ScopedThreadRef) => earlierFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
     childrenAtom: (ref: ScopedThreadRef) => childrenFamily(threadKey(ref)),
     countsAtom: (ref: ScopedThreadRef) => countsFamily(threadKey(ref)),
+    projectRefsAtom: (ref: ScopedThreadRef) => projectRefsFamily(threadKey(ref)),
   };
 }
 
 interface LeadTimelineEntry {
   readonly kind: string;
+  readonly createdAt: string;
   readonly message?: {
     readonly role: string;
     readonly createdBy?: string | undefined;
@@ -762,28 +1161,39 @@ const ADDRESSED_ITEM_TYPES: ReadonlySet<string> = new Set([
   "link_request",
 ]);
 
+export interface LeadView {
+  readonly isWorking: boolean;
+  /** When the thread became a lead, in epoch milliseconds. Null when the server does not say. */
+  readonly leadSince: number | null;
+}
+
 type LeadRowKind = "user" | "reply" | "sent" | "addressed" | "notice" | "hidden";
 
 /**
- * A lead's rows without its own work: the user's messages and what the lead addressed to them.
- * A turn that answers the user with nothing but a normal reply shows that reply once it ends, so a
- * model that forgets `send_to_user` is never silent. Until the first `send_to_user` normal replies
- * were how the thread spoke (it was not a lead yet), so every turn there keeps its last one.
+ * A lead's rows without its own work. A turn that answers the user with a normal reply only still
+ * shows it, and so does every turn from before it was a lead. The time tells those apart, as the
+ * loaded part can lack every message; without it, the first `send_to_user` is the best guess.
  */
 function leadRows<Row>(
   rows: ReadonlyArray<Row>,
-  isWorking: boolean,
+  view: LeadView,
   kindOf: (row: Row) => LeadRowKind,
   runOf: (row: Row) => string | null | undefined,
+  atOf: (row: Row) => number,
 ): ReadonlyArray<Row> {
   const shown: Array<Row> = [];
   let spokeAsLead = false;
-  let awaitingReply = false;
+  let asked: { readonly run: string | null | undefined } | null = null;
   let lastReply: { readonly row: Row } | null = null;
+  const isLeadBy = (row: Row) =>
+    view.leadSince === null ? spokeAsLead : atOf(row) >= view.leadSince;
   const settleReply = () => {
     if (lastReply === null) return;
-    if (awaitingReply || !spokeAsLead) shown.push(lastReply.row);
-    awaitingReply = false;
+    const { row } = lastReply;
+    // The note of a later turn does not answer a turn that ended without a word.
+    const answers = asked !== null && (asked.run == null || asked.run === runOf(row));
+    if (answers || !isLeadBy(row)) shown.push(row);
+    asked = null;
     lastReply = null;
   };
   const settleEarlierRun = (row: Row) => {
@@ -797,19 +1207,19 @@ function leadRows<Row>(
     } else if (kind === "user") {
       settleReply();
       shown.push(row);
-      awaitingReply = true;
+      asked = { run: runOf(row) };
     } else if (kind === "notice") {
       shown.push(row);
     } else if (kind === "sent" || kind === "addressed") {
       settleEarlierRun(row);
       if (kind === "sent") spokeAsLead = true;
-      if (spokeAsLead) lastReply = null;
+      if (isLeadBy(row)) lastReply = null;
       else settleReply();
       shown.push(row);
-      awaitingReply = false;
+      asked = null;
     }
   }
-  if (!isWorking) settleReply();
+  if (!view.isWorking) settleReply();
   return shown;
 }
 
@@ -830,11 +1240,11 @@ const itemTypeKind = (type: string | undefined): LeadRowKind =>
 /** The web timeline, which filters its derived entries. */
 export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
   entries: ReadonlyArray<Entry>,
-  isWorking: boolean,
+  view: LeadView,
 ): ReadonlyArray<Entry> =>
   leadRows(
     entries,
-    isWorking,
+    view,
     (entry) => {
       if (entry.kind === "message" && entry.message !== undefined) {
         return entry.message.role === "assistant"
@@ -846,16 +1256,17 @@ export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
       return itemTypeKind(entry.projectedItem?.item.type ?? entry.entry?.itemType);
     },
     (entry) => entry.message?.runId ?? entry.runId ?? entry.entry?.runId,
+    (entry) => Date.parse(entry.createdAt),
   );
 
 /** The mobile feeds, which are built from turn items. */
 export const leadTurnItems = (
   rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-  isWorking: boolean,
+  view: LeadView,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> =>
   leadRows(
     rows,
-    isWorking,
+    view,
     ({ item }) => {
       if (item.type === "assistant_message") return replyKind(item.text);
       if (item.type === "user_message") return fromUser(item.createdBy);
@@ -869,4 +1280,5 @@ export const leadTurnItems = (
         : "hidden";
     },
     ({ item }) => item.runId,
+    ({ item }) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
   );

@@ -31,6 +31,7 @@ import {
   type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
+import type { LeadThreadMenu } from "../components/lead/leadThreadMenu";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -83,6 +84,8 @@ export function useThreadActionMenu(input: {
   readonly onStartRename?: (() => void) | undefined;
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly canShareWithGuest: boolean;
+  /** Omitted in the command palette, which lists the lead actions itself. */
+  readonly leadMenu?: LeadThreadMenu;
   /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
@@ -157,6 +160,7 @@ export function useThreadActionMenu(input: {
         isPoppedOut: wasPoppedOut,
         canRename: onStartRename !== undefined,
         ...(groups ? { grouped: !!thread.group, groups } : {}),
+        leadItems: input.leadMenu?.items(threadRef, m) ?? [],
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
@@ -193,6 +197,7 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
+      if (input.leadMenu?.run(threadRef, action, m)) return;
       if (action.startsWith("snooze:")) {
         const preset =
           action === "snooze:custom"

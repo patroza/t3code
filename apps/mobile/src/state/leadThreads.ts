@@ -1,12 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createLeadThreadAtoms, leadTurnItems } from "@t3tools/client-runtime/state/lead-threads";
+import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
+import { mobilePreferencesAtom } from "./preferences";
+import {
+  DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
+  resolveMobileProjectGroupingSettings,
+} from "./project-grouping.logic";
+import { environmentProjects } from "./projects";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
@@ -17,11 +25,14 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
 });
 
 const NOT_LEAD = Atom.make(false);
 const FULL_VIEW = Atom.make("all" as const);
+const NEVER = Atom.make(null);
+const NO_ITEMS = Atom.make<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>([]);
 
 export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOT_LEAD : leadThreads.isLeadAtom(ref));
@@ -32,7 +43,11 @@ export function useLeadTurnItems(
   items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
   const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
-  return view === "all" ? items : leadTurnItems(items, view === "working");
+  const leadSince = useAtomValue(ref === null ? NEVER : leadThreads.sinceAtom(ref));
+  const earlier = useAtomValue(ref === null ? NO_ITEMS : leadThreads.earlierMessagesAtom(ref));
+  return view === "all"
+    ? items
+    : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince });
 }
 
 /** ThreadDetailScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */
@@ -40,3 +55,21 @@ export function useShowsAgents(ref: ScopedThreadRef | null, hasSubagents: boolea
   const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
   return hasSubagents && view === "all";
 }
+
+/** What useThreadList takes to place leads by what their threads do. */
+export const useLeadPlacements = () => useAtomValue(leadThreads.placementsAtom);
+
+const projectIndexAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return indexLeadProjects({
+    projects: get(environmentProjects.projectsAtom),
+    settings: AsyncResult.isSuccess(preferences)
+      ? resolveMobileProjectGroupingSettings(preferences.value)
+      : DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
+  });
+});
+
+/** The projects a lead's row shows: its own, then those of its open threads. Empty for others. */
+export const leadProjectsAtom = Atom.family((ref: ScopedThreadRef) =>
+  createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom),
+);

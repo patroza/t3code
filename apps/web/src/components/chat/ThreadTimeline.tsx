@@ -3,6 +3,7 @@ import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
 import { useThreadNodes, useTimelineVisibleTurnItems } from "../../state/entities";
+import { useWithEarlierLeadMessages } from "../../state/leadThreads";
 import {
   peekRememberedThreadTimeline,
   rememberReadyThreadTimeline,
@@ -39,7 +40,10 @@ export function ThreadTimeline({
   syncing: boolean;
   detailLoading: boolean;
 }) {
-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const visibleTurnItems = useWithEarlierLeadMessages(
+    threadDetailRef,
+    useTimelineVisibleTurnItems(threadDetailRef),
+  );
   const nodes = useThreadNodes(threadDetailRef);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
   const serverEntries = useIncrementalTimelineEntries(

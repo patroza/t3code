@@ -1,13 +1,15 @@
-import { useGT } from "gt-react";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { useGT, useMessages } from "gt-react";
 import { WaypointsIcon } from "lucide-react";
 
-import { useQuietThreadShellSelector } from "../../state/entities";
-import { useIsLeadThread, useLeadPlacement } from "../../state/leadThreads";
+import { useIsLeadThread, useLeadActions } from "../../state/leadThreads";
+import { useEnvironmentScope } from "../../state/session";
 import {
   ITEM_ICON_CLASS,
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "../CommandPalette.logic";
+import { buildLeadMenuItems, leadThreadMenu } from "./leadThreadMenu";
 import {
   useLeadProjectRef,
   useLeadThreadActions,
@@ -19,15 +21,15 @@ export function useLeadPaletteItems(): ReadonlyArray<
   CommandPaletteActionItem | CommandPaletteSubmenuItem
 > {
   const gt = useGT();
+  const m = useMessages();
   const project = useLeadProjectRef();
   const enabled = useLeadThreadsEnabled(project?.environmentId ?? null);
-  const { openThread, setLead, putUnderLead, createLead } = useLeadThreadActions();
+  const { openThread, createLead, catchUp } = useLeadThreadActions();
   const isLead = useIsLeadThread(openThread);
-  const placement = useLeadPlacement(openThread);
-  // A child answers to its lead, so only a listed thread can become one.
-  const canLead = useQuietThreadShellSelector(
-    openThread,
-    (shell) => shell !== null && shell.lineage.relationshipToParent !== "subagent",
+  const actions = useLeadActions(openThread);
+  const canOperate = useEnvironmentScope(
+    openThread?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
   );
   if (project === null || !enabled) return [];
   const icon = <WaypointsIcon className={ITEM_ICON_CLASS} />;
@@ -41,61 +43,47 @@ export function useLeadPaletteItems(): ReadonlyArray<
       icon,
       run: () => createLead(project),
     },
-    ...(openThread !== null && canLead
+    ...(openThread !== null && isLead && canOperate
       ? [
           {
             kind: "action" as const,
-            value: "action:toggle-lead-thread",
-            searchTerms,
-            title: isLead
-              ? gt`Stop leading: make this a normal thread`
-              : gt`Make this a lead thread`,
+            value: "action:lead-catch-me-up",
+            searchTerms: [...searchTerms, "summary", "recap", "away", "news"],
+            title: gt`Catch me up`,
             icon,
-            run: async () => {
-              await setLead(openThread, !isLead);
-            },
+            run: () => catchUp(openThread),
           },
         ]
       : []),
-    ...(openThread !== null && canLead && placement.choices.some((lead) => !lead.current)
-      ? [
-          {
+    ...(openThread === null
+      ? []
+      : buildLeadMenuItems(actions, m).map((item) => {
+          const row = (entry: Pick<typeof item, "id" | "label">, terms: ReadonlyArray<string>) => ({
+            kind: "action" as const,
+            value: `action:${entry.id}`,
+            searchTerms: terms,
+            title: entry.label,
+            icon,
+            run: async () => {
+              leadThreadMenu.run(openThread, entry.id, m);
+            },
+          });
+          if (!item.children) return row(item, searchTerms);
+          return {
             kind: "submenu" as const,
-            value: "submenu:put-under-lead",
+            value: `submenu:${item.id}`,
             searchTerms: [...searchTerms, "move", "parent"],
-            title: gt`Put under a lead`,
+            title: item.label,
             icon,
             addonIcon: icon,
             groups: [
               {
                 value: "leads",
                 label: gt`Lead threads`,
-                items: placement.choices
-                  .filter((lead) => !lead.current)
-                  .map((lead) => ({
-                    kind: "action" as const,
-                    value: `put-under-lead:${lead.ref.environmentId}:${lead.ref.threadId}`,
-                    searchTerms: [lead.title],
-                    title: lead.title,
-                    icon,
-                    run: () => putUnderLead(openThread, lead),
-                  })),
+                items: item.children.map((lead) => row(lead, [lead.label])),
               },
             ],
-          },
-        ]
-      : []),
-    ...(openThread !== null && placement.tag !== null
-      ? [
-          {
-            kind: "action" as const,
-            value: "action:take-out-of-lead",
-            searchTerms,
-            title: gt`Take out of its lead`,
-            icon,
-            run: () => putUnderLead(openThread, null),
-          },
-        ]
-      : []),
+          };
+        })),
   ];
 }

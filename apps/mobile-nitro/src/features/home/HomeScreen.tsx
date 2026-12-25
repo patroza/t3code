@@ -120,6 +120,7 @@ import {
   pendingTasksAtom,
   selectNewChatProject,
 } from "../../state/newChat.ts";
+import { useLeadInbox } from "../../state/leadThreads.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
 import {
   showMoreOlderSettled,
@@ -882,9 +883,11 @@ function ChatsContent() {
     focused,
   );
   const inboxTracked = tracksInboxReturns(preferences);
-  const inbox = useMemo(
-    () => observeInbox(inboxTracked ? threads : null, inboxVersion),
-    [threads, inboxTracked, inboxVersion],
+  const inbox = useLeadInbox(
+    useMemo(
+      () => observeInbox(inboxTracked ? threads : null, inboxVersion),
+      [threads, inboxTracked, inboxVersion],
+    ),
   );
   const {
     settlementEnvironmentIds,
@@ -983,6 +986,9 @@ function ChatsContent() {
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
+        ...(inbox.queuedThreadKeys === undefined
+          ? {}
+          : { queuedThreadKeys: inbox.queuedThreadKeys }),
         snoozedShelfExpanded,
         settledShelfExpanded,
         selectedThreadKey,

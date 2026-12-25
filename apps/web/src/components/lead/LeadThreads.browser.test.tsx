@@ -10,8 +10,11 @@ import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
   send: vi.fn(),
+  catchUp: vi.fn(),
+  dismissCatchUp: vi.fn(),
   childrenAtom: null as unknown,
   workShownAtom: null as unknown,
+  awaySinceAtom: null as unknown,
 }));
 
 vi.mock("../../state/session", async (original) => ({
@@ -22,12 +25,20 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.sen
 vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
   useIsLeadThread: () => true,
-  leadThreads: { childrenAtom: () => state.childrenAtom, workShownAtom: () => state.workShownAtom },
+  leadThreads: {
+    childrenAtom: () => state.childrenAtom,
+    workShownAtom: () => state.workShownAtom,
+    awaySinceAtom: () => state.awaySinceAtom,
+  },
 }));
 vi.mock("./useLeadThreadActions", () => ({
   useLeadProjectRef: () => ({ environmentId: "env", projectId: "project" }),
   useLeadThreadsEnabled: () => true,
-  useLeadThreadActions: () => ({ createLead: state.send }),
+  useLeadThreadActions: () => ({
+    createLead: state.send,
+    catchUp: state.catchUp,
+    dismissCatchUp: state.dismissCatchUp,
+  }),
 }));
 
 import { SidebarProvider } from "../ui/sidebar";
@@ -44,6 +55,7 @@ const asking = (id: string, title: string, question: string): LeadChild => ({
   title,
   state: "needs-you",
   mark: "needs-you",
+  reason: null,
   receded: false,
   machine: null,
   readOnly: false,
@@ -73,8 +85,22 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([
     asking("tone", "Rewrite checkout messages", "Which tone?"),
     asking("shipping", "Add free shipping", "Which subtotal?"),
+    {
+      ...asking("coupon", "Fix the coupon", ""),
+      state: "open",
+      mark: "done",
+      reason: () => "PR #3414 in review",
+      question: null,
+    },
+    {
+      ...asking("docs", "Update the docs", ""),
+      state: "ready",
+      mark: "ready",
+      question: null,
+    },
   ]);
   state.workShownAtom = Atom.make(false);
+  state.awaySinceAtom = Atom.make(null);
   const onOpenThread = vi.fn();
   await using screen = await render(
     <>
@@ -82,8 +108,11 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />
     </>,
   );
-  await expect.element(screen.getByRole("heading", { name: "2 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "4 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByRole("list", { name: "Ready to merge" })).toBeInTheDocument();
+  await expect.element(screen.getByText("PR #3414 in review")).toBeInTheDocument();
   await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();
+  await expect.element(screen.getByTestId("lead-catch-up")).not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Next question" }).click();
   await screen.getByLabelText("Answer for Add free shipping").fill("$60");
@@ -94,6 +123,19 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$60" } },
     }),
   );
+});
+
+it("offers to catch up a user who was away, and to dismiss that", async () => {
+  state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
+  state.awaySinceAtom = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await expect.element(screen.getByText(/^You were last here/)).toBeInTheDocument();
+  await screen.getByRole("button", { name: "Catch me up" }).click();
+  expect(state.catchUp).toHaveBeenCalledWith(lead);
+  await screen.getByRole("button", { name: "Dismiss catching up" }).click();
+  expect(state.dismissCatchUp).toHaveBeenCalledWith(lead);
 });
 
 it("offers a new lead thread in the sidebar header", async () => {

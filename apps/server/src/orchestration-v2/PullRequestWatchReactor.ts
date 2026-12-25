@@ -50,6 +50,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
+import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
@@ -647,7 +648,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const endsWithoutRead = ({ thread }: WatchTarget): WatchEndReason | undefined =>
     thread.handoff?.state === "departed"
       ? "moved"
-      : thread.settledOverride === "settled" || thread.settledAt !== null
+      : !worksWhileSettled(thread) &&
+          (thread.settledOverride === "settled" || thread.settledAt !== null)
         ? "settled"
         : thread.lineage.relationshipToParent === "subagent"
           ? "subagent"
