@@ -63,6 +63,30 @@ it("falls back to the last reply when a finished turn sent the user nothing", ()
   expect(leadTimelineEntries([user, sent, wake, reply], false)).toEqual([user, sent]);
 });
 
+it("keeps what each turn answered before the thread became a lead", () => {
+  const inRun = (role: string, runId: string, createdBy?: string) => ({
+    kind: "message",
+    message: { role, runId, createdBy },
+  });
+  const ask = inRun("user", "1", "user");
+  const progress = inRun("assistant", "1");
+  const answer = inRun("assistant", "1");
+  const report = inRun("assistant", "2");
+  const asked = { ...question, entry: { ...question.entry, runId: "3" } };
+  const told = { ...sent, runId: "4" };
+  const note = inRun("assistant", "4");
+  const silentWake = inRun("assistant", "5");
+  const before = [ask, progress, work, answer, wake, report];
+  expect(leadTimelineEntries(before, false)).toEqual([ask, answer, report]);
+  expect(leadTimelineEntries([...before, asked, told, note, silentWake], false)).toEqual([
+    ask,
+    answer,
+    report,
+    asked,
+    told,
+  ]);
+});
+
 const child = (over: Partial<OrchestrationV2ThreadShell> = {}): OrchestrationV2ThreadShell => ({
   ...v2ThreadShell,
   id: ThreadId.make("child"),

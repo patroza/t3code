@@ -77,7 +77,7 @@ function ThreadList(props: {
   const m = useMessages();
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(props.threadRef));
   return (
-    <View className="pb-1">
+    <View className="px-3 pb-1">
       {props.rows.length === 0 ? (
         <Text className="px-1 py-2 text-xs text-foreground-muted">
           <T>Threads the lead starts show up here.</T>
@@ -150,7 +150,7 @@ function Questions(props: {
   return (
     <View
       accessibilityLabel={gt`Question from ${{ title: child.title }}`}
-      className="mb-2 gap-2 rounded-[20px] border border-border bg-card-alt p-4"
+      className="gap-2 border-t border-border px-3 pb-4 pt-2"
     >
       <View className="min-h-11 flex-row items-center">
         <Pressable
@@ -211,12 +211,16 @@ function Dock(props: {
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
   const status = leadStatus(countLeadChildren(rows), leadIsWorking(lead));
   return (
-    <Animated.View style={heightStyle} className="overflow-hidden px-4">
+    // Opaque, because the timeline scrolls underneath.
+    <Animated.View
+      style={heightStyle}
+      className="mx-4 mb-2 overflow-hidden rounded-[20px] border-continuous border border-border bg-card"
+    >
       <Pressable
         testID="lead-thread-dock"
         accessibilityRole="button"
         accessibilityState={{ expanded: listShown }}
-        className="min-h-11 flex-row items-center gap-2 px-1 active:opacity-70"
+        className="min-h-11 flex-row items-center gap-2 px-4 active:opacity-70"
         onPress={() => setListShown(!listShown)}
       >
         <SymbolView
