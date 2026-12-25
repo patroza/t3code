@@ -1,12 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createLeadThreadAtoms, NO_LEAD_ACTIONS } from "@t3tools/client-runtime/state/lead-threads";
+import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import {
+  type ProjectGroupingSettings,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { useClientSettings } from "../hooks/useSettings";
 import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
+import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
+import { environmentProjects } from "./projects";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
@@ -50,3 +58,24 @@ export function useWithEarlierLeadMessages(
   const earlier = useAtomValue(ref === null ? NO_ITEMS : leadThreads.earlierMessagesAtom(ref));
   return earlier.length === 0 ? items : [...earlier, ...items];
 }
+
+const projectIndexAtom = Atom.family((settings: ProjectGroupingSettings) =>
+  Atom.make((get) =>
+    indexLeadProjects({
+      projects: get(environmentProjects.projectsAtom),
+      settings,
+      preferredEnvironmentId: get(primaryEnvironmentIdAtom),
+    }),
+  ),
+);
+
+const leadProjectsAtom = Atom.family(
+  ({ ref, settings }: { ref: ScopedThreadRef; settings: ProjectGroupingSettings }) =>
+    createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom(settings)),
+);
+
+/** The projects a lead's row shows: its own, then those of its open threads. */
+export const useLeadProjects = (ref: ScopedThreadRef) =>
+  useAtomValue(
+    leadProjectsAtom({ ref, settings: useClientSettings(selectProjectGroupingSettings) }),
+  );

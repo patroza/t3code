@@ -1,12 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createLeadThreadAtoms, leadTurnItems } from "@t3tools/client-runtime/state/lead-threads";
+import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
+import { mobilePreferencesAtom } from "./preferences";
+import {
+  DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
+  resolveMobileProjectGroupingSettings,
+} from "./project-grouping.logic";
+import { environmentProjects } from "./projects";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
@@ -50,3 +58,18 @@ export function useShowsAgents(ref: ScopedThreadRef | null, hasSubagents: boolea
 
 /** What useThreadList takes to place leads by what their threads do. */
 export const useLeadPlacements = () => useAtomValue(leadThreads.placementsAtom);
+
+const projectIndexAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return indexLeadProjects({
+    projects: get(environmentProjects.projectsAtom),
+    settings: AsyncResult.isSuccess(preferences)
+      ? resolveMobileProjectGroupingSettings(preferences.value)
+      : DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
+  });
+});
+
+/** The projects a lead's row shows: its own, then those of its open threads. Empty for others. */
+export const leadProjectsAtom = Atom.family((ref: ScopedThreadRef) =>
+  createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom),
+);

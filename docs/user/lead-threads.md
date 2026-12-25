@@ -35,7 +35,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 
   Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. On mobile, tap the thread count above the composer to open the list.
 
-- **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting. See below for the section it is in.
+- **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting. See below for the section it is in. A lead's row is laid out like your other rows, with two differences: the project's place shows the icon of the lead's own project and how many more its open threads are in, such as +2 (point at it for the names), and the machine's place says what its threads are doing.
 
 ## When it is your turn
 
@@ -78,7 +78,7 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp}.ts`, `apps/server/src/orchestration-v2/LeadThread*Fork.ts`, `apps/server/src/mcp/spawnGroupLeadFork.ts`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/leadThreads.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadThreadUnread,leadCatchUp,leadRow}.ts`, `apps/server/src/orchestration-v2/LeadThread*Fork.ts`, `apps/server/src/mcp/spawnGroupLeadFork.ts`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file.
 3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 

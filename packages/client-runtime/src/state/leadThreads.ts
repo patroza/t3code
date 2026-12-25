@@ -6,7 +6,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { LEAD_THREAD_WS_METHODS } from "@t3tools/contracts/leadThreadRpc";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
@@ -49,7 +49,7 @@ import {
   threadPullRequestsOf,
   visibleThreadPullRequests,
 } from "../threadPullRequests.ts";
-import { parseThreadKey, threadKey } from "./entities.ts";
+import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.ts";
 import { createLeadCatchUp } from "./leadCatchUp.ts";
 import { type EnvironmentThreadShell, presentThreadShell } from "./models.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
@@ -140,6 +140,7 @@ const sameKeys = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
   left.size === right.size && [...left].every((key) => right.has(key));
 
 const NO_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [];
+const NO_PROJECT_REFS: ReadonlyArray<ScopedProjectRef> = [];
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
 
 type LeadChildPresentation = Pick<LeadChild, "state" | "mark" | "receded">;
@@ -871,6 +872,36 @@ export function createLeadThreadAtoms<R, E>(
     );
   });
 
+  // The lead's own project first, then those of its open threads, in an order that says nothing
+  // about the threads. Sidebar rows read this too.
+  const projectRefsFamily = Atom.family((key: string) => {
+    const lead = parseThreadKey(key);
+    return Atom.make((get): ReadonlyArray<ScopedProjectRef> => {
+      if (!get(isLeadFamily(key))) return NO_PROJECT_REFS;
+      const own = get(input.snapshotAtom(lead.environmentId))?.threads.find(
+        (thread) => thread.id === lead.threadId,
+      );
+      if (own === undefined) return NO_PROJECT_REFS;
+      const others = new Map<string, ScopedProjectRef>();
+      for (const { thread, shell, presentation } of listedThreads(get, lead).listed) {
+        if (presentation.state === "settled") continue;
+        const { environmentId } = thread;
+        others.set(`${environmentId}:${shell.projectId}`, {
+          environmentId,
+          projectId: shell.projectId,
+        });
+      }
+      return [
+        { environmentId: lead.environmentId, projectId: own.projectId },
+        ...[...others].sort(([left], [right]) => left.localeCompare(right)).map(([, ref]) => ref),
+      ];
+    }).pipe(
+      Atom.withEquality<ReadonlyArray<ScopedProjectRef>>(
+        (left, right) => projectRefCollectionKey(left) === projectRefCollectionKey(right),
+      ),
+    );
+  });
+
   // Leads whose threads ask something, by thread key.
   const askingLeadsAtom = Atom.make((get): ReadonlySet<string> => {
     const asking = new Set<string>();
@@ -1096,6 +1127,7 @@ export function createLeadThreadAtoms<R, E>(
     isLeadAtom: (ref: ScopedThreadRef) => isLeadFamily(threadKey(ref)),
     childrenAtom: (ref: ScopedThreadRef) => childrenFamily(threadKey(ref)),
     countsAtom: (ref: ScopedThreadRef) => countsFamily(threadKey(ref)),
+    projectRefsAtom: (ref: ScopedThreadRef) => projectRefsFamily(threadKey(ref)),
   };
 }
 
