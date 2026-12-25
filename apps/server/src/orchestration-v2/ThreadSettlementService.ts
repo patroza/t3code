@@ -40,6 +40,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { makeForegroundWorkTracker } from "./foregroundWork.ts";
+import { delegatedThreadHasOpenOwnedPullRequest } from "./delegatedOpenPullRequestFork.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
@@ -261,6 +262,7 @@ export function isAutoSettlementCandidate(
   if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
+  if (isDelegatedAppThread(thread) && delegatedThreadHasOpenOwnedPullRequest(thread)) return false;
   return !threadHasQueuedTurnStart(thread, nowMs);
 }
 

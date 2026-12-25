@@ -61,6 +61,7 @@ apps/server/src/orchestration-v2/ProviderCommitBatch.ts  # sqlite-write-volume: 
 apps/server/src/orchestration-v2/ProviderSessionManager.ts  # sqlite-write-volume: flushThreadSnapshots before reading child thread projections in writeReleasedSubagentEvents
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
 apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source
+apps/server/src/orchestration-v2/ThreadSettlementService.ts  # delegated-open-pr: keep delegated threads from auto-settling while an owned PR is open (delegatedOpenPullRequestFork.ts)
 apps/server/src/persistence/Migrations.ts  # migrations: runMigrations takes the fork ledger hook (ForkMigrations.ts)
 apps/server/src/persistence/Sqlite.ts  # migrations: setup also migrates while forkMigrationsPending (ForkMigrations.ts), since upstream skips runMigrations once its own ledger is current
 apps/server/src/preview/ServerBrowser.ts  # webauthn: streamed contexts install the no-authenticator script (preview/ServerBrowserAuthentication.ts)
