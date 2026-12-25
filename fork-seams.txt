@@ -80,6 +80,7 @@ apps/server/src/orchestration-v2/ProviderEventIngestor.test.ts  # sqlite-write-v
 apps/server/src/orchestration-v2/ProviderEventIngestor.ts  # sqlite-write-volume: backport of upstream pingdotgg/t3code#63048 (paired tool node + turn-item in one SQLite transaction), drop on upstream merge
 apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts  # lead-threads: a restart leaves a lead's waiting reports free to start (waitsForLead, LeadReportsFork.ts)
 apps/server/src/orchestration-v2/ProviderSessionManager.ts  # sqlite-write-volume: flushThreadSnapshots before reading child thread projections in writeReleasedSubagentEvents; lead-threads: startTurn passes its input through makeLeadTurn (LeadThreadTurnFork.ts), which also adds joined reports and records their receipt
+apps/server/src/orchestration-v2/ProviderTurnControlService.ts  # lead-threads: a steered card answer says the card is closed (withCardAnswerNote, UserCardAnswerFork.ts)
 apps/server/src/orchestration-v2/PullRequestSyncReactor.ts  # lead-threads: stores mergeAllowed on a link's snapshot (contracts/src/mergeVerdictFork.ts)
 apps/server/src/orchestration-v2/PullRequestWatchReactor.ts  # lead-threads: a settled lead's watches go on (LeadThreadSettledFork.ts)
 apps/server/src/orchestration-v2/RestartBackgroundNote.ts  # lead-threads: a settled lead's turn continues after a restart (LeadThreadSettledFork.ts)
@@ -87,6 +88,7 @@ apps/server/src/orchestration-v2/RunExecutionService.ts  # sqlite-write-volume: 
 apps/server/src/orchestration-v2/ThreadLaunchService.ts  # identity: a launch's initial message may carry a server-stamped source
 apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToThread may carry a server-stamped source; lead-threads: a linked wait goes on while an ask_user card is open (UserCardAnswerFork.ts)
 apps/server/src/orchestration-v2/ThreadSettlementService.ts  # delegated-open-pr: keep delegated threads from auto-settling while an owned PR is open (delegatedOpenPullRequestFork.ts); lead-threads: a lead's settle script waits for its threads in the same worktree (LeadThreadSettledFork.ts)
+apps/server/src/orchestration-v2/restartSteerPrompt.ts  # lead-threads: a card answer in a prompt says the card is closed (withCardAnswerNote, UserCardAnswerFork.ts)
 apps/server/src/peer/PeerForwarding.ts  # lead-threads: the sender says whether it is a lead
 apps/server/src/peer/PeerMcpClient.ts  # lead-threads: sends that as a header (orchestration-v2/LeadFamilyFork.ts)
 apps/server/src/persistence/Migrations.ts  # migrations: runMigrations takes the fork ledger hook (ForkMigrations.ts)

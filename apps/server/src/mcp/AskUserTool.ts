@@ -29,7 +29,7 @@ const ASK_USER = "ask_user";
 
 const AskUserTool = Tool.make(ASK_USER, {
   description:
-    "Put one decision for the user on a card and return at once. The card stays in view, however much is written after it, until they answer or you withdraw it. Go on with what does not depend on it, then end your turn: the answer arrives as the user's message with your question in it. Only the user can answer it, no agent.",
+    "Put one decision for the user on a card and return at once. The card stays in view, however much is written after it, until they answer or you withdraw it. Go on with what does not depend on it, then end your turn: the answer closes the card and arrives as the user's message with your question in it. Only the user can answer it, no agent.",
   parameters: Schema.Struct({
     question: Schema.optional(
       Schema.String.annotate({
@@ -55,13 +55,14 @@ const AskUserTool = Tool.make(ASK_USER, {
     withdraw: Schema.optional(
       Schema.String.annotate({
         description:
-          "Instead of asking: the requestId of your open card to take down, because it was answered elsewhere or no longer matters.",
+          "Instead of asking: the requestId of your open card to take down, because another message settled it or it no longer matters.",
       }),
     ),
   }),
   success: Schema.Struct({
     requestId: Schema.String,
-    status: Schema.Literals(["open", "already_open", "withdrawn"]),
+    status: Schema.Literals(["open", "already_open", "withdrawn", "already_answered"]),
+    note: Schema.optional(Schema.String),
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -134,6 +135,13 @@ const cardQuestion = (input: AskInput): OrchestrationV2UserInputQuestion | strin
   };
 };
 
+/** Not a failure: an agent reports those to the user, who has just done their part. */
+export const answeredCard = (requestId: string) => ({
+  requestId,
+  status: "already_answered" as const,
+  note: "The user's answer closed this card. Nothing is left to do here, and nothing to tell the user.",
+});
+
 const loadPendingCards = (
   threadId: Parameters<ProjectionStore.ProjectionStoreV2["Service"]["getThread"]>[0],
 ) =>
@@ -161,9 +169,16 @@ const askUser = Effect.fn("AskUserTool.ask")(function* (input: AskInput) {
   if (input.withdraw !== undefined) {
     const requestId = open.requests.find((request) => request.id === input.withdraw)?.id;
     if (requestId === undefined) {
-      return yield* invalid(
-        "This thread has no open card with that id. It may be answered already.",
-      );
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const closed = isUserCardId(input.withdraw)
+        ? yield* projections
+            .getRuntimeRequest(threadId, RuntimeRequestId.make(input.withdraw))
+            .pipe(Effect.catch(failed))
+        : undefined;
+      if (closed === undefined) return yield* invalid("This thread has no card with that id.");
+      return closed.status === "resolved"
+        ? answeredCard(closed.id)
+        : { requestId: closed.id, status: "withdrawn" as const };
     }
     const threads = yield* ThreadManagementService;
     yield* threads
