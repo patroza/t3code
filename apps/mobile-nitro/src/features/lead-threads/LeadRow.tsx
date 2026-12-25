@@ -16,10 +16,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useTheme } from "../../ui/theme.ts";
 
-export type LeadRowThread = Pick<
-  EnvironmentThreadShell,
-  "environmentId" | "id" | "runtime" | "hasPendingUserInput" | "pendingBackgroundTasks"
->;
+export type LeadRowThread = EnvironmentThreadShell;
 
 /** How ThreadRowLines draws the items around these two. */
 interface LeadRowLook {
@@ -113,7 +110,7 @@ function LeadThreadStatus({ thread, look }: { thread: LeadRowThread; look: LeadR
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(refOf(thread))),
     leadActivityLabel(thread),
-    thread.hasPendingUserInput,
+    thread,
   );
   return (
     <View layout={STATUS_LAYOUT}>

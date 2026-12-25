@@ -1,15 +1,15 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  countLeadChildren,
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildMark,
   leadActivityLabel,
-  leadQuestionPage,
+  leadCardPage,
   leadStatus,
   leadThreadCountLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useNavigation } from "@react-navigation/native";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -17,6 +17,7 @@ import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-rean
 
 import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
@@ -28,7 +29,6 @@ import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion"
 import { LeadUpdates } from "./LeadUpdates";
 
 const NO_DRAFTS: LeadQuestionDrafts = {};
-const NO_ROWS: ReadonlyArray<LeadChild> = [];
 
 const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> = {
   "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
@@ -171,7 +171,6 @@ function PagerButton(props: {
 
 function Questions(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly rows: ReadonlyArray<LeadChild>;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const gt = useGT();
@@ -179,13 +178,16 @@ function Questions(props: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Kept per request, so paging between children never loses a half-typed answer.
   const [drafts, setDrafts] = useState<Record<string, LeadQuestionDrafts>>({});
-  const ownCards = useAtomValue(leadThreads.ownCardsAtom(props.threadRef));
-  const page = leadQuestionPage(props.rows, selectedId, ownCards);
+  const navigation = useNavigation();
+  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
   if (page === null) return null;
-  const { child } = page;
-  const requestId = child.question.requestId;
-  const own = child.own === true;
-  const label = own ? gt`Question for you` : gt`Question from ${{ title: child.title }}`;
+  const { card } = page;
+  const { own, question, workflows } = card;
+  const label = own
+    ? gt`Question for you`
+    : question === null
+      ? gt`${{ title: card.title }} needs you`
+      : gt`Question from ${{ title: card.title }}`;
   return (
     <View
       testID="lead-thread-question"
@@ -197,14 +199,14 @@ function Questions(props: {
           accessibilityRole={own ? "header" : "button"}
           className="min-h-11 min-w-0 flex-1 justify-center active:opacity-70"
           disabled={own}
-          onPress={() => openThread(child.thread)}
+          onPress={() => openThread(card.thread)}
         >
           <Text className="font-t3-bold text-sm" numberOfLines={1}>
-            {own ? label : child.title}
+            {own ? label : card.title}
           </Text>
-          {child.machine === null ? null : (
+          {card.machine === null ? null : (
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-              {child.machine}
+              {card.machine}
             </Text>
           )}
         </Pressable>
@@ -226,13 +228,48 @@ function Questions(props: {
           </>
         ) : null}
       </View>
-      <LeadChildQuestion
-        key={requestId}
-        child={child}
-        drafts={drafts[requestId] ?? NO_DRAFTS}
-        onDraftsChange={(next) => setDrafts((current) => ({ ...current, [requestId]: next }))}
-        onInputFocusChange={props.onInputFocusChange}
-      />
+      {question === null ? (
+        <View className="gap-2.5">
+          <Text textRole="body">
+            {workflows.length === 0
+              ? gt`It waits for something only you can do.`
+              : gt`A workflow on its machine waits for your answer.`}
+          </Text>
+          {card.waitsFor === null ? null : (
+            <Text textRole="footnote" className="text-foreground-secondary">
+              {card.waitsFor}
+            </Text>
+          )}
+          {workflows.map(({ runId, title }) => (
+            <Button
+              key={runId}
+              label={title}
+              tone="primary"
+              onPress={() =>
+                navigation.navigate("WorkflowRun", {
+                  environmentId: card.thread.environmentId,
+                  runId,
+                })
+              }
+            />
+          ))}
+          <Button
+            label={gt`Open thread`}
+            tone={workflows.length === 0 ? "primary" : "secondary"}
+            onPress={() => openThread(card.thread)}
+          />
+        </View>
+      ) : (
+        <LeadChildQuestion
+          key={card.id}
+          thread={card.thread}
+          title={card.title}
+          request={question}
+          drafts={drafts[card.id] ?? NO_DRAFTS}
+          onDraftsChange={(next) => setDrafts((current) => ({ ...current, [card.id]: next }))}
+          onInputFocusChange={props.onInputFocusChange}
+        />
+      )}
     </View>
   );
 }
@@ -251,9 +288,9 @@ function Dock(props: {
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
   const status = leadStatus(
-    countLeadChildren(rows),
+    useAtomValue(leadThreads.countsAtom(props.threadRef)),
     leadActivityLabel(lead),
-    lead?.hasPendingUserInput,
+    lead,
   );
   return (
     // Opaque, because the timeline scrolls underneath.
@@ -298,11 +335,7 @@ function Dock(props: {
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
         {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
         {composerAsks ? null : (
-          <Questions
-            threadRef={props.threadRef}
-            rows={rows}
-            onInputFocusChange={props.onInputFocusChange}
-          />
+          <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
         )}
       </ScrollView>
     </Animated.View>
@@ -315,7 +348,7 @@ function OwnCards(props: {
   readonly maxHeight: DerivedValue<number>;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
-  const cards = useAtomValue(leadThreads.ownCardsAtom(props.threadRef));
+  const cards = useAtomValue(leadThreads.cardsAtom(props.threadRef));
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const { maxHeight } = props;
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
@@ -326,11 +359,7 @@ function OwnCards(props: {
       className="mx-4 mb-2 overflow-hidden rounded-[20px] border-continuous border border-border bg-card"
     >
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
-        <Questions
-          threadRef={props.threadRef}
-          rows={NO_ROWS}
-          onInputFocusChange={props.onInputFocusChange}
-        />
+        <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
       </ScrollView>
     </Animated.View>
   );

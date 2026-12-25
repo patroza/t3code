@@ -20,6 +20,7 @@ import { useMessages } from "../i18n/messages.ts";
 import { peerLinkEnvironment } from "./peerLinks.ts";
 import { environmentPresentations } from "./environments.ts";
 import { preferencesAtom } from "./preferences.ts";
+import { serverEnvironment } from "./server.ts";
 import {
   environmentProjects,
   environmentThreadDetails,
@@ -34,6 +35,8 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
+  leadAsksAtom: environmentThreadShells.leadAsksAtom,
+  workflowsLiveAcross: serverEnvironment.workflowsLiveAcross,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   structureValueAtom: environmentThreadDetails.structureValueAtom,
@@ -59,6 +62,14 @@ const projectIndexAtom = Atom.make((get) =>
 export const leadProjectsAtom = Atom.family((ref: ScopedThreadRef) =>
   createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom),
 );
+
+const NO_INPUTS: ReadonlyArray<EnvironmentThreadShell> = [];
+
+/** The "needs input" pill opens a thread; a lead shows the question itself, so it has no pill. */
+export const usePillInputs = (
+  ref: ScopedThreadRef,
+  inputs: ReadonlyArray<EnvironmentThreadShell>,
+): ReadonlyArray<EnvironmentThreadShell> => (useIsLeadThread(ref) ? NO_INPUTS : inputs);
 
 /** The timeline's hook: a lead's items without its own work, any other thread's unchanged. */
 export function useLeadTurnItems(

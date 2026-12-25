@@ -18,10 +18,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { leadProjectsAtom, leadThreads, useIsLeadThread } from "../../state/leadThreads";
 
-export type LeadRowThread = Pick<
-  EnvironmentThreadShell,
-  "environmentId" | "id" | "runtime" | "hasPendingUserInput" | "pendingBackgroundTasks"
->;
+export type LeadRowThread = EnvironmentThreadShell;
 
 interface LeadRowContent {
   readonly metrics: { readonly projectIconSize: number; readonly machineIconSize: number };
@@ -102,7 +99,7 @@ function LeadThreadStatus(props: {
   const { needsYou, label } = leadStatus(
     useAtomValue(leadThreads.countsAtom(refOf(props.thread))),
     leadActivityLabel(props.thread),
-    props.thread.hasPendingUserInput,
+    props.thread,
   );
   return (
     <View testID="lead-thread-status" className="min-w-0 flex-row items-center gap-1">

@@ -51,6 +51,7 @@
       }
     ]
   ],
+  "93eddcd766ccd7c7": ["Respondido por um agente: ", ["answer"]],
   "1fb3f603895408cb": "Não foi possível copiar a mensagem.",
   "8eaff608da1ee8c6": "Mensagem não enviada: a conversa foi excluída",
   "dda0b75fc5854fda": "Excluir",
@@ -107,11 +108,16 @@
   "7c6fd55409764427": "Threads do líder",
   "33b272aae68c999b": "Os threads iniciados pelo líder aparecem aqui.",
   "a9d8a3e3c50b857b": "Não foi possível enviar a resposta.",
+  "2fdd5ce45936fe75": "Pergunta para você",
   "da5c18215568f19e": ["Pergunta de ", ["title"]],
   "8d0b463ab26e2310": ["Resposta para ", ["title"]],
   "f26008bcabde61fc": "Ou digite outra resposta",
   "8c11569d8dc73d24": [["index"], " de ", ["count"]],
+  "839e60c3680e1461": [["title"], " precisa de você"],
   "74a70575448e22cd": "Responder",
+  "b21db68f074d210f": "Aguarda algo que só você pode fazer.",
+  "5446be9ca1be05f9": "Um fluxo de trabalho na máquina dele aguarda sua resposta.",
+  "ded43a280aed9f20": "Abrir thread",
   "ff1728d6a7065373": "Trabalhando",
   "57788d155c9aa913": "Novo thread líder",
   "d0b71a6a2c291a80": "Parar de liderar: tornar um thread normal",
@@ -153,7 +159,5 @@
   "882899ce03a4baa3": "Papel",
   "10523afeb5245e9a": "Projetos fixados",
   "38c44edd0ea80fb8": ["Mostrar só ", ["project"], ", precisa de você"],
-  "1cbfaef1298f4455": ["Mostrar só ", ["project"]],
-  "93eddcd766ccd7c7": ["Respondido por um agente: ", ["answer"]],
-  "2fdd5ce45936fe75": "Pergunta para você"
+  "1cbfaef1298f4455": ["Mostrar só ", ["project"]]
 }

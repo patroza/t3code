@@ -7,6 +7,7 @@ import {
   leadTurnItems,
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -22,6 +23,7 @@ import {
   resolveMobileProjectGroupingSettings,
 } from "./project-grouping.logic";
 import { environmentProjects } from "./projects";
+import { serverEnvironment } from "./server";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
@@ -31,6 +33,8 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
+  leadAsksAtom: environmentThreadShells.leadAsksAtom,
+  workflowsLiveAcross: serverEnvironment.workflowsLiveAcross,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   structureValueAtom: environmentThreadDetails.structureValueAtom,
@@ -44,6 +48,14 @@ const NO_ITEMS = Atom.make<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>([]);
 
 export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOT_LEAD : leadThreads.isLeadAtom(ref));
+
+const NO_INPUTS: ReadonlyArray<EnvironmentThreadShell> = [];
+
+/** The "needs input" pill opens a thread; a lead shows the question itself, so it has no pill. */
+export const usePillInputs = (
+  ref: ScopedThreadRef | null,
+  inputs: ReadonlyArray<EnvironmentThreadShell>,
+): ReadonlyArray<EnvironmentThreadShell> => (useIsLeadThread(ref) ? NO_INPUTS : inputs);
 
 /** ThreadDetailScreen's hook: a lead's timeline without its own work, any other one unchanged. */
 export function useLeadTurnItems(

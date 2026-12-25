@@ -5,10 +5,14 @@
   "518a515747ed47cb": "Tutaj pojawią się wątki uruchomione przez prowadzącego.",
   "abbb3161e8223d98": "Ukryj własną pracę wątku prowadzącego",
   "f459607f63fb4903": "Pokaż własną pracę wątku prowadzącego",
+  "2fdd5ce45936fe75": "Pytanie do Ciebie",
+  "839e60c3680e1461": [["title"], " potrzebuje Ciebie"],
   "da5c18215568f19e": ["Pytanie od: ", ["title"]],
   "b81daff902d87761": "Poprzednie pytanie",
   "8c11569d8dc73d24": [["index"], " z ", ["count"]],
   "5df4ae7aee07f400": "Następne pytanie",
+  "cc0b43d7283a7ce9": "Czeka na coś, co możesz zrobić tylko Ty.",
+  "06d8268516f82d24": "Workflow na jego komputerze czeka na Twoją odpowiedź.",
   "6fa5007a6d5f7dc2": "Nie udało się zapytać wątku prowadzącego",
   "b998a797a70a7555": "Nie udało się zaktualizować wątku prowadzącego",
   "57788d155c9aa913": "Nowy wątek prowadzący",
@@ -60,13 +64,13 @@
   "15e37de378f13b0f": ["Inne otwarte: ", ["count"]],
   "a8f0966637fdbc4a": "Nic już nie czeka",
   "bc4a8040fe52e7c0": "Żaden wątek nie pracuje",
+  "4b4347a583a51a97": "Potrzebuje Ciebie",
   "d15a75b3e4f823e1": "1 wątek czeka na ciebie",
   "0a2d2c2ed88f3a05": ["Wątki czekające na ciebie: ", ["count"]],
   "4af5cfa691f2d7fc": "1 wątek pracuje",
   "5f93186c4e2967fe": ["Pracujące wątki: ", ["count"]],
   "994a0b6f18a4d6c6": "1 wątek",
   "b1fbd3b63e44a0b0": ["Wątki: ", ["count"]],
-  "4b4347a583a51a97": "Potrzebuje Ciebie",
   "cd5ecc149906cb2e": "Gotowe do scalenia",
   "232f5f67a3168ff1": "Otwarte",
   "837877995e6e6075": "Aktualizacje z wątków są wstrzymane",
@@ -82,6 +86,7 @@
       }
     ]
   ],
+  "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
   "d0658380bc59b404": "Własność",
   "54e490eb92751d43": "Moje obejmują",
   "1d76513f510afdad": "Cudze obejmują",
@@ -113,7 +118,5 @@
   "2a75a0477e58f02c": ["Projekty: ", ["projects"]],
   "10fff980f40428a9": "Przenieś pod wątek prowadzący",
   "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
-  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]],
-  "2fdd5ce45936fe75": "Pytanie do Ciebie",
-  "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]]
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]]
 }

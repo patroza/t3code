@@ -10,6 +10,8 @@ it.each([
   ["../threads/ThreadDetailScreen.tsx", "useLeadTurnItems("],
   ["../threads/ThreadDetailScreen.tsx", "<LeadThreadDock"],
   ["../threads/ThreadDetailScreen.tsx", "useShowsAgents("],
+  ["../threads/ThreadDetailScreen.tsx", "usePillInputs("],
+  ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "usePillInputs("],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useShowsAgents("],
   ["../threads/ThreadRouteScreen.tsx", "useLeadThreadMenuItems("],
   ["../home/HomeScreen.tsx", "leadPlacements: useLeadPlacements()"],

@@ -20,6 +20,7 @@ import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentProjects } from "./projects";
+import { serverEnvironment } from "./server";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
@@ -29,6 +30,8 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
+  leadAsksAtom: environmentThreadShells.leadAsksAtom,
+  workflowsLiveAcross: serverEnvironment.workflowsLiveAcross,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   structureValueAtom: environmentThreadDetails.structureValueAtom,
