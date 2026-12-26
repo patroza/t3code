@@ -2279,7 +2279,9 @@ const findStorePackageDirectory = Effect.fn("findStorePackageDirectory")(functio
     const candidate = path.join(storeDir, entry, "node_modules", packageName);
     if (yield* exists(candidate)) return candidate;
   }
-  return null;
+  // Packages from pnpm's shared store have no entry here, only this link.
+  const hoisted = path.join(storeDir, "node_modules", packageName);
+  return (yield* exists(hoisted)) ? hoisted : null;
 });
 
 const hasNativeLoaderMarkers = Effect.fn("hasNativeLoaderMarkers")(function* (packageDir: string) {
