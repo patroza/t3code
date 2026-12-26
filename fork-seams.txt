@@ -190,7 +190,7 @@ packages/client-runtime/src/state/shellReducer.ts  # link-patches: row patches p
 packages/client-runtime/src/state/threadExecution.ts  # lead-threads: a lead's status leaves out reports that only wait (withoutWaitingReports, shared/src/leadThreads.ts)
 packages/client-runtime/src/state/threadRequests.ts  # lead-threads: ask_user cards leave the composer's questions (state/userCards.ts)
 packages/client-runtime/src/state/threadShell.ts  # lead-threads: createLeadAsks decides a lead's status from everything under it, the same list its bar and cards read (state/leadAsks.ts)
-packages/client-runtime/src/state/threadStatus.ts  # lead-threads: hasUnseenCompletion asks leadSpokeUnseen first (leadThreadUnread.ts)
+packages/client-runtime/src/state/threadStatus.ts  # lead-threads: hasUnseenCompletion asks leadUnread first (leadThreadUnread.ts)
 packages/client-runtime/src/work-log/userInput.ts  # lead-threads: says when an agent answered a question (work-log/agentAnswerFork.ts)
 packages/contracts/package.json  # identity + bot-browser + github-pr-actions: subpath exports for the fork-only contract modules (identity.ts, identityRpc.ts, previewAutomationHostRpc.ts, githubActionRpc.ts); upstream removed the barrel; lead-threads: subpath exports for leadThreadRpc.ts and mergeVerdictFork.ts
 packages/contracts/src/clientRpcPermissions.ts  # identity: spreads IDENTITY_GUARDED_RPC_SCOPES (identityRpc.ts) into CLIENT_GUARDED_RPC_SCOPES; lead-push: spreads LEAD_THREAD_GUARDED_RPC_SCOPES (leadThreadRpc.ts) beside it

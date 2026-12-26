@@ -383,13 +383,23 @@ export interface LeadPlacements {
   readonly working: ReadonlySet<string>;
   /** Settled, but a thread under it has asked something since. */
   readonly returning: ReadonlySet<string>;
+  /** What leads with news were doing when the list last showed it unread. Kept as long as the app. */
+  readonly news: Map<string, string>;
 }
 
-export const NO_LEAD_PLACEMENTS: LeadPlacements = { working: new Set(), returning: new Set() };
+export const NO_LEAD_PLACEMENTS: LeadPlacements = {
+  working: new Set(),
+  returning: new Set(),
+  news: new Map(),
+};
+
+/** Changes when the lead starts a turn or its user writes, not when somebody reads it. */
+const leadMoment = ({ latestRun, latestUserAuthoredMessageAt }: EnvironmentThreadShell) =>
+  `${latestRun?.runId} ${latestUserAuthoredMessageAt}`;
 
 /** The thread list's hook: upstream's inbox rules, with leads placed by their threads. */
 export function withLeadPlacements<T extends EnvironmentThreadShell, Inbox extends object>(
-  { working, returning }: LeadPlacements,
+  { working, returning, news }: LeadPlacements,
   inbox: Inbox & { readonly isWorking: (thread: T) => boolean },
   queuedThreadKeys?: ReadonlySet<string>,
 ) {
@@ -397,11 +407,19 @@ export function withLeadPlacements<T extends EnvironmentThreadShell, Inbox exten
     scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
   return {
     ...inbox,
+    // Reading its news does not move a lead: it stays out of Working until its next turn.
     isWorking: (thread: T): boolean => {
-      if (leadSpokeUnseen(thread)) return false;
+      const key = keyOf(thread);
+      const standsForNews = () => {
+        news.set(key, leadMoment(thread));
+        return false;
+      };
+      if (leadSpokeUnseen(thread)) return standsForNews();
+      if (news.get(key) === leadMoment(thread)) return false;
       if (inbox.isWorking(thread)) return true;
-      if (!working.has(keyOf(thread)) || hasUnseenCompletion(thread)) return false;
+      if (!working.has(key)) return false;
       const status = resolveThreadListRowStatus(thread);
+      if (hasUnseenCompletion(thread) || status === "failed") return standsForNews();
       return status === "ready" || status === "waiting";
     },
     // Upstream keeps a settled thread with an unsent message out of Settled the same way.
@@ -1313,6 +1331,7 @@ export function createLeadThreadAtoms<R, E>(
     return asking;
   }).pipe(Atom.withEquality<ReadonlySet<string>>(sameKeys));
 
+  const news = new Map<string, string>();
   const placementsAtom = Atom.make((get): LeadPlacements => {
     const working = new Set<string>();
     const returning = new Set<string>();
@@ -1345,7 +1364,7 @@ export function createLeadThreadAtoms<R, E>(
         if (asksSince) returning.add(key);
       }
     }
-    return { working, returning };
+    return { working, returning, news };
   }).pipe(
     Atom.withEquality<LeadPlacements>(
       (left, right) =>
