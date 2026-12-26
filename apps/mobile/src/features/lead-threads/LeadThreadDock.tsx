@@ -189,7 +189,7 @@ export function LeadCardView(props: {
       ? gt`${{ title: card.title }} needs you`
       : gt`Question from ${{ title: card.title }}`;
   return (
-    <View testID="lead-thread-question" accessibilityLabel={label} className="gap-2">
+    <View testID="lead-thread-question" accessibilityLabel={label} className="min-h-0 shrink gap-1">
       <View className="min-h-11 flex-row items-center">
         <Pressable
           accessibilityRole={own ? "header" : "button"}
@@ -263,7 +263,7 @@ function Questions(props: {
   const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
   if (page === null) return null;
   return (
-    <View className="border-t border-border px-3 pb-4 pt-2">
+    <View className="min-h-0 shrink border-t border-border px-3 pb-3">
       <LeadCardView
         key={page.card.id}
         card={page.card}
@@ -302,9 +302,8 @@ function Dock(props: {
   const lead = useQuietThreadShell(props.threadRef);
   const [listShown, setListShown] = useState(false);
   const { maxHeight } = props;
-  // A question that blocks the lead docks below this and needs the room.
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value }));
   const status = leadStatus(
     useAtomValue(leadThreads.countsAtom(props.threadRef)),
     leadActivityLabel(lead),
@@ -350,12 +349,18 @@ function Dock(props: {
           tintColorClassName="accent-foreground-muted"
         />
       </Pressable>
-      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
-        {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
-        {composerAsks ? null : (
-          <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
-        )}
-      </ScrollView>
+      {/* A question that blocks the lead docks below this and needs the room; so does the list. */}
+      {listShown ? (
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          style={{ flexShrink: 1 }}
+        >
+          <ThreadList threadRef={props.threadRef} rows={rows} />
+        </ScrollView>
+      ) : composerAsks ? null : (
+        <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
+      )}
     </Animated.View>
   );
 }
@@ -369,16 +374,14 @@ function OwnCards(props: {
   const cards = useAtomValue(leadThreads.cardsAtom(props.threadRef));
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const { maxHeight } = props;
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value }));
   if (cards.length === 0 || composerAsks) return null;
   return (
     <Animated.View
       style={heightStyle}
       className="mx-4 mb-2 overflow-hidden rounded-[20px] border-continuous border border-border bg-card"
     >
-      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
-        <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
-      </ScrollView>
+      <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
     </Animated.View>
   );
 }

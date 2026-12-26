@@ -32,7 +32,7 @@ vi.mock("react-native", () => ({
     return <div>{children}</div>;
   },
   Platform: { OS: "ios" },
-  ScrollView: ({ children }: BoxProps) => <div>{children}</div>,
+  ScrollView: ({ children }: BoxProps) => <section>{children}</section>,
   View: ({ children }: BoxProps) => <div>{children}</div>,
 }));
 vi.mock("react-native-reanimated", () => ({
@@ -226,6 +226,25 @@ it("gives a card's texts to the message renderer, and a long press on an option 
   expect(markup).toContain('<span data-selectable="true">Rebuild</span>');
   // Pressable presses after a long hold unless it has a long press of its own.
   expect(state.option?.onLongPress).toBeDefined();
+});
+
+it("keeps the answer's field and button outside the part of a card that scrolls", () => {
+  const cards = Atom.make([card(asking("own", "Launch"), { own: true })]);
+  state.isLead = false;
+  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks };
+  const markup = renderToStaticMarkup(
+    <LeadThreadDock
+      threadRef={{ environmentId, threadId: ThreadId.make("own") }}
+      maxHeight={{ value: 600 } as DerivedValue<number>}
+      onInputFocusChange={() => {}}
+    />,
+  );
+  const scrolls = /<section>.*<\/section>/s.exec(markup)?.[0] ?? "";
+  expect(scrolls).toContain("Which one for Launch?");
+  expect(scrolls).toContain("$50");
+  const stays = markup.replace(scrolls, "");
+  expect(stays).toContain("Submit answer");
+  expect(stays).toContain("Answer for Launch");
 });
 
 it("shows a wait without a question, with the workflow that asks", () => {

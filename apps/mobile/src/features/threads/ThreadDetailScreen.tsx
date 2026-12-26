@@ -1,4 +1,5 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { useLeadDockMaxHeight } from "../lead-threads/cardHeight";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
 import { useLeadTurnItems, usePillInputs, useShowsAgents } from "../../state/leadThreads";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -1381,6 +1382,13 @@ function ThreadDetailBody(
         (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
     }),
   );
+  const leadDockMaxHeight = useLeadDockMaxHeight({
+    screenHeight: screenAreaHeight,
+    headerHeight: navigationHeaderHeight,
+    composerHeight: composerOverlapHeight,
+    keyboardTranslation: keyboardStickyEnabled ? keyboardTranslation : null,
+    panelMaxHeight: pendingUserInputMaxHeight,
+  });
   // A question pads itself clear of the bottom inset, below the card's own height limit.
   const questionBottomInset = activeUserInputRequestId !== null ? composerBottomInset : 0;
   const composerPanelsHeightStyle = useAnimatedStyle(() => ({
@@ -2124,7 +2132,7 @@ function ThreadDetailBody(
                     />
                     <LeadThreadDock
                       threadRef={props.selectedThreadDetailRef}
-                      maxHeight={pendingUserInputMaxHeight}
+                      maxHeight={leadDockMaxHeight}
                       onInputFocusChange={handleOwnedInputFocusChange}
                     />
                     <ThreadGuestShareBar
