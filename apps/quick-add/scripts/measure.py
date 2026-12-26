@@ -4,7 +4,7 @@
 Starts the app itself, so stop a running one first, or set T3_QUICK_ADD_HOME to use a separate copy.
 The clock starts before `t3-quick-add toggle` does, as with a compositor shortcut.
 
-    python3 scripts/measure.py target/release/t3-quick-add [rounds]
+    python3 scripts/measure.py target/release/t3-quick-add [rounds] [seconds between them]
 """
 
 import os
@@ -17,6 +17,7 @@ import time
 
 program = sys.argv[1]
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 30
+pause = float(sys.argv[3]) if len(sys.argv) > 3 else 0.25
 steps: list[tuple[str, int]] = []
 news = threading.Condition()
 
@@ -87,13 +88,14 @@ try:
         since = now()
         subprocess.run([program, "toggle"], check=True)
         closed.append(wait(["hidden"], since)["hidden"])
-        time.sleep(0.25)
+        time.sleep(pause)
     print(f"{'ms after the shortcut':34}{'median':>7}{'p95':>7}{'max':>7}")
     show("command reached the app", [r["show"] for r in opened])
     show("drawn and handed over", [r["drawn"] for r in opened])
     show("keyboard is in the box", [r["focused"] for r in opened])
     show("on the screen", [r["visible"] for r in opened])
     show("close", closed)
+    print("on the screen, by round:", *(round(r["visible"]) for r in opened))
     time.sleep(2)
     print(f"idle afterwards: {memory()}")
     ticks = lambda: sum(map(int, open(f"/proc/{app.pid}/stat").read().split()[13:15]))

@@ -528,7 +528,7 @@ impl Ui {
                 None if self.paired => "No lead threads yet. Start one in T3 Code.",
                 None => "Paste a pairing link from T3 Code to connect",
             };
-            canvas.label(hint, PAD, y, width, 18.0, LINE, colors.muted);
+            canvas.label(hint, PAD + 3.0, y, width, 18.0, LINE, colors.muted);
         }
         canvas.editor(&mut self.editor, PAD, y, &colors, self.picker.is_none());
         y += self.editor.with_buffer(|b| b.size().1.unwrap_or(0.0)) / scale + 8.0;
