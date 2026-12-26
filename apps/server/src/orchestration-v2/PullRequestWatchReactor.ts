@@ -53,6 +53,7 @@ import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { PullRequestCommentsFork } from "./PullRequestCommentsFork.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import {
   combinePullRequestWatchWakes,
@@ -322,6 +323,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const random = yield* SecureRandom.SecureRandom;
+  const people = Option.getOrUndefined(yield* Effect.serviceOption(PullRequestCommentsFork));
   const bootedAt = yield* Clock.currentTimeMillis;
   const lives = new Map<string, WatchLife>();
 
@@ -861,6 +863,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         }
       }
     }
+    if (people && remarks) {
+      remarks = yield* people.sift(reference, group.targets[0]!.link, remarks);
+    }
     // A fresh host read can still show the commit before the push. Leave those watches
     // unread so the next pass also fetches any remarks they missed.
     const targets = group.targets.filter(
@@ -1081,6 +1086,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       { concurrency: "unbounded", discard: true },
     );
     yield* sendHeld;
+    if (people && trigger === "sweep") yield* people.sweep;
   }, runPass);
 
   const sweepPass = pass("sweep").pipe(
