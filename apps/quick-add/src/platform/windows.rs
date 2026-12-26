@@ -16,6 +16,7 @@ use std::{
     num::NonZeroU32,
     process::Command as Process,
     rc::Rc,
+    sync::Arc,
     thread,
 };
 use tiny_skia::Pixmap;
@@ -25,6 +26,7 @@ use tray_icon::{
 };
 use windows_sys::Win32::{
     Foundation::HWND,
+    Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromWindow},
     UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow},
 };
 use winit::{
@@ -33,7 +35,7 @@ use winit::{
     event::{ElementState, Ime, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle},
     keyboard::{Key as Pressed, NamedKey},
-    platform::windows::{CornerPreference, WindowAttributesExtWindows},
+    platform::windows::{CornerPreference, MonitorHandleExtWindows, WindowAttributesExtWindows},
     window::{Theme, Window, WindowId, WindowLevel},
 };
 
@@ -217,12 +219,12 @@ pub fn run(show: bool) -> Result<(), String> {
             }
         }
     }));
-    MenuEvent::set_event_handler(Some({
+    MenuEvent::set_event_handler(Some(Arc::new({
         let wake = wake.clone();
         move |event| {
             let _ = wake.send_event(Wake::Menu(event));
         }
-    }));
+    })));
     TrayIconEvent::set_event_handler(Some({
         let wake = wake.clone();
         move |event| {
@@ -316,10 +318,13 @@ impl Desk {
         window.focus_window();
     }
 
-    /// Centred, a little above the middle, on the screen that has the pointer's window.
+    /// Centred on the screen the user works on, which is the one with the window in front.
     fn place(&self, window: &Window) {
+        // SAFETY: falls back to the main screen when the window is gone or there is none.
+        let front = unsafe { MonitorFromWindow(self.before, MONITOR_DEFAULTTOPRIMARY) };
         let Some(screen) = window
-            .current_monitor()
+            .available_monitors()
+            .find(|screen| screen.hmonitor() == front as isize)
             .or_else(|| window.primary_monitor())
         else {
             return;

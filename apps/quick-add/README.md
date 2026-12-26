@@ -10,13 +10,13 @@ Needs a compositor with wlr-layer-shell, such as Hyprland or Sway, and a running
 
 1. Put `t3-quick-add` somewhere on your `PATH` and make it executable.
 2. Start it once with `t3-quick-add &`, then run `t3-quick-add toggle`. In T3 Code, create a pairing link, paste it into the box and press Enter.
-3. Let your compositor start it and give it a shortcut. For Hyprland:
+3. Let your compositor start it and give it a shortcut that is still free. For Hyprland with Lua configuration (`hyprland.lua`):
 
-   ```ini
-   exec-once = t3-quick-add
-   bind = SUPER ALT, K, exec, t3-quick-add toggle
-   # Optional: no fade, so the box is there at once
-   layerrule = noanim, t3-quick-add
+   ```lua
+   hl.on("hyprland.start", function() hl.exec_cmd("t3-quick-add") end)
+   hl.bind("SUPER + ALT + N", hl.dsp.exec_cmd("t3-quick-add toggle"), { description = "T3 Quick Add" })
+   -- Optional: no fade, so the box is there at once
+   hl.layer_rule({ match = { namespace = "t3-quick-add" }, no_anim = true })
    ```
 
 The box needs no window rule: it is a layer, centred, on top and focused.
