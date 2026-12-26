@@ -162,6 +162,7 @@ const open = (
             runtimeRequests: (options.answered ?? []).map((id) => ({ id, status: "resolved" })),
           } as never),
         ),
+      scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),
     },

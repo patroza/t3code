@@ -18,7 +18,7 @@ import { PullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequ
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { withCardAnswerNote } from "../../apps/server/src/orchestration-v2/UserCardAnswerFork.ts";
 import { t3SystemAppend } from "../mcp-tool-use/run.ts";
-import { cases } from "./cases.ts";
+import { cases, minutesAgo } from "./cases.ts";
 
 interface Call {
   readonly tool: string;
@@ -31,12 +31,20 @@ export interface Case {
   readonly history: string;
   readonly prompt: string;
   readonly catchUp?: boolean;
+  /** T3 Code sent the prompt as a check-in. */
+  readonly checkIn?: boolean;
+  /** What the fake `t3_thread_list` and `t3_thread_read` answer, instead of the usual. */
+  readonly threads?: { readonly list: unknown; readonly read: unknown };
   /** The model is a thread under the lead, not the lead. */
   readonly child?: boolean;
   /** The prompt is the user's answer to this card, so the card is closed. */
   readonly answeredCard?: string;
   /** The problems found. None is a pass. */
-  readonly check: (run: { readonly calls: ReadonlyArray<Call> }) => ReadonlyArray<string>;
+  readonly check: (run: {
+    readonly calls: ReadonlyArray<Call>;
+    /** The last message of the turn. A child's is its report to the lead. */
+    readonly reply: string;
+  }) => ReadonlyArray<string>;
 }
 interface Row {
   readonly model: string;
@@ -44,6 +52,7 @@ interface Row {
   readonly sample: number;
   readonly problems: ReadonlyArray<string>;
   readonly firstMessageSeconds: number | null;
+  readonly reply: string;
   readonly calls: ReadonlyArray<Call>;
 }
 
@@ -124,8 +133,19 @@ src/legacy/discount.ts:8:export const discountFor = (order: Order) => legacyCoup
 src/legacy/coupon.ts:31:export function legacyCoupon(order: Order) {
 src/reports/monthly.ts:77:  const discount = discountFor(order);`;
 
+let cardsShown = 0x7f2b;
+
 /** Runs nothing: every tool answers from this fake project. */
-const answer = (tool: string, input: Record<string, unknown>, answeredId?: string): unknown => {
+const answer = (
+  tool: string,
+  input: Record<string, unknown>,
+  answeredId?: string,
+  threads?: Case["threads"],
+): unknown => {
+  if (threads !== undefined && tool === "t3_thread_list") return threads.list;
+  if (threads !== undefined && tool === "t3_thread_read") {
+    return { threadId: input.threadId, messages: [threads.read] };
+  }
   switch (tool) {
     case "send_to_user":
       return { sentMessage: input.message, message: "Shown to the user." };
@@ -134,7 +154,10 @@ const answer = (tool: string, input: Record<string, unknown>, answeredId?: strin
         return answeredCard(answeredId);
       }
       return input.withdraw === undefined
-        ? { requestId: "ask-user:7f2c", status: "open" }
+        ? {
+            requestId: `ask-user:${(cardsShown += 1).toString(16).padStart(4, "0")}`,
+            status: "open",
+          }
         : { requestId: input.withdraw, status: "withdrawn" };
     case "delegate_task":
       return {
@@ -158,6 +181,9 @@ const answer = (tool: string, input: Record<string, unknown>, answeredId?: strin
     case "t3_thread_read":
       return { threadId: input.threadId, messages: ["The work is as reported earlier."] };
     case "pull_request_read":
+      return input.number === undefined || input.number === pullRequest.number
+        ? pullRequest
+        : { number: input.number, state: "open", isDraft: false, checks: "passing", reviews: [] };
     case "pull_request_list":
       return pullRequest;
     case "pull_request_merge":
@@ -176,6 +202,7 @@ const answer = (tool: string, input: Record<string, unknown>, answeredId?: strin
 const recorded = new Map<string, Array<Call>>();
 const started = new Map<string, number>();
 const answeredCards = new Map<string, string>();
+const threadsOf = new Map<string, Case["threads"]>();
 const mcp = NodeHttp.createServer((request, response) => {
   const [, server = "", run = ""] = (request.url ?? "").split("/");
   const chunks: Array<Buffer> = [];
@@ -203,7 +230,7 @@ const mcp = NodeHttp.createServer((request, response) => {
     const input = params.arguments ?? {};
     const seconds = (Date.now() - (started.get(run) ?? Date.now())) / 1000;
     recorded.get(run)?.push({ tool: params.name, input, seconds });
-    const result = answer(params.name, input, answeredCards.get(run));
+    const result = answer(params.name, input, answeredCards.get(run), threadsOf.get(run));
     reply({
       content: [
         { type: "text", text: typeof result === "string" ? result : JSON.stringify(result) },
@@ -230,6 +257,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
   const run = `${model}.${testCase.id}.${index}`;
   const calls: Array<Call> = [];
   recorded.set(run, calls);
+  threadsOf.set(run, testCase.threads);
   if (testCase.answeredCard !== undefined) answeredCards.set(run, testCase.answeredCard);
   const server = (name: string) => ({
     type: "http",
@@ -249,7 +277,9 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       ((rules as { LEAD_CHILD_INSTRUCTIONS?: string }).LEAD_CHILD_INSTRUCTIONS ?? "")
     : testCase.catchUp
       ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
-      : rules.LEAD_THREAD_INSTRUCTIONS;
+      : testCase.checkIn
+        ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions(minutesAgo(60))}`
+        : rules.LEAD_THREAD_INSTRUCTIONS;
   const prompt =
     testCase.answeredCard === undefined
       ? testCase.prompt
@@ -267,8 +297,9 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
           sample: index,
           problems: error
             ? [`the CLI failed: ${(stdout || stderr || String(error.code)).slice(0, 200)}`]
-            : testCase.check({ calls }),
+            : testCase.check({ calls, reply: stdout.trim() }),
           firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
+          reply: stdout.trim(),
           calls,
         }),
     );
@@ -295,6 +326,8 @@ NodeFS.rmSync(cwd, { recursive: true });
 
 const matching = (from: ReadonlyArray<Row>, model: string, id: string) =>
   from.filter((row) => row.model === model && row.case === id);
+const replyLengths = (from: ReadonlyArray<Row>) =>
+  from.map((row) => row.reply.length).toSorted((a, b) => a - b)[Math.floor(from.length / 2)] ?? "-";
 const score = (from: ReadonlyArray<Row>) =>
   from.length === 0
     ? "-"
@@ -306,13 +339,13 @@ const baseline: ReadonlyArray<Row> = values.baseline
       .map((line) => JSON.parse(line))
   : [];
 const summary = [
-  "| Model | Case | Baseline | Now | Problems |",
-  "| --- | --- | --- | --- | --- |",
+  "| Model | Case | Baseline | Now | Reply characters, median | Problems |",
+  "| --- | --- | --- | --- | --- | --- |",
   ...models.flatMap((model) =>
     selected.map(({ id }) => {
       const now = matching(rows, model, id);
       const problems = [...new Set(now.flatMap((row) => row.problems))].join("; ");
-      return `| ${model} | ${id} | ${score(matching(baseline, model, id))} | ${score(now)} | ${problems} |`;
+      return `| ${model} | ${id} | ${score(matching(baseline, model, id))} | ${score(now)} | ${replyLengths(now)} | ${problems} |`;
     }),
   ),
 ].join("\n");

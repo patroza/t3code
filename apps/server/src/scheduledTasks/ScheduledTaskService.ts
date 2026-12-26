@@ -93,6 +93,7 @@ import {
   nextScheduledRunAt,
   rezonedFixedTimeSlot,
 } from "./Schedule.ts";
+import { holdsCheckIn, withCheckInRules } from "./leadCheckInFork.ts";
 import { storedAuthor } from "./taskAuthorFork.ts";
 import {
   redactHeaders,
@@ -1645,6 +1646,17 @@ export const layer = Layer.effect(
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }
+        if (
+          trigger === "scheduled" &&
+          (yield* holdsCheckIn(sql, threadManagement, active, startedAt).pipe(
+            Effect.mapError((cause) =>
+              taskError("Could not put off a check-in.", { taskId: active.id, cause }),
+            ),
+          ))
+        ) {
+          yield* notifyChanged;
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
           (checksQueuedRun || (trigger === "scheduled" && active.gateScript !== undefined)) &&
@@ -1694,7 +1706,7 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const prompt = webhook?.prompt ?? (yield* withCheckInRules(sql, active));
         const threadMode = scheduledTaskThreadMode(active);
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);

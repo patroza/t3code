@@ -2,8 +2,9 @@
 
 Checks what a lead does first when a message reaches it: whether it answers the user before it works,
 hands longer work to a thread, and stays silent when there is no news. It also checks that a decision
-for the user goes on a card, from a lead and from a thread under it. Run it when
-`LEAD_THREAD_INSTRUCTIONS`, `LEAD_CHILD_INSTRUCTIONS` or `leadCatchUpInstructions` in `packages/shared/src/leadThreads.ts`
+for the user goes on a card, from a lead and from a thread under it, and that a check-in stays silent
+without news. Run it when
+`LEAD_THREAD_INSTRUCTIONS`, `LEAD_CHILD_INSTRUCTIONS`, `leadCatchUpInstructions` or `leadCheckInInstructions` in `packages/shared/src/leadThreads.ts`
 changes. This eval belongs to the fork.
 
 Each sample is one real turn of the installed `claude` CLI, with its own login. The model gets the
@@ -23,7 +24,7 @@ pnpm lead-threads --rules /tmp/old-rules.ts --out runs/old
 - Flags: `--model <id>` (repeatable, default Opus 5.6 and Sonnet 5.6), `--case <id>` (repeatable),
   `--samples <n>` (default 5), `--concurrency <n>` (default 6), `--rules <file>` (another version of
   `leadThreads.ts`), `--baseline <results.ndjson>`.
-- `results.ndjson` has every tool call and the seconds until the first message. `summary.md` has the
+- `results.ndjson` has every tool call, the last reply and the seconds until the first message. `summary.md` has the
   pass counts.
 - Cost: the CLI login's quota, one short turn per sample.
 

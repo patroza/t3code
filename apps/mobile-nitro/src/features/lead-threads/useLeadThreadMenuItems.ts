@@ -70,15 +70,19 @@ export function useLeadThreadMenuItems(input: {
       icon: "point.3.connected.trianglepath.dotted",
       onPress: () => void createLead(),
     },
-    // The native menu is flat, so each lead is an entry of its own.
+    // The native menu is flat, so each choice is an entry of its own.
     ...leadMenuEntries(actions, m)
       .flatMap(({ id, title, image, subactions }) =>
         subactions === undefined
           ? [{ id, title, icon: image }]
-          : subactions.map((lead) => ({
-              id: lead.id,
-              title: m(msg`Put under ${{ title: lead.title }}`),
+          : subactions.map((choice) => ({
+              id: choice.id,
+              title:
+                id === "lead:check-ins"
+                  ? m(msg`Check-ins: ${{ pace: choice.title }}`)
+                  : m(msg`Put under ${{ title: choice.title }}`),
               icon: image,
+              selected: choice.state === "on",
             })),
       )
       .map((entry) => ({

@@ -105,14 +105,19 @@ export function useLeadPaletteItems(): ReadonlyArray<
           return {
             kind: "submenu" as const,
             value: `submenu:${item.id}`,
-            searchTerms: [...searchTerms, "move", "parent"],
+            searchTerms: [
+              ...searchTerms,
+              ...(item.id === "lead:check-ins"
+                ? ["schedule", "report", "status"]
+                : ["move", "parent"]),
+            ],
             title: item.label,
             icon,
             addonIcon: icon,
             groups: [
               {
                 value: "leads",
-                label: gt`Lead threads`,
+                label: item.id === "lead:check-ins" ? item.label : gt`Lead threads`,
                 items: item.children.map((lead) => row(lead, [lead.label])),
               },
             ],
