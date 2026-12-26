@@ -49,6 +49,7 @@ import {
   detachClaudeCompactionTask,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import { transcriptFacts } from "./claudeTranscriptFactsFork.ts";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
@@ -9488,6 +9489,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           yield* emitProviderEvent({
             type: "turn_item.updated",
             driver: CLAUDE_PROVIDER,
+            toolNode: artifacts.node,
             turnItem: artifacts.turnItem,
           });
         });
@@ -18805,9 +18807,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 "Claude runs this session with another model selection than the thread's",
               );
             }
-            const source = yield* readTranscript(sourceNativeThreadId, { live: true });
+            const source = yield* transcriptFacts(
+              readTranscript(sourceNativeThreadId, { live: true }),
+              (entries) => ({ cutPoint: claudeCompactionCutPoint(entries) }),
+            );
             if (source === undefined) return null;
-            const cutPoint = claudeCompactionCutPoint(source.entries);
+            const { cutPoint } = source;
             if (cutPoint === undefined) return null;
             const projectDir = path.dirname(source.path);
             const scope = yield* Effect.scope;
@@ -18852,8 +18857,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ).pipe(Scope.provide(scope));
             }).pipe(Effect.scoped);
             if (source.backgroundTasks) {
-              const copy = yield* readTranscript(prepared.nativeThreadId);
-              if (!copy || !isUnusedClaudeCompaction(copy.entries)) {
+              const copy = yield* transcriptFacts(
+                readTranscript(prepared.nativeThreadId),
+                (entries) => ({ isUnused: isUnusedClaudeCompaction(entries) }),
+              );
+              if (!copy?.isUnused) {
                 return yield* backgroundCompactionError(
                   "Claude could not detach background tasks from the copy",
                 );
