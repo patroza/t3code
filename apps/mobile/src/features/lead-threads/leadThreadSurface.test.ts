@@ -14,6 +14,17 @@ it.each([
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "usePillInputs("],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useShowsAgents("],
   ["../threads/ThreadRouteScreen.tsx", "useLeadThreadMenuItems("],
+  // Quick add: the box, its button above the thread list, and shares from other apps.
+  ["../../App.tsx", "<LeadQuickAddHost />"],
+  ["../sharing/IncomingShareProvider.tsx", "offerShareToLead("],
+  ["../project-shortcuts/ProjectShortcuts.tsx", "<LeadQuickAddButton />"],
+  ["../../../../mobile-nitro/src/App.tsx", "startLeadQuickAdd()"],
+  ["../../../../mobile-nitro/src/features/sharing/incomingShareRuntime.ts", "offerShareToLead("],
+  [
+    "../../../../mobile-nitro/src/features/project-shortcuts/useProjectShortcutChips.ts",
+    "useLeadQuickAddChip()",
+  ],
+  ["../../../../web/src/routes/__root.tsx", "<LeadQuickAddHost />"],
   ["../home/HomeScreen.tsx", "leadPlacements: useLeadPlacements()"],
   ["../threads/ThreadNavigationSidebar.tsx", "leadPlacements: useLeadPlacements()"],
   ["../../../../mobile-nitro/src/features/home/HomeScreen.tsx", "useLeadInbox("],
