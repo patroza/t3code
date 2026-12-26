@@ -123,7 +123,7 @@ function escapeRegExp(value: string): string {
 }
 
 /** Strip a leading `@mention` and return the remaining prompt, or null if not an invocation. */
-function extractMentionPrompt(body: string, mention: string): string | null {
+export function extractMentionPrompt(body: string, mention: string): string | null {
   const normalizedMention = mention.trim().replace(/^@/u, "");
   if (normalizedMention.length === 0) return null;
   const matcher = new RegExp(`(?:^|\\s)@${escapeRegExp(normalizedMention)}(?:\\s+|$)`, "iu");

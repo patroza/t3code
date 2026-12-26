@@ -56,7 +56,7 @@ function withRules<Input extends LeadTurn>(input: Input, rules: string): Input {
   };
 }
 
-const flagIs = (env: NodeJS.ProcessEnv, flag: string, values: string): boolean =>
+export const flagIs = (env: NodeJS.ProcessEnv, flag: string, values: string): boolean =>
   new RegExp(`(?:^|,)\\s*${flag}\\s*=\\s*(?:${values})\\s*(?:,|$)`, "i").test(
     env.T3CODE_FEATURE_FLAGS ?? "",
   );

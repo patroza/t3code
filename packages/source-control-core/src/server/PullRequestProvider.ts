@@ -46,6 +46,8 @@ import {
   type SourceControlProviderKind,
   SourceControlProviderKind as SourceControlProviderKindSchema,
 } from "@t3tools/contracts/sourceControl";
+import type { ReadRemarks } from "./pullRequestRemarksFork.ts";
+export type * from "./pullRequestRemarksFork.ts";
 
 export class PullRequestProviderError extends Schema.TaggedError<PullRequestProviderError>()(
   "PullRequestProviderError",
@@ -574,6 +576,8 @@ export interface PullRequestProviderApi {
   readonly getChangeRequestArtifacts?: (
     input: ProviderArtifactsInput,
   ) => Effect.Effect<ProviderArtifacts, PullRequestProviderError>;
+
+  readonly readRemarks?: ReadRemarks;
 
   readonly getReviewThreadComments?: (
     input: ProviderRepositoryRef & {
