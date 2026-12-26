@@ -1219,7 +1219,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         updatedAt,
       });
 
-      const emitItemNode = (
+      const itemNode = (
         turn: ActivePiTurn,
         nativeItemId: string,
         kind: OrchestrationV2ExecutionNode["kind"],
@@ -1227,37 +1227,34 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         startedAt: DateTime.Utc,
         completedAt: DateTime.Utc | null,
         parentNativeItemId?: string,
-      ) =>
-        emit({
-          type: "node.updated",
+      ): OrchestrationV2ExecutionNode => ({
+        id: idAllocator.derive.nodeFromProviderItem({
           driver: PI_PROVIDER,
-          node: {
-            id: idAllocator.derive.nodeFromProviderItem({
-              driver: PI_PROVIDER,
-              nativeItemId,
-            }),
-            threadId: turn.turnInput.threadId,
-            runId: turn.turnInput.runId,
-            parentNodeId:
-              parentNativeItemId === undefined
-                ? turn.turnInput.rootNodeId
-                : idAllocator.derive.nodeFromProviderItem({
-                    driver: PI_PROVIDER,
-                    nativeItemId: parentNativeItemId,
-                  }),
-            rootNodeId: turn.turnInput.rootNodeId,
-            kind,
-            status,
-            countsForRun: false,
-            providerThreadId: turn.turnInput.providerThread.id,
-            providerTurnId: turn.providerTurn.id,
-            nativeItemRef: providerRef(nativeItemId),
-            runtimeRequestId: null,
-            checkpointScopeId: null,
-            startedAt,
-            completedAt,
-          },
-        });
+          nativeItemId,
+        }),
+        threadId: turn.turnInput.threadId,
+        runId: turn.turnInput.runId,
+        parentNodeId:
+          parentNativeItemId === undefined
+            ? turn.turnInput.rootNodeId
+            : idAllocator.derive.nodeFromProviderItem({
+                driver: PI_PROVIDER,
+                nativeItemId: parentNativeItemId,
+              }),
+        rootNodeId: turn.turnInput.rootNodeId,
+        kind,
+        status,
+        countsForRun: false,
+        providerThreadId: turn.turnInput.providerThread.id,
+        providerTurnId: turn.providerTurn.id,
+        nativeItemRef: providerRef(nativeItemId),
+        runtimeRequestId: null,
+        checkpointScopeId: null,
+        startedAt,
+        completedAt,
+      });
+      const emitItemNode = (...args: Parameters<typeof itemNode>) =>
+        emit({ type: "node.updated", driver: PI_PROVIDER, node: itemNode(...args) });
 
       const emitProviderRetry = Effect.fnUntraced(function* (
         turn: ActivePiTurn,
@@ -1532,7 +1529,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             : "completed"
           : "running";
         const base = baseItemFields(turn, toolCallId, startedAt, emittedAt, parentToolCallId);
-        yield* emitItemNode(
+        const toolNode = itemNode(
           turn,
           toolCallId,
           "tool_call",
@@ -1552,6 +1549,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             recordNumber(recordField(resultRecord, "details"), "exitCode");
           yield* emit({
             type: "turn_item.updated",
+            toolNode,
             driver: PI_PROVIDER,
             turnItem: {
               ...shared,
@@ -1587,6 +1585,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             const newStr = toolName === "write" ? recordString(args, "content") : undefined;
             yield* emit({
               type: "turn_item.updated",
+              toolNode,
               driver: PI_PROVIDER,
               turnItem: {
                 ...shared,
@@ -1612,6 +1611,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         const viewedImagePath = viewedImagePreviewPath(readPath);
         yield* emit({
           type: "turn_item.updated",
+          toolNode,
           driver: PI_PROVIDER,
           turnItem: {
             ...shared,

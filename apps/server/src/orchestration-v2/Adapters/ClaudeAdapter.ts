@@ -9463,6 +9463,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           yield* emitProviderEvent({
             type: "turn_item.updated",
             driver: CLAUDE_PROVIDER,
+            toolNode: artifacts.node,
             turnItem: artifacts.turnItem,
           });
         });
