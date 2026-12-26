@@ -1,4 +1,5 @@
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
+import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -204,6 +205,11 @@ import {
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon.tsx";
 import { PendingMergeBackRow } from "./ThreadHandoffRow.tsx";
+import {
+  ThreadLifecycleRow,
+  type ThreadLifecycle,
+  useThreadLifecycle,
+} from "./ThreadLifecycleRow.tsx";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow.tsx";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet.tsx";
 import { useCanMoveThreadWorkspace, useMissingWorkspace } from "./useThreadWorkspace.ts";
@@ -285,6 +291,7 @@ type Rows = { [Type in EntryCellType]: TimelineRow } & {
   worktreeSetup: { readonly setup: WorktreeSetupCardProps | null; readonly chipCarried: boolean };
   pendingGuest: { readonly guestName: string; readonly message: ThreadGuestMessage };
   mergeBack: null;
+  lifecycle: { readonly threadRef: ScopedThreadRef; readonly lifecycle: ThreadLifecycle };
 };
 
 const renderEntry = ({ item }: { readonly item: { readonly data: TimelineRow } }) => (
@@ -344,6 +351,9 @@ const renderers = {
     <PendingGuestMessageRow guestName={item.data.guestName} message={item.data.message} />
   ),
   mergeBack: () => <PendingMergeBackRow />,
+  lifecycle: ({ item }: { readonly item: { readonly data: Rows["lifecycle"] } }) => (
+    <ThreadLifecycleRow {...item.data} />
+  ),
 } satisfies ListRenderers<Rows>;
 
 const MAX_RETAINED_FEED_CACHES = 8;
@@ -1488,6 +1498,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                 shell.modelSelection,
                 providerSubagentProvider?.models,
               )}
+              environmentId={environmentId}
               status={providerSubagentStatus}
               inspect={
                 providerSubagentProvider?.driver === "antigravity"
@@ -1603,6 +1614,9 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     loading: historyLoading,
     error: historyError,
   } = useAtomValue(environmentThreadDetails.historyAtom(threadRef));
+  const threadError = useAtomValue(environmentThreadDetails.errorAtom(threadRef));
+  const loadError =
+    projection === null && threadError !== null ? threadErrorText(threadError, m) : null;
   const toolCallVisibility = useAtomValue(preferencesAtom, (p) => p.toolCallVisibility);
   const openAtLastUserMessage = useAtomValue(
     preferencesAtom,
@@ -1617,6 +1631,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     [guestShare],
   );
   const mergeBackPending = hasPendingMergeBack(threadId, projection?.contextTransfers);
+  const lifecycle = useThreadLifecycle(threadRef);
   const [feedCache] = useState(() => acquireThreadFeedCache(threadRef));
   const [foldExpansionState, setFoldExpansionState] = useState(INITIAL_RUN_FOLD_EXPANSION_STATE);
   const [foldExpansion] = useState(() =>
@@ -1640,6 +1655,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     foldExpansion.activate();
     return () => foldExpansion.dispose();
   }, [foldExpansion]);
+  const [previousLatestRun, setPreviousLatestRun] = useState(latestRun);
+  if (previousLatestRun !== latestRun) {
+    setPreviousLatestRun(latestRun);
+    if (latestRun && previousLatestRun) {
+      foldExpansion.latestRunChanged(previousLatestRun, latestRun);
+    }
+  }
   const { expandedRuns, failedAnchorsByRun } = foldExpansionState;
   const threadKey = scopedThreadKey(threadRef);
   const jumpId = useSyncExternalStore(subscribeThreadMessageJump, () =>
@@ -1665,6 +1687,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           worktreeSetup: sameWorktreeSetupRow,
           pendingGuest: samePendingGuestRow,
           mergeBack: () => true,
+          lifecycle: (left, right) => left.data.lifecycle === right.data.lifecycle,
         },
       }),
   );
@@ -1717,6 +1740,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       worktreeSetupSnapshot === null
         ? null
         : {
+            environmentId,
             snapshot: worktreeSetupSnapshot,
             turnStarted: setupTurnStarted,
             onCancel: () =>
@@ -1769,6 +1793,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         toolCallVisibility,
         revealedMessageId,
         windowsHost,
+        cutOffRun: cutOffRun(hasMoreHistory ? items[0]?.item : undefined, projection?.runs ?? []),
         hasSubagents,
         environmentId,
         childThreadInputs,
@@ -1864,6 +1889,17 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           compactionActive: false,
         },
       });
+      if (loadError !== null) {
+        listed.splice(1, 0, {
+          type: "history",
+          key: "load-error",
+          data: {
+            loading: false,
+            error: `${m(msg("Could not load conversation"))}\n${loadError}`,
+            hasMore: false,
+          },
+        });
+      }
     }
     if (hasMoreHistory || historyError !== null) {
       listed.unshift({
@@ -1887,6 +1923,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           guestName: guestShare?.guestName ?? m(msg("Guest")),
           message: pending,
         },
+      });
+    }
+    if (lifecycle !== null && projection !== null) {
+      listed.push({
+        type: "lifecycle",
+        key: `lifecycle:${threadId}`,
+        data: { threadRef, lifecycle },
       });
     }
 
@@ -2024,6 +2067,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           );
         }
         if (previous.type === "mergeBack" || item.type === "mergeBack") return false;
+        if (previous.type === "lifecycle" || item.type === "lifecycle") {
+          return (
+            previous.type !== "lifecycle" ||
+            item.type !== "lifecycle" ||
+            previous.data.lifecycle !== item.data.lifecycle
+          );
+        }
         return !sameEntryRow(previous, item);
       })
     ) {
@@ -2068,6 +2118,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     openAnchorKey,
     openAtLastUserMessage,
     latestRun,
+    lifecycle,
+    loadError,
     locale,
     m,
     mergeBackPending,
@@ -2083,6 +2135,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     theme,
     threadId,
     threadKey,
+    threadRef,
     toolCallVisibility,
     windowsDrivePaths,
     windowsHost,
@@ -2186,17 +2239,36 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   return (
     <TimelineContext.Provider value={actions}>
       {timeline}
+      {loadError !== null && pendingEntry === null ? (
+        <ThreadPlaceholder
+          title={m(msg("Could not load conversation"))}
+          detail={loadError}
+          left={contentSidesLeft}
+          right={contentSidesRight}
+        />
+      ) : null}
       {showEmptyPlaceholder ? (
-        <EmptyThreadPlaceholder left={contentSidesLeft} right={contentSidesRight} />
+        <ThreadPlaceholder
+          title={m(msg("No conversation yet"))}
+          detail={m(
+            msg("Ask the agent to inspect the repo, run a command, or continue the active thread."),
+          )}
+          left={contentSidesLeft}
+          right={contentSidesRight}
+        />
       ) : null}
     </TimelineContext.Provider>
   );
 });
 
-/** Mounted only when the thread is empty, so reading top safe area never runs during timeline scroll. */
-function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: number }) {
+/** Mounted only when the thread has no messages to show, so reading top safe area never runs during timeline scroll. */
+function ThreadPlaceholder(props: {
+  readonly title: string;
+  readonly detail: string;
+  readonly left: number;
+  readonly right: number;
+}) {
   const theme = useTheme();
-  const m = useMessages();
   const vertical = useSafeArea("top");
   const bottomInset = useBottomInset();
   return (
@@ -2219,7 +2291,7 @@ function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: 
         textAlign="center"
         numberOfLines={0}
       >
-        {m(msg("No conversation yet"))}
+        {props.title}
       </Text>
       <Text
         fontSize={14}
@@ -2228,7 +2300,7 @@ function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: 
         numberOfLines={0}
         layout={{ maxWidth: 320 }}
       >
-        {m(msg("Ask the agent to inspect the repo, run a command, or continue the active thread."))}
+        {props.detail}
       </Text>
     </View>
   );
