@@ -60,15 +60,31 @@ const answers = (threadId: ThreadId, requestId: string): CommandBuilder => ({
 /** Stories run no background workers, so this step does what the worker does when it wakes. */
 const makeFixture = (name: string, options: Partial<Parameters<typeof Story.make>[0]> = {}) => {
   let projections: ProjectionStore.ProjectionStoreV2["Service"] | undefined;
+  let stopping = false;
   return {
+    /** While the server stops, nothing gets to react to the end of a turn any more. */
+    stops: (threadId: ThreadId, value: boolean): CommandBuilder =>
+      noop(
+        threadId,
+        value ? "the server stops" : "the server is back",
+        Effect.sync(() => {
+          stopping = value;
+        }),
+      ),
     story: Story.make({
       // Idle sessions stay loaded, so the stories need not answer for putting them away.
       providers: { codex: { idleTimeoutMs: 24 * 60 * MINUTE } },
       ...options,
       name,
       wrapProjectionStore: (store: ProjectionStore.ProjectionStoreV2["Service"]) => {
-        projections = store;
-        return store;
+        projections = {
+          ...store,
+          getThreadRecords: (threadId, records, filter) =>
+            stopping && filter?.turnItemTypes?.includes("notification")
+              ? Effect.die("the server stopped")
+              : store.getThreadRecords(threadId, records, filter),
+        };
+        return projections;
       },
     }),
     /** What thread lists show, read as they are and derived from the whole thread. */
@@ -316,6 +332,52 @@ describe("reports to a lead", () => {
       ...ends(lead),
       Story.when(worker(lead)),
       Story.runs(lead, ["completed", "completed"]),
+    );
+  });
+
+  it.effect("brings a child's result again that a stopping server kept from being read", () => {
+    const { story, worker, stops } = makeFixture("reports-unread-restart");
+    const lead = Thread.ref("cut-off-lead");
+    const child = Thread.ref("cut-off-child");
+    const counts = (delivery: "delivered", messages: number) =>
+      Story.projection(lead, (p) => {
+        assert.equal(p.subagents[0]?.completionDelivery?.state, delivery);
+        assert.lengthOf(
+          texts(p).filter((text) => text.includes("SHIPPING_DONE")),
+          messages,
+        );
+      });
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tagLead(lead)),
+      Story.when(Thread.delegate(lead, "free shipping", { as: child, completionWake: "always" })),
+      Story.turnStarts(child, /free shipping/),
+      ...ends(lead),
+      Story.when(Thread.send(lead, "report A", from("agent-a"))),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /report A$/),
+      Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.call(Provider.steerTurn, { threadId: lead, delegatedCompletion: true }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steerUpdated(lead, { status: "pending" })),
+      Story.when(stops(lead, true)),
+      Story.reconcile("shutdown"),
+      Story.when(stops(lead, false)),
+      // The provider took it, so it counts as delivered, but the agent never read it.
+      counts("delivered", 1),
+
+      Story.reconcile("startup"),
+      Story.resumeQueuedRuns(),
+      Story.advance("2 minutes"),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /SHIPPING_DONE/),
+      ...ends(lead),
+      Story.when(worker(lead)),
+      counts("delivered", 2),
+      Story.reconcile("startup"),
+      counts("delivered", 2),
     );
   });
 
