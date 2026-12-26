@@ -134,6 +134,12 @@
   "831099352345f09e": "Uppdatera mig",
   "0e0dfbd1589906d3": "Avstämningar",
   "8d0b463ab26e2310": ["Svar till ", ["title"]],
+  "562fe6e0296eb650": "Ingen server är ansluten. Notiserna kommer från dina servrar, så anslut till en först.",
+  "d5a2930edcdb210a": [
+    "Kan inte meddela dig än: ",
+    ["servers"],
+    ". Lägg till lead_push i T3CODE_FEATURE_FLAGS där och starta om servern för att ändra det."
+  ],
   "923c72977cebba85": "Telefonen kunde inte registreras. Kontrollera anslutningen och försök igen.",
   "2ae936d54b1a1b06": "appens Expo-projekt har ingen Apple-pushnyckel än",
   "ddb589b76697da2b": "telefonen är inte registrerad; stäng av och slå på reglaget",

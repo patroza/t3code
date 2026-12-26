@@ -134,6 +134,12 @@
   "831099352345f09e": "Ponme al día",
   "0e0dfbd1589906d3": "Informes periódicos",
   "8d0b463ab26e2310": ["Respuesta para ", ["title"]],
+  "562fe6e0296eb650": "No hay ningún servidor conectado. Las notificaciones vienen de tus servidores, así que conéctate primero a uno.",
+  "d5a2930edcdb210a": [
+    "Aún no pueden avisarte: ",
+    ["servers"],
+    ". Para cambiarlo, añade allí lead_push a T3CODE_FEATURE_FLAGS y reinicia el servidor."
+  ],
   "923c72977cebba85": "No se pudo registrar este teléfono. Comprueba tu conexión e inténtalo de nuevo.",
   "2ae936d54b1a1b06": "el proyecto de Expo de la app aún no tiene una clave push de Apple",
   "ddb589b76697da2b": "este teléfono no está registrado; desactiva y vuelve a activar el interruptor",

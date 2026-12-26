@@ -134,6 +134,12 @@
   "831099352345f09e": "Fais-moi un point",
   "0e0dfbd1589906d3": "Points réguliers",
   "8d0b463ab26e2310": ["Réponse pour ", ["title"]],
+  "562fe6e0296eb650": "Aucun serveur n'est connecté. Les notifications viennent de vos serveurs, connectez-vous donc d'abord à l'un d'eux.",
+  "d5a2930edcdb210a": [
+    "Ne peuvent pas encore vous avertir : ",
+    ["servers"],
+    ". Pour changer cela, ajoutez-y lead_push à T3CODE_FEATURE_FLAGS et redémarrez le serveur."
+  ],
   "923c72977cebba85": "Impossible d'enregistrer ce téléphone. Vérifiez votre connexion et réessayez.",
   "2ae936d54b1a1b06": "le projet Expo de l'app n'a pas encore de clé push Apple",
   "ddb589b76697da2b": "ce téléphone n'est pas enregistré ; désactivez puis réactivez l'option",
