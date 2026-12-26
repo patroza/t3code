@@ -36,6 +36,7 @@ is_non_runtime_path() {
       scripts/dispatch-mobile-releases.sh | \
       scripts/fork-candidate.mjs | \
       scripts/merge-upstream.mjs | \
+      scripts/previous-release.sh | \
       scripts/lib/agent-env.mjs | \
       scripts/lib/agent-fork-dev.mjs | \
       scripts/lib/agent-gate-resilience.mjs | \

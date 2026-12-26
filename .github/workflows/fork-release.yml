@@ -90,9 +90,11 @@ jobs:
           )"
           # An older candidate can be rerun, or finish, after a newer one was released. Fail rather
           # than exit 0: a success would become the "previous" release and hide newer changes.
-          if [[ -n "${previous_sha}" ]] && ! git merge-base --is-ancestor "${previous_sha}" "${RELEASE_SHA}"; then
-            echo "error: ${previous_sha} is already released and ${RELEASE_SHA} does not contain it" >&2
-            exit 1
+          if [[ -n "${previous_sha}" ]]; then
+            previous_sha="$(
+              bash scripts/previous-release.sh \
+                "${previous_sha}" "${RELEASE_SHA}" "refs/remotes/origin/${RELEASE_REF}"
+            )"
           fi
           echo "sha=${previous_sha}" >>"${GITHUB_OUTPUT}"
 
