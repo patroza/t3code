@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useGT, useMessages } from "gt-react";
-import { WaypointsIcon, ZapIcon } from "lucide-react";
+import { CircleHelpIcon, WaypointsIcon, ZapIcon } from "lucide-react";
 
 import { leadThreads, useIsLeadThread, useLeadActions } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
@@ -10,6 +11,7 @@ import {
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "../CommandPalette.logic";
+import { openNeedsYou } from "./NeedsYou";
 import { openLeadQuickAdd } from "./quickAddActions";
 import { buildLeadMenuItems, leadThreadMenu } from "./leadThreadMenu";
 import {
@@ -33,6 +35,20 @@ export function useLeadPaletteItems(): ReadonlyArray<
     openThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
+  const waiting = useAtomValue(leadThreads.needsYouCountAtom);
+  const needsYou =
+    waiting === 0
+      ? []
+      : [
+          {
+            kind: "action" as const,
+            value: "action:needs-you",
+            searchTerms: ["lead", "questions", "approvals", "answer", "input", "waiting"],
+            title: m(needsYouLabel(waiting)),
+            icon: <CircleHelpIcon className={ITEM_ICON_CLASS} />,
+            run: async () => openNeedsYou(),
+          },
+        ];
   const hasLeads = useAtomValue(leadThreads.quickAdd.leadsAtom, (leads) => leads.length > 0);
   const icon = <WaypointsIcon className={ITEM_ICON_CLASS} />;
   const searchTerms = ["lead", "captain", "coordinator", "orchestrator", "project"];
@@ -48,8 +64,9 @@ export function useLeadPaletteItems(): ReadonlyArray<
     },
   };
   const quickAddItems = hasLeads ? [quickAdd] : [];
-  if (project === null || !enabled) return quickAddItems;
+  if (project === null || !enabled) return [...needsYou, ...quickAddItems];
   return [
+    ...needsYou,
     ...quickAddItems,
     {
       kind: "action",

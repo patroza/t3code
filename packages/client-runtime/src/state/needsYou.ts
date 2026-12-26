@@ -1,0 +1,217 @@
+/** Fork: everything that waits for the user, across all leads and connected machines, as one list. */
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import { isUserCardId } from "@t3tools/shared/userCards";
+import * as DateTime from "effect/DateTime";
+import * as Atom from "effect/reactivity/Atom";
+import { msg, type Msg } from "gt-i18n";
+
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import { threadKey } from "./entities.ts";
+import { type LeadAsk, leadAskKind } from "./leadAsks.ts";
+import type { LeadCard, LeadChoice } from "./leadThreads.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
+import type {
+  PendingThreadRequests,
+  ThreadPendingApproval,
+  ThreadPendingUserInput,
+} from "./threadRequests.ts";
+
+type Ask = Pick<LeadAsk, "environmentId" | "thread" | "kind">;
+
+interface WaitingAsk {
+  readonly ask: Ask;
+  /** The nearest lead above it, or the thread itself when that is one. */
+  readonly lead: LeadChoice | null;
+  readonly at: number;
+}
+
+export interface NeedsYouEntry {
+  readonly key: string;
+  readonly lead: LeadChoice | null;
+  readonly card: LeadCard;
+  /** Set when it waits for an approval, which `card` then only names. */
+  readonly approval: ThreadPendingApproval | null;
+}
+
+export interface NeedsYou {
+  readonly entries: ReadonlyArray<NeedsYouEntry>;
+  /** Some of what waits has not loaded yet. */
+  readonly loading: boolean;
+}
+
+export const needsYouLabel = (count: number): Msg | string =>
+  count === 1 ? msg("1 thread needs you") : msg`${{ count }} threads need you`;
+
+/** Shared by every place that shows a card, so leaving one keeps what was typed there. */
+export const cardDraftsAtom = Atom.family((_cardId: string) =>
+  Atom.make<Record<string, PendingUserInputDraftAnswer>>({}).pipe(Atom.keepAlive),
+);
+
+const askedAt = ({ thread, kind }: Ask): number => {
+  if (kind !== "action" && thread.pendingRuntimeRequest !== null) {
+    return DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt);
+  }
+  const since = (thread.pendingBackgroundTasks ?? []).find(
+    ({ needsUserAction }) => needsUserAction === true,
+  )?.needsUserActionAt;
+  return since === undefined ? DateTime.toEpochMillis(thread.updatedAt) : Date.parse(since);
+};
+
+const parentOf = (
+  environmentId: EnvironmentId,
+  { lineage, delegatedFrom }: OrchestrationV2ThreadShell,
+): ScopedThreadRef | null =>
+  lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null
+    ? { environmentId, threadId: lineage.parentThreadId }
+    : (delegatedFrom ?? null);
+
+const NOTHING: ReadonlyArray<WaitingAsk> = [];
+
+export function createNeedsYou(input: {
+  readonly serverConfigsAtom: Atom.Atom<
+    ReadonlyMap<EnvironmentId, Pick<ServerConfig, "environment">>
+  >;
+  readonly connectionPhaseAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
+  readonly snapshotAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+  readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+  readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+  readonly leadAsksAtom: (lead: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadAsk>>;
+  readonly enabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  readonly leadIdsAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlySet<ThreadId>>;
+  readonly askCard: (
+    get: Atom.AtomContext,
+    ask: Ask,
+    question: ThreadPendingUserInput | null,
+    beside: EnvironmentId | null,
+  ) => LeadCard;
+  readonly isAnswered: (get: Atom.AtomContext, ask: Ask) => boolean;
+}) {
+  const connected = (get: Atom.AtomContext) =>
+    [...get(input.serverConfigsAtom).keys()].filter(
+      (environmentId) => get(input.connectionPhaseAtom(environmentId)) === "connected",
+    );
+
+  /** Without a lead, an agent may answer first. Its row says when it is up to the user. */
+  const isForUser = (get: Atom.AtomContext, { environmentId, thread, kind }: Ask) => {
+    const parent = parentOf(environmentId, thread);
+    if (parent === null || kind !== "question") return true;
+    const request = thread.pendingRuntimeRequest;
+    if (request !== null && (request.userOnly === true || isUserCardId(request.id))) return true;
+    return get(input.threadShellAtom(parent))?.pendingSubagentRequest === "user_input";
+  };
+
+  // From the thread rows alone, so the count costs no request.
+  const asksAtom = Atom.make((get): ReadonlyArray<WaitingAsk> => {
+    const environmentIds = connected(get);
+    const asks = environmentIds.flatMap((environmentId) =>
+      (get(input.snapshotAtom(environmentId))?.threads ?? []).flatMap((thread): Array<Ask> => {
+        const kind = leadAskKind(thread);
+        return kind === null || thread.archivedAt !== null || thread.deletedAt !== null
+          ? []
+          : [{ environmentId, thread, kind }];
+      }),
+    );
+    if (asks.length === 0) return NOTHING;
+
+    const nearest = new Map<string, { readonly lead: LeadChoice; readonly depth: number }>();
+    for (const environmentId of environmentIds) {
+      const leadIds = get(input.leadIdsAtom(environmentId));
+      if (leadIds.size === 0) continue;
+      for (const { id, title } of get(input.snapshotAtom(environmentId))?.threads ?? []) {
+        if (!leadIds.has(id)) continue;
+        const lead = { ref: { environmentId, threadId: id }, title };
+        nearest.set(threadKey(lead.ref), { lead, depth: 0 });
+        for (const ask of get(input.leadAsksAtom(lead.ref))) {
+          const key = threadKey({ environmentId: ask.environmentId, threadId: ask.thread.id });
+          const current = nearest.get(key);
+          if (current === undefined || ask.depth < current.depth) {
+            nearest.set(key, { lead, depth: ask.depth });
+          }
+        }
+      }
+    }
+    return asks
+      .flatMap((ask): Array<WaitingAsk> => {
+        const { environmentId, thread } = ask;
+        const lead = nearest.get(threadKey({ environmentId, threadId: thread.id }))?.lead ?? null;
+        if (lead === null && !(get(input.enabledAtom(environmentId)) && isForUser(get, ask))) {
+          return [];
+        }
+        return [{ ask, lead, at: askedAt(ask) }];
+      })
+      .sort((left, right) => left.at - right.at);
+  }).pipe(
+    Atom.withEquality<ReadonlyArray<WaitingAsk>>(
+      (left, right) =>
+        left.length === right.length &&
+        left.every(({ ask, lead }, index) => {
+          const other = right[index]!;
+          return (
+            ask.thread === other.ask.thread &&
+            lead?.title === other.lead?.title &&
+            (lead === null ? null : threadKey(lead.ref)) ===
+              (other.lead === null ? null : threadKey(other.lead.ref))
+          );
+        }),
+    ),
+  );
+
+  return {
+    /** How many threads wait for the user. */
+    needsYouCountAtom: Atom.make((get) => get(asksAtom).length),
+    /** Reads the details of the threads that ask, so only for a list on screen. */
+    needsYouAtom: Atom.make((get): NeedsYou => {
+      const oneMachine = connected(get).length < 2;
+      const entries: Array<NeedsYouEntry & { readonly at: number }> = [];
+      let loading = false;
+      for (const { ask, lead, at } of get(asksAtom)) {
+        const thread = { environmentId: ask.environmentId, threadId: ask.thread.id };
+        const key = threadKey(thread);
+        const isLead = lead !== null && threadKey(lead.ref) === key;
+        const beside = isLead || oneMachine ? ask.environmentId : (lead?.ref.environmentId ?? null);
+        const add = (
+          question: ThreadPendingUserInput | null,
+          approval: ThreadPendingApproval | null,
+        ) => {
+          const card = { ...input.askCard(get, ask, question, beside), own: isLead };
+          const request = question ?? approval;
+          entries.push({
+            key: `${key}:${request?.requestId ?? "wait"}`,
+            lead,
+            card,
+            approval,
+            at: (request && Date.parse(request.createdAt)) || at,
+          });
+        };
+        if (ask.kind === "action") {
+          add(null, null);
+          continue;
+        }
+        const requests = get(input.pendingRequestsAtom(thread));
+        if (requests === null) {
+          loading = true;
+          continue;
+        }
+        const questions = [...(requests.userCards ?? []), ...requests.userInputs];
+        for (const approval of requests.approvals) add(null, approval);
+        for (const question of questions) add(question, null);
+        // A kind of request without a card, unless the row is only behind.
+        if (requests.approvals.length + questions.length === 0 && !input.isAnswered(get, ask)) {
+          add(null, null);
+        }
+      }
+      return { entries: entries.sort((left, right) => left.at - right.at), loading };
+    }),
+  };
+}

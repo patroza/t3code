@@ -25,13 +25,17 @@ apps/mobile-nitro/src/features/home/ThreadRowLines.tsx  # lead-threads: useLeadR
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
 apps/mobile-nitro/src/features/sharing/incomingShareRuntime.ts  # lead-threads: offerShareToLead asks where a share goes while there are leads (features/lead-threads/quickAddActions.ts)
+apps/mobile-nitro/src/features/thread/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
 apps/mobile-nitro/src/features/thread/QueueSheet.tsx  # lead-threads: the queue passes through useLeadQueue (state/leadThreads.ts)
 apps/mobile-nitro/src/features/thread/RequestCards.tsx  # lead-threads: an option's description is Markdown and its long press copies it (lead-threads/cardOptionMenu.ts); the card's height leaves room for the keyboard and for what a lead docks above it (reserve)
 apps/mobile-nitro/src/features/thread/ThreadScreen.tsx  # lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts), a lead's sync hint takes its delay and label from useLeadSyncDelay and useLeadSyncLabel (same file), LeadThreadDock mounts above the composer and useLeadThreadMenuItems joins the thread menu (features/lead-threads/); the queue pill's count passes through useLeadQueuedCount; lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts)
 apps/mobile-nitro/src/i18n/messages.ts  # i18n: wraps the catalog loader with withForkTranslations (forkTranslations.ts)
+apps/mobile-nitro/src/navigation/detailScreens.tsx  # lead-threads: registers NeedsYouScreen (features/lead-threads/)
+apps/mobile-nitro/src/routes.ts  # lead-threads: the NeedsYou route, which must live inside DetailRoutes
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
 apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-threads: mounts LeadQuickAddHost (features/lead-threads/LeadQuickAdd.tsx)
+apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx)
 apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx  # mobile-download: FileHeader renders ForkFileHeaderBar, media actions fall back to fileDownloadSource, and File actions pass through forkFileMenuActions, so header and menu save any workspace file (files/fileDownloadFork.tsx)
 apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThreadList filters the home thread list and wraps its filter menu (features/identity/OwnershipFilter.tsx)
@@ -40,6 +44,7 @@ apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chi
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
 apps/mobile/src/features/sharing/IncomingShareProvider.tsx  # lead-threads: offerShareToLead asks whether a share goes to a lead (features/lead-threads/quickAddActions.ts)
+apps/mobile/src/features/threads/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
 apps/mobile/src/features/threads/PendingUserInputCard.tsx  # lead-threads: options are drawn by CardOption (lead-threads/CardOption.tsx), so their text can be selected; exports QuestionText, which also draws descriptions
 apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed; lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts) and LeadThreadDock mounts above the composer (features/lead-threads/); lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts)
 apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code; mobile-download: file attachments show the download button (FORK_FILE_ATTACHMENTS_DOWNLOAD) and audio cards get onDownload (threads/fileDownloadFork.tsx)
@@ -119,6 +124,7 @@ apps/web/src/components/Sidebar.browser.test.tsx  # tooling: withoutComposerDraf
 apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownership filter (ownershipFilter.ts); project-shortcuts: mounts SidebarProjectShortcuts under the header (sidebar/SidebarProjectShortcuts.tsx); lead-threads: withLeadPlacements places leads by what their threads do (state/leadThreads.ts), and the row menu lists and runs leadThreadMenu's entries (lead/leadThreadMenu.ts)
 apps/web/src/components/chat/ChatComposer.tsx  # message-outbox: the send button stays usable while an existing thread's message can wait; drop when pingdotgg/t3code#59089 or its successor covers it
 apps/web/src/components/chat/ChatHeader.tsx  # lead-threads: passes leadThreadMenu to useThreadActionMenu (components/lead/leadThreadMenu.ts)
+apps/web/src/components/chat/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
 apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx  # lead-threads: options are CardOption (lead/CardOption.tsx) instead of <button>, so their text can be selected, with descriptions as Markdown
 apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageSender into the row context
 apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate
@@ -141,7 +147,7 @@ apps/web/src/contextMenuFallback.ts  # lead-threads: the waypoints icon in the i
 apps/web/src/hooks/useThreadActionMenu.ts  # lead-threads: optional leadMenu input lists and runs the lead entries; an input, because upstream's test mocks state/threads (components/lead/leadThreadMenu.ts)
 apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/web/src/remoteOpen.ts  # desktop: a paired environment reached over its loopback route opens editors locally instead of an SSH link back to this machine (remoteOpenFork.ts); upstream candidate
-apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate; message-outbox: mounts ThreadOutboxDeliveryCoordinator; drop when pingdotgg/t3code#59089 or its successor covers it; lead-threads: mounts LeadQuickAddHost (components/lead/LeadQuickAdd.tsx)
+apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate; message-outbox: mounts ThreadOutboxDeliveryCoordinator; drop when pingdotgg/t3code#59089 or its successor covers it; lead-threads: mounts LeadQuickAddHost and NeedsYouDialogHost (components/lead/)
 docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms fast-span local trace sampling (including 10-50 ms SQLite/routine spans) and t3 trace summary / Diagnostics skew
 evals/package.json  # lead-threads: the script of the fork-only lead-threads eval
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
