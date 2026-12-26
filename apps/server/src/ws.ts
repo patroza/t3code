@@ -1,3 +1,4 @@
+import { withGitHubActionHandlers } from "./github/GitHubActionHandlers.ts";
 import {
   AcpRegistryOperationError,
   type AcpRegistryDisableProviderInput,
@@ -3705,7 +3706,7 @@ const layerWsRpc = (
         });
 
         const identitySession = yield* makeIdentityWsSession(currentSessionId);
-        const handlers = RemainingWsRpcGroup.of({
+        const rawHandlers = RemainingWsRpcGroup.of({
           ...identitySession.handlers,
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
@@ -5127,6 +5128,7 @@ const layerWsRpc = (
               }),
             ),
         });
+        const handlers = withGitHubActionHandlers(rawHandlers);
         const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
         const otherHandlers: Pick<typeof handlers, Exclude<RemainingWsRpc, SplitWsRpc>["_tag"]> =
           handlers;
