@@ -21,7 +21,7 @@ import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
-function ChildApproval({
+export function ChildApproval({
   entry,
   onOpenThread,
 }: {

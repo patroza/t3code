@@ -1,3 +1,4 @@
+import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
@@ -34,13 +35,14 @@ export type ThreadListStatusInput = Pick<
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
   readonly lastVisitedAt?: string | null | undefined;
   readonly source?:
-    | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "lastResultAt">
+    | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "lastResultAt" | "leadSpokeAt">
     | undefined;
 };
 
 export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
+  if (leadSpokeUnseen(thread)) return true;
   // A scheduled check that said nothing has no result to mark Done, but the one before it may.
   const completedAtMs =
     thread.source?.latestRunQuiet === true

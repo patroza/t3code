@@ -14,6 +14,7 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { RecentSearchList } from "./RecentSearchList";
+import { useLeadPlacements } from "../../state/leadThreads";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
@@ -137,6 +138,7 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { ProjectShortcuts } from "../project-shortcuts/ProjectShortcuts";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
@@ -554,6 +556,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    leadPlacements: useLeadPlacements(),
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
@@ -1053,6 +1056,13 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
+      <ProjectShortcuts
+        gutter={sidebarSurface ? 8 : 0}
+        scopes={projectScopes}
+        threads={props.threads}
+        selectedKey={props.selectedProjectKey}
+        onSelect={props.onProjectChange}
+      />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}

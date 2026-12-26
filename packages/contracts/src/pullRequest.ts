@@ -13,6 +13,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { MergeVerdictFields } from "./mergeVerdictFork.ts";
 import { SourceControlFailureReason, SourceControlProviderKind } from "./sourceControl.ts";
 
 export const PullRequestInvolvement = Schema.Literals(["all", "reviewing", "authored"]);
@@ -597,6 +598,7 @@ export const PullRequestSummary = Schema.Struct({
   checksState: Schema.optional(Schema.NullOr(PullRequestChecksState)),
   mergeability: Schema.optional(PullRequestMergeability),
   rebaseRequired: Schema.optional(Schema.Boolean),
+  ...MergeVerdictFields,
   /** Null when the host says the pull request is in no stack; absent when the read did not ask. */
   stack: Schema.optional(Schema.NullOr(PullRequestStackMembership)),
   headSha: Schema.optional(TrimmedNonEmptyString),

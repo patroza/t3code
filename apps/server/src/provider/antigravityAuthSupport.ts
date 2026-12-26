@@ -25,6 +25,7 @@ import {
   antigravityUserSkillDirectories,
   resolveAntigravityUserHome,
 } from "./Drivers/AntigravitySkills.ts";
+import { antigravityServerTokenEnvironment } from "./antigravityServerTokenFork.ts";
 
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";
@@ -809,7 +810,7 @@ export function buildAntigravityAcpSpawnInput(input: {
     cwd: input.cwd,
     env: antigravityEnvironment(
       input.profile,
-      input.baseEnv ?? process.env,
+      { ...(input.baseEnv ?? process.env), ...antigravityServerTokenEnvironment(input.logFile) },
       input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
     ),
     extendEnv: false,

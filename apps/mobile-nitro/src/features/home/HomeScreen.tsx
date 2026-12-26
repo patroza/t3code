@@ -123,6 +123,7 @@ import {
   pendingTasksAtom,
   selectNewChatProject,
 } from "../../state/newChat.ts";
+import { useLeadInbox } from "../../state/leadThreads.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
 import {
   showMoreOlderSettled,
@@ -204,6 +205,7 @@ import {
   type ThreadRowContext,
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
+import { useProjectShortcutChips } from "../project-shortcuts/useProjectShortcutChips.ts";
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
@@ -791,7 +793,14 @@ function ChatsContent() {
     projectOptions,
     saveFilters,
   ]);
-  const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
+  const { listChips, listChipsKey } = useProjectShortcutChips({
+    scopes: projectOptions,
+    threads,
+    selectedKey: projectFilter,
+    onSelect: saveFilters,
+    chips: chipGroups,
+    chipsKey,
+  });
 
   const searchEnvironmentIds =
     environmentFilter === "all"
@@ -924,9 +933,11 @@ function ChatsContent() {
     focused,
   );
   const inboxTracked = tracksInboxReturns(preferences);
-  const inbox = useMemo(
-    () => observeInbox(inboxTracked ? threads : null, inboxVersion),
-    [threads, inboxTracked, inboxVersion],
+  const inbox = useLeadInbox(
+    useMemo(
+      () => observeInbox(inboxTracked ? threads : null, inboxVersion),
+      [threads, inboxTracked, inboxVersion],
+    ),
   );
   const {
     settlementEnvironmentIds,
@@ -1025,6 +1036,9 @@ function ChatsContent() {
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
+        ...(inbox.queuedThreadKeys === undefined
+          ? {}
+          : { queuedThreadKeys: inbox.queuedThreadKeys }),
         snoozedShelfExpanded,
         settledShelfExpanded,
         selectedThreadKey,
@@ -1251,9 +1265,17 @@ function ChatsContent() {
       : listChips;
     return {
       rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChipsKey: `${listChipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    listChips,
+    listChipsKey,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),

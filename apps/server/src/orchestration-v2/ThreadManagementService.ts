@@ -45,6 +45,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
+import { notesClosing } from "./LeadThreadSettledFork.ts";
 import type {
   ActiveThreadListEntry,
   ProjectionRecordField,
@@ -52,6 +53,7 @@ import type {
   ProjectionRecords,
   ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
+import { awaitsUserCard } from "./UserCardAnswerFork.ts";
 import {
   delegatedTaskProgress,
   delegatedTaskReportRuns,
@@ -1745,6 +1747,12 @@ const make = Effect.gen(function* () {
         }
       }
       if (!delegated) return { ...current, resultRun: undefined };
+      if (
+        delegated.resultRun !== undefined &&
+        (yield* awaitsUserCard(getProjectThreadRecords, input))
+      ) {
+        return { ...current, settled: false, resultRun: undefined };
+      }
       return {
         ...current,
         settled: delegated.resultRun !== undefined,
@@ -1997,7 +2005,7 @@ const make = Effect.gen(function* () {
     const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
     if (shell != null && shell.activeRunId !== null) {
       // Whatever cancels this request also cancels an older one, so only the newest waits.
-      yield* closeAfterRun({
+      yield* notesClosing(closeAfterRun)({
         action: input.action,
         projectId: shell.projectId,
         threadId: shell.id,
@@ -2774,7 +2782,7 @@ const make = Effect.gen(function* () {
     hasReceipt,
     hasAcceptedReceipt,
     waitForThread,
-    closeAfterRun,
+    closeAfterRun: notesClosing(closeAfterRun),
     closeThread,
     interruptThread,
     stopDelegatedTasks,

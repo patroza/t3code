@@ -168,6 +168,7 @@ import {
 } from "./sidebarRowLayout";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { SidebarThreadIdentityMark } from "../identity/ParticipantStack";
+import { leadRowItem, useLeadRowProps } from "../lead/LeadRow";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
@@ -1018,7 +1019,8 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
-export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: SidebarThreadRowProps) {
+  const props = useLeadRowProps(rowProps);
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1758,7 +1760,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Each item is built once per render, though line folding asks for it before the line draws it.
   const builtNodes = new Map<string, ReactNode>();
   const nodeFor = (token: SidebarRowToken) => {
-    if (!builtNodes.has(token.key)) builtNodes.set(token.key, itemNode(token));
+    if (!builtNodes.has(token.key))
+      builtNodes.set(token.key, leadRowItem(token, thread) ?? itemNode(token));
     return builtNodes.get(token.key) ?? null;
   };
   const renderLine = (

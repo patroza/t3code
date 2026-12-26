@@ -8,6 +8,7 @@ import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as AgentPullRequestEnds from "./orchestration-v2/AgentPullRequestEnds.ts";
+import * as PullRequestCommentsFork from "./orchestration-v2/PullRequestCommentsFork.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
@@ -280,6 +281,10 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
+import * as LeadFreshStartFork from "./orchestration-v2/LeadFreshStartFork.ts";
+import * as LeadReportsWorkerFork from "./orchestration-v2/LeadReportsWorkerFork.ts";
+import * as LeadPushFork from "./orchestration-v2/LeadPushFork.ts";
+import * as LeadThreadReturnFork from "./orchestration-v2/LeadThreadReturnFork.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
@@ -815,6 +820,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   HostTimeZone.layer,
   layerThreadSettlementWorker,
+  LeadThreadReturnFork.layer,
+  LeadPushFork.layer,
+  LeadFreshStartFork.layer,
+  LeadReportsWorkerFork.layer,
   layerIdleCompactionWorker,
   StorageCleanup.layer.pipe(
     Layer.provide(
@@ -850,6 +859,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ).pipe(
     Layer.provide(PullRequestWatchReactor.layer),
+    Layer.provide(
+      PullRequestCommentsFork.layer.pipe(Layer.provide(GitHubServerLayers.appAuthLayer)),
+    ),
     Layer.provide(AgentPullRequestEnds.layer),
     Layer.provide(layerPullRequestService),
     Layer.provide(ProjectionStoreV2.layer),
@@ -1092,6 +1104,8 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
+    // For ask_user (mcp/AskUserTool.ts).
+    Layer.provide(Layer.merge(RuntimeLayer.layerEventSink, IdAllocator.layer)),
     Layer.provide(GitHubServerLayers.appAuthLayer),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.

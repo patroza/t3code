@@ -1,0 +1,193 @@
+# Lead threads
+
+A lead thread handles one piece of related work from a single conversation. You talk to the lead. It splits the work up, starts a thread for each part and tells you what matters.
+
+## Start one
+
+- Choose **New lead thread** in the sidebar header, or run it from the command palette. It starts in the project you have open.
+- To turn a thread you already have into a lead, choose **Make this a lead thread**. **Stop leading: make this a normal thread** turns it back. Both are in the menu behind the open thread's title, in the command palette, and under **Organize** when you right-click a thread in the sidebar.
+- On mobile, they are in an open thread's menu, and under **More** when you touch and hold a thread in the list. **New lead thread** is only in the open thread's menu. It starts in that thread's project, with its model.
+
+Then describe the work as you would to a colleague, such as “Get checkout ready to launch. Use one thread for each: the messages, free shipping, the coupon fix.”
+
+When you write to a lead, it answers at once if it knows the answer. Otherwise it first tells you in one line what it is going to do, then hands anything longer than a quick look to a thread and comes back with the result.
+
+## Put existing threads under a lead
+
+Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it back. You find both in the same places.
+
+- The thread moves as it is. Its history, running work, schedules, pull requests and its own threads come along, and other agents reach it as before.
+- It leaves the sidebar and shows in the lead's list, where you can answer its questions. A thread that is a lead itself stays in the sidebar as well.
+- You are not notified when a moved thread finishes, because it now belongs to the lead. It stays open until you or the lead settle it.
+- The lead's stop button does not stop it.
+- T3 Code removes the step details of a moved thread after 2 idle days instead of 30. Its messages stay.
+
+## What you see
+
+- **Messages.** Only what the lead writes for you. Its own tool calls, reasoning and notes are hidden. Use the eye button in the thread list to show them. On mobile it is at the end of the list. If a turn ends without a message to you, the lead's last reply shows instead. In a thread you turned into a lead, the answers it gave you before stay visible. The last messages between you and the lead are there when you open it, however much its threads did since.
+- **Queue.** Only your own queued messages. Reports from its threads and other automatic messages still wait their turn, but show only with the lead's own work. When they do not get through, a line above the composer says so:
+  - **On hold**, for example after you stopped the lead: select **Resume thread** in the composer to go on.
+  - **Waiting since a time:** the oldest one waits for more than 10 minutes, or the lead does nothing and has not started it for 3 minutes. **Show** brings up the lead's own work. When the lead is idle, **Send now** starts the next one.
+- **Questions.** When the lead or one of its threads needs a decision from you, a card appears above the lead's composer. Pick an option or type an answer. On web and desktop, picking one sends it. On mobile, and for typed answers or several choices, use the button below, which stays in view however long the question is. Use the arrows when there are several. On mobile, the open list of threads takes the card's place. The answer goes straight to the thread that asked.
+  - You can select and copy a card's text. On a phone, hold it; a tap on an option picks it.
+  - On mobile, **Show in conversation** on a card folds it to one line and takes you to the lead's last message before the question, or to the closest one that is loaded. In the list of everything that needs you, it opens the lead there.
+  - On mobile, a card also folds while you write a message to the lead. The line shows how the question starts. Tap it to open the card again, with what you had picked or typed. A new question opens by itself.
+  - A card stays until you answer it, dismiss it with ✕, or the agent takes it down, whatever is written after it. It also survives a restart of the server.
+  - Cards also come from threads further down, such as one that a lead's thread started on another machine. The lead's row in the thread list says **Input** exactly when the lead has a card or an approval for you.
+  - Some waits have no question, such as a sign-in or a [workflow](./workflows.md) that waits for you. Their card says what they wait for and opens the thread. When a workflow on that machine waits for your answer, the card opens that run too.
+  - Asking does not hold the lead up, and the composer stays free: you can write to the lead while its cards are open.
+  - Stopping a turn takes down the cards asked in that turn. Settling, archiving or deleting a thread takes down its cards too. Only a lead keeps its own when you settle it.
+- **Threads.** The list takes the place of the thread details card and has up to five groups.
+  - **Needs you:** the thread asks something or wants an approval.
+  - **Ready to merge:** the thread finished and only merging is left. Every open pull request of its own is out of draft, has no conflict, failed or running check, and misses no review, and GitHub says it can merge. This is a status, not a request: the lead or the thread may merge it by itself.
+  - **Working:** the thread runs, or waits for something and carries on by itself. A waiting one says what for, such as “Waiting on #123”.
+  - **Open:** the thread finished its turn and is not settled yet. It says what is missing, such as “PR #123 checks running”, “in review” or “has conflicts”. “Can't merge yet” means that a rule of the repository holds it, such as a required check that has not started. With several pull requests it reads “1 of 2 ready · PR #124 checks failing”. “Nothing open” means it can be settled: ask the lead, or settle it yourself. A thread that failed is here too, with a red mark.
+  - **Settled:** done, and folded away.
+
+  The pull request states are those T3 Code last read from GitHub, so they can be some minutes old. An optional check that fails or runs also keeps a thread out of **Ready to merge**. On other hosts than GitHub, and on machines with an older server, a thread is never called ready. It says “checks passed” or “approved” instead.
+
+  Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. On mobile, tap the thread count above the composer to open the list.
+
+- **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting. See below for the section it is in. A lead's row is laid out like your other rows, with two differences: the project's place shows the icon of the lead's own project and how many more its open threads are in, such as +2 (point at it for the names), and the machine's place says what its threads are doing.
+
+## Who can answer a card
+
+Only you can answer a card an agent put up with T3 Code's `ask_user`. T3 Code refuses an answer from any agent, also from one on a linked machine. Your answer is stored as your message, with the question in it, and agents cannot edit it.
+
+Some agents also ask with their own question tool. Another agent, such as the lead, can answer those. Such an answer reads “Answered by an agent” in the thread that asked, and is sent under that agent's name.
+
+This keeps agents from answering through T3 Code's tools. It is not a barrier against an agent with full access to your computer: it can sign in as you with the `t3` command, use a browser where you are signed in, or change the database.
+
+In a thread, agents can see where your messages and answers came from. One sent through a session made with the `t3` command, or by a bot, is marked as coming from a bot.
+
+The same goes for scheduled tasks. Once an agent changes the prompt of a task you made, or lets a webhook fill it in, its runs count as messages from an agent.
+
+## Everything that waits for you
+
+With several leads you do not have to open each one. While something waits for you, a question mark with a number shows above the thread list. Select it for one list of every open question and approval, the oldest first, from all your leads and all machines this app is connected to.
+
+- **Answer there.** It is the same card as in the lead, so your answer counts the same and the card leaves both places, on all your devices.
+- **Open the lead.** Its name is above each card.
+- **Leave and come back.** An answer you typed but did not send is still there, in the list and in the lead, until you reload or close the app. Selecting an option replaces what you typed.
+- Questions from threads without a lead are in the list too. When an agent started such a thread, that agent gets its questions first, as before.
+- The number counts threads. A thread with two open cards counts once, and the list shows both.
+- Pull requests that are ready to merge are not in the list.
+
+On the web and desktop, it is also in the command palette. When nothing waits, the button is gone.
+
+## Get a notification on your iPhone
+
+Your iPhone can tell you when something under a lead waits for you, also while the app is closed. It does not need T3 Connect.
+
+1. In the app, open **Settings → Notifications** and turn on **Notify me when a lead needs me**. The switch covers all your servers. If you do not see it, no connected server has the feature. Whoever runs the server adds `lead_push` to `T3CODE_FEATURE_FLAGS` and restarts it.
+2. Select **Send a test notification**. For each connected server it says whether the notification was sent, or what is missing.
+
+- **When:** once for each new question, approval or sign-in in a lead or below it. What you answer within a few seconds sends nothing, and several at about the same time become one notification. Finished work and threads without a lead send nothing. What waits already when you turn it on sends nothing either.
+- **Not while you look at it:** while you use the lead or the asking thread on any device, that question sends nothing.
+- **Tap it** to open the lead. When several leads wait, the list of everything that waits opens.
+- **What it says:** the lead's name and “Needs you”. The notification passes through Expo and Apple, so the question's text stays out of it unless you turn on **Show the question**.
+- **Turning it off** works at once on every server the app reaches. A server it cannot reach may still notify you. The switch names it, and turns it off when the app next connects to it.
+- Each server notifies you about its own threads. When a lead's thread runs on another machine, that machine sends the notification, provided the lead's own server has contacted it since it last started.
+
+A phone whose access you revoke gets no more notifications.
+
+## When it is your turn
+
+A lead comes back to you only when it has something for you.
+
+- **Working:** its threads work and there is nothing new for you.
+- **Active, marked unread:** it wrote to you, one of its threads or the lead itself asks something, or it failed. A turn it ends without a message to you is not marked and sends no notification.
+- **Settled:** settle a lead to put it away while its threads go on. It keeps working: finished threads, messages from other agents, schedules and watched pull requests still reach it. It returns to Active when it writes to you, something needs your answer or it fails, and when you write in it.
+
+You settle a lead between its turns, like any thread. It never settles by itself while a thread under it is open.
+
+## Catch up after a break
+
+Open a lead after three hours or more away, and if something happened in it since, **Catch me up** appears above the composer. Select it and the lead sends you a short summary: what needs you, what got done and what is still running, with links to the threads and pull requests.
+
+- The offer is the same on all your devices. It goes away when you use it, dismiss it or write to the lead. Until then it keeps the moment you left, even if you only look in for a second.
+- A lead that is working finishes that first. Your request waits in its queue.
+- To ask at any other time, run **Catch me up** from the command palette, or from the thread's menu on mobile. If the lead is not offering it, the summary starts from your last message.
+- It is a normal message to the lead, so it uses tokens. Nothing runs until you select it.
+- Coming back does not bring up the offer when the only news is from a thread you put under the lead on another machine.
+
+## Let a lead check in by itself
+
+A lead can report every few hours without being asked. Select **Check-ins** at the top of its thread list, or in the thread's menu, and choose how often: every 30 minutes, every hour, every 4 hours or every day. **Off** stops it, and is the default.
+
+When a check-in is due, the lead looks at what changed since the last one. It writes to you only when something needs you, is at risk, has changed from what you agreed, or is a result you wait for, and only if it has not told you yet. New decisions come as cards. With no news you see nothing, apart from “Working” for a moment.
+
+- **At night,** from 22:00 to 7:00, nothing goes out. The first check-in after 7:00 covers the night. The time zone is that of the device you last chose a pace on. To change it after a move, choose the pace again.
+- **While the lead works or you talk with it,** the check-in waits until the lead is idle and your last message is 10 minutes old.
+- **It costs tokens** like any turn, and more in a long conversation. T3 Code leaves a check-in out when nothing changed since the last one, when the lead wrote to you after the last change, and when none of its threads works, waits or asks. A lead with many busy threads almost always has a change, so choose a longer pace there.
+- A lead you settled, snoozed or stopped, or whose last turn failed, does not check in.
+- A check-in is one of your [scheduled tasks](./project-settings.md#scheduled-tasks-and-webhooks). There you can give the lead a wish of your own, such as “Only tell me about the release”: add it to the task's prompt. **Run now** asks at once, also when T3 Code would leave the check-in out.
+
+## When reports reach the lead
+
+Everything that is not from you is a report: a finished thread, a message from another agent, a pull request update, a scheduled task. A busy lead gets many, so T3 Code groups them.
+
+- **While the lead is idle,** a report waits up to 2 minutes for others. They then arrive together, each with its sender's name. Until then the lead does not show as working.
+- **While the lead handles reports,** a new one joins that turn. With an agent that cannot take messages during a turn, such as Grok, it waits for the end of the turn.
+- **While the lead answers you,** reports wait until it is done, for 5 minutes at most.
+- **Your messages always go first.** Failed work and questions from the lead's threads do not wait either.
+
+Reports survive a restart of the server. When a turn fails because of the agent or the connection, T3 Code tries again after 2, 10 and 30 minutes. If the lead had already read the reports, it goes on from there and does not get them twice. Some cases need you:
+
+- You stopped the lead. Its reports go out with your next message.
+- The turn that failed was the lead's answer to you. Send your message again.
+- The lead waits for your answer or approval.
+- The agent has reached its usage limit and T3 Code is not set to resume by itself, or it needs you to sign in.
+- Three tries have failed.
+
+To get every report as a turn of its own again, start the server with `lead_grouped_reports=false` in `T3CODE_FEATURE_FLAGS`.
+
+## Long conversations
+
+A lead can run for weeks, and a long conversation makes every step slow and expensive. To let a lead continue with a fresh context once it reaches about 200,000 tokens, open it and choose **Start fresh when it gets long** from its thread menu or the command palette. The same entry turns it off again.
+
+It is off until you turn it on for a lead. The thread, its link, history, threads, schedules and pull requests stay the same, and you see nothing of the change except “Working” for a moment.
+
+Before that, the lead writes a **brief**. Open **Brief** at the top of the lead's thread list to read it, once there is one:
+
+- the goal, your decisions in your own words, rules and limits, when the work is done, and what is still open
+- your messages the lead did not sort into those parts, in full
+
+To correct the brief, tell the lead. The next brief has the correction.
+
+- In a lead with a very long history, the first brief takes several rounds, one right after the other. The brief says how many of your older messages are still missing.
+- The lead only changes over between turns, with nothing waiting and no question open.
+- T3 Code checks each quote against your messages and keeps every decision until the lead says what replaced it or that it is done. If the brief fails that check twice, the lead goes on with its old context.
+- While it is on, `/clear` in the lead also starts from the last brief, if it has one.
+- It works with every agent that reports how full its context is, such as Claude, Codex and Cursor. Others go on as before.
+- In `T3CODE_FEATURE_FLAGS`, `lead_fresh_start=true` turns it on for every lead on the server, and `lead_fresh_start=false` turns it off for all of them, whatever their menu says.
+
+## Threads on linked machines
+
+A lead can start threads on a [linked machine](./remote-access.md). They join the same list, with the machine's name.
+
+- **When this app is connected to that machine too,** its questions appear above the lead's composer and you answer them there.
+- **When it is not,** the list still shows how the thread is doing and what it asks, but you cannot answer from the lead. Open it to read it and connect. You can also tell the lead your answer, and it passes that on in its own name. The stop button does not reach these threads; ask the lead to stop them. The sidebar row counts only threads on machines this app is connected to.
+
+## Limits
+
+- Cards need a server with this version on the machine where the thread runs. Until then, its agent asks with its own question tool, if it has one.
+- A thread that was working when you made its parent a lead gets the card tool when its session next starts.
+- To attach a file to an answer, open the thread that asks and answer it there.
+- The lead's rules are sent with every message, which adds a little to each turn's token use.
+- A message that starts with `/` goes to the agent without those rules.
+
+## Turn it off
+
+Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The buttons and the lead view go away, and every lead behaves as a normal thread, also when you settle it. Nothing is deleted.
+
+## Remove it when T3 Code ships its own
+
+This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
+
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreads,leadQuickAdd,leadQuickAddOutbox}.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,leadBrief,leadCardFold,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
+2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file. In `apps/mobile` and `apps/mobile-nitro`, also take the button for what needs you out of `features/project-shortcuts/`.
+3. Delete the scheduled tasks named “Check-in”, or they go on as normal tasks.
+4. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
+
+To carry existing leads over to the official version, look for threads tagged `fork:lead`.

@@ -1,6 +1,7 @@
 import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { Connection } from "@t3tools/client-runtime/connection";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
+import { layerLeadWire } from "@t3tools/client-runtime/state/lead-wire";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import {
@@ -171,6 +172,7 @@ const layerConnection = layerClientState.pipe(
       BoundedThreadSnapshotLoader.layer,
       PullRequestDiffLoader.layer,
       ThreadHistoryController.layer,
+      layerLeadWire,
     ),
   ),
   Layer.provideMerge(

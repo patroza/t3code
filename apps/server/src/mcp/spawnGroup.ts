@@ -10,6 +10,7 @@ import * as Exit from "effect/Exit";
 import { canShareGroup, newGroupFor } from "../orchestration-v2/threadGroups.ts";
 import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { isUngroupedLead } from "./spawnGroupLeadFork.ts";
 
 type Threads = ThreadManagement.ThreadManagementService["Service"];
 
@@ -127,7 +128,7 @@ const groupInBatch = Effect.fnUntraced(function* <E, R>(
   );
   const parent = yield* threads.getThreadShell(parentId).pipe(Effect.orElseSucceed(() => null));
   // A subagent made before subagents stopped inheriting groups still carries its parent's.
-  if (parent === null || !canShareGroup(parent)) return;
+  if (parent === null || !canShareGroup(parent) || isUngroupedLead(parent)) return;
   const made = parent.group ? undefined : newGroupFor(parent);
   let group = parent.group ?? made;
   if (group === undefined) return;

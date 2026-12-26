@@ -11,6 +11,7 @@ import {
   threadListRowsAreEqual,
 } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
+import { useLeadPlacements } from "../../state/leadThreads";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -120,6 +121,7 @@ import {
 import { useThreadListScrollAnchor } from "./thread-list-scroll-anchor";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useOwnershipThreadList } from "../identity/OwnershipFilter";
+import { ProjectShortcuts } from "../project-shortcuts/ProjectShortcuts";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
@@ -399,6 +401,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    leadPlacements: useLeadPlacements(),
     threads: launchingThreads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
@@ -881,6 +884,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     </View>
   );
 
+  const projectShortcutRow = (
+    <ProjectShortcuts
+      gutter={Platform.OS === "ios" ? 8 : 0}
+      scopes={projectScopes}
+      threads={threads}
+      selectedKey={selectedProjectKey}
+      onSelect={setSelectedProjectKey}
+    />
+  );
+
   const recentSearchesOverlay = (
     <RecentSearchList
       active={searchActive && !searching}
@@ -935,6 +948,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={projectShortcutRow}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -967,7 +981,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         }}
       >
         {listItems.length === 0 ? (
-          <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          <View className="flex-1">
+            {projectShortcutRow}
+            <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          </View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -999,6 +1016,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={projectShortcutRow}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

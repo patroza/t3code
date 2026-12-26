@@ -94,6 +94,8 @@ import {
   nextScheduledRunAt,
   rezonedFixedTimeSlot,
 } from "./Schedule.ts";
+import { holdsCheckIn, waitsForMorning, withCheckInRules } from "./leadCheckInFork.ts";
+import { storedAuthor } from "./taskAuthorFork.ts";
 import {
   redactHeaders,
   redactQuery,
@@ -867,6 +869,16 @@ export const layer = Layer.effect(
         DO UPDATE SET
           title = excluded.title,
           prompt = excluded.prompt,
+          -- Fork: only an agent takes a task over (taskAuthorFork.ts).
+          creation_source = CASE
+            WHEN excluded.created_by = 'agent' AND scheduled_tasks.created_by != 'agent'
+            THEN excluded.creation_source
+            ELSE scheduled_tasks.creation_source
+          END,
+          created_by = CASE
+            WHEN excluded.created_by = 'agent' THEN 'agent'
+            ELSE scheduled_tasks.created_by
+          END,
           enabled = excluded.enabled,
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
@@ -1643,6 +1655,17 @@ export const layer = Layer.effect(
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }
+        if (
+          trigger === "scheduled" &&
+          (yield* holdsCheckIn(sql, threadManagement, active, startedAt).pipe(
+            Effect.mapError((cause) =>
+              taskError("Could not put off a check-in.", { taskId: active.id, cause }),
+            ),
+          ))
+        ) {
+          yield* notifyChanged;
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
           (checksQueuedRun || (trigger === "scheduled" && active.gateScript !== undefined)) &&
@@ -1692,7 +1715,7 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const prompt = webhook?.prompt ?? (yield* withCheckInRules(sql, active));
         const threadMode = scheduledTaskThreadMode(active);
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
@@ -2010,7 +2033,7 @@ export const layer = Layer.effect(
               ? undefined
               : Option.getOrUndefined(DateTime.make(row.last_run_at)),
           ) ?? rezonedFixedTimeSlot(schedule.value, saved.value, now);
-        if (slot === null) continue;
+        if (slot === null || (yield* waitsForMorning(threadManagement, row, now))) continue;
         yield* sql`
           UPDATE scheduled_tasks SET next_run_at = ${iso(slot)}, updated_at = ${iso(now)}
           WHERE task_id = ${row.task_id} AND next_run_at = ${row.next_run_at}
@@ -2500,7 +2523,11 @@ export const layer = Layer.effect(
         modelSelection: input.modelSelection,
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
-        createdBy: existingTask?.createdBy ?? initial?.createdBy ?? input.createdBy ?? "user",
+        createdBy:
+          storedAuthor(existingTask?.createdBy, input.createdBy) ??
+          initial?.createdBy ??
+          input.createdBy ??
+          "user",
         creationSource: input.creationSource ?? "web",
         ...(createdFrom === undefined ? {} : { createdFrom }),
         createdAt: existingTask?.createdAt ?? iso(now),

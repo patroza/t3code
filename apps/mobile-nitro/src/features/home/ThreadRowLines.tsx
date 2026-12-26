@@ -23,6 +23,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon, type ProjectFaviconSource } from "../../ui/ProjectFavicon.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
+import { leadRowItem, type LeadRowThread, useLeadRowLayout } from "../lead-threads/LeadRow.tsx";
 import { ProviderIcon, ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 
 const TITLE_LINE_HEIGHT = 23;
@@ -468,6 +469,7 @@ export function renderThreadRowToken(
 
 /** The lines of a thread card, laid out as `layout` says. */
 export function ThreadRowLines(props: {
+  readonly leadThread?: LeadRowThread;
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
   readonly projectIconReplacement?: ReactNode;
@@ -478,7 +480,8 @@ export function ThreadRowLines(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { content, layout } = props;
+  const { content } = props;
+  const layout = useLeadRowLayout(props.leadThread, props.layout);
   const status = props.status ?? null;
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
@@ -493,7 +496,10 @@ export function ThreadRowLines(props: {
             props.projectIconReplacement !== undefined &&
             content.project !== null
           ? props.projectIconReplacement
-          : renderThreadRowToken(token, content, theme, m);
+          : (leadRowItem(token, props.leadThread, {
+              color: content.tone?.tertiary ?? theme.tertiary,
+              opacity: content.fade ? FADE_OPACITY : 1,
+            }) ?? renderThreadRowToken(token, content, theme, m));
     nodes.set(token, node);
     return node;
   };

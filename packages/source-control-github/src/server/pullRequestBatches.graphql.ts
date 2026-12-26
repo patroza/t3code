@@ -155,6 +155,17 @@ export const PullRequestSummaryFields = Schema.Struct({
 })
 export interface PullRequestSummaryFields extends Schema.Struct.Type<typeof PullRequestSummaryFields.fields> {}
 
+/**
+ * `fragment PullRequestMergeVerdict on PullRequest`
+ *
+ * A repository pull request.
+ */
+export const PullRequestMergeVerdict = Schema.Struct({
+  /** Detailed information about the current pull request merge state status. */
+  mergeStateStatus: Schema.optionalKey(GraphQL.enumLiterals(Shared.MergeStateStatus.literals))
+})
+export interface PullRequestMergeVerdict extends Schema.Struct.Type<typeof PullRequestMergeVerdict.fields> {}
+
 /** Represents a comment on an Issue. */
 export const IssueComment = Schema.Struct({
   /** The moment the editor made the last edit */
@@ -272,10 +283,17 @@ export const WatchFields = Schema.Struct({
 })
 export interface WatchFields extends Schema.Struct.Type<typeof WatchFields.fields> {}
 
+/** A repository pull request. */
+export const PullRequestSummaryRepositoryPullRequestPullRequest = Schema.Struct({
+  ...PullRequestSummaryFields.fields,
+  ...PullRequestMergeVerdict.fields
+})
+export interface PullRequestSummaryRepositoryPullRequestPullRequest extends Schema.Struct.Type<typeof PullRequestSummaryRepositoryPullRequestPullRequest.fields> {}
+
 /** A repository contains the content for a project. */
 export const PullRequestSummaryRepositoryRepository = Schema.Struct({
   /** Returns a single pull request from the current repository by number. */
-  pullRequest: Schema.NullOr(PullRequestSummaryFields)
+  pullRequest: Schema.NullOr(PullRequestSummaryRepositoryPullRequestPullRequest)
 })
 export interface PullRequestSummaryRepositoryRepository extends Schema.Struct.Type<typeof PullRequestSummaryRepositoryRepository.fields> {}
 
@@ -285,20 +303,24 @@ export const PullRequestSummary = GraphQL.query("PullRequestSummary", {
     variables: [
       { name: "owner", body: "String!" },
       { name: "name", body: "String!" },
-      { name: "number", body: "Int!" }
+      { name: "number", body: "Int!" },
+      { name: "mergeState", body: "Boolean=true" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){...PullRequestSummaryFields}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){...PullRequestSummaryFields...", "PullRequestMergeVerdict", "}}"] }
     ],
     fragments: [
       { name: "PullRequestSummaryFields", body: ["on PullRequest{...PullRequestSummaryFieldsBase latestReviews(first:20){nodes{state isMinimized author{__typename login}}}latestOpinionatedReviews(first:20){nodes{state isMinimized}}}"] },
+      { name: "PullRequestMergeVerdict", body: ["on PullRequest{mergeStateStatus@include(if:$", "mergeState", ")}"] },
       { name: "PullRequestSummaryFieldsBase", body: ["on PullRequest{number title url state isDraft mergeable reviewDecision additions deletions changedFiles updatedAt mergedAt closedAt headRefName baseRefName author{__typename login avatarUrl...on User{name}}commits(last:1){nodes{commit{statusCheckRollup{state}}}}}"] }
     ]
   },
   variables: {
     owner: Schema.String,
     name: Schema.String,
-    number: Shared.Int
+    number: Shared.Int,
+    /** @default true */
+    mergeState: Schema.optional(Schema.NullOr(Schema.Boolean))
   },
   result: Schema.Struct({
     /** Lookup a given repository by the owner and repository name. */
@@ -408,6 +430,7 @@ export interface PullRequestStackEntry extends Schema.Struct.Type<typeof PullReq
 /** A repository pull request. */
 export const PullRequestSummaryWithStacksRepositoryPullRequestPullRequest = Schema.Struct({
   ...PullRequestSummaryFields.fields,
+  ...PullRequestMergeVerdict.fields,
   /** The stack this Pull Request belongs to, or null if it is not part of a stack */
   stack: Schema.NullOr(PullRequestStack),
   /** The stack entry for this Pull Request, or null if it is not part of a stack */
@@ -428,20 +451,24 @@ export const PullRequestSummaryWithStacks = GraphQL.query("PullRequestSummaryWit
     variables: [
       { name: "owner", body: "String!" },
       { name: "name", body: "String!" },
-      { name: "number", body: "Int!" }
+      { name: "number", body: "Int!" },
+      { name: "mergeState", body: "Boolean=true" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){...PullRequestSummaryFields stack{number size baseRefName}stackEntry{position}}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){...PullRequestSummaryFields...", "PullRequestMergeVerdict", " stack{number size baseRefName}stackEntry{position}}}"] }
     ],
     fragments: [
       { name: "PullRequestSummaryFields", body: ["on PullRequest{...PullRequestSummaryFieldsBase latestReviews(first:20){nodes{state isMinimized author{__typename login}}}latestOpinionatedReviews(first:20){nodes{state isMinimized}}}"] },
+      { name: "PullRequestMergeVerdict", body: ["on PullRequest{mergeStateStatus@include(if:$", "mergeState", ")}"] },
       { name: "PullRequestSummaryFieldsBase", body: ["on PullRequest{number title url state isDraft mergeable reviewDecision additions deletions changedFiles updatedAt mergedAt closedAt headRefName baseRefName author{__typename login avatarUrl...on User{name}}commits(last:1){nodes{commit{statusCheckRollup{state}}}}}"] }
     ]
   },
   variables: {
     owner: Schema.String,
     name: Schema.String,
-    number: Shared.Int
+    number: Shared.Int,
+    /** @default true */
+    mergeState: Schema.optional(Schema.NullOr(Schema.Boolean))
   },
   result: Schema.Struct({
     /** Lookup a given repository by the owner and repository name. */

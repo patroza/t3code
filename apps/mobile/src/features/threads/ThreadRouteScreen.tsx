@@ -161,6 +161,8 @@ import {
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
+import { useLeadSyncLabel } from "../../state/leadThreads";
+import { useLeadThreadMenuItems } from "../lead-threads/useLeadThreadMenuItems";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -1546,7 +1548,14 @@ function ThreadRouteContent(
   const statusKey =
     selectedThread === null ? "" : scopedThreadKey(selectedThread.environmentId, selectedThread.id);
   const delayedConnectionLabel = useDelayedStatus(statusKey, connectionStatusLabel);
-  const delayedSyncLabel = useDelayedStatus(statusKey, threadSyncLabel, SYNCING_SHOW_DELAY_MS);
+  const [syncKey, syncLabel, syncShowDelayMs] = useLeadSyncLabel(
+    selectedThreadDetailRef,
+    contentPresentation.kind === "ready" && !syncError,
+    statusKey,
+    threadSyncLabel,
+    SYNCING_SHOW_DELAY_MS,
+  );
+  const delayedSyncLabel = useDelayedStatus(syncKey, syncLabel, syncShowDelayMs);
   const threadStatusLabel = delayedConnectionLabel ?? delayedSyncLabel;
   const syncingMessages =
     delayedConnectionLabel === null &&
@@ -1592,7 +1601,9 @@ function ThreadRouteContent(
   const hasSubagents = useThreadHasSubagents(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
-  const activityItems: AppBarMenuItem[] = [];
+  const activityItems: AppBarMenuItem[] = [
+    ...useLeadThreadMenuItems(props.inspectorPresentation ? null : selectedThread),
+  ];
   if (hasSubagents && !props.inspectorPresentation) {
     activityItems.push({
       id: "thread-agents",

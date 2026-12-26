@@ -135,6 +135,32 @@ describe("stampOrchestrationCommandSource", () => {
     }
   });
 
+  it("marks an answer by the session that sent it, whatever the client says", () => {
+    const answer = {
+      type: "runtime-request.respond",
+      commandId: baseCommand.commandId,
+      threadId: baseCommand.threadId,
+      requestId: "ask-user:1",
+      answers: { answer: "Release" },
+      source: { channel: "web", username: "patroza" },
+      sourceHint: { channel: "web" },
+    } as unknown as Parameters<typeof stampOrchestrationCommandSource>[0]["command"];
+    const sourceOf = (
+      session: Omit<Parameters<typeof stampOrchestrationCommandSource>[0], "command">,
+    ) => {
+      const stamped = stampOrchestrationCommandSource({ ...session, command: answer });
+      return stamped.type === "runtime-request.respond" ? stamped.source : "wrong command";
+    };
+    expect(sourceOf({ claim: null, clientDeviceType: "bot" })).toEqual({ channel: "bot" });
+    // A script that claims to be the user's person is still a script.
+    expect(sourceOf({ claim, clientDeviceType: "bot" })).toMatchObject({ channel: "bot" });
+    expect(sourceOf({ claim, clientDeviceType: "mobile" })).toMatchObject({
+      channel: "mobile",
+      username: "patroza",
+    });
+    expect(sourceOf({ claim: null, clientDeviceType: "desktop" })).toBeUndefined();
+  });
+
   it("drops client-authored sources instead of trusting them", () => {
     const forged = {
       channel: "discord" as const,

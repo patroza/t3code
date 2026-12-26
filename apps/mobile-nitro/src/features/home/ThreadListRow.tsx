@@ -81,6 +81,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import { environmentThreadShells, warmThread } from "../../state/threads.ts";
+import { runLeadRowMenu, withLeadRowMenu } from "../lead-threads/leadThreadMenu.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -102,6 +103,7 @@ import {
   removeThreadFromGroup,
 } from "./threadGroupActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
+import { useIsLeadThread } from "../../state/leadThreads.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
 import {
   HighlightedTitle,
@@ -844,6 +846,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
     tone.status ?? (card.showsWoke ? theme.working : (card.entry?.color(theme) ?? tone.time));
   return (
     <ThreadRowLines
+      leadThread={thread}
       layout={
         outline ? threadGroupRowLayout(outline.differences, context.rowLayout) : context.rowLayout
       }
@@ -1441,6 +1444,7 @@ function ThreadListRowView(props: ThreadRowData) {
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
         );
     }
+    if (runLeadRowMenu(thread, id, m)) return;
     if (id.startsWith("group:join:")) {
       const groupId = id.slice("group:join:".length);
       const group = appAtomRegistry
@@ -1517,7 +1521,9 @@ function ThreadListRowView(props: ThreadRowData) {
       threadGroups,
       resolve: m,
     });
-    return triageOnly ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id)) : menu;
+    return triageOnly
+      ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id))
+      : withLeadRowMenu(menu, thread, m);
   };
 
   const customButtons = hasDefaultThreadSwipes(context.threadSwipes)
@@ -1666,6 +1672,7 @@ function ThreadListRowView(props: ThreadRowData) {
   const usesCustomLayout =
     variant === "card" &&
     !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT);
+  const isLead = useIsLeadThread({ environmentId: thread.environmentId, threadId: thread.id });
   const showsSlimIssues =
     variant !== "card" &&
     firstIssue !== undefined &&
@@ -1720,7 +1727,7 @@ function ThreadListRowView(props: ThreadRowData) {
           ) : null}
         </View>
       ) : (
-        (usesCustomLayout ? threadCardLines : defaultThreadCard)(
+        (usesCustomLayout || isLead ? threadCardLines : defaultThreadCard)(
           {
             thread,
             wokeAt: item.item.wokeAt,

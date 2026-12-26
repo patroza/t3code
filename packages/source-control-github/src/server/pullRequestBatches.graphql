@@ -56,10 +56,22 @@ fragment PullRequestSummaryFields on PullRequest {
   }
 }
 
-query PullRequestSummary($owner: String!, $name: String!, $number: Int!) {
+# Fork. On by default: the condition only lets a response without it decode. Its own fragment, since
+# a batch repeats every fragment that reads a variable, and the reviews above must stay single.
+fragment PullRequestMergeVerdict on PullRequest {
+  mergeStateStatus @include(if: $mergeState)
+}
+
+query PullRequestSummary(
+  $owner: String!
+  $name: String!
+  $number: Int!
+  $mergeState: Boolean = true
+) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       ...PullRequestSummaryFields
+      ...PullRequestMergeVerdict
     }
   }
 }
@@ -86,10 +98,16 @@ query PullRequestSummaryLegacy($owner: String!, $name: String!, $number: Int!) {
 }
 
 # github.com only: Enterprise Server has no pull request stacks.
-query PullRequestSummaryWithStacks($owner: String!, $name: String!, $number: Int!) {
+query PullRequestSummaryWithStacks(
+  $owner: String!
+  $name: String!
+  $number: Int!
+  $mergeState: Boolean = true
+) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       ...PullRequestSummaryFields
+      ...PullRequestMergeVerdict
       stack {
         number
         size

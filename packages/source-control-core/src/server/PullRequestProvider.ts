@@ -41,10 +41,13 @@ import type {
   PullRequestViewerPermissions,
   PullRequestVisibility,
 } from "@t3tools/contracts/pullRequest";
+import type { MergeVerdict } from "@t3tools/contracts/mergeVerdictFork";
 import {
   type SourceControlProviderKind,
   SourceControlProviderKind as SourceControlProviderKindSchema,
 } from "@t3tools/contracts/sourceControl";
+import type { ReadRemarks } from "./pullRequestRemarksFork.ts";
+export type * from "./pullRequestRemarksFork.ts";
 
 export class PullRequestProviderError extends Schema.TaggedError<PullRequestProviderError>()(
   "PullRequestProviderError",
@@ -90,7 +93,7 @@ export interface PullRequestProviderFailure {
   readonly accessHint?: string | undefined;
 }
 
-export interface ProviderChangeRequest {
+export interface ProviderChangeRequest extends MergeVerdict {
   readonly stack?: PullRequestStackMembership;
   readonly number: number;
   readonly title: string;
@@ -117,7 +120,7 @@ export interface ProviderChangeRequest {
   readonly visibility?: PullRequestVisibility;
 }
 
-export interface ProviderChangeRequestSummary {
+export interface ProviderChangeRequestSummary extends MergeVerdict {
   readonly number: number;
   readonly title: string;
   readonly url: string;
@@ -574,6 +577,8 @@ export interface PullRequestProviderApi {
   readonly getChangeRequestArtifacts?: (
     input: ProviderArtifactsInput,
   ) => Effect.Effect<ProviderArtifacts, PullRequestProviderError>;
+
+  readonly readRemarks?: ReadRemarks;
 
   readonly getReviewThreadComments?: (
     input: ProviderRepositoryRef & {
