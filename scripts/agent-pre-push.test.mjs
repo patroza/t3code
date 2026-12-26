@@ -15,7 +15,7 @@ import {
   stripGhGlobalFlags,
 } from "./lib/agent-gh-policy.mjs";
 import {
-  assertUpToDateWithForkDev,
+  assertMergesCleanlyWithForkDev,
   filesForChangedShipCheck,
   listChangedFilesAgainstForkDev,
   resolveForkDevRef,
@@ -107,32 +107,41 @@ it("filesForChangedShipCheck: drops .repos vendor trees", () => {
   assert.deepEqual(files, ["AGENTS.md"]);
 });
 
-it("assertUpToDateWithForkDev: fails when fork/dev is not an ancestor", () => {
-  const result = assertUpToDateWithForkDev({
+const forkDevGit =
+  (mergeTreeStatus, ancestorStatus = 1) =>
+  (args) => {
+    if (args.includes("rev-parse")) return { status: 0, stdout: "abc\n" };
+    if (args.includes("--is-ancestor")) return { status: ancestorStatus, stdout: "" };
+    if (args.includes("merge-tree")) return { status: mergeTreeStatus, stdout: "" };
+    return { status: 0, stdout: "" };
+  };
+
+it("assertMergesCleanlyWithForkDev: ok when fork/dev is an ancestor", () => {
+  const result = assertMergesCleanlyWithForkDev({
     cwd: "/repo",
     fetch: false,
-    runGit: (args) => {
-      if (args.includes("rev-parse")) return { status: 0, stdout: "abc\n" };
-      if (args.includes("--is-ancestor")) return { status: 1, stdout: "" };
-      return { status: 0, stdout: "" };
-    },
+    runGit: forkDevGit(1, 0),
   });
-  assert.equal(result.ok, false);
-  assert.match(result.detail ?? "", /not up to date/);
+  assert.deepEqual(result, { ok: true, ref: "origin/fork/dev", behind: false });
 });
 
-it("assertUpToDateWithForkDev: ok when fork/dev is an ancestor", () => {
-  const result = assertUpToDateWithForkDev({
+it("assertMergesCleanlyWithForkDev: ok when behind fork/dev without conflicts", () => {
+  const result = assertMergesCleanlyWithForkDev({
     cwd: "/repo",
     fetch: false,
-    runGit: (args) => {
-      if (args.includes("rev-parse")) return { status: 0, stdout: "abc\n" };
-      if (args.includes("--is-ancestor")) return { status: 0, stdout: "" };
-      return { status: 0, stdout: "" };
-    },
+    runGit: forkDevGit(0),
   });
-  assert.equal(result.ok, true);
-  assert.equal(result.ref, "origin/fork/dev");
+  assert.deepEqual(result, { ok: true, ref: "origin/fork/dev", behind: true });
+});
+
+it("assertMergesCleanlyWithForkDev: fails when HEAD conflicts with fork/dev", () => {
+  const result = assertMergesCleanlyWithForkDev({
+    cwd: "/repo",
+    fetch: false,
+    runGit: forkDevGit(1),
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.detail ?? "", /conflicts with origin\/fork\/dev/);
 });
 
 const pinned = (runGh) => ({ branch: "feature", repoSlug: "owner/repo", runGh });

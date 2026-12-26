@@ -166,7 +166,8 @@ per-PR cost, locally or on GitHub.
   instead of editing the upstream test.
 - The server and web browser steps rerun what failed, up to twice (the whole step when a crash named no
   file); a pass on rerun prints the flaky files. Fix them. CI never retries.
-- `pnpm pr:ready` requires HEAD to contain the latest `fork/dev`, runs the quick gate, then marks the
+- `pnpm pr:ready` requires HEAD to merge into the latest `fork/dev` without conflicts (a branch behind
+  `fork/dev` is fine; merge it in only to resolve a conflict), runs the quick gate, then marks the
   draft ready. Raw `gh pr ready` reaches the same place: the `.tools/bin/gh` shim (installed by
   `scripts/fork-prepare.mjs`, put first on `PATH` by `.envrc`) runs the gate first. `.envrc` also
   sets `GH_REPO` to the fork so bare `gh pr` commands do not target upstream.
@@ -185,7 +186,7 @@ per-PR cost, locally or on GitHub.
   iterating, focused `vp test run <files>` and `vpr check` are fine.
 - Cargo, mobile native, desktop packaging, and Release Smoke stay CI-only.
 - Forbidden: `git push --no-verify`, `git commit --no-verify`, setting `SKIP_AGENT_PREPUSH` (a human
-  escape hatch), publishing a PR that is behind `fork/dev`, and merging with a red required check.
+  escape hatch), publishing a PR that conflicts with `fork/dev`, and merging with a red required check.
 
 ## Discord-originated work
 
