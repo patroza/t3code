@@ -1,6 +1,12 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the replaced atoms need a live server connection; this test guards the fork surfaces against upstream merges
-import type { LeadCard, LeadChild } from "@t3tools/client-runtime/state/lead-threads";
+import "~/index.css";
+import type {
+  LeadCard,
+  LeadChild,
+  NeedsYouEntry,
+} from "@t3tools/client-runtime/state/lead-threads";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RegistryContext } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -9,6 +15,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 
 const state = vi.hoisted(() => ({
   send: vi.fn(),
@@ -23,11 +30,14 @@ const state = vi.hoisted(() => ({
   updatesAtom: null as unknown,
   deliverUpdates: vi.fn(),
   briefAtom: null as unknown,
+  needsYouAtom: null as unknown,
+  needsYouCountAtom: null as unknown,
 }));
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useNavigate: () => state.navigate,
+  useLocation: () => "/",
 }));
 vi.mock("../../state/session", async (original) => ({
   ...(await original<typeof import("../../state/session")>()),
@@ -46,6 +56,12 @@ vi.mock("../../state/leadThreads", async (original) => ({
     workShownAtom: () => state.workShownAtom,
     awaySinceAtom: () => state.awaySinceAtom,
     briefAtom: () => state.briefAtom,
+    get needsYouAtom() {
+      return state.needsYouAtom;
+    },
+    get needsYouCountAtom() {
+      return state.needsYouCountAtom;
+    },
   },
 }));
 vi.mock("./useLeadThreadActions", () => ({
@@ -64,6 +80,7 @@ import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
 import { LeadSyncStatus } from "./LeadSyncStatus";
 import { LeadThreadDetails } from "./LeadThreadPanel";
 import { LeadThreadQuestions } from "./LeadThreadQuestions";
+import { NeedsYouDialogHost } from "./NeedsYou";
 
 const environmentId = EnvironmentId.make("env");
 state.cardsAtom = Atom.make([]);
@@ -258,30 +275,74 @@ it("offers to catch up a user who was away, and to dismiss that", async () => {
   expect(state.dismissCatchUp).toHaveBeenCalledWith(lead);
 });
 
-it("offers a new lead thread in the sidebar header", async () => {
+it("offers a new lead thread in the sidebar header, and what needs the user", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.navigate.mockReset();
+  const entry = (id: string, leadTitle: string | null): NeedsYouEntry => ({
+    key: id,
+    lead:
+      leadTitle === null
+        ? null
+        : { ref: { environmentId, threadId: ThreadId.make(`lead-${id}`) }, title: leadTitle },
+    card: card(asking(id, `Thread ${id}`, `Which one for ${id}?`)),
+    approval: null,
+  });
+  const count = Atom.make(0);
+  state.needsYouCountAtom = count;
+  state.needsYouAtom = Atom.make({
+    entries: [entry("first", "Checkout"), entry("second", "Billing"), entry("third", null)],
+    loading: false,
+  });
   await using screen = await render(
-    <SidebarProvider>
-      <SidebarThreadHeader
-        hasProjects
-        newThreadDisabled={false}
-        newThreadInProjectShortcutLabel={null}
-        newThreadShortcutLabel={null}
-        onNewThread={() => {}}
-        projectScope={null}
-        showNewThreadInProjectHint={false}
-        searchInputRef={createRef()}
-        isSearching={false}
-        searchHighlight={createSearchHighlight()}
-        onSearchFocus={() => {}}
-        searchQuery=""
-        searchResultKeys={[]}
-        onClearSearch={() => {}}
-        onSearchKeyDown={() => {}}
-        onSearchQueryChange={() => {}}
-      />
-    </SidebarProvider>,
+    <RegistryContext value={appAtomRegistry}>
+      <SidebarProvider>
+        <NeedsYouDialogHost />
+        <SidebarThreadHeader
+          hasProjects
+          newThreadDisabled={false}
+          newThreadInProjectShortcutLabel={null}
+          newThreadShortcutLabel={null}
+          onNewThread={() => {}}
+          projectScope={null}
+          showNewThreadInProjectHint={false}
+          searchInputRef={createRef()}
+          isSearching={false}
+          searchHighlight={createSearchHighlight()}
+          onSearchFocus={() => {}}
+          searchQuery=""
+          searchResultKeys={[]}
+          onClearSearch={() => {}}
+          onSearchKeyDown={() => {}}
+          onSearchQueryChange={() => {}}
+        />
+      </SidebarProvider>
+    </RegistryContext>,
   );
   await expect.element(screen.getByTestId("new-lead-thread")).toBeInTheDocument();
+  await expect.element(screen.getByTestId("needs-you")).not.toBeInTheDocument();
+  appAtomRegistry.set(count, 3);
+  await screen.getByRole("button", { name: "3 threads need you" }).click();
+
+  // A number key could answer any of them, so it answers none.
+  await userEvent.keyboard("1");
+  await screen.getByLabelText("Answer for Thread second").fill("$60");
+  await screen.getByRole("button", { name: "Close" }).click();
+  await screen.getByTestId("needs-you").click();
+  await expect.element(screen.getByLabelText("Answer for Thread second")).toHaveValue("$60");
+  await screen.getByRole("button", { name: "Answer", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "second", requestId: "request-second", answers: { q: "$60" } },
+    }),
+  );
+  expect(state.send).toHaveBeenCalledTimes(1);
+
+  await screen.getByRole("button", { name: "Billing" }).click();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId, threadId: "lead-second" },
+  });
 });
 
 it("says when updates are stuck, and offers to send or show them", async () => {

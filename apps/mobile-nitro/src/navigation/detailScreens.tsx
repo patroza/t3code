@@ -52,6 +52,7 @@ import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
 import { ThreadWorkspaceSheet } from "../features/thread/ThreadWorkspaceSheet.tsx";
+import { NeedsYouScreen } from "../features/lead-threads/NeedsYouScreen.tsx";
 import { WorkflowsScreen } from "../features/workflows/WorkflowsScreen.tsx";
 import { WorkflowRunScreen } from "../features/workflows/WorkflowRunScreen.tsx";
 import { WorkflowStepScreen } from "../features/workflows/WorkflowStepScreen.tsx";
@@ -274,6 +275,11 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadBackgroundWork"
         component={ThreadBackgroundWorkScreen}
         options={{ title: m(msg("Background work")) }}
+      />
+      <DetailStack.Screen
+        name="NeedsYou"
+        component={NeedsYouScreen}
+        options={{ title: m(msg("Needs you")) }}
       />
       <DetailStack.Screen
         name="Workflows"

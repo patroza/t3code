@@ -1,11 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { type LeadCard, leadCardPage } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  cardDraftsAtom,
+  type LeadCard,
+  leadCardPage,
+} from "@t3tools/client-runtime/state/lead-threads";
 import {
   buildPendingUserInputAnswers,
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
-  type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   isAtomCommandInterrupted,
@@ -38,30 +41,24 @@ import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadUpdates } from "./LeadUpdates";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
-type Drafts = Record<string, PendingUserInputDraftAnswer>;
 
-const NO_DRAFTS: Drafts = {};
-
-function QuestionCard({
+export function QuestionCard({
   child,
   request,
-  drafts,
-  onDraftsChange,
   onOpenThread,
   pager,
 }: {
   child: LeadCard;
   request: ThreadPendingUserInput;
-  drafts: Drafts;
-  onDraftsChange: (drafts: Drafts) => void;
   onOpenThread: OpenThread;
-  pager: ReactNode;
+  pager?: ReactNode;
 }) {
   const gt = useGT();
   const { thread } = child;
   const canRespond = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
   const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
+  const [drafts, onDraftsChange] = useAtom(cardDraftsAtom(child.id));
   const [questionIndex, setQuestionIndex] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [responding, setResponding] = useState(false);
@@ -246,8 +243,6 @@ function Questions({
   // A question that blocks the thread already docks here and owns the number keys.
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(threadRef));
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Kept per request, so paging between children never loses a half-typed answer.
-  const [drafts, setDrafts] = useState<Record<string, Drafts>>({});
   const page = leadCardPage(cards, selectedId);
   if (composerAsks || page === null) return null;
   const { card } = page;
@@ -281,8 +276,6 @@ function Questions({
       key={card.id}
       child={card}
       request={card.question}
-      drafts={drafts[card.id] ?? NO_DRAFTS}
-      onDraftsChange={(next) => setDrafts((current) => ({ ...current, [card.id]: next }))}
       onOpenThread={onOpenThread}
       pager={pager}
     />
@@ -290,14 +283,14 @@ function Questions({
 }
 
 /** A wait only the user can end that asks nothing here, with the way to where it does. */
-function WaitCard({
+export function WaitCard({
   card,
   onOpenThread,
   pager,
 }: {
   card: LeadCard;
   onOpenThread: OpenThread;
-  pager: ReactNode;
+  pager?: ReactNode;
 }) {
   const gt = useGT();
   const navigate = useNavigate();

@@ -14,6 +14,7 @@ import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
+import { NeedsYouButton } from "../lead/NeedsYou";
 import { NewLeadThreadButton } from "../lead/NewLeadThreadButton";
 import { SidebarOwnershipFilter } from "./SidebarOwnershipFilter";
 import {
@@ -97,6 +98,7 @@ export function SidebarThreadHeader({
       <div className="flex shrink-0 items-center">
         {hasProjects ? (
           <>
+            <NeedsYouButton />
             <SidebarOwnershipFilter />
             {projectScope}
             <NewLeadThreadButton />

@@ -8,8 +8,12 @@ import { Pressable, ScrollView, View } from "react-native";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { cn } from "../../lib/cn";
 import { leadThreads } from "../../state/leadThreads";
+import { NeedsYouChip } from "../lead-threads/NeedsYouChip";
 
-/** HomeScreen's hook above the thread filters: a button per pinned project. Tap again for all. */
+/**
+ * HomeScreen's hook above the thread filters: what needs the user while something does, then a
+ * button per pinned project. Tap one again for all.
+ */
 export function ProjectShortcuts(props: {
   readonly scopes: ReadonlyArray<HomeProjectScope>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -19,13 +23,14 @@ export function ProjectShortcuts(props: {
 }) {
   const gt = useGT();
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
+  const waiting = useAtomValue(leadThreads.needsYouCountAtom);
   const shortcuts = projectShortcuts({
     groups: props.scopes.filter((scope) => !scope.archived),
     activeKeys: props.selectedKey === null ? [] : [props.selectedKey],
     threads: props.threads,
     askingLeads,
   });
-  if (shortcuts.length === 0) return null;
+  if (shortcuts.length === 0 && waiting === 0) return null;
   return (
     <ScrollView
       horizontal
@@ -33,6 +38,7 @@ export function ProjectShortcuts(props: {
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 10, gap: 8 }}
     >
+      {waiting === 0 ? null : <NeedsYouChip count={waiting} />}
       {shortcuts.map((shortcut) => {
         const project = shortcut.representative;
         return (

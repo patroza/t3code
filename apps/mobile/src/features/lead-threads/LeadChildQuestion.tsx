@@ -31,7 +31,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { QuestionText } from "../threads/PendingUserInputCard";
 import { CardOption } from "./CardOption";
 
-export type LeadQuestionDrafts = Record<string, PendingUserInputDraftAnswer>;
+type LeadQuestionDrafts = Record<string, PendingUserInputDraftAnswer>;
 
 /** One child's question, answered from its lead. Attachments need the child's own screen. */
 export function LeadChildQuestion(props: {
@@ -40,7 +40,7 @@ export function LeadChildQuestion(props: {
   readonly request: ThreadPendingUserInput;
   readonly drafts: LeadQuestionDrafts;
   readonly onDraftsChange: (drafts: LeadQuestionDrafts) => void;
-  readonly onInputFocusChange: (focused: boolean) => void;
+  readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -145,8 +145,8 @@ export function LeadChildQuestion(props: {
                 onChangeText={(text) =>
                   change(setPendingUserInputCustomAnswer(question, draft, text))
                 }
-                onFocus={() => props.onInputFocusChange(true)}
-                onBlur={() => props.onInputFocusChange(false)}
+                onFocus={() => props.onInputFocusChange?.(true)}
+                onBlur={() => props.onInputFocusChange?.(false)}
                 placeholder={
                   question.options.length === 0 ? gt`Type your answer` : gt`Or type a custom answer`
                 }
