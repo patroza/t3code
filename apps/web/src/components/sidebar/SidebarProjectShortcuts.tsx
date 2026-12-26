@@ -6,6 +6,7 @@ import { useGT } from "gt-react";
 import { cn } from "../../lib/utils";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { leadThreads } from "../../state/leadThreads";
+import { LeadQuickAddButton } from "../lead/LeadQuickAdd";
 import { NeedsYouButton } from "../lead/NeedsYou";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -34,8 +35,9 @@ export function SidebarProjectShortcuts(props: {
     threads: props.threads,
     askingLeads,
   });
+  const hasLeads = useAtomValue(leadThreads.quickAdd.leadsAtom, (leads) => leads.length > 0);
   const waiting = useAtomValue(leadThreads.needsYouCountAtom);
-  if (shortcuts.length === 0 && waiting === 0) return null;
+  if (shortcuts.length === 0 && waiting === 0 && !hasLeads) return null;
   return (
     <div className="mt-1 flex items-start gap-1 px-2">
       <NeedsYouButton />
@@ -81,6 +83,7 @@ export function SidebarProjectShortcuts(props: {
           </SharedTooltipTrigger>
         ))}
       </div>
+      <LeadQuickAddButton />
     </div>
   );
 }

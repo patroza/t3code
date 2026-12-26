@@ -8,6 +8,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { cn } from "../../lib/cn";
 import { leadThreads } from "../../state/leadThreads";
+import { LeadQuickAddButton, useHasLeads } from "../lead-threads/LeadQuickAddButton";
 import { NeedsYouChip } from "../lead-threads/NeedsYouChip";
 
 /**
@@ -30,7 +31,8 @@ export function ProjectShortcuts(props: {
     threads: props.threads,
     askingLeads,
   });
-  if (shortcuts.length === 0 && waiting === 0) return null;
+  const hasLeads = useHasLeads();
+  if (shortcuts.length === 0 && waiting === 0 && !hasLeads) return null;
   return (
     <View
       className="flex-row"
@@ -78,6 +80,7 @@ export function ProjectShortcuts(props: {
           );
         })}
       </ScrollView>
+      {hasLeads ? <LeadQuickAddButton /> : null}
     </View>
   );
 }

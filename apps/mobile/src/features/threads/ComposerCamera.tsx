@@ -164,7 +164,7 @@ function transition(phase: Phase, event: CameraEvent): Phase {
 }
 
 function ComposerCamera({ request }: { request: Capture }) {
-  const overSheet = useRoute().name === "ThreadReviewComment";
+  const overSheet = ["ThreadReviewComment", "LeadQuickAdd"].includes(useRoute().name);
   const gt = useGT();
   const camera = useRef<CameraView>(null);
   const requestingMicrophone = useRef(false);
