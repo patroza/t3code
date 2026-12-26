@@ -24,7 +24,7 @@ pnpm lead-threads --rules /tmp/old-rules.ts --out runs/old
 - Flags: `--model <id>` (repeatable, default Opus 5.6 and Sonnet 5.6), `--case <id>` (repeatable),
   `--samples <n>` (default 5), `--concurrency <n>` (default 6), `--rules <file>` (another version of
   `leadThreads.ts`), `--baseline <results.ndjson>`.
-- `results.ndjson` has every tool call and the seconds until the first message. `summary.md` has the
+- `results.ndjson` has every tool call, the last reply and the seconds until the first message. `summary.md` has the
   pass counts.
 - Cost: the CLI login's quota, one short turn per sample.
 

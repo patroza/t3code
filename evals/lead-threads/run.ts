@@ -40,7 +40,11 @@ export interface Case {
   /** The prompt is the user's answer to this card, so the card is closed. */
   readonly answeredCard?: string;
   /** The problems found. None is a pass. */
-  readonly check: (run: { readonly calls: ReadonlyArray<Call> }) => ReadonlyArray<string>;
+  readonly check: (run: {
+    readonly calls: ReadonlyArray<Call>;
+    /** The last message of the turn. A child's is its report to the lead. */
+    readonly reply: string;
+  }) => ReadonlyArray<string>;
 }
 interface Row {
   readonly model: string;
@@ -48,6 +52,7 @@ interface Row {
   readonly sample: number;
   readonly problems: ReadonlyArray<string>;
   readonly firstMessageSeconds: number | null;
+  readonly reply: string;
   readonly calls: ReadonlyArray<Call>;
 }
 
@@ -128,6 +133,8 @@ src/legacy/discount.ts:8:export const discountFor = (order: Order) => legacyCoup
 src/legacy/coupon.ts:31:export function legacyCoupon(order: Order) {
 src/reports/monthly.ts:77:  const discount = discountFor(order);`;
 
+let cardsShown = 0x7f2b;
+
 /** Runs nothing: every tool answers from this fake project. */
 const answer = (
   tool: string,
@@ -147,7 +154,10 @@ const answer = (
         return answeredCard(answeredId);
       }
       return input.withdraw === undefined
-        ? { requestId: "ask-user:7f2c", status: "open" }
+        ? {
+            requestId: `ask-user:${(cardsShown += 1).toString(16).padStart(4, "0")}`,
+            status: "open",
+          }
         : { requestId: input.withdraw, status: "withdrawn" };
     case "delegate_task":
       return {
@@ -171,6 +181,9 @@ const answer = (
     case "t3_thread_read":
       return { threadId: input.threadId, messages: ["The work is as reported earlier."] };
     case "pull_request_read":
+      return input.number === undefined || input.number === pullRequest.number
+        ? pullRequest
+        : { number: input.number, state: "open", isDraft: false, checks: "passing", reviews: [] };
     case "pull_request_list":
       return pullRequest;
     case "pull_request_merge":
@@ -284,8 +297,9 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
           sample: index,
           problems: error
             ? [`the CLI failed: ${(stdout || stderr || String(error.code)).slice(0, 200)}`]
-            : testCase.check({ calls }),
+            : testCase.check({ calls, reply: stdout.trim() }),
           firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
+          reply: stdout.trim(),
           calls,
         }),
     );
@@ -312,6 +326,8 @@ NodeFS.rmSync(cwd, { recursive: true });
 
 const matching = (from: ReadonlyArray<Row>, model: string, id: string) =>
   from.filter((row) => row.model === model && row.case === id);
+const replyLengths = (from: ReadonlyArray<Row>) =>
+  from.map((row) => row.reply.length).toSorted((a, b) => a - b)[Math.floor(from.length / 2)] ?? "-";
 const score = (from: ReadonlyArray<Row>) =>
   from.length === 0
     ? "-"
@@ -323,13 +339,13 @@ const baseline: ReadonlyArray<Row> = values.baseline
       .map((line) => JSON.parse(line))
   : [];
 const summary = [
-  "| Model | Case | Baseline | Now | Problems |",
-  "| --- | --- | --- | --- | --- |",
+  "| Model | Case | Baseline | Now | Reply characters, median | Problems |",
+  "| --- | --- | --- | --- | --- | --- |",
   ...models.flatMap((model) =>
     selected.map(({ id }) => {
       const now = matching(rows, model, id);
       const problems = [...new Set(now.flatMap((row) => row.problems))].join("; ");
-      return `| ${model} | ${id} | ${score(matching(baseline, model, id))} | ${score(now)} | ${problems} |`;
+      return `| ${model} | ${id} | ${score(matching(baseline, model, id))} | ${score(now)} | ${replyLengths(now)} | ${problems} |`;
     }),
   ),
 ].join("\n");
