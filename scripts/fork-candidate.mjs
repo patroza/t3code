@@ -33,6 +33,21 @@ const run = (command, args) => {
 };
 const git = (...args) => run("git", args);
 
+/** A commit from before fork/dev's history was rewritten is on no branch, so no checkout has it. */
+const hasCommit = (sha) => {
+  try {
+    git("cat-file", "-e", `${sha}^{commit}`);
+    return true;
+  } catch {
+    try {
+      git("fetch", "--quiet", "origin", sha);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+};
+
 /** @param {string} path @param {{ method?: string, body?: unknown }} [options] */
 const github = async (path, options = {}) => {
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is missing");
@@ -110,7 +125,8 @@ const plan = async () => {
   const runs = await candidateRuns();
   let reason = "schedule";
   if (env.GITHUB_EVENT_NAME === "push") {
-    const commits = git("rev-list", "--first-parent", `${env.BEFORE}..${env.GITHUB_SHA}`);
+    const range = hasCommit(env.BEFORE) ? [`${env.BEFORE}..${env.GITHUB_SHA}`] : ["-1", "HEAD"];
+    const commits = git("rev-list", "--first-parent", ...range);
     const pulls = [];
     for (const commit of commits.split("\n").filter(Boolean)) {
       pulls.push(...(await github(`/commits/${commit}/pulls`)));
@@ -123,7 +139,8 @@ const plan = async () => {
     return summary(`No candidate: ${sha.slice(0, 12)} already has one.`);
   }
   const base = lastGreenCandidate(runs);
-  if (reason === "schedule" && base) {
+  // Without the base the script would find no change, and nothing would ever be released.
+  if (reason === "schedule" && base && hasCommit(base)) {
     // The same script decides what the machines deploy.
     const scope = run("bash", ["scripts/classify-deployment-diff.sh", base, sha]);
     if (/^deploy=false$/m.test(scope)) {
@@ -142,7 +159,7 @@ const base = async () => output({ sha: lastGreenCandidate(await candidateRuns())
 const report = async () => {
   const from = env.CANDIDATE_BASE ?? "";
   const head = env.GITHUB_SHA ?? "";
-  if (!SHA.test(from))
+  if (!SHA.test(from) || !hasCommit(from))
     return summary(`### ${head.slice(0, 12)} is red\n\nNo earlier green candidate.`);
   const merges = git("log", "--first-parent", "--format=%H %s", `${from}..${head}`).split("\n");
   const lines = [
