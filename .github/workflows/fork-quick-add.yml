@@ -1,0 +1,123 @@
+name: Fork Quick Add
+
+# Builds and tests apps/quick-add, which no other workflow touches.
+on:
+  pull_request:
+    paths:
+      - apps/quick-add/**
+      - .github/workflows/fork-quick-add.yml
+  push:
+    branches: [fork/dev]
+    paths:
+      - apps/quick-add/**
+      - .github/workflows/fork-quick-add.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-quick-add-${{ github.ref }}
+  # A build of fork/dev always finishes, so its download is never half replaced.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Quick Add (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            runner: ubuntu-24.04
+            file: t3-quick-add
+          - name: windows
+            runner: windows-2025
+            file: t3-quick-add.exe
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/quick-add
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: apps/quick-add
+          persist-credentials: false
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libxkbcommon-dev libwayland-dev pkg-config
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.98.0
+
+      - name: Cache the build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/quick-add/target
+          key: quick-add-${{ runner.os }}-${{ hashFiles('apps/quick-add/Cargo.lock') }}
+          restore-keys: quick-add-${{ runner.os }}-
+
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Keep the program
+        uses: actions/upload-artifact@v7
+        with:
+          name: t3-quick-add-${{ matrix.name }}
+          path: apps/quick-add/target/release/${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish the download
+    if: github.ref == 'refs/heads/fork/dev' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: quick-add-latest
+    steps:
+      - name: Collect the programs
+        run: |
+          gh run download "${GITHUB_RUN_ID}" --dir built
+          mkdir out
+          cp built/t3-quick-add-linux/t3-quick-add out/t3-quick-add-linux
+          cp built/t3-quick-add-windows/t3-quick-add.exe out/t3-quick-add-windows.exe
+          cd out
+          sha256sum t3-quick-add-linux t3-quick-add-windows.exe | tee t3-quick-add-SHA256SUMS
+
+      # Always a prerelease under a tag that is no version: T3 Code's updaters and release scripts
+      # read GitHub's "latest release" and version tags, and must never take this one for theirs.
+      - name: Replace the download
+        run: |
+          notes="Newest build of apps/quick-add from fork/dev, commit ${GITHUB_SHA}. This is not a T3 Code release."
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/${GH_REPO}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true --silent
+            gh release edit "${TAG}" --prerelease --latest=false --notes "${notes}"
+          else
+            gh release create "${TAG}" --prerelease --latest=false --target "${GITHUB_SHA}" --title "T3 Quick Add (newest build)" --notes "${notes}"
+          fi
+          gh release upload "${TAG}" out/* --clobber

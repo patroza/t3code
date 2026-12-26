@@ -1,0 +1,78 @@
+[package]
+name = "t3-quick-add"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[lib]
+name = "quick_add"
+path = "src/lib.rs"
+
+[[bin]]
+name = "t3-quick-add"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[dependencies]
+base64 = "0.23.1"
+cosmic-text = "0.19.0"
+dirs = "7.0.0"
+getrandom = "0.4.4"
+image = { version = "0.25.10", default-features = false, features = [
+  "png",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+] }
+interprocess = "2.4.11"
+p256 = { version = "0.14.0", features = ["ecdsa"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tiny-skia = "0.12.0"
+tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
+ureq = { version = "3.6.0", default-features = false, features = [
+  "rustls-no-provider",
+  "platform-verifier",
+  "gzip",
+  "json",
+] }
+url = "2.5.9"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-lite = "2.7.0"
+keyring = "4.2.0"
+libc = "0.2.192"
+smithay-client-toolkit = "0.21.1"
+zbus = "6.9.0"
+
+[target."cfg(windows)".dependencies]
+arboard = "3.7.0"
+global-hotkey = "0.11.0"
+keyring = "4.2.0"
+softbuffer = "0.4.8"
+tauri-winrt-notification = "0.9.0"
+tray-icon = "0.29.0"
+windows-sys = { version = "0.101.0", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Console",
+  "Win32_UI_WindowsAndMessaging",
+] }
+winit = "0.30.13"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev]
+debug = "line-tables-only"
