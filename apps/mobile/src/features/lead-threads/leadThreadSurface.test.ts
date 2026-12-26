@@ -52,6 +52,10 @@ it.each([
   ["../settings/SettingsNotificationsRouteScreen.tsx", "<LeadPushSettings />"],
   ["../agent-awareness/notificationPayload.ts", "leadPushPath("],
   ["../../../../server/src/server.ts", "LeadPushFork.layer"],
+  // Computer notifications: what shows them, their switch, and no second one beside them.
+  ["../../../../web/src/appInit.tsx", "startLeadNotify("],
+  ["../../../../web/src/components/settings/SettingsPanels.tsx", "<LeadNotifySettings />"],
+  ["../../../../web/src/components/ThreadNotificationCoordinator.tsx", "isLeadNotified("],
   ["../project-shortcuts/ProjectShortcuts.tsx", "<NeedsYouChip"],
   ["./NeedsYouChip.tsx", 'testID="needs-you"'],
   ["../../../../mobile-nitro/src/navigation/detailScreens.tsx", "component={NeedsYouScreen}"],
