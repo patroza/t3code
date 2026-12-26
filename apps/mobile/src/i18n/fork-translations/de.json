@@ -134,6 +134,12 @@
   "831099352345f09e": "Bring mich auf Stand",
   "0e0dfbd1589906d3": "Check-ins",
   "8d0b463ab26e2310": ["Antwort für ", ["title"]],
+  "562fe6e0296eb650": "Kein Server ist verbunden. Mitteilungen kommen von deinen Servern, verbinde dich also zuerst mit einem.",
+  "d5a2930edcdb210a": [
+    "Können dich noch nicht benachrichtigen: ",
+    ["servers"],
+    ". Um das zu ändern, ergänze dort lead_push in T3CODE_FEATURE_FLAGS und starte den Server neu."
+  ],
   "923c72977cebba85": "Dieses Telefon konnte nicht registriert werden. Prüfe deine Verbindung und versuche es erneut.",
   "2ae936d54b1a1b06": "das Expo-Projekt der App hat noch keinen Apple-Push-Schlüssel",
   "ddb589b76697da2b": "dieses Telefon ist nicht registriert; schalte den Schalter aus und wieder ein",

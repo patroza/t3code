@@ -79,7 +79,7 @@ On the web and desktop, it is also in the command palette. When nothing waits, t
 
 Your iPhone can tell you when something under a lead waits for you, also while the app is closed. It does not need T3 Connect.
 
-1. In the app, open **Settings → Notifications** and turn on **Notify me when a lead needs me**. The switch covers all your servers. If you do not see it, no connected server has the feature. Whoever runs the server adds `lead_push` to `T3CODE_FEATURE_FLAGS` and restarts it.
+1. In the app, open **Settings → Notifications** and turn on **Notify me when a lead needs me**. The switch covers all your servers. If you do not see it, no connected server has the feature. The screen names the servers that cannot notify you yet. Whoever runs the server adds `lead_push` to `T3CODE_FEATURE_FLAGS` and restarts it.
 2. Select **Send a test notification**. For each connected server it says whether the notification was sent, or what is missing.
 
 - **When:** once for each new question, approval or sign-in in a lead or below it. What you answer within a few seconds sends nothing, and several at about the same time become one notification. Finished work and threads without a lead send nothing. What waits already when you turn it on sends nothing either.

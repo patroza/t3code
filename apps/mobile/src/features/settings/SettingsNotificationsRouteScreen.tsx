@@ -65,6 +65,8 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { resolveAgentAwarenessPlatformPresentation } from "./SettingsRouteScreen.logic";
 import { openAccount } from "../layout/account-presentation";
+import { supportsLeadPush } from "../../state/leadPush";
+import { LeadPushScreen } from "../lead-threads/LeadPushScreen";
 import { LeadPushSettings } from "../lead-threads/LeadPushSettings";
 
 const updateLiveActivityPreference = createEnvironmentCommand(connectionAtomRuntime, {
@@ -191,6 +193,7 @@ function useNotificationsReady(): boolean {
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
   if (!hasCloudPublicConfig()) {
+    if (supportsLeadPush()) return <LeadPushScreen />;
     return (
       <SettingsScreen title={gt`Notifications`}>
         <ScrollView

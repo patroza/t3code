@@ -134,6 +134,12 @@
   "831099352345f09e": "Me atualize",
   "0e0dfbd1589906d3": "Relatos regulares",
   "8d0b463ab26e2310": ["Resposta para ", ["title"]],
+  "562fe6e0296eb650": "Nenhum servidor está conectado. As notificações vêm dos seus servidores, então conecte-se a um primeiro.",
+  "d5a2930edcdb210a": [
+    "Ainda não podem avisar você: ",
+    ["servers"],
+    ". Para mudar isso, adicione lead_push a T3CODE_FEATURE_FLAGS nele e reinicie o servidor."
+  ],
   "923c72977cebba85": "Não foi possível registrar este telefone. Verifique sua conexão e tente novamente.",
   "2ae936d54b1a1b06": "o projeto Expo do app ainda não tem uma chave push da Apple",
   "ddb589b76697da2b": "este telefone não está registrado; desligue e ligue a opção",

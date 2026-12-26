@@ -136,6 +136,12 @@
   "831099352345f09e": "Co mnie ominęło?",
   "0e0dfbd1589906d3": "Regularne raporty",
   "8d0b463ab26e2310": ["Odpowiedź dla: ", ["title"]],
+  "562fe6e0296eb650": "Brak połączonego serwera. Powiadomienia przychodzą z Twoich serwerów, więc najpierw połącz się z jednym z nich.",
+  "d5a2930edcdb210a": [
+    "Nie mogą Cię jeszcze powiadamiać: ",
+    ["servers"],
+    ". Aby to zmienić, dodaj tam lead_push do T3CODE_FEATURE_FLAGS i uruchom serwer ponownie."
+  ],
   "923c72977cebba85": "Nie udało się zarejestrować tego telefonu. Sprawdź połączenie i spróbuj ponownie.",
   "2ae936d54b1a1b06": "projekt Expo aplikacji nie ma jeszcze klucza push Apple",
   "ddb589b76697da2b": "ten telefon nie jest zarejestrowany; wyłącz i włącz przełącznik",

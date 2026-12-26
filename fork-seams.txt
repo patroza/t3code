@@ -48,7 +48,8 @@ apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThrea
 apps/mobile/src/features/home/HomeScreen.tsx  # project-shortcuts: mounts ProjectShortcuts above the thread filters (features/project-shortcuts/); lead-threads: passes leadPlacements to useThreadList
 apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
-apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx  # lead-push: mounts LeadPushSettings (features/lead-threads/)
+apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx  # lead-push: mounts LeadPushSettings (features/lead-threads/); without T3 Connect it returns LeadPushScreen
+apps/mobile/src/features/settings/SettingsRouteScreen.tsx  # lead-push: a build without T3 Connect lists Notifications too (leadPushSettingsRows, features/lead-threads/LeadPushScreen.tsx)
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
 apps/mobile/src/features/sharing/IncomingShareProvider.tsx  # lead-threads: offerShareToLead asks whether a share goes to a lead (features/lead-threads/quickAddActions.ts)
 apps/mobile/src/features/threads/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)

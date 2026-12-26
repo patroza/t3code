@@ -134,6 +134,12 @@
   "831099352345f09e": "Catch me up",
   "0e0dfbd1589906d3": "Check-ins",
   "8d0b463ab26e2310": ["Answer for ", ["title"]],
+  "562fe6e0296eb650": "No server is connected. Notifications come from your servers, so connect to one first.",
+  "d5a2930edcdb210a": [
+    "Can't notify you yet: ",
+    ["servers"],
+    ". To change that, add lead_push to T3CODE_FEATURE_FLAGS there and restart the server."
+  ],
   "923c72977cebba85": "This phone could not be registered. Check your connection and try again.",
   "2ae936d54b1a1b06": "the app's Expo project has no Apple push key yet",
   "ddb589b76697da2b": "this phone is not registered, so turn the switch off and on",
