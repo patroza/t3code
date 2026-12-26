@@ -8,6 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
+import * as DateTime from "effect/DateTime";
 import * as Tool from "effect/ai/Tool";
 
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
@@ -17,6 +18,11 @@ import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestr
 import { PullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { withCardAnswerNote } from "../../apps/server/src/orchestration-v2/UserCardAnswerFork.ts";
+import type {
+  StoredBrief,
+  UserStatement,
+} from "../../apps/server/src/orchestration-v2/LeadBriefFork.ts";
+import { outputInstructions } from "../../apps/server/src/orchestration-v2/runOutput.ts";
 import { t3SystemAppend } from "../mcp-tool-use/run.ts";
 import { cases, minutesAgo } from "./cases.ts";
 
@@ -30,6 +36,11 @@ export interface Case {
   readonly source: string;
   readonly history: string;
   readonly prompt: string;
+  /** T3 Code asks for the brief instead of sending the prompt. Everything the user said so far. */
+  readonly note?: {
+    readonly statements: ReadonlyArray<UserStatement>;
+    readonly previous: StoredBrief | null;
+  };
   readonly catchUp?: boolean;
   /** T3 Code sent the prompt as a check-in. */
   readonly checkIn?: boolean;
@@ -44,6 +55,8 @@ export interface Case {
     readonly calls: ReadonlyArray<Call>;
     /** The last message of the turn. A child's is its report to the lead. */
     readonly reply: string;
+    /** What T3 Code made of the note the case asked for, if it was accepted. */
+    readonly brief: StoredBrief | null;
   }) => ReadonlyArray<string>;
 }
 interface Row {
@@ -61,6 +74,7 @@ const { values } = NodeUtil.parseArgs({
     out: { type: "string" },
     model: { type: "string", multiple: true },
     rules: { type: "string" },
+    brief: { type: "string" },
     case: { type: "string", multiple: true },
     samples: { type: "string", default: "5" },
     concurrency: { type: "string", default: "6" },
@@ -77,6 +91,32 @@ const rulesFile =
 const rules: typeof import("@t3tools/shared/leadThreads") = await import(
   NodeURL.pathToFileURL(NodePath.resolve(rulesFile)).href
 );
+
+const briefs: typeof import("../../apps/server/src/orchestration-v2/LeadBriefFork.ts") =
+  await import(
+    values.brief
+      ? NodeURL.pathToFileURL(NodePath.resolve(values.brief)).href
+      : "../../apps/server/src/orchestration-v2/LeadBriefFork.ts"
+  );
+
+/** The brief T3 Code would store after this turn. */
+const briefOf = (calls: ReadonlyArray<Call>, note: Case["note"]): StoredBrief | null => {
+  const submitted = calls.findLast((call) => call.tool === "t3_submit_output")?.input;
+  if (note === undefined || submitted === undefined) return null;
+  let value: unknown = null;
+  try {
+    value = JSON.parse((submitted as { readonly json: string }).json);
+  } catch {
+    return null;
+  }
+  const merged = briefs.mergeNote({
+    ...note,
+    value,
+    noteRunId: "run:note",
+    submittedAt: DateTime.toUtc(DateTime.nowUnsafe()),
+  });
+  return "brief" in merged ? merged.brief : null;
+};
 
 const T3_TOOLS = [
   OrchestratorToolkit,
@@ -280,8 +320,9 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       : testCase.checkIn
         ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions(minutesAgo(60))}`
         : rules.LEAD_THREAD_INSTRUCTIONS;
-  const prompt =
-    testCase.answeredCard === undefined
+  const prompt = testCase.note
+    ? `${briefs.notePrompt({ ...testCase.note, problem: null })}\n\n${outputInstructions(briefs.LEAD_NOTE_OUTPUT_SCHEMA)}`
+    : testCase.answeredCard === undefined
       ? testCase.prompt
       : withCardAnswerNote(`async-answer:${testCase.answeredCard}`, testCase.prompt);
   const history = `<conversation_so_far>\n${testCase.history}\n</conversation_so_far>`;
@@ -297,7 +338,11 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
           sample: index,
           problems: error
             ? [`the CLI failed: ${(stdout || stderr || String(error.code)).slice(0, 200)}`]
-            : testCase.check({ calls, reply: stdout.trim() }),
+            : testCase.check({
+                calls,
+                reply: stdout.trim(),
+                brief: briefOf(calls, testCase.note),
+              }),
           firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
           reply: stdout.trim(),
           calls,
