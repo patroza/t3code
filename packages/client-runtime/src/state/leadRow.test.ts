@@ -91,6 +91,7 @@ const leadRow = (
       structureValueAtom: (_ref, select) => Atom.make(select(null)),
       leadAsksAtom: () => Atom.make([]),
       workflowsLiveAcross: () => Atom.make([]),
+      scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       threadShellAtom: () => Atom.make(null),
       linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),

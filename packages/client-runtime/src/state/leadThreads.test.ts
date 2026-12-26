@@ -379,6 +379,9 @@ it("filters a mobile feed's turn items by the same rules", () => {
 
   expect(leadTurnItems([ask, delegated, message, answer, childDone], idle)).toEqual([ask, message]);
   expect(leadTurnItems([ask, delegated, answer], working)).toEqual([ask]);
+  // T3 Code sends a check-in in the user's name, and one without news leaves no trace.
+  const checkIn = row("check in", { scheduledTaskId: "lead-check-in:lead" });
+  expect(leadTurnItems([checkIn, answer], idle)).toEqual([]);
   expect(leadTurnItems([ask, delegated, answer], idle)).toEqual([ask, answer]);
 });
 
@@ -475,6 +478,7 @@ it("lists threads on linked machines, and answers only where this app is connect
       structureValueAtom: (_ref, select) => Atom.make(select(null)),
       leadAsksAtom: asksOver(threads),
       workflowsLiveAcross: () => Atom.make([]),
+      scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
       subagentsAtom: () =>
         Atom.make({
           subagents: [
@@ -541,6 +545,7 @@ const leadAtoms = (
       structureValueAtom: (_ref, select) => Atom.make((get) => select(get(structure))),
       leadAsksAtom: asksOver(threads),
       workflowsLiveAcross: () => Atom.make([]),
+      scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       threadShellAtom: (ref) => {
         const shell = threads[ref.environmentId]?.find(({ id }) => id === ref.threadId);
@@ -880,7 +885,9 @@ it("offers every lead action in a row's menu and acts on that thread", async () 
       setLead: record("lead"),
       setStartsFresh: record("fresh"),
       putUnderLead: record("under"),
+      setCheckIn: record("check in"),
     },
+    creationSource: "web",
     registry: AtomRegistry.make(),
     newId: () => "id",
     onResult: () => {},
@@ -917,11 +924,13 @@ it("offers every lead action in a row's menu and acts on that thread", async () 
   menu.run(ref("moved"), "lead:take-out", mSource);
   menu.run(ref("plain"), "lead:toggle", mSource);
   menu.run(ref("top"), "lead:toggle", mSource);
+  menu.run(ref("top"), "lead:check-ins:4h", mSource);
   expect(menu.run(ref("plain"), "archive", mSource)).toBe(false);
   expect(sent).toEqual([
     ["under", "moved", expect.objectContaining({ title: "other" })],
     ["under", "moved", null],
     ["lead", "plain", true],
     ["lead", "top", false],
+    ["check in", "top", 4 * 3_600_000],
   ]);
 });

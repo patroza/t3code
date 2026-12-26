@@ -167,6 +167,7 @@ it("offers the same on the clicked sidebar row, with mouse and keyboard", async 
   await menuItem("Organize").hover();
   await expect.element(menuItem("Stop leading: make this a normal thread")).toBeVisible();
   await expect.element(menuItem("Put under a lead")).not.toBeInTheDocument();
+  await expect.element(menuItem("Check-ins")).toBeVisible();
   await menuItem("Start fresh when it gets long").click();
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(

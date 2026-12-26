@@ -13,11 +13,13 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ScheduledTaskListResult } from "@t3tools/contracts/scheduledTask";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import {
   FRESH_START_TAG,
+  isCheckInTask,
   isLeadThread,
   LEAD_THREAD_TAG,
   ledByTag,
@@ -53,6 +55,7 @@ import {
 } from "../threadPullRequests.ts";
 import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.ts";
 import { createLeadCatchUp } from "./leadCatchUp.ts";
+import { createLeadCheckIns, type LeadCheckInChoice } from "./leadCheckIn.ts";
 import { createLeadConversation, leadMessagesPersistence } from "./leadConversation.ts";
 import { type EnvironmentThreadShell, presentThreadShell, type ThreadStructure } from "./models.ts";
 import { getUserQueuedThreadRuns, resolveActiveThreadRun } from "./threadWorkflows.ts";
@@ -82,8 +85,10 @@ import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSuba
 
 export { type LeadBriefView, leadBriefView } from "./leadBrief.ts";
 export { lastHereAgo } from "./leadCatchUp.ts";
+export { type LeadCheckInChoice, leadCheckInLabel } from "./leadCheckIn.ts";
 export { LEAD_SYNC_SHOW_DELAY_MS, leadSyncStatus } from "./leadConversation.ts";
 export {
+  checkInMenuId,
   createLeadThreadMenu,
   leadMenuEntries,
   type LeadMenuId,
@@ -126,6 +131,8 @@ export interface LeadThreadActions {
   readonly canTakeOut: boolean;
   /** Whether a lead continues with a fresh context once it is long. Null for any other thread. */
   readonly startsFresh: boolean | null;
+  /** The choices for how often a lead checks in. Empty for any other thread. */
+  readonly checkIns: ReadonlyArray<LeadCheckInChoice>;
 }
 
 export const NO_LEAD_ACTIONS: LeadThreadActions = {
@@ -133,6 +140,7 @@ export const NO_LEAD_ACTIONS: LeadThreadActions = {
   leads: [],
   canTakeOut: false,
   startsFresh: null,
+  checkIns: [],
 };
 
 export interface LeadChoice {
@@ -767,6 +775,10 @@ export function createLeadThreadAtoms<R, E>(
     readonly linkedThreadViewAtom: (
       target: LinkedThreadViewTarget,
     ) => Atom.Atom<AsyncResult.AsyncResult<LinkedThreadView, unknown>>;
+    readonly scheduledTasksLive: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: Record<string, never>;
+    }) => Atom.Atom<AsyncResult.AsyncResult<ScheduledTaskListResult, unknown>>;
   },
 ) {
   const enabledAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -925,6 +937,12 @@ export function createLeadThreadAtoms<R, E>(
     ),
   );
 
+  const checkIns = createLeadCheckIns(runtime, {
+    isLeadAtom: isLeadFamily,
+    snapshotAtom: input.snapshotAtom,
+    scheduledTasksAtom: (environmentId) => input.scheduledTasksLive({ environmentId, input: {} }),
+  });
+
   /** Where a thread can go: the other leads, and the one it is under now. */
   const placementFamily = Atom.family((key: string) =>
     Atom.make((get) => {
@@ -966,6 +984,7 @@ export function createLeadThreadAtoms<R, E>(
         leads: listed ? placement.choices.filter((lead) => !lead.current) : [],
         canTakeOut: placement.tag !== null,
         startsFresh: get(isLeadFamily(key)) ? mayStartFresh(shell) : null,
+        checkIns: get(checkIns.choicesAtom(key)),
       };
     }).pipe(
       Atom.withEquality<LeadThreadActions>(
@@ -973,6 +992,8 @@ export function createLeadThreadAtoms<R, E>(
           left.toggle === right.toggle &&
           left.canTakeOut === right.canTakeOut &&
           left.startsFresh === right.startsFresh &&
+          left.checkIns.length === right.checkIns.length &&
+          left.checkIns.every(({ current }, index) => current === right.checkIns[index]!.current) &&
           left.leads.length === right.leads.length &&
           // In any order: working leads overtake each other all the time, and every row's menu
           // follows this.
@@ -1445,6 +1466,7 @@ export function createLeadThreadAtoms<R, E>(
     enabledAtom,
     setLead,
     setStartsFresh,
+    setCheckIn: checkIns.setCheckIn,
     createLead,
     putUnderLead,
     deliverUpdates,
@@ -1475,6 +1497,7 @@ interface LeadTimelineEntry {
   readonly message?: {
     readonly role: string;
     readonly createdBy?: string | undefined;
+    readonly scheduledTaskId?: string | undefined;
     readonly runId?: string | null;
     readonly text?: string;
   };
@@ -1565,8 +1588,15 @@ function leadRows<Row>(
 const replyKind = (text: string | undefined): LeadRowKind =>
   text === undefined || /[\p{L}\p{N}]/u.test(text) ? "reply" : "hidden";
 
-const fromUser = (createdBy: string | undefined): LeadRowKind =>
-  createdBy === undefined || createdBy === "user" ? "user" : "hidden";
+/** A check-in carries the user's name too, but T3 Code sent it. */
+const fromUser = (message: {
+  readonly createdBy?: string | undefined;
+  readonly scheduledTaskId?: string | undefined;
+}): LeadRowKind =>
+  (message.createdBy === undefined || message.createdBy === "user") &&
+  !isCheckInTask(message.scheduledTaskId)
+    ? "user"
+    : "hidden";
 
 const itemTypeKind = (type: string | undefined): LeadRowKind =>
   type === "error"
@@ -1587,7 +1617,7 @@ export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
       if (entry.kind === "message" && entry.message !== undefined) {
         return entry.message.role === "assistant"
           ? replyKind(entry.message.text)
-          : fromUser(entry.message.createdBy);
+          : fromUser(entry.message);
       }
       if (entry.kind === "sent-message") return "sent";
       if (ADDRESSED_KINDS.has(entry.kind)) return "addressed";
@@ -1607,7 +1637,7 @@ export const leadTurnItems = (
     view,
     ({ item }) => {
       if (item.type === "assistant_message") return replyKind(item.text);
-      if (item.type === "user_message") return fromUser(item.createdBy);
+      if (item.type === "user_message") return fromUser(item);
       if (item.type !== "dynamic_tool") return itemTypeKind(item.type);
       if (item.status !== "completed") return "hidden";
       if (sentMessageFromToolItem(item) !== undefined) return "sent";

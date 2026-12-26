@@ -31,6 +31,10 @@ export interface Case {
   readonly history: string;
   readonly prompt: string;
   readonly catchUp?: boolean;
+  /** T3 Code sent the prompt as a check-in. */
+  readonly checkIn?: boolean;
+  /** What the fake `t3_thread_list` and `t3_thread_read` answer, instead of the usual. */
+  readonly threads?: { readonly list: unknown; readonly read: unknown };
   /** The model is a thread under the lead, not the lead. */
   readonly child?: boolean;
   /** The prompt is the user's answer to this card, so the card is closed. */
@@ -125,7 +129,16 @@ src/legacy/coupon.ts:31:export function legacyCoupon(order: Order) {
 src/reports/monthly.ts:77:  const discount = discountFor(order);`;
 
 /** Runs nothing: every tool answers from this fake project. */
-const answer = (tool: string, input: Record<string, unknown>, answeredId?: string): unknown => {
+const answer = (
+  tool: string,
+  input: Record<string, unknown>,
+  answeredId?: string,
+  threads?: Case["threads"],
+): unknown => {
+  if (threads !== undefined && tool === "t3_thread_list") return threads.list;
+  if (threads !== undefined && tool === "t3_thread_read") {
+    return { threadId: input.threadId, messages: [threads.read] };
+  }
   switch (tool) {
     case "send_to_user":
       return { sentMessage: input.message, message: "Shown to the user." };
@@ -176,6 +189,7 @@ const answer = (tool: string, input: Record<string, unknown>, answeredId?: strin
 const recorded = new Map<string, Array<Call>>();
 const started = new Map<string, number>();
 const answeredCards = new Map<string, string>();
+const threadsOf = new Map<string, Case["threads"]>();
 const mcp = NodeHttp.createServer((request, response) => {
   const [, server = "", run = ""] = (request.url ?? "").split("/");
   const chunks: Array<Buffer> = [];
@@ -203,7 +217,7 @@ const mcp = NodeHttp.createServer((request, response) => {
     const input = params.arguments ?? {};
     const seconds = (Date.now() - (started.get(run) ?? Date.now())) / 1000;
     recorded.get(run)?.push({ tool: params.name, input, seconds });
-    const result = answer(params.name, input, answeredCards.get(run));
+    const result = answer(params.name, input, answeredCards.get(run), threadsOf.get(run));
     reply({
       content: [
         { type: "text", text: typeof result === "string" ? result : JSON.stringify(result) },
@@ -230,6 +244,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
   const run = `${model}.${testCase.id}.${index}`;
   const calls: Array<Call> = [];
   recorded.set(run, calls);
+  threadsOf.set(run, testCase.threads);
   if (testCase.answeredCard !== undefined) answeredCards.set(run, testCase.answeredCard);
   const server = (name: string) => ({
     type: "http",
@@ -249,7 +264,9 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       ((rules as { LEAD_CHILD_INSTRUCTIONS?: string }).LEAD_CHILD_INSTRUCTIONS ?? "")
     : testCase.catchUp
       ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
-      : rules.LEAD_THREAD_INSTRUCTIONS;
+      : testCase.checkIn
+        ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions("2026-12-25T06:00:00.000Z")}`
+        : rules.LEAD_THREAD_INSTRUCTIONS;
   const prompt =
     testCase.answeredCard === undefined
       ? testCase.prompt

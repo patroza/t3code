@@ -41,6 +41,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
   structureValueAtom: environmentThreadDetails.structureValueAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
+  scheduledTasksLive: serverEnvironment.scheduledTasksLive,
 });
 
 const NOT_LEAD = Atom.make(false);

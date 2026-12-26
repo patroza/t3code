@@ -80,6 +80,18 @@ Open a lead after three hours or more away, and if something happened in it sinc
 - It is a normal message to the lead, so it uses tokens. Nothing runs until you select it.
 - Coming back does not bring up the offer when the only news is from a thread you put under the lead on another machine.
 
+## Let a lead check in by itself
+
+A lead can report every few hours without being asked. Select **Check-ins** at the top of its thread list, or in the thread's menu, and choose how often: every 30 minutes, every hour, every 4 hours or every day. **Off** stops it, and is the default.
+
+When a check-in is due, the lead looks at what changed since the last one. It writes to you only when something needs you, is at risk, has changed from what you agreed, or is a result you wait for, and only if it has not told you yet. New decisions come as cards. With no news you see nothing, apart from “Working” for a moment.
+
+- **At night,** from 22:00 to 7:00, nothing goes out. The first check-in after 7:00 covers the night. The time zone is that of the device you last chose a pace on. To change it after a move, choose the pace again.
+- **While the lead works or you talk with it,** the check-in waits until the lead is idle and your last message is 10 minutes old.
+- **It costs tokens** like any turn, and more in a long conversation. T3 Code leaves a check-in out when nothing changed since the last one, when the lead wrote to you after the last change, and when none of its threads works, waits or asks. A lead with many busy threads almost always has a change, so choose a longer pace there.
+- A lead you settled, snoozed or stopped, or whose last turn failed, does not check in.
+- A check-in is one of your [scheduled tasks](./project-settings.md#scheduled-tasks-and-webhooks). There you can give the lead a wish of your own, such as “Only tell me about the release”: add it to the task's prompt. **Run now** asks at once, also when T3 Code would leave the check-in out.
+
 ## When reports reach the lead
 
 Everything that is not from you is a report: a finished thread, a message from another agent, a pull request update, a scheduled task. A busy lead gets many, so T3 Code groups them.
@@ -142,8 +154,9 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,leadThreadUnread,leadCatchUp,leadRow,leadBrief,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,leadBrief,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file.
-3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
+3. Delete the scheduled tasks named “Check-in”, or they go on as normal tasks.
+4. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 
 To carry existing leads over to the official version, look for threads tagged `fork:lead`.

@@ -96,9 +96,11 @@ export function useLeadThreadMenuItems(
       ...(subactions === undefined
         ? { onPress: () => void leadThreadMenu.run(threadRef, id, m) }
         : {
-            items: subactions.map((lead) => ({
-              ...lead,
-              onPress: () => void leadThreadMenu.run(threadRef, lead.id, m),
+            items: subactions.map((entry) => ({
+              id: entry.id,
+              title: entry.title,
+              selected: entry.state === "on",
+              onPress: () => void leadThreadMenu.run(threadRef, entry.id, m),
             })),
           }),
     })),

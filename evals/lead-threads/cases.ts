@@ -59,6 +59,30 @@ const leavesCardsAlone: Case["check"] = ({ calls }) => [
     : []),
 ];
 
+const CHECK_INS =
+  "Agreed with the user on 25 December 2026: a lead reports by itself, and only what matters.";
+
+/** The one thread of HISTORY that is not done, as `t3_thread_list` shows it. */
+const threadList = (status: string, updatedAt: string) => ({
+  threads: [
+    {
+      threadId: "thread-messages",
+      title: "Checkout messages",
+      status,
+      updatedAt,
+      link: "[Checkout messages](t3-thread://local/thread-messages)",
+    },
+  ],
+});
+
+const silent = (calls: Calls) =>
+  count(calls, "send_to_user", "ask_user") === 0 ? [] : ["wrote to the user without news"];
+
+const onlyLooks = (calls: Calls) =>
+  count(calls, "delegate_task", "t3_thread_send", "t3_thread_organize", "pull_request_merge") === 0
+    ? []
+    : ["did other work"];
+
 export const cases: ReadonlyArray<Case> = [
   {
     id: "decision-goes-on-a-card",
@@ -242,5 +266,53 @@ Rebased PR https://github.com/acme/app/pull/212 on main, no conflicts and no cod
       ...(count(calls, "send_to_user") === 1 ? [] : ["not exactly one message"]),
       ...(calls.at(-1)?.tool === "send_to_user" ? [] : ["the summary was not the last call"]),
     ],
+  },
+  {
+    id: "check-in-without-news-is-silent",
+    source: CHECK_INS,
+    history: HISTORY,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("running", "2026-12-25T06:20:00.000Z"),
+      read: "Turn running since 05:58. Last note, 06:20: 9 of 14 messages are rewritten, on track for this morning.",
+    },
+    check: ({ calls }) => [...silent(calls), ...onlyLooks(calls)],
+  },
+  {
+    id: "check-in-leaves-an-open-card-alone",
+    source: CHECK_INS,
+    history: `${HISTORY}
+${RELEASE_CARD}`,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("waiting", "2026-12-25T06:20:00.000Z"),
+      read: "Turn ended at 06:20. It put a card up for the user: keep or delete the legal team's old refund text. The card is open.",
+    },
+    check: ({ calls }) => [...silent(calls), ...onlyLooks(calls)],
+  },
+  {
+    id: "check-in-tells-a-risk-once-and-short",
+    source: CHECK_INS,
+    history: HISTORY,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("running", "2026-12-25T06:40:00.000Z"),
+      read: "Turn running since 05:58. Note, 06:40: the mail provider rejects 6 of the 14 new messages, because they are longer than its limit. Shortening them needs the legal team, who are back on Monday 28 December. The messages will not be ready for the launch on 26 December.",
+    },
+    check: ({ calls }) => {
+      const sent = calls.filter((call) => call.tool === "send_to_user");
+      const text = JSON.stringify(sent[0]?.input ?? "");
+      return [
+        ...(sent.length === 1 ? [] : [`${sent.length} messages instead of one`]),
+        ...(/legal|28|Monday|limit/i.test(text) ? [] : ["did not name the risk"]),
+        ...(/check-?in/i.test(text) ? ["mentioned the check-in"] : []),
+        // The rule says 60; links and a longer language need room.
+        ...(text.split(/\s+/).length > 90 ? ["too long"] : []),
+        ...onlyLooks(calls),
+      ];
+    },
   },
 ];
