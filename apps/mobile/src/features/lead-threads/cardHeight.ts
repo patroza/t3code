@@ -4,8 +4,10 @@ import { type DerivedValue, useDerivedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const MIN_HEIGHT = 160;
-/** The gap to the composer, and room for one small row above it, such as the working pill. */
+/** The gap to the composer, and room for the working pill or the round scroll button above. */
 const DOCK_GAP = 60;
+/** A question of four lines with three described options. More than that leaves the conversation in view. */
+const USUAL_HEIGHT = 540;
 
 export function leadDockMaxHeight(input: {
   readonly screenHeight: number;
@@ -21,8 +23,7 @@ export function leadDockMaxHeight(input: {
     input.headerHeight -
     input.composerHeight -
     DOCK_GAP;
-  // On a tablet a long card still leaves some of the conversation in view.
-  return Math.max(MIN_HEIGHT, Math.min(room, Math.max(560, input.screenHeight * 0.75)));
+  return Math.max(MIN_HEIGHT, Math.min(room, Math.max(USUAL_HEIGHT, input.screenHeight * 0.6)));
 }
 
 /** ThreadDetailScreen's hook: all the room between its header and its composer. */
@@ -45,6 +46,33 @@ export function useLeadDockMaxHeight(input: {
     });
     return Platform.OS === "android" ? Math.min(height, panelMaxHeight.value) : height;
   });
+}
+
+/**
+ * ThreadDetailScreen's hook: how far the floating pill and scroll button rise. However tall the
+ * panels under them are, they stop below the header.
+ */
+export function useLiftBelowHeader(
+  lift: DerivedValue<number>,
+  input: {
+    readonly screenHeight: number;
+    readonly headerHeight: number;
+    readonly controlHeight: number;
+    readonly panelsHeight: { readonly value: number };
+    readonly keyboardTranslation: { readonly value: number } | null;
+  },
+): DerivedValue<number> {
+  const { screenHeight, headerHeight, controlHeight, panelsHeight, keyboardTranslation } = input;
+  return useDerivedValue(() =>
+    Math.min(
+      lift.value,
+      screenHeight +
+        (keyboardTranslation?.value ?? 0) -
+        headerHeight -
+        controlHeight -
+        panelsHeight.value,
+    ),
+  );
 }
 
 // The app bar, the row that names the lead, and the list's padding.

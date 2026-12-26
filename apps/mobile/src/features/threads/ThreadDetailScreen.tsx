@@ -1,5 +1,6 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
-import { useLeadDockMaxHeight } from "../lead-threads/cardHeight";
+import { isPlaced } from "@t3tools/client-runtime/state/lead-card-fold";
+import { useLeadDockMaxHeight, useLiftBelowHeader } from "../lead-threads/cardHeight";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
 import { useLeadTurnItems, usePillInputs, useShowsAgents } from "../../state/leadThreads";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -1157,7 +1158,9 @@ function ThreadDetailBody(
     jumpMessageId !== null &&
     (selectedThreadFeed !== undefined
       ? selectedThreadFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpMessageId))
-      : props.pendingCreationMessage?.messageId === jumpMessageId || jumpMessageInRows);
+      : props.pendingCreationMessage?.messageId === jumpMessageId ||
+        jumpMessageInRows ||
+        isPlaced(jumpMessageId));
   const historyForJump = props.historyControls;
   // History down to the message in one request; another page if it is not
   // there yet.
@@ -1506,6 +1509,13 @@ function ThreadDetailBody(
       ),
     [userInputCoverageApplies],
   );
+  const controlLift = useLiftBelowHeader(floatingControlLift, {
+    screenHeight: screenAreaHeight,
+    headerHeight: navigationHeaderHeight,
+    controlHeight: FLOATING_WORKING_CONTROL_COVERAGE,
+    panelsHeight: contentInsetEndAdjustment,
+    keyboardTranslation: keyboardStickyEnabled ? keyboardTranslation : null,
+  });
   // A jump this thread never reached lets go when it closes.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the thread scope, clears its timers and ends a pending message jump when the thread changes
   useEffect(() => {
@@ -2056,7 +2066,7 @@ function ThreadDetailBody(
                         ? extensionStatus
                         : null
                     }
-                    lift={floatingControlLift}
+                    lift={controlLift}
                     devicePreview={
                       devicePreviewCount > 0
                         ? { count: devicePreviewCount, onPress: openDevicePreview }
