@@ -45,6 +45,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
+import { notesClosing } from "./LeadThreadSettledFork.ts";
 import type {
   ActiveThreadListEntry,
   ProjectionRecordField,
@@ -2004,7 +2005,7 @@ const make = Effect.gen(function* () {
     const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
     if (shell != null && shell.activeRunId !== null) {
       // Whatever cancels this request also cancels an older one, so only the newest waits.
-      yield* closeAfterRun({
+      yield* notesClosing(closeAfterRun)({
         action: input.action,
         projectId: shell.projectId,
         threadId: shell.id,
@@ -2781,7 +2782,7 @@ const make = Effect.gen(function* () {
     hasReceipt,
     hasAcceptedReceipt,
     waitForThread,
-    closeAfterRun,
+    closeAfterRun: notesClosing(closeAfterRun),
     closeThread,
     interruptThread,
     stopDelegatedTasks,
