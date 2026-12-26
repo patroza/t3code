@@ -52,6 +52,7 @@
     "./server/threadTitleContext": "./src/server/threadTitleContext.ts",
     "./server/usage": "./src/server/usage.ts",
     "./server/usageLimits": "./src/server/usageLimits.ts",
+    "./server/DirenvEnvironment": "./src/server/DirenvEnvironment.ts",
     "./server/ThreadGitAuthor": "./src/server/ThreadGitAuthor.ts"
   },
   "dependencies": {
