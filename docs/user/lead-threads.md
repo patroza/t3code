@@ -75,6 +75,22 @@ With several leads you do not have to open each one. While something waits for y
 
 On the web and desktop, it is also in the command palette. When nothing waits, the button is gone.
 
+## Get a notification on your iPhone
+
+Your iPhone can tell you when something under a lead waits for you, also while the app is closed. It does not need T3 Connect.
+
+1. In the app, open **Settings → Notifications** and turn on **Notify me when a lead needs me**. The switch covers all your servers. If you do not see it, no connected server has the feature. Whoever runs the server adds `lead_push` to `T3CODE_FEATURE_FLAGS` and restarts it.
+2. Select **Send a test notification**. For each connected server it says whether the notification was sent, or what is missing.
+
+- **When:** once for each new question, approval or sign-in in a lead or below it. What you answer within a few seconds sends nothing, and several at about the same time become one notification. Finished work and threads without a lead send nothing. What waits already when you turn it on sends nothing either.
+- **Not while you look at it:** while you use the lead or the asking thread on any device, that question sends nothing.
+- **Tap it** to open the lead. When several leads wait, the list of everything that waits opens.
+- **What it says:** the lead's name and “Needs you”. The notification passes through Expo and Apple, so the question's text stays out of it unless you turn on **Show the question**.
+- **Turning it off** works at once on every server the app reaches. A server it cannot reach may still notify you. The switch names it, and turns it off when the app next connects to it.
+- Each server notifies you about its own threads. When a lead's thread runs on another machine, that machine sends the notification, provided the lead's own server has contacted it since it last started.
+
+A phone whose access you revoke gets no more notifications.
+
 ## When it is your turn
 
 A lead comes back to you only when it has something for you.

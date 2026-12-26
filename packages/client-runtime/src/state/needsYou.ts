@@ -13,7 +13,8 @@ import { msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { threadKey } from "./entities.ts";
-import { type LeadAsk, leadAskKind } from "./leadAsks.ts";
+import type { LeadAsk } from "./leadAsks.ts";
+import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import type { LeadCard, LeadChoice } from "./leadThreads.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
