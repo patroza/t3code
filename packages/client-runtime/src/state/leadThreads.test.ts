@@ -44,6 +44,8 @@ import {
   leadUpdatesLabel,
   stopsWithLead,
   withLeadPlacements,
+  createLeadThreadMenu,
+  withLeadRowEntries,
 } from "./leadThreads.ts";
 import {
   v2MessageRow,
@@ -846,4 +848,80 @@ it("shows a lead as it was while reports only wait for it", () => {
   expect(show([LEAD_THREAD_TAG], "user", true)).toEqual(["completed", "completed"]);
   expect(show([LEAD_THREAD_TAG], "user")).toEqual(["queued", "queued"]);
   expect(show([], "agent")).toEqual(["queued", "queued"]);
+});
+
+it("offers every lead action in a row's menu and acts on that thread", async () => {
+  const here = EnvironmentId.make("here");
+  const thread = (id: string, tags: ReadonlyArray<string>, updatedAt = v2Now) => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    title: id,
+    tags: [...tags],
+    updatedAt,
+  });
+  const ref = (id: string) => ({ environmentId: here, threadId: ThreadId.make(id) });
+  const atoms = leadAtoms({
+    here: [
+      thread("top", [LEAD_THREAD_TAG]),
+      thread("other", [LEAD_THREAD_TAG]),
+      thread("moved", [ledByTag("top")]),
+      thread("plain", []),
+    ],
+  });
+  const sent: Array<unknown> = [];
+  const record =
+    (kind: string) =>
+    async (_registry: unknown, { threadId }: { threadId: string }, value: unknown) => {
+      sent.push([kind, threadId, value]);
+    };
+  const menu = createLeadThreadMenu({
+    leadThreads: {
+      actionsAtom: atoms.actionsAtom,
+      setLead: record("lead"),
+      setStartsFresh: record("fresh"),
+      putUnderLead: record("under"),
+    },
+    registry: AtomRegistry.make(),
+    newId: () => "id",
+    onResult: () => {},
+  });
+
+  type Item = { id: string; title: string; subactions?: ReadonlyArray<Item> };
+  const row: ReadonlyArray<Item> = [
+    { id: "settle", title: "Settle" },
+    {
+      id: "more",
+      title: "More",
+      subactions: [
+        { id: "mark-unread", title: "Mark unread" },
+        { id: "organize-menu", title: "Organize", subactions: [] },
+      ],
+    },
+    { id: "delete", title: "Delete" },
+  ];
+  const entries = menu.entries(ref("moved"), mSource);
+  const merged = withLeadRowEntries<Item, Item>(row, entries, "subactions");
+  expect(merged.map(({ id }) => id)).toEqual(["settle", "more", "delete"]);
+  // More, the entry and the lead: iOS shows no fourth level.
+  expect(merged[1]?.subactions?.map(({ title }) => title)).toEqual([
+    "Mark unread",
+    "Make this a lead thread",
+    "Put under a lead",
+    "Take out of its lead",
+    "Organize",
+  ]);
+  const under = entries.find(({ id }) => id === "lead:put-under");
+  expect(under?.subactions?.map(({ title }) => title)).toEqual(["other"]);
+
+  expect(menu.run(ref("moved"), under!.subactions![0]!.id, mSource)).toBe(true);
+  menu.run(ref("moved"), "lead:take-out", mSource);
+  menu.run(ref("plain"), "lead:toggle", mSource);
+  menu.run(ref("top"), "lead:toggle", mSource);
+  expect(menu.run(ref("plain"), "archive", mSource)).toBe(false);
+  expect(sent).toEqual([
+    ["under", "moved", expect.objectContaining({ title: "other" })],
+    ["under", "moved", null],
+    ["lead", "plain", true],
+    ["lead", "top", false],
+  ]);
 });

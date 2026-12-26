@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { leadMenuEntries } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -14,7 +10,7 @@ import { randomUUID } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { showAlert } from "../../ui/uikit.ts";
+import { leadCommandSucceeded, leadThreadMenu } from "./leadThreadMenu.ts";
 import { useLeadCatchUp } from "./useLeadCatchUp.ts";
 
 /**
@@ -32,8 +28,7 @@ export function useLeadThreadMenuItems(input: {
   const enabled = useAtomValue(leadThreads.enabledAtom(threadRef.environmentId));
   const isLead = useAtomValue(leadThreads.isLeadAtom(threadRef));
   const { catchUp } = useLeadCatchUp();
-  const placement = useAtomValue(leadThreads.placementAtom(threadRef));
-  const { startsFresh } = useAtomValue(leadThreads.actionsAtom(threadRef));
+  const actions = useAtomValue(leadThreads.actionsAtom(threadRef));
   // A child answers to its lead, so only a listed thread can become one.
   if (
     !enabled ||
@@ -43,16 +38,6 @@ export function useLeadThreadMenuItems(input: {
   ) {
     return [];
   }
-  const settled = (result: Awaited<ReturnType<typeof leadThreads.setLead>>) => {
-    if (result._tag !== "Failure") return true;
-    if (!isAtomCommandInterrupted(result)) {
-      void showAlert(
-        m(msg("Could not update the lead thread")),
-        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
-      );
-    }
-    return false;
-  };
   const createLead = async () => {
     const { ref, result } = await leadThreads.createLead(
       appAtomRegistry,
@@ -65,9 +50,9 @@ export function useLeadThreadMenuItems(input: {
       },
       randomUUID,
     );
-    if (settled(result)) navigation.push("Thread", { ...ref, title: "", subtitle: "" });
+    if (leadCommandSucceeded(result, m))
+      navigation.push("Thread", { ...ref, title: "", subtitle: "" });
   };
-  const icon = "point.3.connected.trianglepath.dotted";
   return [
     ...(isLead
       ? [
@@ -82,54 +67,23 @@ export function useLeadThreadMenuItems(input: {
     {
       id: "new-lead-thread",
       title: m(msg("New lead thread")),
-      icon,
+      icon: "point.3.connected.trianglepath.dotted",
       onPress: () => void createLead(),
     },
-    {
-      id: "toggle-lead-thread",
-      title: isLead
-        ? m(msg("Stop leading: make this a normal thread"))
-        : m(msg("Make this a lead thread")),
-      icon,
-      onPress: () =>
-        void leadThreads.setLead(appAtomRegistry, threadRef, !isLead, randomUUID).then(settled),
-    },
-    ...(startsFresh === null
-      ? []
-      : [
-          {
-            id: "lead-fresh-start",
-            title: startsFresh
-              ? m(msg("Stop starting fresh when it gets long"))
-              : m(msg("Start fresh when it gets long")),
-            icon,
-            onPress: () =>
-              void leadThreads
-                .setStartsFresh(appAtomRegistry, threadRef, !startsFresh, randomUUID)
-                .then(settled),
-          },
-        ]),
     // The native menu is flat, so each lead is an entry of its own.
-    ...placement.choices.map((lead) => ({
-      id: `put-under-lead:${lead.ref.environmentId}:${lead.ref.threadId}`,
-      title: m(msg`Put under ${{ title: lead.title }}`),
-      icon: "arrow.turn.down.right",
-      selected: lead.current,
-      onPress: () =>
-        void leadThreads.putUnderLead(appAtomRegistry, threadRef, lead, randomUUID)?.then(settled),
-    })),
-    ...(placement.tag === null
-      ? []
-      : [
-          {
-            id: "take-out-of-lead",
-            title: m(msg("Take out of its lead")),
-            icon: "arrow.uturn.backward",
-            onPress: () =>
-              void leadThreads
-                .putUnderLead(appAtomRegistry, threadRef, null, randomUUID)
-                ?.then(settled),
-          },
-        ]),
+    ...leadMenuEntries(actions, m)
+      .flatMap(({ id, title, image, subactions }) =>
+        subactions === undefined
+          ? [{ id, title, icon: image }]
+          : subactions.map((lead) => ({
+              id: lead.id,
+              title: m(msg`Put under ${{ title: lead.title }}`),
+              icon: image,
+            })),
+      )
+      .map((entry) => ({
+        ...entry,
+        onPress: () => void leadThreadMenu.run(threadRef, entry.id, m),
+      })),
   ];
 }

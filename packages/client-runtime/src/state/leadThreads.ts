@@ -83,6 +83,12 @@ import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSuba
 export { type LeadBriefView, leadBriefView } from "./leadBrief.ts";
 export { lastHereAgo } from "./leadCatchUp.ts";
 export { LEAD_SYNC_SHOW_DELAY_MS, leadSyncStatus } from "./leadConversation.ts";
+export {
+  createLeadThreadMenu,
+  leadMenuEntries,
+  type LeadMenuId,
+  withLeadRowEntries,
+} from "./leadThreadMenu.ts";
 
 /**
  * "working" carries on by itself, now or once what it waits for ends; "open" ended its turn, and
@@ -961,7 +967,22 @@ export function createLeadThreadAtoms<R, E>(
         canTakeOut: placement.tag !== null,
         startsFresh: get(isLeadFamily(key)) ? mayStartFresh(shell) : null,
       };
-    });
+    }).pipe(
+      Atom.withEquality<LeadThreadActions>(
+        (left, right) =>
+          left.toggle === right.toggle &&
+          left.canTakeOut === right.canTakeOut &&
+          left.startsFresh === right.startsFresh &&
+          left.leads.length === right.leads.length &&
+          // In any order: working leads overtake each other all the time, and every row's menu
+          // follows this.
+          left.leads.every(({ ref, title }) =>
+            right.leads.some(
+              (lead) => lead.title === title && threadKey(lead.ref) === threadKey(ref),
+            ),
+          ),
+      ),
+    );
   });
 
   const childrenFamily = Atom.family((key: string) => {
