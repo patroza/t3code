@@ -13,7 +13,9 @@ it.each([
   ["../threads/ThreadDetailScreen.tsx", "usePillInputs("],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "usePillInputs("],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useShowsAgents("],
-  ["../threads/ThreadRouteScreen.tsx", "useLeadThreadMenuItems("],
+  ["../threads/ThreadHeader.tsx", "useLeadTitleMenu("],
+  ["../threads/NewTaskDraftScreen.tsx", "{newLeadThreadButton}"],
+  ["../../../../mobile-nitro/src/features/newChat/NewChatScreen.tsx", "{newLeadThreadButton}"],
   // Quick add: the box, its button above the thread list, and shares from other apps.
   ["../../Stack.tsx", "screen: LeadQuickAddScreen"],
   ["../sharing/IncomingShareProvider.tsx", "offerShareToLead("],
@@ -66,7 +68,10 @@ it.each([
   ["../../../../mobile-nitro/src/features/lead-threads/LeadThreadDock.tsx", "<LeadCheckIns"],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useLeadTurnItems("],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "<LeadThreadDock"],
-  ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useLeadThreadMenuItems("],
+  [
+    "../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx",
+    "titleMenu = useLeadTitleMenu(",
+  ],
   ["../../../../mobile-nitro/src/features/home/ThreadListRow.tsx", "leadThread={thread}"],
   ["../../../../mobile-nitro/src/features/home/ThreadListRow.tsx", "usesCustomLayout || isLead"],
   ["../../../../mobile-nitro/src/features/home/ThreadRowLines.tsx", "useLeadRowLayout("],

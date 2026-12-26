@@ -168,7 +168,7 @@ import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock.tsx";
-import { useLeadThreadMenuItems } from "../lead-threads/useLeadThreadMenuItems.ts";
+import { useLeadTitleMenu } from "../lead-threads/useLeadTitleMenu.ts";
 import {
   useLeadQueuedCount,
   useLeadSyncDelay,
@@ -514,7 +514,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const thread = useAtomValue(environmentThreadDetails.threadOutlineAtom(threadRef));
   const syncingMessages = useSyncingMessages(threadRef, thread !== null);
   const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(threadRef));
-  const titleMenu = useThreadTitleMenu(environmentId, inspectorPreview ? null : shell);
+  const titleMenu = useLeadTitleMenu(
+    threadRef,
+    inspectorPreview ? null : shell,
+    useThreadTitleMenu(environmentId, inspectorPreview ? null : shell),
+  );
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -816,7 +820,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   // apps/mobile reaches these from its command palette and the thread row; Nitro has no palette.
   const threadMenuItems = [
     ...activityMenuItems,
-    ...useLeadThreadMenuItems({ threadRef, shell, canOperate }),
     ...(hasDevin && editorCwd !== null
       ? [
           {
