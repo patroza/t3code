@@ -17,6 +17,7 @@ apps/desktop/src/preview/Manager.ts  # webauthn: popup window options and browse
 apps/desktop/src/preview/Passkeys.ts  # webauthn: registers the service's WebAuthn availability (bridge, platform, Touch ID configured) with preview/WebAuthnPolicy.ts
 apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
 apps/desktop/src/window/DesktopWindow.ts  # webauthn: preview guests disable the WebAuth blink feature when no authenticator works (preview/WebAuthnPolicy.ts)
+apps/desktop/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare
 apps/mobile-nitro/src/App.tsx  # lead-threads: startLeadQuickAdd sends what quick add left waiting (features/lead-threads/quickAddActions.ts)
 apps/mobile-nitro/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
@@ -34,6 +35,7 @@ apps/mobile-nitro/src/i18n/messages.ts  # i18n: wraps the catalog loader with wi
 apps/mobile-nitro/src/navigation/detailScreens.tsx  # lead-threads: registers NeedsYouScreen (features/lead-threads/)
 apps/mobile-nitro/src/routes.ts  # lead-threads: the NeedsYou route, which must live inside DetailRoutes
 apps/mobile-nitro/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts)
+apps/mobile-nitro/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
 apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-threads: mounts LeadQuickAddHost (features/lead-threads/LeadQuickAdd.tsx); lead-push: installLeadPush keeps the servers in step with the phone's switch (state/leadPush.ts)
@@ -64,6 +66,8 @@ apps/mobile/src/features/threads/useThreadList.ts  # lead-threads: optional lead
 apps/mobile/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine/Theirs ownership choice (features/identity/ownershipFilterOptions.ts)
 apps/mobile/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts)
+apps/mobile/tsconfig.json  # shared-store: paths to types that packages in pnpm's shared store use but do not declare
+apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
 apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES; bot-browser: spreads PREVIEW_AUTOMATION_HOST_RPC_SCOPES (previewAutomationHostRpc.ts); lead-threads: spreads LEAD_THREAD_RPC_SCOPES
 apps/server/src/cli/auth.ts  # mcp-tokens: --runtime-mode-ceiling flag on auth session issue (cli/mcpClientTokenCeiling.ts)
@@ -158,6 +162,7 @@ apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withF
 apps/web/src/remoteOpen.ts  # desktop: a paired environment reached over its loopback route opens editors locally instead of an SSH link back to this machine (remoteOpenFork.ts); upstream candidate
 apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate; message-outbox: mounts ThreadOutboxDeliveryCoordinator; drop when pingdotgg/t3code#59089 or its successor covers it; lead-threads: mounts LeadQuickAddHost and NeedsYouDialogHost (components/lead/)
 apps/web/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts)
+apps/web/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms fast-span local trace sampling (including 10-50 ms SQLite/routine spans) and t3 trace summary / Diagnostics skew
 evals/package.json  # lead-threads: the script of the fork-only lead-threads eval
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
@@ -222,3 +227,4 @@ pnpm-workspace.yaml  # discord: dfx catalog entry and its patchedDependencies li
 scripts/build-desktop-artifact.ts  # dir-install-updates: Windows builds keep win-unpacked for the directory deploy; windows-build: exclude generated resources/server-compile-cache from Windows payload file count so native Windows builds stay within the 80-file budget (upstream candidate)
 scripts/install.test.ts  # tooling: SHELL "" instead of unset; where /bin/sh is bash (Arch), bash refills an unset SHELL from the login shell. Upstream candidate, drop once upstream has it
 scripts/release-smoke.ts  # discord: adds apps/discord-bot/package.json to the smoke workspace so the dfx patch in pnpm-workspace.yaml is used
+scripts/setup-worktree.ts  # shared-store: sharedStoreFlag() installs a new worktree from pnpm's shared store (lib/shared-store-fork.ts)

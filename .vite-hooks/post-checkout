@@ -40,7 +40,8 @@ state=$(cksum "$root/package.json" "$root/pnpm-lock.yaml" | cksum | awk '{print 
 command -v vp >/dev/null 2>&1 || exit 0
 
 echo "post-checkout: dependencies changed; running vp i" >&2
-if (cd "$root" && CI=1 vp i --frozen-lockfile </dev/null); then
+shared=$(node "$root/scripts/lib/shared-store-fork.ts") || exit 0
+if (cd "$root" && CI=1 vp i --frozen-lockfile -- --config.enable-global-virtual-store="$shared" </dev/null); then
   printf '%s\n' "$state" >"$state_file"
 else
   echo "post-checkout: vp i failed; run it by hand once the lockfile is consistent" >&2

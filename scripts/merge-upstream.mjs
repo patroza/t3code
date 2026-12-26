@@ -10,6 +10,7 @@ import * as NodeURL from "node:url";
 
 import { parseSeams, SEAMS_FILE } from "./check-fork-seams.mjs";
 import { findRealGh } from "./lib/agent-gh-policy.mjs";
+import { sharedStoreFlag } from "./lib/shared-store-fork.ts";
 
 export const FORK_BRANCH = "fork/dev";
 export const UPSTREAM_BRANCH = "main";
@@ -493,7 +494,7 @@ const finishMerge = (state, time) => {
     );
   }
   time("install", () =>
-    run("pnpm", ["install", "--no-frozen-lockfile"], {
+    run("pnpm", ["install", "--no-frozen-lockfile", sharedStoreFlag(cwd)], {
       cwd,
       inherit: true,
       env: { ...NodeProcess.env, CI: "" },
@@ -751,7 +752,7 @@ const main = () => {
       saveState(state.worktree, state);
       log(`weld worktree ${state.worktree} on ${state.branch}`);
       time("install", () =>
-        run("vp", ["i"], {
+        run("vp", ["i", "--", sharedStoreFlag(state.worktree)], {
           cwd: state.worktree,
           inherit: true,
           env: { ...NodeProcess.env, CI: "" },

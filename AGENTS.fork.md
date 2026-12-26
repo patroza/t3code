@@ -78,6 +78,16 @@ The rules:
 - After a merge that touches dependencies, regenerate the lockfile
   (`CI= pnpm install --no-frozen-lockfile`) instead of taking either side of `pnpm-lock.yaml`.
 
+## Package installs
+
+New worktrees link packages from pnpm's shared store; a full copy per worktree froze the disk for
+every other agent on the machine. Install with plain `vp i`: the mode is already set. Never set
+`pnpm_config_enable_global_virtual_store` or pass `--config.enable-global-virtual-store`, because
+switching a worktree between the two modes rewrites all of `node_modules`. When a type or module is
+missing only with the shared store, a package uses something it does not declare: for types add it
+to `paths` in the app's `tsconfig.json`, for tests use `undeclaredImports()`
+(`packages/shared/src/testing/undeclaredImportsFork.ts`).
+
 ## Workflows
 
 - Fork CI (`fork-ci.yml`) runs the required checks on GitHub-hosted runners. Upstream's `ci.yml`
