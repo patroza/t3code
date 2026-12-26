@@ -13,13 +13,25 @@ const state = vi.hoisted(() => ({
   submit: null as (() => void) | null,
   atoms: null as unknown,
   isLead: true,
+  option: null as { accessibilityLabel?: string; onLongPress?: () => void } | null,
 }));
 
 type BoxProps = { children?: ReactNode };
+type OptionProps = BoxProps & {
+  accessibilityRole?: string;
+  accessibilityLabel?: string;
+  onLongPress?: () => void;
+};
+type TextProps = BoxProps & { selectable?: boolean };
+type MarkdownProps = { markdown: string; onTextPress?: () => void };
 type InputProps = { accessibilityLabel?: string; value: string };
 
 vi.mock("react-native", () => ({
-  Pressable: ({ children }: BoxProps) => <div>{children}</div>,
+  Pressable: ({ children, ...props }: OptionProps) => {
+    if (props.accessibilityRole === "radio") state.option = props;
+    return <div>{children}</div>;
+  },
+  Platform: { OS: "ios" },
   ScrollView: ({ children }: BoxProps) => <div>{children}</div>,
   View: ({ children }: BoxProps) => <div>{children}</div>,
 }));
@@ -29,7 +41,9 @@ vi.mock("react-native-reanimated", () => ({
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
-  AppText: ({ children }: BoxProps) => <span>{children}</span>,
+  AppText: ({ children, selectable }: TextProps) => (
+    <span data-selectable={selectable}>{children}</span>
+  ),
   AppTextInput: ({ accessibilityLabel, value }: InputProps) => (
     <input aria-label={accessibilityLabel} defaultValue={value} />
   ),
@@ -43,7 +57,24 @@ vi.mock("../../components/ui/Button", () => ({
 vi.mock("../../components/ui/ListSection", () => ({
   ListSection: ({ children }: BoxProps) => <div>{children}</div>,
 }));
+vi.mock("../../native/SelectableMarkdownText", () => ({
+  SelectableMarkdownText: ({ markdown, onTextPress }: MarkdownProps) => (
+    <article data-tap={onTextPress !== undefined}>{markdown}</article>
+  ),
+}));
+vi.mock("../../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => vi.fn() }));
+vi.mock("../files/FileMarkdownPreview", () => ({
+  useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
+}));
+vi.mock("../threads/QuestionAttachments", () => ({ QuestionAttachments: () => null }));
+vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
+vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
+vi.mock("../../components/ui/useControlTheme", () => ({ useControlTheme: () => ({}) }));
+vi.mock("../../state/server", () => ({ serverEnvironment: {} }));
+vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
 vi.mock("../../state/entities", () => ({
+  useProject: () => null,
+  useLiveThreadLinkLabels: (markdown: string) => markdown,
   useQuietThreadShell: () => ({ pendingSubagentRequest: "user_input" }),
 }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: vi.fn() }) }));
@@ -169,6 +200,31 @@ it("shows a thread's own ask_user card, also when the thread leads nothing", () 
   );
   expect(markup).toContain("Question for you");
   expect(markup).toContain("Which one for Launch?");
+});
+
+it("gives a card's texts to the message renderer, and a long press on an option chooses nothing", () => {
+  const child = asking("own", "Launch");
+  const [question] = child.question!.questions;
+  const options = [{ label: "Rebuild", description: "Down for **ten** minutes" }];
+  const request = {
+    ...child.question!,
+    questions: [{ ...question!, question: "Type **yes**", options }],
+  };
+  const cards = Atom.make([card({ ...child, question: request }, { own: true })]);
+  state.isLead = false;
+  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks };
+  const markup = renderToStaticMarkup(
+    <LeadThreadDock
+      threadRef={{ environmentId, threadId: ThreadId.make("own") }}
+      maxHeight={{ value: 600 } as DerivedValue<number>}
+      onInputFocusChange={() => {}}
+    />,
+  );
+  expect(markup).toContain('<article data-tap="false">Type **yes**</article>');
+  expect(markup).toContain('<article data-tap="true">Down for **ten** minutes</article>');
+  expect(markup).toContain('<span data-selectable="true">Rebuild</span>');
+  // Pressable presses after a long hold unless it has a long press of its own.
+  expect(state.option?.onLongPress).toBeDefined();
 });
 
 it("shows a wait without a question, with the workflow that asks", () => {

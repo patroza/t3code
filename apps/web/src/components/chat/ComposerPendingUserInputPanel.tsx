@@ -20,6 +20,7 @@ import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { CardOption } from "../lead/CardOption";
 import { Kbd } from "../ui/kbd";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -168,7 +169,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (!hadFocus || !options || options.contains(ownerDocument.activeElement)) return;
       (
         options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
-        options.querySelector<HTMLElement>("button")
+        options.querySelector<HTMLElement>('[role="button"]')
       )?.focus();
     }, 200);
   };
@@ -359,12 +360,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         {option.label}
                       </span>
                       {option.description && option.description !== option.label ? (
-                        <span
+                        <ChatMarkdown
+                          text={option.description}
+                          cwd={cwd}
+                          threadRef={threadRef}
+                          lineBreaks
                           className="text-secondary-label text-2xs"
-                          dir={textDirection(option.description)}
-                        >
-                          {option.description}
-                        </span>
+                        />
                       ) : null}
                     </div>
                     {index < 9 ? (
@@ -377,17 +379,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 // The preview sits outside the button: it can hold links, and a click on a single-select option advances.
                 return (
                   <div key={`${activeQuestion.id}:${optionValue}`}>
-                    <button
-                      type="button"
-                      aria-pressed={isSelected}
+                    <CardOption
+                      pressed={isSelected}
                       disabled={disabled || isResponding}
-                      onClick={() => {
-                        handleOptionSelection(activeQuestion.id, optionValue);
-                      }}
+                      onSelect={() => handleOptionSelection(activeQuestion.id, optionValue)}
                       className={className}
                     >
                       {content}
-                    </button>
+                    </CardOption>
                     {option.preview ? (
                       <ChatMarkdown
                         text={option.preview}
