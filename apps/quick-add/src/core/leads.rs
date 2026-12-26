@@ -1,0 +1,116 @@
+//! The leads of every paired server, kept on disk so the box can show them at once. Holds no
+//! address and no token.
+use super::files;
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, fs, path::PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Lead {
+    pub server: String,
+    pub thread: String,
+    pub title: String,
+    /// When the user last wrote to it, in milliseconds.
+    pub wrote_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct KnownServer {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Leads {
+    pub servers: Vec<KnownServer>,
+    leads: Vec<Lead>,
+    /// Messages sent from here, which the servers' lists may not know of yet.
+    #[serde(default)]
+    sent_at: HashMap<String, i64>,
+}
+
+fn path() -> PathBuf {
+    files::state_dir().join("leads.json")
+}
+
+impl Leads {
+    pub fn load() -> Self {
+        fs::read(path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        files::private_dir(&files::state_dir())?;
+        files::replace(&path(), &serde_json::to_vec(self)?)
+    }
+
+    /// The lead written to last comes first.
+    pub fn sorted(&self) -> Vec<Lead> {
+        let mut leads = self.leads.clone();
+        for lead in &mut leads {
+            let sent = self.sent_at.get(&lead.thread).copied().unwrap_or(0);
+            lead.wrote_at = lead.wrote_at.max(sent);
+        }
+        leads.sort_by_key(|lead| std::cmp::Reverse(lead.wrote_at));
+        leads
+    }
+
+    pub fn server_name(&self, id: &str) -> Option<&str> {
+        self.servers
+            .iter()
+            .find(|server| server.id == id)
+            .map(|server| server.name.as_str())
+    }
+
+    pub fn add_server(&mut self, server: KnownServer) {
+        self.servers.retain(|known| known.id != server.id);
+        self.servers.push(server);
+    }
+
+    pub fn remove_server(&mut self, id: &str) {
+        self.servers.retain(|known| known.id != id);
+        self.leads.retain(|lead| lead.server != id);
+    }
+
+    /// Replaces one server's leads. The others keep theirs, reachable or not.
+    pub fn refresh(&mut self, server: &str, leads: Vec<Lead>) {
+        self.leads.retain(|lead| lead.server != server);
+        self.leads.extend(leads);
+        let known: std::collections::HashSet<_> =
+            self.leads.iter().map(|lead| lead.thread.clone()).collect();
+        self.sent_at.retain(|thread, _| known.contains(thread));
+    }
+
+    pub fn sent(&mut self, thread: &str, at: i64) {
+        self.sent_at.insert(thread.to_owned(), at);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lead(server: &str, thread: &str, wrote_at: i64) -> Lead {
+        Lead {
+            server: server.into(),
+            thread: thread.into(),
+            title: thread.into(),
+            wrote_at,
+        }
+    }
+
+    #[test]
+    fn last_written_lead_is_first_and_an_unreachable_server_keeps_its_leads() {
+        let mut leads = Leads::default();
+        leads.refresh("a", vec![lead("a", "a1", 10), lead("a", "a2", 30)]);
+        leads.refresh("b", vec![lead("b", "b1", 20)]);
+        leads.sent("b1", 40);
+        let order = |leads: &Leads| -> Vec<String> {
+            leads.sorted().into_iter().map(|lead| lead.thread).collect()
+        };
+        assert_eq!(order(&leads), ["b1", "a2", "a1"]);
+        leads.refresh("a", vec![lead("a", "a1", 50)]);
+        assert_eq!(order(&leads), ["a1", "b1"]);
+    }
+}
