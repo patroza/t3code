@@ -1,3 +1,4 @@
+import { threadAttributionFields, withStoredThreadAttribution } from "./sourceAttribution.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   type PlanId,
@@ -2120,8 +2121,8 @@ const forkRunIdsJson = Schema.fromJsonString(Schema.Array(RunId));
 const decodeForkRunIds = Schema.decodeUnknownEffect(forkRunIdsJson);
 const encodeForkRunIds = Schema.encodeEffect(forkRunIdsJson);
 
-const decodeThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+const decodeThreadPayload = withStoredThreadAttribution(
+  Schema.decodeUnknownEffect(Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema)),
 );
 
 const overlayThreadUpdatedAt = <T extends { readonly updatedAt: DateTime.Utc }>(
@@ -2671,6 +2672,7 @@ export function threadShellFromProjection(
     runs,
   });
   return {
+    ...threadAttributionFields(projection.thread),
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
     id: projection.thread.id,
@@ -2982,6 +2984,7 @@ function shellFromState(input: {
   readonly visibleItemCount: number;
 }): OrchestrationV2ThreadShell {
   return {
+    ...threadAttributionFields(input.state.thread),
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
     id: input.state.thread.id,

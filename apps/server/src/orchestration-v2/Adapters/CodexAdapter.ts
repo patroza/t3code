@@ -1,3 +1,4 @@
+import { codexAuthorConfig } from "../../identity/gitAuthorEnv.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
   recordCodexSteers,
@@ -1959,6 +1960,7 @@ function codexMcpServerNames(config: {
 }
 
 function codexThreadRuntimeParams(input: {
+  readonly authorConfig: Readonly<Record<string, string>>;
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly mcpServerNames?: CodexMcpServerNames;
@@ -2032,6 +2034,7 @@ function codexThreadRuntimeParams(input: {
                 ([name, value]) => [`shell_environment_policy.set.${name}`, value],
               ),
             ),
+            ...input.authorConfig,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
               (input.mcpServerNames?.stdio ?? [])
@@ -9539,6 +9542,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
                   threadId: turnInput.threadId,
+                  authorConfig: yield* codexAuthorConfig(turnInput.threadId),
                   mcpSession: yield* readThreadMcpSession(
                     turnInput.threadId,
                     turnInput.runtimePolicy.cwd,
@@ -10013,19 +10017,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                 ),
                 backgroundCompactionEnabled,
+                codexAuthorConfig(providerThread.appThreadId),
               ]).pipe(
-                Effect.flatMap(([[mcpSession, mcpServerNames], backgroundCompaction]) =>
-                  resumeNativeThread(threadId, mcpServerNames, {
-                    excludeTurns: true,
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      lateBackgroundCompaction: supportsCompactionThreshold,
-                      mcpToolRefresh: supportsMcpToolRefresh,
-                      threadId: providerThread.appThreadId,
-                      mcpSession,
-                      mcpServerNames,
+                Effect.flatMap(
+                  ([[mcpSession, mcpServerNames], backgroundCompaction, authorConfig]) =>
+                    resumeNativeThread(threadId, mcpServerNames, {
+                      excludeTurns: true,
+                      ...codexThreadRuntimeParams({
+                        backgroundCompaction,
+                        lateBackgroundCompaction: supportsCompactionThreshold,
+                        mcpToolRefresh: supportsMcpToolRefresh,
+                        threadId: providerThread.appThreadId,
+                        authorConfig,
+                        mcpSession,
+                        mcpServerNames,
+                      }),
                     }),
-                  }),
                 ),
                 Effect.andThen(request),
               ),
@@ -10223,38 +10230,41 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
+                  codexAuthorConfig(threadInput.threadId),
                 ]),
               ),
-              Effect.flatMap(([[mcpSession, mcpServerNames], models, backgroundCompaction]) =>
-                client
-                  .request("thread/start", {
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      lateBackgroundCompaction: supportsCompactionThreshold,
-                      mcpToolRefresh: supportsMcpToolRefresh,
-                      threadId: threadInput.threadId,
-                      mcpSession,
-                      mcpServerNames,
-                      modelSelection: threadInput.modelSelection,
-                      runtimePolicy: threadInput.runtimePolicy,
-                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                    }),
-                    threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                      ? "subagent"
-                      : "user",
-                  })
-                  .pipe(
-                    Effect.tap((response) =>
-                      Effect.sync(() => {
-                        recordLoad(
-                          response.thread.id,
-                          mcpServerNames,
-                          backgroundCompaction,
-                          mcpSession !== undefined,
-                        );
+              Effect.flatMap(
+                ([[mcpSession, mcpServerNames], models, backgroundCompaction, authorConfig]) =>
+                  client
+                    .request("thread/start", {
+                      ...codexThreadRuntimeParams({
+                        backgroundCompaction,
+                        lateBackgroundCompaction: supportsCompactionThreshold,
+                        mcpToolRefresh: supportsMcpToolRefresh,
+                        threadId: threadInput.threadId,
+                        authorConfig,
+                        mcpSession,
+                        mcpServerNames,
+                        modelSelection: threadInput.modelSelection,
+                        runtimePolicy: threadInput.runtimePolicy,
+                        reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
                       }),
+                      threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
+                        ? "subagent"
+                        : "user",
+                    })
+                    .pipe(
+                      Effect.tap((response) =>
+                        Effect.sync(() => {
+                          recordLoad(
+                            response.thread.id,
+                            mcpServerNames,
+                            backgroundCompaction,
+                            mcpSession !== undefined,
+                          );
+                        }),
+                      ),
                     ),
-                  ),
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
@@ -10297,6 +10307,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
                   threadId: appThreadId,
+                  authorConfig: yield* codexAuthorConfig(appThreadId),
                   mcpSession: yield* readThreadMcpSession(
                     appThreadId,
                     threadInput.runtimePolicy?.cwd,
@@ -11695,6 +11706,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     lateBackgroundCompaction: supportsCompactionThreshold,
                     mcpToolRefresh: supportsMcpToolRefresh,
                     threadId: threadInput.providerThread.appThreadId,
+                    authorConfig: yield* codexAuthorConfig(threadInput.providerThread.appThreadId),
                     mcpSession: yield* readThreadMcpSession(
                       threadInput.providerThread.appThreadId,
                       cwd,
@@ -11761,6 +11773,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
                   threadId: threadInput.targetThreadId,
+                  authorConfig: yield* codexAuthorConfig(threadInput.targetThreadId),
                   mcpSession,
                   mcpServerNames,
                   ...(threadInput.modelSelection === undefined

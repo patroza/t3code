@@ -38,6 +38,8 @@
     "./guestShare": "./src/guestShare.ts",
     "./guestStream": "./src/guestStream.ts",
     "./homeWidget": "./src/homeWidget.ts",
+    "./identity": "./src/identity.ts",
+    "./identityRpc": "./src/identityRpc.ts",
     "./ipc": "./src/ipc.ts",
     "./issue": "./src/issue.ts",
     "./keybindings": "./src/keybindings.ts",

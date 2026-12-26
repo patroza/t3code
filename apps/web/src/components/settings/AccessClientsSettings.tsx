@@ -50,7 +50,7 @@ import {
   SmartphoneIcon,
   TabletIcon,
 } from "lucide-react";
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowSecond } from "../../hooks/useNowSecond";
@@ -83,6 +83,7 @@ import {
   type RevokeStep,
   sessionRevokeRun,
 } from "./AccessRevokeDialog";
+import { McpClientPlaceIdentity } from "./McpClientIdentityControl";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -668,14 +669,16 @@ function ClientDetails(props: {
                   ? () => revokeOn({ ...revocation, locked: [], unknown: [] }, [environment])
                   : undefined;
             return (
-              <PlaceRow
-                key={sessions[0]?.sessionId ?? environment.environmentId}
-                environment={environment}
-                details={accessPlaceDetails(place, row.kind, formatDate, m)}
-                state={accessPlaceLabel(place, nowMs, m)}
-                scopes={[...new Set(sessions.flatMap((session) => session.scopes))]}
-                onRevoke={broadcasting ? undefined : revoke}
-              />
+              <Fragment key={sessions[0]?.sessionId ?? environment.environmentId}>
+                <PlaceRow
+                  environment={environment}
+                  details={accessPlaceDetails(place, row.kind, formatDate, m)}
+                  state={accessPlaceLabel(place, nowMs, m)}
+                  scopes={[...new Set(sessions.flatMap((session) => session.scopes))]}
+                  onRevoke={broadcasting ? undefined : revoke}
+                />
+                <McpClientPlaceIdentity place={place} />
+              </Fragment>
             );
           })}
         </SettingsGroup>
