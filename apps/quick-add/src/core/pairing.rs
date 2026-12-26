@@ -72,6 +72,12 @@ mod tests {
                 .unwrap();
         assert_eq!(hosted.base.as_str(), "https://box.example:8443/");
 
+        // As the settings page copies it: the server's whole address, with a slash at the end.
+        let copied = "https://app.example/pair?host=https%3A%2F%2Fbox.example%2F#token=ABC123";
+        let copied = read_pairing_link(copied).unwrap();
+        assert_eq!(copied.base.as_str(), "https://box.example/");
+        assert_eq!(copied.credential, "ABC123");
+
         let app = read_pairing_link(
             "t3code://pair?pairingUrl=http%3A%2F%2F10.0.0.2%3A1%2Fpair%23token%3Dabc",
         )

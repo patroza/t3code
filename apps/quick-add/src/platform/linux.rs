@@ -4,7 +4,7 @@ use super::Command;
 use crate::{
     app::{Act, App, Input},
     core::{files, outbox::PictureData},
-    ui::{self, Key, Mods},
+    ui::{self, Key, Mods, Mouse},
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
@@ -29,11 +29,12 @@ use smithay_client_toolkit::{
             globals::registry_queue_init,
             protocol::{
                 wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
-                wl_data_source::WlDataSource, wl_keyboard::WlKeyboard, wl_output, wl_seat::WlSeat,
-                wl_shm, wl_surface::WlSurface,
+                wl_data_source::WlDataSource, wl_keyboard::WlKeyboard, wl_output,
+                wl_pointer::WlPointer, wl_seat::WlSeat, wl_shm, wl_surface::WlSurface,
             },
         },
         protocols::wp::{
+            cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
             fractional_scale::v1::client::{
                 wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
                 wp_fractional_scale_v1::{self, WpFractionalScaleV1},
@@ -47,15 +48,21 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        pointer::{
+            PointerEvent, PointerEventKind, PointerHandler, cursor_shape::CursorShapeManager,
+        },
     },
     shell::{
         WaylandSurface,
         wlr_layer::{
-            KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
+            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
             LayerSurfaceConfigure,
         },
     },
-    shm::{Shm, ShmHandler, slot::SlotPool},
+    shm::{
+        Shm, ShmHandler,
+        slot::{Buffer, SlotPool},
+    },
 };
 use std::{
     fs,
@@ -100,6 +107,10 @@ pub fn command(command: Command) -> Result<(), String> {
 
 /// Prints when each step happened, for `scripts/measure.py`.
 fn trace(step: &str) {
+    trace_at(step, None);
+}
+
+fn trace_at(step: &str, at: Option<u64>) {
     static ON: OnceLock<bool> = OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("T3_QUICK_ADD_TRACE").is_some()) {
         let mut now = libc::timespec {
@@ -108,10 +119,8 @@ fn trace(step: &str) {
         };
         // SAFETY: `now` is a valid place for the result.
         unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
-        eprintln!(
-            "trace {step} {}",
-            now.tv_sec * 1_000_000 + now.tv_nsec / 1000
-        );
+        let now = (now.tv_sec * 1_000_000 + now.tv_nsec / 1000) as u64;
+        eprintln!("trace {step} {}", at.unwrap_or(now));
     }
 }
 
@@ -168,9 +177,71 @@ fn watch_theme(input: Sender<Input>) {
     });
 }
 
+/// Shows a system notification. A click on it opens the box.
+fn tell(title: String, body: String, input: Sender<Input>) {
+    use futures_lite::StreamExt;
+    const NAME: &str = "org.freedesktop.Notifications";
+    const PATH: &str = "/org/freedesktop/Notifications";
+    thread::spawn(move || {
+        let _: zbus::Result<()> = zbus::block_on(async {
+            let bus = zbus::Connection::session().await?;
+            let notifications = zbus::Proxy::new(&bus, NAME, PATH, NAME).await?;
+            let mut signals = notifications.receive_all_signals().await?;
+            let hints = std::collections::HashMap::<&str, zbus::Variant>::new();
+            let actions = ["default", "Open Quick Add"];
+            let icon = "dialog-information";
+            let body = body.replace('&', "&amp;").replace('<', "&lt;");
+            let shown = (
+                "T3 Quick Add",
+                0u32,
+                icon,
+                title,
+                body,
+                &actions[..],
+                hints,
+                -1i32,
+            );
+            let id: u32 = notifications.call("Notify", &shown).await?;
+            while let Some(signal) = signals.next().await {
+                let header = signal.header();
+                match header.member().map(|member| member.as_str()) {
+                    Some("ActionInvoked")
+                        if signal.body().deserialize::<(u32, String)>()?.0 == id =>
+                    {
+                        let _ = input.send(Input::Command(Command::Show));
+                        break;
+                    }
+                    Some("NotificationClosed")
+                        if signal.body().deserialize::<(u32, u32)>()?.0 == id =>
+                    {
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(())
+        });
+    });
+}
+
+/// Covers a whole screen, unseen, so that a click beside the box closes it. It has one pixel, which
+/// the compositor stretches.
+struct Backdrop {
+    layer: LayerSurface,
+    viewport: WpViewport,
+    pixel: Option<(SlotPool, Buffer)>,
+}
+
+impl Drop for Backdrop {
+    fn drop(&mut self) {
+        self.viewport.destroy();
+    }
+}
+
 /// The open box. Its extra objects go with the surface.
 struct Shown {
     layer: LayerSurface,
+    backdrops: Vec<Backdrop>,
     viewport: Option<WpViewport>,
     fractional: Option<WpFractionalScaleV1>,
     configured: bool,
@@ -201,6 +272,11 @@ struct Desk {
     device: Option<DataDevice>,
     copied: Option<(CopyPasteSource, String)>,
     keyboard: Option<WlKeyboard>,
+    pointer: Option<(WlPointer, Option<WpCursorShapeDeviceV1>)>,
+    shapes: Option<CursorShapeManager>,
+    entered: u32,
+    /// The last press: when, where, and how many in quick succession.
+    pressed: (u32, (f64, f64), u8),
     mods: Mods,
     serial: u32,
     connection: Connection,
@@ -258,6 +334,10 @@ pub fn run(show: bool) -> Result<(), String> {
         device: None,
         copied: None,
         keyboard: None,
+        pointer: None,
+        shapes: CursorShapeManager::bind(&globals, &qh).ok(),
+        entered: 0,
+        pressed: (0, (0.0, 0.0), 0),
         mods: Mods::default(),
         serial: 0,
         connection,
@@ -311,6 +391,7 @@ impl Desk {
                 self.redraw();
             }
             Act::Paste => self.paste(),
+            Act::Tell { title, body } => tell(title, body, self.input.clone()),
         }
     }
 
@@ -320,6 +401,8 @@ impl Desk {
         }
         trace("show");
         self.app.opened();
+        // Before the box, so that the box lies on top of them.
+        let backdrops = self.backdrops();
         let surface = self.compositor.create_surface(&self.qh);
         let viewport = self
             .viewporter
@@ -345,10 +428,37 @@ impl Desk {
         let _ = self.connection.flush();
         self.shown = Some(Shown {
             layer,
+            backdrops,
             viewport,
             fractional,
             configured: false,
         });
+    }
+
+    fn backdrops(&self) -> Vec<Backdrop> {
+        let Some(viewporter) = &self.viewporter else {
+            return Vec::new();
+        };
+        let cover = |output| {
+            let surface = self.compositor.create_surface(&self.qh);
+            let viewport = viewporter.get_viewport(&surface, &self.qh, Quiet);
+            let layer = self.layers.create_layer_surface(
+                &self.qh,
+                surface,
+                Layer::Overlay,
+                Some("t3-quick-add"),
+                Some(&output),
+            );
+            layer.set_anchor(Anchor::all());
+            layer.set_exclusive_zone(-1);
+            layer.commit();
+            Backdrop {
+                layer,
+                viewport,
+                pixel: None,
+            }
+        };
+        self.outputs.outputs().map(cover).collect()
     }
 
     fn hide(&mut self) {
@@ -508,15 +618,34 @@ impl LayerShellHandler for Desk {
         _: &Connection,
         qh: &QueueHandle<Self>,
         layer: &LayerSurface,
-        _: LayerSurfaceConfigure,
+        configure: LayerSurfaceConfigure,
         _: u32,
     ) {
+        let mut backdrops = self.shown.iter_mut().flat_map(|shown| &mut shown.backdrops);
+        if let Some(backdrop) = backdrops.find(|backdrop| backdrop.layer == *layer) {
+            let (width, height) = configure.new_size;
+            backdrop
+                .viewport
+                .set_destination(width as i32, height as i32);
+            if backdrop.pixel.is_none()
+                && let Ok(mut pool) = SlotPool::new(4, &self.shm)
+                && let Ok((buffer, pixel)) = pool.create_buffer(1, 1, 4, wl_shm::Format::Argb8888)
+            {
+                pixel.fill(0);
+                let _ = buffer.attach_to(layer.wl_surface());
+                backdrop.pixel = Some((pool, buffer));
+            }
+            layer.commit();
+            return;
+        }
         let Some(shown) = self.shown.as_mut().filter(|shown| shown.layer == *layer) else {
             return;
         };
-        if !std::mem::replace(&mut shown.configured, true) {
-            let _ = self.presentation.feedback(layer.wl_surface(), qh);
+        // The box keeps its size, so later ones bring nothing to draw.
+        if std::mem::replace(&mut shown.configured, true) {
+            return;
         }
+        let _ = self.presentation.feedback(layer.wl_surface(), qh);
         self.redraw();
         trace("drawn");
     }
@@ -599,6 +728,60 @@ impl KeyboardHandler for Desk {
     }
 }
 
+impl PointerHandler for Desk {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlPointer,
+        events: &[PointerEvent],
+    ) {
+        const LEFT: u32 = 0x110;
+        for event in events {
+            let Some(shown) = &self.shown else {
+                return;
+            };
+            let on_box = event.surface == *shown.layer.wl_surface();
+            let (x, y) = (event.position.0 as f32, event.position.1 as f32);
+            let mouse = match event.kind {
+                PointerEventKind::Enter { serial } => {
+                    self.entered = serial;
+                    Mouse::Move { x, y }
+                }
+                PointerEventKind::Motion { .. } => Mouse::Move { x, y },
+                PointerEventKind::Press { .. } if !on_box => {
+                    self.hide();
+                    return;
+                }
+                PointerEventKind::Press { time, button, .. } if button == LEFT => {
+                    let (before, at, count) = self.pressed;
+                    let near = (event.position.0 - at.0).abs() + (event.position.1 - at.1).abs();
+                    let again = time.wrapping_sub(before) < 400 && near < 6.0;
+                    let count = if again { count % 3 + 1 } else { 1 };
+                    self.pressed = (time, event.position, count);
+                    Mouse::Press { x, y, count }
+                }
+                PointerEventKind::Release { button, .. } if button == LEFT => Mouse::Release,
+                PointerEventKind::Axis { vertical, .. } => Mouse::Scroll {
+                    lines: vertical.absolute as f32 / 10.0,
+                },
+                _ => continue,
+            };
+            if matches!(mouse, Mouse::Move { .. })
+                && let Some((_, Some(shape))) = &self.pointer
+            {
+                let text = on_box && self.app.ui.is_text(x, y);
+                shape.set_shape(
+                    self.entered,
+                    if text { Shape::Text } else { Shape::Default },
+                );
+            }
+            let act = self.app.mouse(mouse);
+            self.act(act);
+        }
+    }
+}
+
 impl SeatHandler for Desk {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seats
@@ -613,6 +796,13 @@ impl SeatHandler for Desk {
         seat: WlSeat,
         capability: Capability,
     ) {
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self.seats.get_pointer(qh, &seat).ok().map(|pointer| {
+                let shapes = self.shapes.as_ref();
+                let shape = shapes.map(|shapes| shapes.get_shape_device(&pointer, qh));
+                (pointer, shape)
+            });
+        }
         if capability != Capability::Keyboard || self.keyboard.is_some() {
             return;
         }
@@ -632,6 +822,14 @@ impl SeatHandler for Desk {
         _: WlSeat,
         capability: Capability,
     ) {
+        if capability == Capability::Pointer
+            && let Some((pointer, shape)) = self.pointer.take()
+        {
+            if let Some(shape) = shape {
+                shape.destroy();
+            }
+            pointer.release();
+        }
         if capability == Capability::Keyboard
             && let Some(keyboard) = self.keyboard.take()
         {
@@ -780,12 +978,13 @@ impl PresentationTimeHandler for Desk {
         _: &wp_presentation_feedback::WpPresentationFeedback,
         _: &WlSurface,
         _: Vec<wl_output::WlOutput>,
-        _: PresentTime,
+        time: PresentTime,
         _: u32,
         _: u64,
         _: WEnum<wp_presentation_feedback::Kind>,
     ) {
-        trace("visible");
+        let at = time.tv_sec * 1_000_000 + u64::from(time.tv_nsec) / 1000;
+        trace_at("visible", Some(at));
     }
 
     fn discarded(

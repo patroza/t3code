@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -125,6 +126,14 @@ impl Outbox {
 }
 
 impl Entry {
+    /// How long ago the message was written.
+    pub fn age(&self) -> Duration {
+        let name = self.dir.file_name().and_then(|name| name.to_str());
+        let written = name.and_then(|name| name.get(..15)?.parse::<i64>().ok());
+        let since = now_ms() - written.unwrap_or_else(now_ms);
+        Duration::from_millis(since.max(0) as u64)
+    }
+
     pub fn pictures(&self) -> io::Result<Vec<Vec<u8>>> {
         self.message
             .pictures

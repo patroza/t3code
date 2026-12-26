@@ -25,7 +25,12 @@ pub enum Event {
     NotSaved(Draft, String),
     /// The name of the server that is connected now, or why it is not.
     Paired(Result<String, String>),
+    /// Something the user has to hear about even while the box is closed.
+    News { title: String, body: String },
 }
+
+/// How long a message may wait before the user hears of it.
+const LONG_WAIT: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone)]
 pub struct Draft {
@@ -49,6 +54,8 @@ struct State {
     leads: Leads,
     status: Status,
     signed_out: HashSet<String>,
+    /// Servers that did not answer the last time.
+    away: HashSet<String>,
     /// Servers with a thread sending to them right now.
     sending: HashSet<String>,
     refreshing: HashSet<String>,
@@ -122,9 +129,14 @@ impl Service {
         let leads = state.leads.sorted().into_iter();
         leads
             .map(|lead| {
-                let server = state.leads.server_name(&lead.server);
-                let server = server.filter(|_| several).map(str::to_owned);
-                (lead, server)
+                let name = state.leads.server_name(&lead.server);
+                let name = name.filter(|_| several);
+                let label = match (name, state.away.contains(&lead.server)) {
+                    (Some(name), true) => Some(format!("{name}, away")),
+                    (None, true) => Some("away".into()),
+                    (name, false) => name.map(str::to_owned),
+                };
+                (lead, label)
             })
             .collect()
     }
@@ -229,11 +241,12 @@ pub fn pair(vault: &dyn Vault, link: &str) -> Result<String, String> {
         id: server.id.clone(),
         name: server.name.clone(),
     });
+    let name = leads.server_name(&server.id).unwrap_or_default().to_owned();
     if let Ok(list) = server.leads() {
         leads.refresh(&server.id, list);
     }
     leads.save().map_err(|error| error.to_string())?;
-    Ok(server.name)
+    Ok(name)
 }
 
 /// Forgets a server here. Its sign-in ends in T3 Code, under the paired devices.
@@ -316,20 +329,41 @@ impl Inner {
         Ok(server)
     }
 
-    fn note(&self, id: &str, signed_out: bool) {
+    fn news(&self, title: String, body: impl Into<String>) {
+        let body = body.into();
+        (self.notify)(Event::News { title, body });
+    }
+
+    /// Remembers how a server answered, and speaks up when it no longer knows this device.
+    fn note<T>(&self, id: &str, result: &Result<T, Failure>) {
+        let signed_out = matches!(result, Err(Failure::SignedOut));
         let mut state = locked(&self.state);
-        if signed_out {
-            state.signed_out.insert(id.to_owned());
+        if matches!(result, Err(Failure::Unreachable(_))) {
+            // Whether it still knows this device is as open as before.
+            state.away.insert(id.to_owned());
+            return;
+        }
+        state.away.remove(id);
+        let first = if signed_out {
+            state.signed_out.insert(id.to_owned())
         } else {
             state.signed_out.remove(id);
-        }
+            false
+        };
         let names = state.signed_out.iter();
         let names = names.filter_map(|id| state.leads.server_name(id).map(str::to_owned));
         state.status.signed_out = names.collect();
+        let name = state.leads.server_name(id).unwrap_or("A server").to_owned();
         drop(state);
         if signed_out {
             // Pairing again writes a new sign-in, so read it afresh next time.
             locked(&self.sign_ins).remove(id);
+        }
+        if first {
+            self.news(
+                format!("{name} no longer knows this device"),
+                "Open Quick Add and paste a new pairing link. Messages wait until then.",
+            );
         }
     }
 
@@ -350,7 +384,7 @@ impl Inner {
             let inner = self.clone();
             thread::spawn(move || {
                 let result = inner.sign_in(&id).and_then(|server| server.leads());
-                inner.note(&id, matches!(result, Err(Failure::SignedOut)));
+                inner.note(&id, &result);
                 let mut state = locked(&inner.state);
                 state.refreshing.remove(&id);
                 if let Ok(leads) = result {
@@ -393,27 +427,45 @@ impl Inner {
 
     fn drain(&self, id: &str) {
         let mut attempt = 0;
+        let mut told = false;
         while let Some(mut entry) = self.head(id) {
             let nudge = locked(&self.state).nudge;
             let result = entry
                 .pictures()
                 .map_err(|error| Failure::Refused(error.to_string()))
                 .and_then(|pictures| self.sign_in(id)?.send(&entry.message, &pictures));
-            let signed_out = matches!(result, Err(Failure::SignedOut));
-            self.note(id, signed_out);
+            self.note(id, &result);
+            let lead = entry.message.lead.clone();
             match result {
                 Ok(()) => {
                     attempt = 0;
+                    if std::mem::take(&mut told) {
+                        self.news(format!("Sent to {lead}"), "The server is back.");
+                    }
                     // If this fails it is sent again, and the server knows its id.
                     let _ = entry.remove();
                 }
                 Err(Failure::Refused(reason)) => {
                     attempt = 0;
-                    if entry.refuse(reason).is_err() {
+                    if entry.refuse(reason.clone()).is_err() {
                         self.rest(nudge, retry_delay(8));
+                        continue;
                     }
+                    self.count(&locked(&self.outbox));
+                    self.news(
+                        format!("Not sent to {lead}"),
+                        format!("{reason} Open Quick Add to get your message back."),
+                    );
                 }
-                Err(Failure::Unreachable(_) | Failure::SignedOut) => {
+                Err(failure) => {
+                    let away = matches!(failure, Failure::Unreachable(_));
+                    if away && !told && entry.age() >= LONG_WAIT {
+                        told = true;
+                        self.news(
+                            format!("A message to {lead} still waits"),
+                            "Its server is away. It is sent as soon as the server is back.",
+                        );
+                    }
                     (self.notify)(Event::Changed);
                     self.rest(nudge, retry_delay(attempt));
                     attempt += 1;

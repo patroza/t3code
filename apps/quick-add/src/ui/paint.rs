@@ -145,9 +145,32 @@ impl Canvas<'_> {
 
     pub fn thumb(&mut self, image: Option<&Pixmap>, x: f32, y: f32, size: f32, colors: &Palette) {
         self.fill(rounded(x, y, size, size, 6.0), colors.border);
-        let Some(image) = image else {
-            return;
-        };
+        if let Some(image) = image {
+            self.image(image, x, y, size);
+        }
+        // The cross that removes it.
+        self.fill(
+            rounded(x + size - 19.0, y + 3.0, 16.0, 16.0, 8.0),
+            colors.text,
+        );
+        let mut cross = PathBuilder::new();
+        let (left, top) = (x + size - 13.5, y + 8.5);
+        cross.move_to(left, top);
+        cross.line_to(left + 5.0, top + 5.0);
+        cross.move_to(left + 5.0, top);
+        cross.line_to(left, top + 5.0);
+        if let Some(cross) = cross.finish() {
+            let stroke = Stroke {
+                width: 1.5,
+                ..Stroke::default()
+            };
+            let transform = self.transform();
+            self.pixmap
+                .stroke_path(&cross, &paint(colors.panel), &stroke, transform, None);
+        }
+    }
+
+    fn image(&mut self, image: &Pixmap, x: f32, y: f32, size: f32) {
         let fit = (size - 4.0) * self.scale / image.width().max(image.height()) as f32;
         let (w, h) = (image.width() as f32 * fit, image.height() as f32 * fit);
         let transform = Transform::from_scale(fit, fit).post_translate(

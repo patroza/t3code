@@ -7,7 +7,7 @@ use crate::{
         vault::SystemKeyring,
     },
     platform::Command,
-    ui::{self, Key, Mods, Outcome, Ui},
+    ui::{self, Key, Mods, Mouse, Outcome, Ui},
 };
 use std::{sync::Arc, thread};
 use tiny_skia::Pixmap;
@@ -31,6 +31,11 @@ pub enum Act {
     Quit,
     Copy(String),
     Paste,
+    /// Tell the user with a system notification. A click on it shows the box.
+    Tell {
+        title: String,
+        body: String,
+    },
 }
 
 pub struct App {
@@ -67,12 +72,7 @@ impl App {
     pub fn opened(&mut self) {
         self.open = true;
         self.ui.open(self.service.leads(), self.service.paired());
-        self.note_status();
-        if self.ui.is_empty()
-            && let Some((draft, reason)) = self.service.take_refused()
-        {
-            self.give_back(draft, reason);
-        }
+        self.reclaim();
         self.service.refresh();
     }
 
@@ -91,6 +91,13 @@ impl App {
             Input::Service(Event::Changed) => {
                 self.refill();
                 self.note_status();
+            }
+            Input::Service(Event::News { title, body }) if !self.open => {
+                return Act::Tell { title, body };
+            }
+            Input::Service(Event::News { .. }) => {
+                self.refill();
+                self.reclaim();
             }
             Input::Service(Event::NotSaved(draft, reason)) => {
                 self.give_back(draft, reason);
@@ -117,7 +124,17 @@ impl App {
     }
 
     pub fn key(&mut self, key: Key, mods: Mods) -> Act {
-        match self.ui.key(key, mods) {
+        let outcome = self.ui.key(key, mods);
+        self.carry_out(outcome)
+    }
+
+    pub fn mouse(&mut self, mouse: Mouse) -> Act {
+        let outcome = self.ui.mouse(mouse);
+        self.carry_out(outcome)
+    }
+
+    fn carry_out(&mut self, outcome: Outcome) -> Act {
+        match outcome {
             Outcome::Nothing => Act::Nothing,
             Outcome::Redraw => Act::Redraw,
             Outcome::Hide => Act::Hide,
@@ -142,6 +159,16 @@ impl App {
             .set_leads(self.service.leads(), self.service.paired());
     }
 
+    /// Puts a refused message back into the box, unless something else is being written there.
+    fn reclaim(&mut self) {
+        self.note_status();
+        if self.ui.is_empty()
+            && let Some((draft, reason)) = self.service.take_refused()
+        {
+            self.give_back(draft, reason);
+        }
+    }
+
     fn give_back(&mut self, draft: Draft, reason: String) {
         for (id, picture) in self.ui.give_back(draft, reason) {
             self.make_thumb(id, picture);
@@ -160,13 +187,18 @@ impl App {
 
     fn note_status(&mut self) {
         let status = self.service.status();
-        self.ui.note = match (status.signed_out.first(), status.waiting) {
-            (Some(name), _) => Some(format!(
+        self.ui.note = if let Some(name) = status.signed_out.first() {
+            Some(format!(
                 "{name} no longer knows this device. Paste a new pairing link here."
-            )),
-            (None, 0) => None,
-            (None, 1) => Some("1 message waits for its server.".into()),
-            (None, count) => Some(format!("{count} messages wait for their server.")),
+            ))
+        } else if status.refused > 0 {
+            Some("A message was refused. It comes back here once the box is empty.".into())
+        } else {
+            match status.waiting {
+                0 => None,
+                1 => Some("1 message waits for its server.".into()),
+                count => Some(format!("{count} messages wait for their server.")),
+            }
         };
     }
 }

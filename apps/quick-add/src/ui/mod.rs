@@ -17,6 +17,7 @@ pub const MAX_HEIGHT: u32 = 440;
 pub const THUMB: u32 = 64;
 
 const PAD: f32 = 18.0;
+const TOP: f32 = PAD - 4.0;
 const LINE: f32 = 26.0;
 const MAX_LINES: usize = 7;
 const FOOTER: f32 = 40.0;
@@ -44,6 +45,42 @@ pub struct Mods {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+}
+
+/// What the pointer did, in the box's own units.
+#[derive(Clone, Copy, Debug)]
+pub enum Mouse {
+    /// The first, second or third press in quick succession.
+    Press {
+        x: f32,
+        y: f32,
+        count: u8,
+    },
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Release,
+    Scroll {
+        lines: f32,
+    },
+}
+
+/// What is under the pointer. Later ones lie on top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Spot {
+    Text,
+    Target,
+    Lead(usize),
+    Remove(u64),
+}
+
+struct Area {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    spot: Spot,
 }
 
 /// What the platform has to do after a key.
@@ -85,6 +122,9 @@ pub struct Ui {
     /// Fixed while the box is open, so a refreshed list never moves it.
     target: Option<(Lead, Option<String>)>,
     picker: Option<Picker>,
+    /// Where things were drawn last.
+    areas: Vec<Area>,
+    selecting: bool,
     pub note: Option<String>,
 }
 
@@ -95,6 +135,18 @@ fn attrs() -> Attrs<'static> {
         Family::SansSerif
     };
     Attrs::new().family(family)
+}
+
+/// The leads whose name and server hold every word of the query.
+fn search(leads: &[(Lead, Option<String>)], query: &str) -> Vec<usize> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let fits = |(lead, server): &(Lead, Option<String>)| {
+        let name = format!("{} {}", lead.title, server.as_deref().unwrap_or(""));
+        let name = name.to_lowercase();
+        words.iter().all(|word| name.contains(word))
+    };
+    let found = leads.iter().enumerate().filter(|(_, row)| fits(row));
+    found.map(|(index, _)| index).collect()
 }
 
 impl Ui {
@@ -116,6 +168,8 @@ impl Ui {
             paired: false,
             target: None,
             picker: None,
+            areas: Vec::new(),
+            selecting: false,
             note: None,
         };
         ui.set_scale(1.0);
@@ -314,17 +368,7 @@ impl Ui {
     }
 
     fn matches(&self, query: &str) -> Vec<usize> {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        self.leads
-            .iter()
-            .enumerate()
-            .filter(|(_, (lead, server))| {
-                let name = format!("{} {}", lead.title, server.as_deref().unwrap_or(""));
-                let name = name.to_lowercase();
-                words.iter().all(|word| name.contains(word))
-            })
-            .map(|(index, _)| index)
-            .collect()
+        search(&self.leads, query)
     }
 
     pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
@@ -335,16 +379,7 @@ impl Ui {
         let motion = match key {
             Key::Escape => return Outcome::Hide,
             Key::Tab => {
-                if self.leads.len() > 1 {
-                    // The one written to before this one, so Tab, Enter reaches it.
-                    let index = self.target.as_ref().map_or(0, |(target, _)| {
-                        usize::from(self.leads[0].0.thread == target.thread)
-                    });
-                    self.picker = Some(Picker {
-                        query: String::new(),
-                        index,
-                    });
-                }
+                self.open_picker();
                 return Outcome::Redraw;
             }
             Key::Enter if mods.shift => {
@@ -445,6 +480,86 @@ impl Ui {
         Outcome::Redraw
     }
 
+    fn open_picker(&mut self) {
+        if self.leads.len() > 1 {
+            // The one written to before this one, so Tab, Enter reaches it.
+            let index = self.target.as_ref().map_or(0, |(target, _)| {
+                usize::from(self.leads[0].0.thread == target.thread)
+            });
+            self.picker = Some(Picker {
+                query: String::new(),
+                index,
+            });
+        }
+    }
+
+    fn spot(&self, x: f32, y: f32) -> Option<Spot> {
+        let inside = |area: &&Area| {
+            (area.x..area.x + area.w).contains(&x) && (area.y..area.y + area.h).contains(&y)
+        };
+        self.areas.iter().rev().find(inside).map(|area| area.spot)
+    }
+
+    /// Whether the pointer should look like a text cursor here.
+    pub fn is_text(&self, x: f32, y: f32) -> bool {
+        self.spot(x, y) == Some(Spot::Text)
+    }
+
+    pub fn mouse(&mut self, mouse: Mouse) -> Outcome {
+        let scale = self.scale;
+        let in_text = |x: f32, y: f32| {
+            let (left, top) = (x - PAD, y - TOP);
+            ((left * scale) as i32, (top * scale) as i32)
+        };
+        let action = match mouse {
+            Mouse::Release => {
+                self.selecting = false;
+                return Outcome::Nothing;
+            }
+            Mouse::Move { x, y } if self.selecting => {
+                let (x, y) = in_text(x, y);
+                Action::Drag { x, y }
+            }
+            Mouse::Move { .. } => return Outcome::Nothing,
+            Mouse::Scroll { lines } => {
+                let pixels = lines * LINE * scale;
+                self.editor
+                    .action(&mut self.fonts, Action::Scroll { pixels });
+                return Outcome::Redraw;
+            }
+            Mouse::Press { x, y, count } => match self.spot(x, y) {
+                None => return Outcome::Nothing,
+                Some(Spot::Remove(id)) => {
+                    self.pictures.retain(|picture| picture.id != id);
+                    return Outcome::Redraw;
+                }
+                Some(Spot::Lead(index)) => {
+                    self.target = self.leads.get(index).cloned();
+                    self.picker = None;
+                    return Outcome::Redraw;
+                }
+                Some(Spot::Target) => {
+                    if self.picker.take().is_none() {
+                        self.open_picker();
+                    }
+                    return Outcome::Redraw;
+                }
+                Some(Spot::Text) => {
+                    self.picker = None;
+                    self.selecting = true;
+                    let (x, y) = in_text(x, y);
+                    match count {
+                        1 => Action::Click { x, y },
+                        2 => Action::DoubleClick { x, y },
+                        _ => Action::TripleClick { x, y },
+                    }
+                }
+            },
+        };
+        self.editor.action(&mut self.fonts, action);
+        Outcome::Redraw
+    }
+
     fn picker_key(&mut self, key: Key, mods: Mods) -> Outcome {
         let Some(mut picker) = self.picker.take() else {
             return Outcome::Nothing;
@@ -518,7 +633,9 @@ impl Ui {
         };
         canvas.panel(width, height, &colors);
 
-        let mut y = PAD - 4.0;
+        let mut areas = Vec::new();
+        let mut area = |x, y, w, h, spot| areas.push(Area { x, y, w, h, spot });
+        let mut y = TOP;
         let empty = self
             .editor
             .with_buffer(|buffer| buffer.lines.iter().all(|line| line.text().is_empty()));
@@ -531,7 +648,9 @@ impl Ui {
             canvas.label(hint, PAD + 3.0, y, width, 18.0, LINE, colors.muted);
         }
         canvas.editor(&mut self.editor, PAD, y, &colors, self.picker.is_none());
-        y += self.editor.with_buffer(|b| b.size().1.unwrap_or(0.0)) / scale + 8.0;
+        let tall = self.editor.with_buffer(|b| b.size().1.unwrap_or(0.0)) / scale;
+        area(0.0, 0.0, width, y + tall + 4.0, Spot::Text);
+        y += tall + 8.0;
 
         if !self.pictures.is_empty() {
             let size = THUMB as f32;
@@ -539,6 +658,7 @@ impl Ui {
             for (index, picture) in self.pictures.iter().take(fit).enumerate() {
                 let x = PAD + index as f32 * (size + 8.0);
                 canvas.thumb(picture.thumb.as_ref(), x, y, size, &colors);
+                area(x + size - 22.0, y, 22.0, 22.0, Spot::Remove(picture.id));
             }
             y += size + 10.0;
         }
@@ -551,6 +671,7 @@ impl Ui {
             let text = "Connect this device to that server";
             canvas.label(text, PAD, y, 330.0, 14.0, 20.0, colors.accent);
         } else if let Some((lead, server)) = &self.target {
+            area(0.0, y - 4.0, 400.0, 30.0, Spot::Target);
             let mut x = PAD;
             x += canvas.label("→ ", x, y, 40.0, 14.0, 20.0, colors.accent);
             x += canvas.label(&lead.title, x, y, 330.0, 14.0, 20.0, colors.text);
@@ -570,26 +691,15 @@ impl Ui {
         if let Some(picker) = &self.picker {
             canvas.line(PAD, y - 2.0, width - 2.0 * PAD, colors.border);
             y += 4.0;
-            let words: Vec<String> = picker
-                .query
-                .split_whitespace()
-                .map(str::to_lowercase)
-                .collect();
-            let found: Vec<_> = self
-                .leads
-                .iter()
-                .filter(|(lead, server)| {
-                    let name = format!("{} {}", lead.title, server.as_deref().unwrap_or(""));
-                    let name = name.to_lowercase();
-                    words.iter().all(|word| name.contains(word))
-                })
-                .collect();
+            let found = search(&self.leads, &picker.query);
             if found.is_empty() {
                 let text = format!("No lead matches “{}”", picker.query);
                 canvas.label(&text, PAD + 8.0, y + 5.0, width, 14.0, 20.0, colors.muted);
             }
             let first = picker.index.saturating_sub(MAX_ROWS - 1);
-            for (row, (lead, server)) in found.iter().enumerate().skip(first).take(MAX_ROWS) {
+            for (row, &index) in found.iter().enumerate().skip(first).take(MAX_ROWS) {
+                let (lead, server) = &self.leads[index];
+                area(0.0, y, width, ROW, Spot::Lead(index));
                 if row == picker.index {
                     canvas.highlight(PAD - 6.0, y, width - 2.0 * PAD + 12.0, ROW, &colors);
                 }
@@ -608,6 +718,7 @@ impl Ui {
                 y += ROW;
             }
         }
+        self.areas = areas;
     }
 }
 
@@ -669,6 +780,36 @@ mod tests {
             }
             assert_eq!(ui.take_draft().unwrap().thread, thread);
         }
+    }
+
+    #[test]
+    fn the_mouse_picks_a_lead_removes_a_picture_and_places_the_cursor() {
+        let mut ui = Ui::new(true);
+        ui.open(vec![lead("a"), lead("b"), lead("c")], true);
+        typed(&mut ui, "one two");
+        for byte in [1, 2] {
+            ui.attach(PictureData {
+                mime: "image/png".into(),
+                bytes: vec![byte],
+            });
+        }
+        let click = |ui: &mut Ui, spot: Spot, count: u8| {
+            ui.draw(&mut Pixmap::new(WIDTH, MAX_HEIGHT).unwrap());
+            let area = ui.areas.iter().find(|area| area.spot == spot).unwrap();
+            let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+            ui.mouse(Mouse::Press { x, y, count });
+            ui.mouse(Mouse::Release);
+        };
+        click(&mut ui, Spot::Remove(1), 1);
+        click(&mut ui, Spot::Target, 1);
+        click(&mut ui, Spot::Lead(2), 1);
+        let (x, y) = (PAD + 2.0, TOP + 5.0);
+        ui.mouse(Mouse::Press { x, y, count: 2 });
+        typed(&mut ui, "1");
+        let draft = ui.take_draft().unwrap();
+        assert_eq!((draft.thread.as_str(), draft.text.as_str()), ("c", "1 two"));
+        assert_eq!(draft.pictures[0].bytes, [2]);
+        assert_eq!(draft.pictures.len(), 1);
     }
 
     #[test]

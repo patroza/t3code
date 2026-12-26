@@ -3,7 +3,7 @@ use super::Command;
 use crate::{
     app::{Act, App, Input},
     core::{files, outbox::PictureData},
-    ui::{self, Key, Mods},
+    ui::{self, Key, Mods, Mouse},
 };
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use image::{ExtendedColorType, ImageEncoder, codecs::png};
@@ -18,7 +18,9 @@ use std::{
     rc::Rc,
     sync::Arc,
     thread,
+    time::{Duration, Instant},
 };
+use tauri_winrt_notification::Toast;
 use tiny_skia::Pixmap;
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
@@ -32,11 +34,11 @@ use windows_sys::Win32::{
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
-    event::{ElementState, Ime, WindowEvent},
+    event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle},
     keyboard::{Key as Pressed, NamedKey},
     platform::windows::{CornerPreference, MonitorHandleExtWindows, WindowAttributesExtWindows},
-    window::{Theme, Window, WindowId, WindowLevel},
+    window::{CursorIcon, Theme, Window, WindowId, WindowLevel},
 };
 
 const DEFAULT_SHORTCUT: &str = "ctrl+alt+KeyK";
@@ -92,6 +94,38 @@ fn registry(args: &[&str]) -> bool {
         .creation_flags(CREATE_NO_WINDOW)
         .output();
     done.is_ok_and(|output| output.status.success())
+}
+
+const APP_ID: &str = "T3.QuickAdd";
+
+/// Windows shows notifications only for apps it knows by an id and a name.
+fn register_notifications() {
+    let key = format!(r"HKCU\Software\Classes\AppUserModelId\{APP_ID}");
+    registry(&[
+        "add",
+        &key,
+        "/v",
+        "DisplayName",
+        "/t",
+        "REG_SZ",
+        "/d",
+        RUN_NAME,
+        "/f",
+    ]);
+}
+
+/// Shows a system notification. A click on it opens the box.
+fn tell(title: String, body: String, wake: EventLoopProxy<Wake>) {
+    thread::spawn(move || {
+        let _ = Toast::new(APP_ID)
+            .title(&title)
+            .text1(&body)
+            .on_activated(move |_| {
+                let _ = wake.send_event(Wake::Input(Input::Command(Command::Show)));
+                Ok(())
+            })
+            .show();
+    });
 }
 
 fn starts_with_windows() -> bool {
@@ -177,6 +211,9 @@ struct Desk {
     _shortcuts: GlobalHotKeyManager,
     tray: Tray,
     mods: Mods,
+    pointer: (f32, f32),
+    /// The last press: when, where, and how many in quick succession.
+    pressed: Option<(Instant, (f32, f32), u8)>,
     shown: bool,
     /// The window that gets the keyboard back.
     before: HWND,
@@ -233,6 +270,7 @@ pub fn run(show: bool) -> Result<(), String> {
             }
         }
     }));
+    thread::spawn(register_notifications);
     let tray = tray(shortcut)?;
     let app = App::start({
         let wake = wake.clone();
@@ -248,6 +286,8 @@ pub fn run(show: bool) -> Result<(), String> {
         _shortcuts: shortcuts,
         tray,
         mods: Mods::default(),
+        pointer: (0.0, 0.0),
+        pressed: None,
         shown: false,
         before: std::ptr::null_mut(),
         show_first: show,
@@ -291,6 +331,7 @@ impl Desk {
                 }
                 self.redraw();
             }
+            Act::Tell { title, body } => tell(title, body, self.wake.clone()),
             Act::Paste => {
                 let wake = self.wake.clone();
                 thread::spawn(move || {
@@ -470,6 +511,45 @@ impl ApplicationHandler<Wake> for Desk {
                     alt: state.alt_key(),
                 };
                 Act::Nothing
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let Some(window) = &self.window else {
+                    return;
+                };
+                let at = position.to_logical::<f32>(window.scale_factor());
+                let (x, y) = (at.x, at.y);
+                self.pointer = (x, y);
+                window.set_cursor(if self.app.ui.is_text(x, y) {
+                    CursorIcon::Text
+                } else {
+                    CursorIcon::Default
+                });
+                self.app.mouse(Mouse::Move { x, y })
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let (x, y) = self.pointer;
+                if state == ElementState::Pressed {
+                    let again = self.pressed.filter(|(at, (left, top), _)| {
+                        at.elapsed() < Duration::from_millis(400)
+                            && (x - left).abs() + (y - top).abs() < 6.0
+                    });
+                    let count = again.map_or(1, |(.., count)| count % 3 + 1);
+                    self.pressed = Some((Instant::now(), (x, y), count));
+                    self.app.mouse(Mouse::Press { x, y, count })
+                } else {
+                    self.app.mouse(Mouse::Release)
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let lines = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => -lines,
+                    MouseScrollDelta::PixelDelta(moved) => -moved.y as f32 / 20.0,
+                };
+                self.app.mouse(Mouse::Scroll { lines })
             }
             WindowEvent::Ime(Ime::Commit(words)) => self.app.input(Input::PastedText(words)),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {

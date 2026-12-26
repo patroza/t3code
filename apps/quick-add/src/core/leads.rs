@@ -63,8 +63,16 @@ impl Leads {
             .map(|server| server.name.as_str())
     }
 
-    pub fn add_server(&mut self, server: KnownServer) {
+    /// Two servers on one machine carry the same name, so the second gets a number.
+    pub fn add_server(&mut self, mut server: KnownServer) {
         self.servers.retain(|known| known.id != server.id);
+        let taken = |name: &str| self.servers.iter().any(|known| known.name == name);
+        if taken(&server.name) {
+            let numbered = (2..).map(|number| format!("{} {number}", server.name));
+            if let Some(free) = numbered.into_iter().find(|name| !taken(name)) {
+                server.name = free;
+            }
+        }
         self.servers.push(server);
     }
 
@@ -98,6 +106,20 @@ mod tests {
             title: thread.into(),
             wrote_at,
         }
+    }
+
+    #[test]
+    fn servers_with_the_same_name_stay_apart_and_pairing_again_keeps_it() {
+        let mut leads = Leads::default();
+        for id in ["a", "b", "b"] {
+            leads.add_server(KnownServer {
+                id: id.into(),
+                name: "desk".into(),
+            });
+        }
+        assert_eq!(leads.server_name("a"), Some("desk"));
+        assert_eq!(leads.server_name("b"), Some("desk 2"));
+        assert_eq!(leads.servers.len(), 2);
     }
 
     #[test]
