@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { waitsForLead } from "./LeadReportsFork.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -653,6 +654,9 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
+        // A lead's reports need nobody's review; the queue starts again right after this.
+        if (run.status === "queued" && waitsForLead(projection.thread, run, queuedMessages))
+          continue;
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),

@@ -29,6 +29,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
   - **On hold**, for example after you stopped the lead: select **Resume thread** in the composer to go on.
   - **Waiting since a time:** the oldest one waits for more than 10 minutes, or the lead does nothing and has not started it for 3 minutes. **Show** brings up the lead's own work. When the lead is idle, **Send now** starts the next one.
 - **Questions.** When the lead or one of its threads needs a decision from you, a card appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when there are several. The answer goes straight to the thread that asked.
+  - You can select and copy a card's text. On a phone, hold it; a tap on an option picks it.
   - A card stays until you answer it, dismiss it with ✕, or the agent takes it down, whatever is written after it. It also survives a restart of the server.
   - Cards also come from threads further down, such as one that a lead's thread started on another machine. The lead's row in the thread list says **Input** exactly when the lead has a card or an approval for you.
   - Some waits have no question, such as a sign-in or a [workflow](./workflows.md) that waits for you. Their card says what they wait for and opens the thread. When a workflow on that machine waits for your answer, the card opens that run too.
@@ -55,6 +56,10 @@ Some agents also ask with their own question tool. Another agent, such as the le
 
 This keeps agents from answering through T3 Code's tools. It is not a barrier against an agent with full access to your computer: it can sign in as you with the `t3` command, use a browser where you are signed in, or change the database.
 
+In a thread, agents can see where your messages and answers came from. One sent through a session made with the `t3` command, or by a bot, is marked as coming from a bot.
+
+The same goes for scheduled tasks. Once an agent changes the prompt of a task you made, or lets a webhook fill it in, its runs count as messages from an agent.
+
 ## When it is your turn
 
 A lead comes back to you only when it has something for you.
@@ -74,6 +79,25 @@ Open a lead after three hours or more away, and if something happened in it sinc
 - To ask at any other time, run **Catch me up** from the command palette, or from the thread's menu on mobile. If the lead is not offering it, the summary starts from your last message.
 - It is a normal message to the lead, so it uses tokens. Nothing runs until you select it.
 - Coming back does not bring up the offer when the only news is from a thread you put under the lead on another machine.
+
+## When reports reach the lead
+
+Everything that is not from you is a report: a finished thread, a message from another agent, a pull request update, a scheduled task. A busy lead gets many, so T3 Code groups them.
+
+- **While the lead is idle,** a report waits up to 2 minutes for others. They then arrive together, each with its sender's name. Until then the lead does not show as working.
+- **While the lead handles reports,** a new one joins that turn. With an agent that cannot take messages during a turn, such as Grok, it waits for the end of the turn.
+- **While the lead answers you,** reports wait until it is done, for 5 minutes at most.
+- **Your messages always go first.** Failed work and questions from the lead's threads do not wait either.
+
+Reports survive a restart of the server. When a turn fails because of the agent or the connection, T3 Code tries again after 2, 10 and 30 minutes. If the lead had already read the reports, it goes on from there and does not get them twice. Some cases need you:
+
+- You stopped the lead. Its reports go out with your next message.
+- The turn that failed was the lead's answer to you. Send your message again.
+- The lead waits for your answer or approval.
+- The agent has reached its usage limit and T3 Code is not set to resume by itself, or it needs you to sign in.
+- Three tries have failed.
+
+To get every report as a turn of its own again, start the server with `lead_grouped_reports=false` in `T3CODE_FEATURE_FLAGS`.
 
 ## Long conversations
 

@@ -16,6 +16,39 @@ const ownTags = (thread: TaggedThread): ReadonlyArray<string> =>
 export const isLeadThread = (thread: TaggedThread): boolean =>
   ownTags(thread).includes(LEAD_THREAD_TAG);
 
+interface LeadProjection {
+  readonly thread: TaggedThread;
+  readonly runs: ReadonlyArray<{ readonly status: string; readonly userMessageId: string }>;
+  readonly messages: ReadonlyArray<{
+    readonly id: string;
+    readonly createdBy: string;
+    readonly scheduledTaskId?: string | undefined;
+  }>;
+}
+
+/**
+ * A lead as if no report waited for it. Reports wait on purpose, and nothing runs for them until
+ * their turn starts, so they never change the state the lead shows. The user's own messages do.
+ * LeadThreadShellFork.ts has the SQL twin.
+ */
+export function withoutWaitingReports<Projection extends LeadProjection>(
+  projection: Projection,
+): Projection {
+  const { thread, runs, messages } = projection;
+  if (!isLeadThread(thread) || !runs.some((run) => run.status === "queued")) return projection;
+  return {
+    ...projection,
+    runs: runs.filter((run) => {
+      if (run.status !== "queued") return true;
+      const message = messages.find(({ id }) => id === run.userMessageId);
+      return (
+        message === undefined ||
+        (message.createdBy === "user" && message.scheduledTaskId === undefined)
+      );
+    }),
+  };
+}
+
 /** On a lead that may continue with a fresh context once its own grows large. */
 export const FRESH_START_TAG = "fork:fresh-start";
 
@@ -47,7 +80,7 @@ Talking to the user
 Decisions
 - Every decision or approval you need from the user goes on a card with \`ask_user\`, one card each. Never ask in a message: it gets buried. A message may say in a few words that a card waits. The card doesn't hold you up, so go on. Your own question tool does, so don't use it.
 - A child asks about its own work with a card of its own, which the user sees and answers here. Never repeat or mention it, also when its report says it waits. If a child's result asks for a decision without one, put up the card yourself and pass the answer on.
-- If the user answers a card in a message, withdraw your own card, or pass a child its answer with \`t3_thread_send\`.
+- If the user's message settles an open card, withdraw yours, or pass a child its answer with \`t3_thread_send\`.
 
 Doing the work
 - Start each separate piece of work with \`delegate_task\`, \`mode:"async"\` and a short \`title\` the user will recognise. "Thread" in the user's words means one of these. Don't use native subagents, \`create_threads\` or \`t3_thread_launch\`.

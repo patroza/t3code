@@ -12,6 +12,7 @@ import { vi } from "vite-plus/test";
 import type { LeadNote } from "../src/orchestration-v2/LeadBriefFork.ts";
 import { readLeadBrief } from "../src/orchestration-v2/LeadBriefStoreFork.ts";
 import * as LeadFreshStart from "../src/orchestration-v2/LeadFreshStartFork.ts";
+import * as LeadReportsWorker from "../src/orchestration-v2/LeadReportsWorkerFork.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
@@ -81,6 +82,8 @@ const makeFixture = (name: string) => {
   let sql: SqlClient.SqlClient | undefined;
   const options = {
     name,
+    // Idle sessions stay loaded, so the stories need not answer for putting them away.
+    providers: { codex: { idleTimeoutMs: 24 * 60 * 60_000 } },
     wrapProjectionStore: (store: ProjectionStore.ProjectionStoreV2["Service"]) => {
       projections = store;
       return store;
@@ -125,6 +128,25 @@ const makeFixture = (name: string) => {
           yield* (how === "event" ? handle(event as Parameters<typeof handle>[0]) : catchUp).pipe(
             Effect.provideService(SqlClient.SqlClient, sql!),
           );
+          return {
+            type: "thread.auto-settle.set",
+            commandId: ctx.nextCommandId("noop"),
+            threadId: tid,
+            enabled: true,
+          };
+        }),
+      ),
+    /** The worker that moves waiting reports looks at the lead. */
+    reports: (threadId: ThreadId) =>
+      command(
+        threadId,
+        "lead reports worker",
+        Effect.fnUntraced(function* (ctx, tid) {
+          const { step } = yield* LeadReportsWorker.make.pipe(
+            Effect.provideService(Orchestrator.OrchestratorV2, ctx.orchestrator),
+            Effect.provideService(ProjectionStore.ProjectionStoreV2, projections!),
+          );
+          yield* step(tid).pipe(Effect.orDie);
           return {
             type: "thread.auto-settle.set",
             commandId: ctx.nextCommandId("noop"),
@@ -210,6 +232,21 @@ describe("lead fresh start", () => {
       // A child from before the fresh start reports to the new session.
       Story.emit(Provider.assistantMessage(child, "SHIPPING_DONE")),
       Story.emit(Provider.turnCompleted(child)),
+      Story.when(
+        command(
+          lead,
+          "waiting reports are due",
+          Effect.fnUntraced(function* (ctx, tid) {
+            yield* ctx.orchestrator.startQueuedRuns(tid).pipe(Effect.orDie);
+            return {
+              type: "thread.auto-settle.set",
+              commandId: ctx.nextCommandId("noop"),
+              threadId: tid,
+              enabled: true,
+            };
+          }),
+        ),
+      ),
       Story.turnStarts(lead, /SHIPPING_DONE/),
       ...turnEnds(lead),
       Story.when(Thread.send(lead, "Use the blue button")),
@@ -316,6 +353,110 @@ describe("lead fresh start", () => {
         assert.equal(new Set(sessions.slice(0, 4)).size, 1);
         assert.notEqual(sessions[4], sessions[3]);
       }),
+    );
+  });
+
+  it.effect("carries over reports that waited while the note was written", () => {
+    const { story, worker } = makeFixture("lead-fresh-reports");
+    const lead = Thread.ref("reported-lead");
+    const agent = { createdBy: "agent", creationSource: "mcp" } as const;
+    return story(
+      ...fullLead(lead),
+      ...turnEnds(lead),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /lead_note_request/),
+      Story.when(submitNote(lead, { noDecision: [1] })),
+      Story.when(Thread.send(lead, "report A", agent)),
+      Story.when(Thread.send(lead, "report B", agent)),
+      ...turnEnds(lead),
+      // The old context reads both, after the note.
+      Story.turnStarts(lead, /^(?![\s\S]*lead_fresh_start)[\s\S]*report A[\s\S]*report B/),
+      ...turnEnds(lead),
+      Story.when(worker(lead, "restarted")),
+      Story.turnStarts(
+        lead,
+        /What else reached you[\s\S]*report A[\s\S]*report B[\s\S]*lead_fresh_start/,
+      ),
+      ...turnEnds(lead),
+    );
+  });
+
+  it.effect.each([1, 2, 5])("loses none of %i reports when a start fails on the way", (count) => {
+    const { story, worker, reports } = makeFixture(`lead-fresh-failures-${count}`);
+    const names = Array.from({ length: count }, (_, index) => `REPORT_${index + 1}`);
+    const all = new RegExp(
+      `^${names
+        .map((name) => `(?=[\\s\\S]*${name})(?![\\s\\S]*${name}[\\s\\S]*${name})`)
+        .join("")}`,
+    );
+    const noted = Thread.ref("note-refused-lead");
+    const between = Thread.ref("reports-refused-lead");
+    const fresh = Thread.ref("fresh-refused-lead");
+    const arrive = (lead: ThreadId) =>
+      names.map((name, index) =>
+        Story.when(
+          Thread.send(lead, name, {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: Thread.ref(`agent-${index}`),
+          }),
+        ),
+      );
+    const refused = (lead: ThreadId, text: RegExp) => [
+      Story.call(Provider.startTurn, { threadId: lead, text }),
+      Story.fail(Provider.startTurn, Provider.startError("session died")),
+      Story.when(reports(lead)),
+      Story.advance("2 minutes"),
+      Story.when(reports(lead)),
+    ];
+    const noteStarts = (lead: ThreadId) => [
+      ...fullLead(lead),
+      ...turnEnds(lead),
+      Story.when(worker(lead)),
+    ];
+    return story(
+      // The note never starts: the reports go to the old context.
+      ...noteStarts(noted),
+      Story.call(Provider.startTurn, { threadId: noted, text: /lead_note_request/ }),
+      ...arrive(noted),
+      Story.fail(Provider.startTurn, Provider.startError("session died")),
+      Story.when(reports(noted)),
+      Story.advance("2 minutes"),
+      Story.when(reports(noted)),
+      Story.turnStarts(noted, all),
+      ...turnEnds(noted),
+
+      // The turn between the note and the fresh start fails, then the fresh one carries them.
+      ...noteStarts(between),
+      Story.turnStarts(between, /lead_note_request/),
+      Story.when(submitNote(between, { noDecision: [1] })),
+      ...arrive(between),
+      ...turnEnds(between),
+      ...refused(between, all),
+      Story.turnStarts(between, all),
+      ...turnEnds(between),
+      Story.when(worker(between, "restarted")),
+      Story.turnStarts(between, new RegExp(`${all.source}[\\s\\S]*lead_fresh_start`)),
+      ...turnEnds(between),
+
+      // The fresh turn itself never starts, with reports behind it.
+      ...noteStarts(fresh),
+      Story.turnStarts(fresh, /lead_note_request/),
+      Story.when(submitNote(fresh, { noDecision: [1] })),
+      ...turnEnds(fresh),
+      Story.when(worker(fresh)),
+      Story.call(Provider.startTurn, { threadId: fresh, text: /lead_fresh_start/ }),
+      ...arrive(fresh),
+      Story.fail(Provider.startTurn, Provider.startError("session died")),
+      Story.when(reports(fresh)),
+      Story.advance("2 minutes"),
+      Story.when(reports(fresh)),
+      // It begins the empty context, so it brings the brief along.
+      Story.turnStarts(fresh, new RegExp(`${all.source}[\\s\\S]*Your last brief`)),
+      ...turnEnds(fresh),
+      Story.when(Thread.send(fresh, "how is it going?")),
+      Story.turnStarts(fresh, /^(?![\s\S]*Your last brief)[\s\S]*how is it going/),
+      ...turnEnds(fresh),
     );
   });
 

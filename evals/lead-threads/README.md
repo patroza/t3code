@@ -27,7 +27,8 @@ pnpm lead-threads --rules /tmp/old-rules.ts --out runs/old
   pass counts.
 - Cost: the CLI login's quota, one short turn per sample.
 
-`ask_user` is there with every version of the rules, so a difference comes from the rules alone.
+`ask_user`, and the line T3 Code puts before a card's answer, are there with every version of the rules,
+so a difference comes from the rules alone.
 `--without-ask-user` leaves it out, as it was before the tool existed.
 
 The conversation before the message is given as text, not as real earlier turns, and it is short. A

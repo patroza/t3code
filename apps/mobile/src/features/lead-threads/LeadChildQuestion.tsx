@@ -16,18 +16,20 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { markdownFieldsDirection } from "@t3tools/shared/textDirection";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
-import { cn } from "../../lib/cn";
+import { useProject, useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { QuestionText } from "../threads/PendingUserInputCard";
+import { CardOption } from "./CardOption";
 
 export type LeadQuestionDrafts = Record<string, PendingUserInputDraftAnswer>;
 
@@ -53,6 +55,22 @@ export function LeadChildQuestion(props: {
   const resumable = request.responseCapability !== "not_resumable";
   const disabled = !canOperate || !resumable || responding;
   const target = { threadId: thread.threadId, requestId: request.requestId };
+  const shell = useQuietThreadShell(thread);
+  const project = useProject(
+    shell === null ? null : { environmentId: thread.environmentId, projectId: shell.projectId },
+  );
+  const text = {
+    environmentId: thread.environmentId,
+    threadId: thread.threadId,
+    workspaceRoot: shell?.worktreePath ?? project?.workspaceRoot ?? null,
+    setDirection: markdownFieldsDirection(
+      request.questions.flatMap((question) => [
+        question.question,
+        ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
+      ]),
+    ),
+    preserveSoftBreaks: true,
+  };
 
   const settle = async (result: ReturnType<typeof respond> | ReturnType<typeof dismiss>) => {
     setResponding(true);
@@ -81,7 +99,7 @@ export function LeadChildQuestion(props: {
           props.onDraftsChange({ ...props.drafts, [question.id]: next });
         return (
           <View key={question.id} className="gap-2">
-            <Text textRole="body">{question.question}</Text>
+            <QuestionText {...text} markdown={question.question} />
             {question.multiSelect ? (
               <Text textRole="footnote" className="text-foreground-secondary">
                 <T>Select all that apply</T>
@@ -92,39 +110,29 @@ export function LeadChildQuestion(props: {
                 {question.options.map((option) => {
                   const value = option.value ?? option.label.trim();
                   const selected = isPendingUserInputOptionSelected(question, draft, value);
+                  const description =
+                    option.description !== option.label ? option.description : undefined;
+                  const choose = () =>
+                    change(togglePendingUserInputOptionSelection(question, draft, value));
                   return (
-                    <Pressable
+                    <CardOption
                       key={value}
-                      accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
-                      accessibilityState={{ checked: selected, disabled }}
+                      label={option.label}
+                      description={description}
+                      multiSelect={question.multiSelect}
+                      selected={selected}
                       disabled={disabled}
-                      className={cn(
-                        "min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:bg-subtle",
-                        disabled && "opacity-45",
-                      )}
-                      onPress={() =>
-                        change(togglePendingUserInputOptionSelection(question, draft, value))
-                      }
+                      onPress={choose}
                     >
-                      <View className="min-w-0 flex-1 gap-0.5">
-                        <Text textRole="body">{option.label}</Text>
-                        {option.description && option.description !== option.label ? (
-                          <Text textRole="footnote" className="text-foreground-secondary">
-                            {option.description}
-                          </Text>
-                        ) : null}
-                      </View>
-                      <View className="size-6 items-center justify-center">
-                        {selected ? (
-                          <SymbolView
-                            name="checkmark"
-                            size={18}
-                            tintColorClassName="accent-primary-text"
-                            type="monochrome"
-                          />
-                        ) : null}
-                      </View>
-                    </Pressable>
+                      {description ? (
+                        <QuestionText
+                          {...text}
+                          markdown={description}
+                          onDescriptionPress={disabled ? undefined : choose}
+                          isDescription
+                        />
+                      ) : null}
+                    </CardOption>
                   );
                 })}
               </ListSection>

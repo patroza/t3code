@@ -194,7 +194,11 @@ function ThreadList(props: {
   );
 }
 
-function Questions(props: { readonly threadRef: ScopedThreadRef }) {
+// The card's own title row, and above it a lead's row of threads.
+const TITLE_HEIGHT = 48;
+const DOCK_HEIGHT = 52;
+
+function Questions(props: { readonly threadRef: ScopedThreadRef; readonly reserve: number }) {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
@@ -296,6 +300,7 @@ function Questions(props: { readonly threadRef: ScopedThreadRef }) {
           canOperate={canOperate}
           onStop={null}
           composerShowsStop={false}
+          reserve={props.reserve}
         />
       )}
     </View>
@@ -351,7 +356,9 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
         {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
       </View>
       {/* A question that blocks the lead docks in the composer and needs the room; so does the list. */}
-      {listShown || composerAsks ? null : <Questions threadRef={props.threadRef} />}
+      {listShown || composerAsks ? null : (
+        <Questions threadRef={props.threadRef} reserve={TITLE_HEIGHT + DOCK_HEIGHT} />
+      )}
     </View>
   );
 }
@@ -359,7 +366,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
 /** An `ask_user` card on a thread that leads nothing, such as a lead's child opened by itself. */
 function OwnCards(props: { readonly threadRef: ScopedThreadRef }) {
   return useAtomValue(leadThreads.composerAsksAtom(props.threadRef)) ? null : (
-    <Questions threadRef={props.threadRef} />
+    <Questions threadRef={props.threadRef} reserve={TITLE_HEIGHT} />
   );
 }
 

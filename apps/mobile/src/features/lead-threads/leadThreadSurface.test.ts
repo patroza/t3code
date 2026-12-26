@@ -24,6 +24,7 @@ it.each([
   ["../threads/thread-list-items.tsx", "leadRowItem("],
   ["../threads/thread-list-items.tsx", "useLeadRowLabel("],
   ["../../../../server/src/server.ts", "LeadFreshStartFork.layer"],
+  ["../../../../server/src/server.ts", "LeadReportsWorkerFork.layer"],
   ["./LeadThreadDock.tsx", "<LeadBrief"],
   ["../../../../mobile-nitro/src/features/lead-threads/LeadThreadDock.tsx", "<LeadBrief"],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useLeadTurnItems("],
