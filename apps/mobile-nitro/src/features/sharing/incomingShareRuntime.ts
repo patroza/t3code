@@ -17,6 +17,8 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentProjects } from "../../state/threads.ts";
 import { chooseOption, showAlert } from "../../ui/uikit.ts";
 import { queueComposerDraft } from "../thread/Composer.tsx";
+import { openLeadQuickAdd } from "../lead-threads/LeadQuickAdd.tsx";
+import { offerShareToLead } from "../lead-threads/quickAddActions.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
   incomingShareFingerprint,
@@ -72,8 +74,13 @@ async function cleanupShareFiles(uris: ReadonlyArray<string>): Promise<void> {
 
 async function presentShare(share: ParsedIncomingShare): Promise<boolean> {
   const activeRoute = appAtomRegistry.get(activeNavigationRouteAtom);
+  const answer = await offerShareToLead(share, activeRoute.threadRef, {
+    toThread: applyShareToTarget,
+    open: openLeadQuickAdd,
+  });
+  if (typeof answer === "boolean") return answer;
   // If an existing thread is currently open on screen, let the user pick current thread vs new chat.
-  if (activeRoute.name === "Thread" && activeRoute.threadRef !== null) {
+  if (answer === null && activeRoute.name === "Thread" && activeRoute.threadRef !== null) {
     const choice = await chooseOption(m(msg("Add shared content")), [
       { title: m(msg("Current thread")), selected: false },
       { title: m(msg("New chat")), selected: false },

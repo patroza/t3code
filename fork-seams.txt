@@ -17,12 +17,14 @@ apps/desktop/src/preview/Manager.ts  # webauthn: popup window options and browse
 apps/desktop/src/preview/Passkeys.ts  # webauthn: registers the service's WebAuthn availability (bridge, platform, Touch ID configured) with preview/WebAuthnPolicy.ts
 apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
 apps/desktop/src/window/DesktopWindow.ts  # webauthn: preview guests disable the WebAuth blink feature when no authenticator works (preview/WebAuthnPolicy.ts)
+apps/mobile-nitro/src/App.tsx  # lead-threads: startLeadQuickAdd sends what quick add left waiting (features/lead-threads/quickAddActions.ts)
 apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile-nitro/src/features/home/HomeScreen.tsx  # project-shortcuts: useProjectShortcutChips puts the pinned projects in front of the filter chips (features/project-shortcuts/); lead-threads: useLeadInbox places leads by what their threads do (state/leadThreads.ts)
 apps/mobile-nitro/src/features/home/ThreadListRow.tsx  # lead-threads: passes leadThread to ThreadRowLines, which draws every lead's card; withLeadRowMenu and runLeadRowMenu put the lead actions into the long-press menu
 apps/mobile-nitro/src/features/home/ThreadRowLines.tsx  # lead-threads: useLeadRowLayout and leadRowItem put a lead's projects and thread status into the row layout (features/lead-threads/LeadRow.tsx)
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
+apps/mobile-nitro/src/features/sharing/incomingShareRuntime.ts  # lead-threads: offerShareToLead asks where a share goes while there are leads (features/lead-threads/quickAddActions.ts)
 apps/mobile-nitro/src/features/thread/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
 apps/mobile-nitro/src/features/thread/QueueSheet.tsx  # lead-threads: the queue passes through useLeadQueue (state/leadThreads.ts)
 apps/mobile-nitro/src/features/thread/RequestCards.tsx  # lead-threads: an option's description is Markdown and its long press copies it (lead-threads/cardOptionMenu.ts); the card's height leaves room for the keyboard and for what a lead docks above it (reserve)
@@ -32,7 +34,7 @@ apps/mobile-nitro/src/navigation/detailScreens.tsx  # lead-threads: registers Ne
 apps/mobile-nitro/src/routes.ts  # lead-threads: the NeedsYou route, which must live inside DetailRoutes
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
-apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate
+apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-threads: mounts LeadQuickAddHost (features/lead-threads/LeadQuickAdd.tsx)
 apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx)
 apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx  # mobile-download: FileHeader renders ForkFileHeaderBar, media actions fall back to fileDownloadSource, and File actions pass through forkFileMenuActions, so header and menu save any workspace file (files/fileDownloadFork.tsx)
@@ -41,6 +43,7 @@ apps/mobile/src/features/home/HomeScreen.tsx  # project-shortcuts: mounts Projec
 apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
+apps/mobile/src/features/sharing/IncomingShareProvider.tsx  # lead-threads: offerShareToLead asks whether a share goes to a lead (features/lead-threads/quickAddActions.ts)
 apps/mobile/src/features/threads/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
 apps/mobile/src/features/threads/PendingUserInputCard.tsx  # lead-threads: options are drawn by CardOption (lead-threads/CardOption.tsx), so their text can be selected; exports QuestionText, which also draws descriptions
 apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed; lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts) and LeadThreadDock mounts above the composer (features/lead-threads/); lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts)
@@ -133,8 +136,9 @@ apps/web/src/components/chat/timelineRowContext.ts  # identity: row context carr
 apps/web/src/components/chat/useComposerSend.ts  # message-outbox: useComposerOutbox takes a message that cannot go out now and keeps one whose connection is lost (chat/useComposerOutboxFork.ts, state/threadOutboxFork.ts, state/threadOutboxDeliveryFork.ts, based on pingdotgg/t3code#59089); drop when pingdotgg/t3code#59089 or its successor covers it: messages to existing threads always accepted, second one while the first is in flight, lost sends delivered once, nothing removed silently. Stored messages carry over, since the database and format are the same
 apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx  # github-app-auth: the approve state compares against viewerPermissions.verdictsAs (the reviewer App) before the host viewer github-pr-actions: confirm a direct administrator merge against the displayed head
 apps/web/src/components/settings/AccessClientsSettings.tsx  # identity: each environment row of a client shows who its MCP client sessions act as (McpClientIdentityControl.tsx McpClientPlaceIdentity)
+apps/web/src/components/settings/KeybindingsSettings.logic.ts  # lead-threads: the label of lead.quickAdd, which must live inside upstream's record
 apps/web/src/components/settings/SourceControlSettings.tsx  # github-pr-actions: mount the device GitHub token field
-apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx); lead-threads: mounts NewLeadThreadButton and NeedsYouButton
+apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the ownership filter menu (SidebarOwnershipFilter.tsx); lead-threads: mounts NewLeadThreadButton
 apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx); lead-threads: useLeadRowProps and leadRowItem put a lead's projects and thread status into the row layout (components/lead/LeadRow.tsx)
 apps/web/src/components/threadActionMenu.logic.ts  # lead-threads: optional leadItems, shown after Add to group and at the end of Organize; the ids must live inside upstream's ThreadActionMenuId (components/lead/leadThreadMenu.ts)
 apps/web/src/connection/platform.ts  # message-outbox: removing an environment discards its waiting messages with a notice (state/threadOutboxNoticesFork.ts); drop when pingdotgg/t3code#59089 or its successor covers it
@@ -143,7 +147,7 @@ apps/web/src/contextMenuFallback.ts  # lead-threads: the waypoints icon in the i
 apps/web/src/hooks/useThreadActionMenu.ts  # lead-threads: optional leadMenu input lists and runs the lead entries; an input, because upstream's test mocks state/threads (components/lead/leadThreadMenu.ts)
 apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/web/src/remoteOpen.ts  # desktop: a paired environment reached over its loopback route opens editors locally instead of an SSH link back to this machine (remoteOpenFork.ts); upstream candidate
-apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate; message-outbox: mounts ThreadOutboxDeliveryCoordinator; drop when pingdotgg/t3code#59089 or its successor covers it; lead-threads: mounts NeedsYouDialogHost (components/lead/NeedsYou.tsx)
+apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate; message-outbox: mounts ThreadOutboxDeliveryCoordinator; drop when pingdotgg/t3code#59089 or its successor covers it; lead-threads: mounts LeadQuickAddHost and NeedsYouDialogHost (components/lead/)
 docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms fast-span local trace sampling (including 10-50 ms SQLite/routine spans) and t3 trace summary / Diagnostics skew
 evals/package.json  # lead-threads: the script of the fork-only lead-threads eval
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
@@ -164,6 +168,7 @@ packages/contracts/package.json  # identity + bot-browser + github-pr-actions: s
 packages/contracts/src/clientRpcPermissions.ts  # identity: spreads IDENTITY_GUARDED_RPC_SCOPES (identityRpc.ts) into CLIENT_GUARDED_RPC_SCOPES
 packages/contracts/src/environment.ts  # github-pr-actions: declare support for device GitHub tokens
 packages/contracts/src/ipc.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions
+packages/contracts/src/keybindings.ts  # lead-threads: the lead.quickAdd command, which must live inside upstream's list
 packages/contracts/src/orchestrationV2.ts  # identity: spreads identity field sets (identity.ts) into thread/message/turn-item/command schemas and adds the internal thread.attribution.repair command; optional fields must live inside the upstream structs; lead-threads: optional leadParent on thread.tag.set, which must live inside the command's struct; optional leadSpokeAt on the thread shell and its patch; optional leadSince on the thread, its shell and thread.tag.set; optional source on runtime-request.respond
 packages/contracts/src/orchestrationV2ShellWire.ts  # identity: spreads ThreadAttributionShellWirePolicy (identity.ts) into the thread shell wire policy so originSource/participantSummaries stay on the compact shell wire; lead-threads: leadSpokeAt; leadSince
 packages/contracts/src/orchestratorMcp.ts  # lead-threads: optional source on a thread read item (identity.ts), which must live inside the struct
@@ -185,6 +190,7 @@ packages/provider-opencode/src/server/v2/adapter.ts  # sqlite-write-volume: back
 packages/provider-pi/src/server/adapter.test.ts  # sqlite-write-volume: backport of upstream pingdotgg/t3code#63048 (paired tool node + turn-item in one SQLite transaction), drop on upstream merge
 packages/provider-pi/src/server/adapter.ts  # sqlite-write-volume: backport of upstream pingdotgg/t3code#63048 (paired tool node + turn-item in one SQLite transaction), drop on upstream merge
 packages/shared/package.json  # identity: subpath exports for identityAvatar, identityMap, sourceAttribution; jira: subpath exports for integrationThreadView, jiraBareKeyProjects, turnResponseStats (server, bot, extension); discord + vscode: discordProjectTopic, integrationPendingInteractions, integrationTasks, sessionWake exports shared by the bot, the extension and the server MCP tool; github + discord: providerModelSelection, shared by the bot and the GitHub PR bridge; lead-threads: subpath export for leadThreads
+packages/shared/src/keybindings.ts  # lead-threads: the default shortcut of lead.quickAdd, which must live inside upstream's list
 packages/shared/src/nodeSqliteClient.ts  # sqlite-write-volume: uses fork WAL checkpoint thresholds from nodeSqliteCheckpointFork.ts (64 MiB passive target, 30 s max age, 128 MiB writer backstop)
 packages/shared/src/observability.ts  # sqlite-write-volume: optional fastSpanSampleThresholdNanos on LocalFileTracerOptions for local-file fast span sampling
 packages/source-control-core/src/server/PullRequestProvider.ts  # github-app-auth: optional getChangeRequestHeadSha on PullRequestProviderApi for lightweight head-SHA pinning; upstream candidate github-pr-actions: pass explicit admin merge intent to the provider; lead-threads: ProviderChangeRequest and its summary extend MergeVerdict

@@ -10,10 +10,11 @@ import { openTabDetail } from "../../navigation/rootNavigation.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import type { ChipButton } from "../../ui/MenuChips.tsx";
 import type { FilterGroup } from "../../ui/NavigationBar.tsx";
+import { useLeadQuickAddChip } from "../lead-threads/LeadQuickAdd.tsx";
 
 /**
- * HomeScreen's hook in front of its filter chips: what needs the user while something does, then
- * one per pinned project. Tap one again for all.
+ * HomeScreen's hook in front of its filter chips: what needs the user while something does, quick
+ * add, then one per pinned project. Tap one again for all.
  */
 export function useProjectShortcutChips(input: {
   readonly scopes: ReadonlyArray<HomeProjectScope>;
@@ -30,6 +31,7 @@ export function useProjectShortcutChips(input: {
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
   const waiting = useAtomValue(leadThreads.needsYouCountAtom);
   const m = useMessages();
+  const quickAdd = useLeadQuickAddChip();
   return useMemo(() => {
     const shortcuts = projectShortcuts({
       groups: scopes,
@@ -56,6 +58,7 @@ export function useProjectShortcutChips(input: {
                 onPress: () => openTabDetail("Chats", "NeedsYou"),
               },
             ]),
+        ...(quickAdd === null ? [] : [quickAdd]),
         ...shortcuts.map((shortcut) => ({
           id: `project-shortcut:${shortcut.key}`,
           label: shortcut.title,
@@ -65,7 +68,7 @@ export function useProjectShortcutChips(input: {
         })),
         ...chips,
       ],
-      listChipsKey: `${JSON.stringify([needsYou, state])}${chipsKey}`,
+      listChipsKey: `${JSON.stringify([needsYou, quickAdd?.label, state])}${chipsKey}`,
     };
-  }, [scopes, threads, selectedKey, onSelect, chips, chipsKey, askingLeads, waiting, m]);
+  }, [scopes, threads, selectedKey, onSelect, chips, chipsKey, askingLeads, waiting, m, quickAdd]);
 }

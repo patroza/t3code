@@ -13,9 +13,9 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { ChildApproval } from "../chat/ChildThreadApprovals";
 import { DialogWindow } from "../DialogWindow";
-import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
-import { InlineButton } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { QuestionCard, WaitCard } from "./LeadThreadQuestions";
 
@@ -25,26 +25,32 @@ const openingAtom = Atom.make(0).pipe(Atom.keepAlive);
 export const openNeedsYou = () =>
   appAtomRegistry.set(openingAtom, appAtomRegistry.get(openingAtom) + 1);
 
-/** SidebarThreadHeader's hook: there only while something waits for the user, with how much. */
+/** First in the row above the thread list: there only while something waits for the user, with how much. */
 export function NeedsYouButton() {
   const m = useMessages();
   const count = useAtomValue(leadThreads.needsYouCountAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   if (count === 0) return null;
+  const label = m(needsYouLabel(count));
   return (
-    <SidebarHeaderIconButton
-      label={m(needsYouLabel(count))}
-      data-testid="needs-you"
-      onClick={() => {
-        if (isMobile) setOpenMobile(false);
-        openNeedsYou();
-      }}
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={label}
+          data-testid="needs-you"
+          onClick={() => {
+            if (isMobile) setOpenMobile(false);
+            openNeedsYou();
+          }}
+        />
+      }
     >
-      <CircleHelpIcon />
-      <span className="absolute end-0 top-0 min-w-3.5 rounded-full bg-warning px-0.5 text-center text-3xs leading-3.5 font-semibold text-background tabular-nums">
-        {count}
-      </span>
-    </SidebarHeaderIconButton>
+      <CircleHelpIcon className="fill-warning text-sidebar" />
+      <span className="tabular-nums">{count}</span>
+    </SharedTooltipTrigger>
   );
 }
 

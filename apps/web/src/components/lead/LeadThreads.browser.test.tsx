@@ -80,7 +80,7 @@ import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
 import { LeadSyncStatus } from "./LeadSyncStatus";
 import { LeadThreadDetails } from "./LeadThreadPanel";
 import { LeadThreadQuestions } from "./LeadThreadQuestions";
-import { NeedsYouDialogHost } from "./NeedsYou";
+import { NeedsYouButton, NeedsYouDialogHost } from "./NeedsYou";
 
 const environmentId = EnvironmentId.make("env");
 state.cardsAtom = Atom.make([]);
@@ -275,7 +275,33 @@ it("offers to catch up a user who was away, and to dismiss that", async () => {
   expect(state.dismissCatchUp).toHaveBeenCalledWith(lead);
 });
 
-it("offers a new lead thread in the sidebar header, and what needs the user", async () => {
+it("offers a new lead thread in the sidebar header", async () => {
+  await using screen = await render(
+    <SidebarProvider>
+      <SidebarThreadHeader
+        hasProjects
+        newThreadDisabled={false}
+        newThreadInProjectShortcutLabel={null}
+        newThreadShortcutLabel={null}
+        onNewThread={() => {}}
+        projectScope={null}
+        showNewThreadInProjectHint={false}
+        searchInputRef={createRef()}
+        isSearching={false}
+        searchHighlight={createSearchHighlight()}
+        onSearchFocus={() => {}}
+        searchQuery=""
+        searchResultKeys={[]}
+        onClearSearch={() => {}}
+        onSearchKeyDown={() => {}}
+        onSearchQueryChange={() => {}}
+      />
+    </SidebarProvider>,
+  );
+  await expect.element(screen.getByTestId("new-lead-thread")).toBeInTheDocument();
+});
+
+it("lists what needs the user, keeps a draft and answers", async () => {
   state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.navigate.mockReset();
   const entry = (id: string, leadTitle: string | null): NeedsYouEntry => ({
@@ -297,28 +323,10 @@ it("offers a new lead thread in the sidebar header, and what needs the user", as
     <RegistryContext value={appAtomRegistry}>
       <SidebarProvider>
         <NeedsYouDialogHost />
-        <SidebarThreadHeader
-          hasProjects
-          newThreadDisabled={false}
-          newThreadInProjectShortcutLabel={null}
-          newThreadShortcutLabel={null}
-          onNewThread={() => {}}
-          projectScope={null}
-          showNewThreadInProjectHint={false}
-          searchInputRef={createRef()}
-          isSearching={false}
-          searchHighlight={createSearchHighlight()}
-          onSearchFocus={() => {}}
-          searchQuery=""
-          searchResultKeys={[]}
-          onClearSearch={() => {}}
-          onSearchKeyDown={() => {}}
-          onSearchQueryChange={() => {}}
-        />
+        <NeedsYouButton />
       </SidebarProvider>
     </RegistryContext>,
   );
-  await expect.element(screen.getByTestId("new-lead-thread")).toBeInTheDocument();
   await expect.element(screen.getByTestId("needs-you")).not.toBeInTheDocument();
   appAtomRegistry.set(count, 3);
   await screen.getByRole("button", { name: "3 threads need you" }).click();
