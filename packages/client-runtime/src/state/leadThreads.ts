@@ -77,6 +77,7 @@ import {
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
 import { type LeadAsk, leadAskKind } from "./leadAsks.ts";
+import { createNeedsYou } from "./needsYou.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import {
   hasUnseenCompletion,
@@ -97,6 +98,7 @@ export {
   type LeadMenuId,
   withLeadRowEntries,
 } from "./leadThreadMenu.ts";
+export { cardDraftsAtom, type NeedsYouEntry, needsYouLabel } from "./needsYou.ts";
 
 /**
  * "working" carries on by itself, now or once what it waits for ends; "open" ended its turn, and
@@ -553,7 +555,10 @@ export function leadCardPage(cards: ReadonlyArray<LeadCard>, selectedId: string 
   };
 }
 
-const askRef = ({ environmentId, thread }: LeadAsk): ScopedThreadRef => ({
+const askRef = ({
+  environmentId,
+  thread,
+}: Pick<LeadAsk, "environmentId" | "thread">): ScopedThreadRef => ({
   environmentId,
   threadId: thread.id,
 });
@@ -572,6 +577,9 @@ const waitingWorkflows = (
         .needsYou.slice(0, MAX_WORKFLOWS)
         .map(({ run }) => ({ runId: run.runId, title: run.title }));
 };
+
+const selectRuntimeRequests = (structure: LeadThreadStructure | null) =>
+  structure?.runtimeRequests ?? null;
 
 const firstQuestion = (requests: PendingThreadRequests | null) =>
   requests?.userCards?.[0] ?? requests?.userInputs[0] ?? null;
@@ -635,6 +643,7 @@ export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<Lea
 }
 
 type LeadQueueSource = Pick<ThreadStructure, "runs" | "messages">;
+type LeadThreadStructure = Pick<ThreadStructure, "runs" | "messages" | "runtimeRequests">;
 
 interface LeadQueueFacts {
   readonly held: boolean;
@@ -769,7 +778,7 @@ export function createLeadThreadAtoms<R, E>(
     /** What the thread's timeline has loaded. */
     readonly structureValueAtom: <A>(
       ref: ScopedThreadRef,
-      select: (structure: LeadQueueSource | null) => A,
+      select: (structure: LeadThreadStructure | null) => A,
     ) => Atom.Atom<A>;
     readonly visibleTurnItemsAtom: (
       ref: ScopedThreadRef,
@@ -1109,6 +1118,45 @@ export function createLeadThreadAtoms<R, E>(
     );
   });
 
+  /** What a thread waits for, as a card. Names its machine unless that is where `beside` is. */
+  const askCard = (
+    get: Atom.AtomContext,
+    ask: Pick<LeadAsk, "environmentId" | "thread" | "kind">,
+    question: ThreadPendingUserInput | null,
+    beside: EnvironmentId | null,
+  ): LeadCard => {
+    const thread = askRef(ask);
+    const { environmentId } = thread;
+    const isAction = ask.kind === "action";
+    const waits = (ask.thread.pendingBackgroundTasks ?? []).find(
+      ({ needsUserAction }) => needsUserAction === true,
+    );
+    return {
+      id: question?.requestId ?? `wait:${threadKey(thread)}`,
+      thread,
+      title: ask.thread.title,
+      machine:
+        environmentId === beside
+          ? null
+          : (get(input.serverConfigsAtom).get(environmentId)?.environment.label ?? null),
+      own: false,
+      question,
+      waitsFor: isAction ? (waits?.description ?? null) : null,
+      workflows: isAction
+        ? waitingWorkflows(get(input.workflowsLiveAcross(JSON.stringify([environmentId])))[0])
+        : NO_WORKFLOWS,
+    };
+  };
+
+  /** Its detail can say so a moment before its row does. */
+  const isAnswered = (get: Atom.AtomContext, ask: Pick<LeadAsk, "environmentId" | "thread">) => {
+    const requestId = ask.thread.pendingRuntimeRequest?.id;
+    const request = get(input.structureValueAtom(askRef(ask), selectRuntimeRequests))?.find(
+      ({ id }) => id === requestId,
+    );
+    return request !== undefined && request.status !== "pending";
+  };
+
   /** The cards above a thread's composer: its own, and on a lead those of everything under it. */
   const cardsFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
@@ -1134,28 +1182,8 @@ export function createLeadThreadAtoms<R, E>(
           // Its detail is on the way, and a moment without a card beats one that changes.
           if (ask.kind === "question" && requests === null) continue;
           const question = firstQuestion(requests);
-          const waits = (ask.thread.pendingBackgroundTasks ?? []).find(
-            ({ needsUserAction }) => needsUserAction === true,
-          );
-          cards.push({
-            id: question?.requestId ?? `wait:${threadKey(thread)}`,
-            thread,
-            title: ask.thread.title,
-            machine:
-              thread.environmentId === lead.environmentId
-                ? null
-                : (get(input.serverConfigsAtom).get(thread.environmentId)?.environment.label ??
-                  null),
-            own: false,
-            question,
-            waitsFor: ask.kind === "action" ? (waits?.description ?? null) : null,
-            workflows:
-              ask.kind === "action"
-                ? waitingWorkflows(
-                    get(input.workflowsLiveAcross(JSON.stringify([thread.environmentId])))[0],
-                  )
-                : NO_WORKFLOWS,
-          });
+          if (question === null && isAnswered(get, ask)) continue;
+          cards.push(askCard(get, ask, question, lead.environmentId));
         }
       }
       return cards.length === 0 ? NO_CARDS : cards;
@@ -1180,6 +1208,19 @@ export function createLeadThreadAtoms<R, E>(
           }),
       ),
     );
+  });
+
+  const needsYou = createNeedsYou({
+    serverConfigsAtom: input.serverConfigsAtom,
+    connectionPhaseAtom: input.connectionPhaseAtom,
+    snapshotAtom: input.snapshotAtom,
+    threadShellAtom: input.threadShellAtom,
+    pendingRequestsAtom: input.pendingRequestsAtom,
+    leadAsksAtom: input.leadAsksAtom,
+    enabledAtom,
+    leadIdsAtom,
+    askCard,
+    isAnswered,
   });
 
   /** Whether a question of the thread's own holds the composer, which leaves no room for others. */
@@ -1485,6 +1526,7 @@ export function createLeadThreadAtoms<R, E>(
 
   return {
     ...catchUp,
+    ...needsYou,
     quickAdd,
     briefAtom,
     enabledAtom,

@@ -296,6 +296,8 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly kind: "labels" | "assignee";
     readonly scopes: ReadonlyArray<IssueCandidatesTarget>;
   };
+  /** Fork: everything that waits for the user, across all leads (features/lead-threads/). */
+  NeedsYou: undefined;
   /** Standalone Workflows runs list across connected environments. */
   Workflows: undefined;
   /** apps/mobile's WorkflowRun: one workflow run; `title` names it until the run loads. */

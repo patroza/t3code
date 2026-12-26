@@ -1,0 +1,94 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { NeedsYouEntry } from "@t3tools/client-runtime/state/lead-threads";
+import { useNavigation } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
+import { Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { leadThreads } from "../../state/leadThreads";
+import { ChildApproval } from "../threads/ChildThreadApprovals";
+import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
+import { LeadCardView } from "./LeadThreadDock";
+
+function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
+  const gt = useGT();
+  const openThread = useOpenLinkedThread();
+  const { lead, card, approval } = entry;
+  // An approval's card names its thread without a way there, so without a lead this row is it.
+  const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
+  return (
+    <View>
+      {target === null ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Open ${{ title: target.title }}`}
+          className="min-h-11 flex-row items-center gap-2 px-1 active:opacity-70"
+          onPress={() => openThread(target.ref)}
+        >
+          <SymbolView
+            name="point.3.connected.trianglepath.dotted"
+            size={13}
+            tintColorClassName="accent-foreground-muted"
+          />
+          <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
+            {target.title}
+          </Text>
+          <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
+        </Pressable>
+      )}
+      <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
+        {approval === null ? (
+          <View className="px-3 pb-4 pt-2">
+            <LeadCardView card={card} />
+          </View>
+        ) : (
+          <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** Everything that waits for the user, across all leads and connected machines. */
+export function NeedsYouScreen() {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
+  return (
+    <View className="flex-1 bg-screen">
+      <AppBar
+        title={gt`Needs you`}
+        onBack={() => {
+          if (navigation.canGoBack()) navigation.goBack();
+        }}
+      />
+      {entries.length === 0 ? (
+        <EmptyState
+          variant="plain"
+          title={loading ? gt`Loading…` : gt`Nothing is waiting for you.`}
+          detail={
+            loading ? gt`One moment.` : gt`Questions and approvals from your threads show up here.`
+          }
+        />
+      ) : (
+        <ScreenScrollView
+          automaticallyAdjustKeyboardInsets
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-4 px-4 pt-3"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        >
+          {entries.map((entry) => (
+            <Entry key={entry.key} entry={entry} />
+          ))}
+        </ScreenScrollView>
+      )}
+    </View>
+  );
+}

@@ -11,7 +11,7 @@ import { childThreadApprovalsAtom } from "../../state/threads.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { PendingApprovalCard } from "./RequestCards.tsx";
 
-function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
+export function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
   const theme = useTheme();
   const m = useMessages();
   const { entry } = props;

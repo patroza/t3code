@@ -1,6 +1,8 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
+  cardDraftsAtom,
   LEAD_CHILD_GROUPS,
+  type LeadCard,
   type LeadChild,
   type LeadChildMark,
   leadActivityLabel,
@@ -11,7 +13,7 @@ import {
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 
@@ -26,10 +28,8 @@ import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpen
 import { LeadBrief } from "./LeadBrief";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadCheckIns } from "./LeadCheckIns";
-import { LeadChildQuestion, type LeadQuestionDrafts } from "./LeadChildQuestion";
+import { LeadChildQuestion } from "./LeadChildQuestion";
 import { LeadUpdates } from "./LeadUpdates";
-
-const NO_DRAFTS: LeadQuestionDrafts = {};
 
 const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> = {
   "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
@@ -171,19 +171,17 @@ function PagerButton(props: {
   );
 }
 
-function Questions(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly onInputFocusChange: (focused: boolean) => void;
+/** A question or a wait, answered here. The dock above a lead's composer and the list of all share it. */
+export function LeadCardView(props: {
+  readonly card: LeadCard;
+  readonly pager?: ReactNode;
+  readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   const openThread = useOpenLinkedThread();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Kept per request, so paging between children never loses a half-typed answer.
-  const [drafts, setDrafts] = useState<Record<string, LeadQuestionDrafts>>({});
   const navigation = useNavigation();
-  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
-  if (page === null) return null;
-  const { card } = page;
+  const { card } = props;
+  const [drafts, setDrafts] = useAtom(cardDraftsAtom(card.id));
   const { own, question, workflows } = card;
   const label = own
     ? gt`Question for you`
@@ -191,11 +189,7 @@ function Questions(props: {
       ? gt`${{ title: card.title }} needs you`
       : gt`Question from ${{ title: card.title }}`;
   return (
-    <View
-      testID="lead-thread-question"
-      accessibilityLabel={label}
-      className="gap-2 border-t border-border px-3 pb-4 pt-2"
-    >
+    <View testID="lead-thread-question" accessibilityLabel={label} className="gap-2">
       <View className="min-h-11 flex-row items-center">
         <Pressable
           accessibilityRole={own ? "header" : "button"}
@@ -212,23 +206,7 @@ function Questions(props: {
             </Text>
           )}
         </Pressable>
-        {page.count > 1 ? (
-          <>
-            <PagerButton
-              label={gt`Previous question`}
-              icon="chevron.left"
-              onPress={() => setSelectedId(page.previousId)}
-            />
-            <Text className="text-xs text-foreground-muted">
-              {gt`${{ index: page.position }} of ${{ count: page.count }}`}
-            </Text>
-            <PagerButton
-              label={gt`Next question`}
-              icon="chevron.right"
-              onPress={() => setSelectedId(page.nextId)}
-            />
-          </>
-        ) : null}
+        {props.pager}
       </View>
       {question === null ? (
         <View className="gap-2.5">
@@ -267,11 +245,49 @@ function Questions(props: {
           thread={card.thread}
           title={card.title}
           request={question}
-          drafts={drafts[card.id] ?? NO_DRAFTS}
-          onDraftsChange={(next) => setDrafts((current) => ({ ...current, [card.id]: next }))}
+          drafts={drafts}
+          onDraftsChange={setDrafts}
           onInputFocusChange={props.onInputFocusChange}
         />
       )}
+    </View>
+  );
+}
+
+function Questions(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onInputFocusChange: (focused: boolean) => void;
+}) {
+  const gt = useGT();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
+  if (page === null) return null;
+  return (
+    <View className="border-t border-border px-3 pb-4 pt-2">
+      <LeadCardView
+        key={page.card.id}
+        card={page.card}
+        onInputFocusChange={props.onInputFocusChange}
+        pager={
+          page.count > 1 ? (
+            <>
+              <PagerButton
+                label={gt`Previous question`}
+                icon="chevron.left"
+                onPress={() => setSelectedId(page.previousId)}
+              />
+              <Text className="text-xs text-foreground-muted">
+                {gt`${{ index: page.position }} of ${{ count: page.count }}`}
+              </Text>
+              <PagerButton
+                label={gt`Next question`}
+                icon="chevron.right"
+                onPress={() => setSelectedId(page.nextId)}
+              />
+            </>
+          ) : null
+        }
+      />
     </View>
   );
 }

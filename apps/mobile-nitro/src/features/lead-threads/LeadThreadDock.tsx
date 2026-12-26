@@ -2,6 +2,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
+  type LeadCard,
   type LeadChildMark,
   leadActivityLabel,
   leadCardPage,
@@ -13,7 +14,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
@@ -59,7 +60,7 @@ const MARK_ICONS: Record<
   done: { name: "checkmark.circle", color: (theme) => theme.muted },
 };
 
-function useOpenThread() {
+export function useOpenThread() {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const openInspectorPreview = useThreadInspectorPreviewOpener();
   return (thread: ScopedThreadRef, title: string) => {
@@ -200,19 +201,18 @@ function ThreadList(props: {
 const TITLE_HEIGHT = 48;
 const DOCK_HEIGHT = 52;
 
-function Questions(props: { readonly threadRef: ScopedThreadRef; readonly reserve: number }) {
+/** A question or a wait, answered here. The dock above a lead's composer and the list of all share it. */
+export function LeadCardView(props: {
+  readonly card: LeadCard;
+  readonly pager?: ReactNode;
+  readonly reserve?: number;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const openThread = useOpenThread();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
-  const canOperate = useEnvironmentScope(
-    page?.card.thread.environmentId ?? null,
-    AuthOrchestrationOperateScope,
-  );
-  if (page === null) return null;
-  const { card } = page;
+  const { card } = props;
+  const canOperate = useEnvironmentScope(card.thread.environmentId, AuthOrchestrationOperateScope);
   const { own, question, workflows } = card;
   const label = own
     ? m(msg("Question for you"))
@@ -237,27 +237,7 @@ function Questions(props: { readonly threadRef: ScopedThreadRef; readonly reserv
             </Text>
           )}
         </Pressable>
-        {page.count > 1 ? (
-          <>
-            <Pressable
-              accessibilityTitle={m(msg("Previous question"))}
-              onPress={() => setSelectedId(page.previousId)}
-              layout={PAGER_BUTTON_LAYOUT}
-            >
-              <Icon name="chevron.left" size={13} color={theme.icon} />
-            </Pressable>
-            <Text fontSize={12} color={theme.muted}>
-              {m(msg`${{ index: page.position }} of ${{ count: page.count }}`)}
-            </Text>
-            <Pressable
-              accessibilityTitle={m(msg("Next question"))}
-              onPress={() => setSelectedId(page.nextId)}
-              layout={PAGER_BUTTON_LAYOUT}
-            >
-              <Icon name="chevron.right" size={13} color={theme.icon} />
-            </Pressable>
-          </>
-        ) : null}
+        {props.pager}
       </View>
       {question === null ? (
         <View
@@ -302,10 +282,47 @@ function Questions(props: { readonly threadRef: ScopedThreadRef; readonly reserv
           canOperate={canOperate}
           onStop={null}
           composerShowsStop={false}
-          reserve={props.reserve}
+          reserve={props.reserve ?? 0}
         />
       )}
     </View>
+  );
+}
+
+function Questions(props: { readonly threadRef: ScopedThreadRef; readonly reserve: number }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
+  if (page === null) return null;
+  return (
+    <LeadCardView
+      card={page.card}
+      reserve={props.reserve}
+      pager={
+        page.count > 1 ? (
+          <>
+            <Pressable
+              accessibilityTitle={m(msg("Previous question"))}
+              onPress={() => setSelectedId(page.previousId)}
+              layout={PAGER_BUTTON_LAYOUT}
+            >
+              <Icon name="chevron.left" size={13} color={theme.icon} />
+            </Pressable>
+            <Text fontSize={12} color={theme.muted}>
+              {m(msg`${{ index: page.position }} of ${{ count: page.count }}`)}
+            </Text>
+            <Pressable
+              accessibilityTitle={m(msg("Next question"))}
+              onPress={() => setSelectedId(page.nextId)}
+              layout={PAGER_BUTTON_LAYOUT}
+            >
+              <Icon name="chevron.right" size={13} color={theme.icon} />
+            </Pressable>
+          </>
+        ) : null
+      }
+    />
   );
 }
 
