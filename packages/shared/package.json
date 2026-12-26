@@ -218,7 +218,10 @@
     "./threadFindBlockTags": "./src/threadFindBlockTags.ts",
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
-    "./turnFoldReplies": "./src/turnFoldReplies.ts"
+    "./turnFoldReplies": "./src/turnFoldReplies.ts",
+    "./identityAvatar": "./src/identityAvatar.ts",
+    "./identityMap": "./src/identityMap.ts",
+    "./sourceAttribution": "./src/sourceAttribution.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",

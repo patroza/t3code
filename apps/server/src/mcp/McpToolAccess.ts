@@ -24,6 +24,7 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import { requireMcpClientIdentityClaim } from "../identity/mcpClientClaim.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -133,6 +134,7 @@ const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
         )
       : Effect.void,
   ),
+  Effect.andThen(requireMcpClientIdentityClaim),
 );
 
 /**
