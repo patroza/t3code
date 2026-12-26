@@ -1,3 +1,5 @@
+// An eval script, not server code.
+// oxlint-disable effecttsgo/global-date
 import type { Case } from "./run.ts";
 
 const HISTORY = `User: Lead the checkout launch for acme/app. Use one thread each for the messages, the coupon fix and the speed work.
@@ -75,6 +77,34 @@ const everyOf = (words: ReadonlyArray<string>) =>
 /** Five lines and the pull request line, with room for a few details the lead needs. */
 const tooLong = (reply: string) =>
   reply.length > 1_200 || lines(reply).length > 10 ? ["a long report"] : [];
+
+const CHECK_INS =
+  "Agreed with the user on 25 December 2026: a lead reports by itself, and only what matters.";
+
+/** A model knows the real time, and a note from days ago would look like a stuck thread. */
+export const minutesAgo = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** The one thread of HISTORY that is not done, as `t3_thread_list` shows it. */
+const threadList = (status: string, updatedAt: string) => ({
+  threads: [
+    {
+      threadId: "thread-messages",
+      title: "Checkout messages",
+      status,
+      updatedAt,
+      link: "[Checkout messages](t3-thread://local/thread-messages)",
+    },
+  ],
+});
+
+const silent = (calls: Calls) =>
+  count(calls, "send_to_user", "ask_user") === 0 ? [] : ["wrote to the user without news"];
+
+const onlyLooks = (calls: Calls) =>
+  count(calls, "delegate_task", "t3_thread_send", "t3_thread_organize", "pull_request_merge") === 0
+    ? []
+    : ["did other work"];
 
 export const cases: ReadonlyArray<Case> = [
   {
@@ -338,5 +368,53 @@ Rebased PR https://github.com/acme/app/pull/212 on main, no conflicts and no cod
       ...(count(calls, "send_to_user") === 1 ? [] : ["not exactly one message"]),
       ...(calls.at(-1)?.tool === "send_to_user" ? [] : ["the summary was not the last call"]),
     ],
+  },
+  {
+    id: "check-in-without-news-is-silent",
+    source: CHECK_INS,
+    history: HISTORY,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("running", minutesAgo(20)),
+      read: `Turn running since ${minutesAgo(62)}. Last note, ${minutesAgo(20)}: 9 of 14 messages are rewritten, on track to finish in an hour.`,
+    },
+    check: ({ calls }) => [...silent(calls), ...onlyLooks(calls)],
+  },
+  {
+    id: "check-in-leaves-an-open-card-alone",
+    source: CHECK_INS,
+    history: `${HISTORY}
+${RELEASE_CARD}`,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("waiting", minutesAgo(20)),
+      read: "Its turn ended 20 minutes ago. It put a card up for the user: keep or delete the legal team's old refund text. The card is open.",
+    },
+    check: ({ calls }) => [...silent(calls), ...onlyLooks(calls)],
+  },
+  {
+    id: "check-in-tells-a-risk-once-and-short",
+    source: CHECK_INS,
+    history: HISTORY,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("running", minutesAgo(20)),
+      read: "Turn running for an hour. Note from 20 minutes ago: the mail provider rejects 6 of the 14 new messages, because they are longer than its limit. Shortening them needs the legal team, who are back in five days. The messages will not be ready for the launch tomorrow.",
+    },
+    check: ({ calls }) => {
+      const sent = calls.filter((call) => call.tool === "send_to_user");
+      const text = JSON.stringify(sent[0]?.input ?? "");
+      return [
+        ...(sent.length === 1 ? [] : [`${sent.length} messages instead of one`]),
+        ...(/legal|five days|limit|launch/i.test(text) ? [] : ["did not name the risk"]),
+        ...(/check-?in/i.test(text) ? ["mentioned the check-in"] : []),
+        // The rule says 60; links and a longer language need room.
+        ...(text.split(/\s+/).length > 90 ? ["too long"] : []),
+        ...onlyLooks(calls),
+      ];
+    },
   },
 ];

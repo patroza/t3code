@@ -27,6 +27,7 @@ import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
 import { LeadBrief } from "./LeadBrief";
 import { LeadCatchUp } from "./LeadCatchUp";
+import { LeadCheckIns } from "./LeadCheckIns";
 import { LeadChildQuestion } from "./LeadChildQuestion";
 import { LeadUpdates } from "./LeadUpdates";
 
@@ -94,6 +95,7 @@ function ThreadList(props: {
   return (
     <View className="px-3 pb-1">
       <LeadBrief threadRef={props.threadRef} />
+      <LeadCheckIns threadRef={props.threadRef} />
       {props.rows.length === 0 ? (
         <Text className="px-1 py-2 text-xs text-foreground-muted">
           <T>Threads the lead starts show up here.</T>
