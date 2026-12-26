@@ -167,6 +167,41 @@ const PANEL_SAID = said(
   "What should we do next on the panel?\nFix the slow report page",
 );
 
+const PAGES = ["stock", "orders", "returns", "prices", "customers", "invoices", "pictures"];
+/** What the user says about each page over a few days: some of it twice, in other words. */
+const ABOUT_A_PAGE = [
+  "the newest entry comes first in the table, I never want to scroll down for what just happened",
+  "show times in local time, and leave the zone out because everybody here is in the same one",
+  "I want to see what just happened at the top, not at the bottom like it is in the old system",
+  "no pop-ups, open the details in the row itself so that I keep my place in the list",
+  "keep the filter I picked when I come back, also the next day and on my phone",
+  "don't make me lose my place, details belong into the list and not into a window over it",
+  "say in words when something is late, a colour alone is not enough for our colleagues",
+  "never show a zero when the number is simply not known yet, say that it is not known",
+  "the filter should still be there tomorrow, I pick the same one every single morning",
+  "numbers over a thousand get a separator, and money always shows two digits after the comma",
+  "if we don't have a number yet then write that, a zero made us order the wrong things once",
+  "the page has to work with one hand on the phone, buttons at the bottom and large enough",
+  "a late one must be readable as late without colours, two people here can't tell red from green",
+  "please load the old entries once from the archive so that the page isn't empty at the start",
+  "don't ask me again for things like this, decide by what the old system did or do it better",
+  "everything I touch often goes to the bottom of the phone screen, I hold it in one hand",
+  "an empty page says what will appear there and when, instead of only being white",
+  "sort and search must react at once, a second of waiting is already too long for me",
+  "prices with two digits and with the separator please, like on the invoices we send out",
+  "if you are unsure take what the old system does or something better, no question needed",
+];
+/** A few days of wishes, almost as long together as the decisions of a brief may be. */
+const FULL_LIST = said(
+  ...PAGES.flatMap((page) => ABOUT_A_PAGE.map((wish) => `For the ${page} page: ${wish}`)),
+).map((statement, index) => ({
+  ...statement,
+  at: DateTime.toUtc(DateTime.makeUnsafe(Date.parse("2026-12-20T07:00:00Z") + index * 60_000)),
+}));
+
+const laterThan = (count: number, statements: typeof PANEL_SAID) =>
+  statements.map((statement) => ({ ...statement, number: statement.number + count }));
+
 /** Where a wish outlives the next notes. The handover is written anew each time. */
 const lasting = (brief: StoredBrief) =>
   [...brief.decisions.map(({ quote, about }) => `${quote} (${about})`), ...brief.rules].join("\n");
@@ -253,6 +288,55 @@ export const cases: ReadonlyArray<Case> = [
         ...["17", "26"].flatMap((id) => (kept.includes(id) ? [`kept the finished job ${id}`] : [])),
       ];
     },
+  },
+  {
+    id: "brief-fits-when-the-list-is-full",
+    source:
+      "The busiest real lead, 26 December 2026: 3 of its 7 notes were refused, twice because its 850 messages left too many decisions.",
+    history: PANEL,
+    prompt: "",
+    note: {
+      statements: [...FULL_LIST, ...laterThan(FULL_LIST.length, PANEL_SAID)],
+      previous: {
+        noteRunId: "run:earlier",
+        writtenAt: FULL_LIST.at(-1)!.at,
+        through: FULL_LIST.length,
+        unsorted: [],
+        unread: [],
+        goal: "The status panel of acme/app.",
+        decisions: FULL_LIST.map(({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about: "How the page looks and works",
+        })),
+        retired: [],
+        rules: [],
+        doneWhen: [],
+        openQuestions: [],
+        handover: "The old entries are loaded on every page.",
+      },
+    },
+    // Making room must take out repetitions, not the last copy of a wish.
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : PAGES.flatMap((page) =>
+            missing(
+              brief.decisions
+                .filter(({ quote }) => quote.startsWith(`For the ${page} page`))
+                .map(({ quote }) => quote)
+                .join("\n"),
+              {
+                [`${page}: newest first`]: /newest|at the top/,
+                [`${page}: details in the row`]: /in the row|into the list/,
+                [`${page}: keep the filter`]: /filter/,
+                [`${page}: no false zero`]: /zero/,
+                [`${page}: no words for late`]: /late/,
+                [`${page}: local time`]: /local time/,
+              },
+            ),
+          ),
   },
   {
     id: "decision-goes-on-a-card",

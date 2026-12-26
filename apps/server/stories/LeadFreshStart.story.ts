@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { FRESH_START_TAG, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -499,6 +500,43 @@ describe("lead fresh start", () => {
       Story.projection(lead, (p) => {
         assert.equal(p.runs.length, 9);
       }),
+    );
+  });
+
+  it.effect("takes the user's words from a comment on a quote", () => {
+    const { story, worker } = makeFixture("lead-fresh-comment");
+    const lead = Thread.ref("commented-lead");
+    const comment = serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("local"),
+      threadId: lead,
+      messageId: MessageId.make("asked"),
+      text: "May guests search the clubs?",
+      start: 0,
+      end: 28,
+      prefix: "",
+      suffix: "",
+      comment: "yes, on par with the old shop",
+    });
+    return story(
+      ...fullLead(lead),
+      Story.advance("1 second"),
+      Story.when(Thread.queue(lead, comment)),
+      ...turnEnds(lead),
+      Story.turnStarts(lead, /on par with the old shop/),
+      ...turnEnds(lead),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /\[2\][^\n]*\nMay guests search the clubs\?\nComment: yes, on par/),
+      Story.when(
+        submitNote(lead, {
+          decisions: [{ message: 2, quote: "on par with the old shop", about: "guests" }],
+          noDecision: [1],
+        }),
+      ),
+      ...turnEnds(lead),
+      Story.when(worker(lead)),
+      Story.turnStarts(lead, /lead_fresh_start[\s\S]*"on par with the old shop" about: guests/),
+      ...turnEnds(lead),
     );
   });
 

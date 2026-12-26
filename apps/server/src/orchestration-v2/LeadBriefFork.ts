@@ -66,10 +66,10 @@ export const LeadNote = Schema.Struct({
     }),
   ).annotate({ description: "Listed decisions that a newer message of the user replaces." }),
   finished: Schema.Array(
-    Schema.Struct({ id: Schema.String, why: text(200, "What was done.") }),
+    Schema.Struct({ id: Schema.String, why: text(200, "What was done, or what says it already.") }),
   ).annotate({
     description:
-      "Listed single jobs that are done. Never a wish about how something looks or works.",
+      "Listed single jobs that are done, and decisions that another decision or a rule here already says. Never the only record of a wish about how something looks or works.",
   }),
   noDecision: Schema.Array(Schema.Int).annotate({
     description:
@@ -114,6 +114,9 @@ const comparable = (value: string): string =>
 
 const total = (values: ReadonlyArray<{ readonly length: number }>): number =>
   values.reduce((sum, value) => sum + value.length, 0);
+
+const decisionChars = (decisions: ReadonlyArray<Pick<Decision, "quote" | "about">>): number =>
+  total(decisions.map(({ quote, about }) => quote + about));
 
 /** The statements a note has to sort: everything since the last note, and what that one left. */
 function statementsToSort(
@@ -215,8 +218,11 @@ export function mergeNote(input: {
       `Too many messages are not sorted: ${unsorted.map(({ number }) => number).join(", ")}. Quote their decisions or list them under noDecision.`,
     );
   }
-  if (total(decisions.map(({ quote, about }) => quote + about)) > MAX_DECISION_CHARS) {
-    problems.push("The decisions are too long together. Mark the finished ones as finished.");
+  const length = decisionChars(decisions);
+  if (length > MAX_DECISION_CHARS) {
+    problems.push(
+      `All decisions together have ${length} characters, ${length - MAX_DECISION_CHARS} too many. List more of the kept ones under finished or replaced.`,
+    );
   }
   if (oneLine(note.goal) === "") problems.push("The goal is empty.");
   if (problems.length > 0) return { problem: problems.slice(0, 20).join("\n") };
@@ -370,6 +376,7 @@ export const notePrompt = (input: {
 }): string => {
   const { listed, unread } = statementsToSort(input.statements, input.previous);
   const decisions = input.previous?.decisions ?? [];
+  const room = MAX_DECISION_CHARS - decisionChars(decisions);
   return [
     `<lead_note_request>
 T3 Code, not the user, asks for this. Your context has grown large, so your next turn starts with a fresh one. It knows only the note you write now, the current list of your threads, and the last messages between you and the user. The user can read the note as your brief.
@@ -378,6 +385,7 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
   - A wish about how something looks, reads or works, or how you work, still matters after it is built or done: later work must not undo it. Quote only the words that hold the wish.
   - A single job, such as a fix, an update, a clean-up or a release, is over once it is done. Leave it out.
 - T3 Code keeps every decision listed below unless you list it under replaced or finished. List each single job there that is done under finished. Don't repeat the others.
+- There is room for ${MAX_DECISION_CHARS} characters of decisions, quote and about together, and ${room} are free. If the new ones need more, make the rest free: list what is done, replaced, or said by another decision or rule. A note that is too long is refused.
 - Every message below must be quoted in decisions or listed under noDecision. Otherwise it is carried over in full.
 - Write what is true now. Name each piece of work, who does it, and its links. Name also what you told the user that still needs something from someone, such as a disk that fills up. Leave nothing out that you would need tomorrow.
 - After the result is accepted, end your turn with only "–".
