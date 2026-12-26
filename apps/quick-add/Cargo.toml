@@ -66,6 +66,7 @@ tray-icon = "0.29.0"
 windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_System_Console",
   "Win32_UI_WindowsAndMessaging",
 ] }
 winit = "0.30.13"

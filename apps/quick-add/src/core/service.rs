@@ -141,6 +141,15 @@ impl Service {
             .collect()
     }
 
+    /// The thread of the lead with this id or name, or why there is none.
+    pub fn find(&self, wanted: &str) -> Result<String, String> {
+        locked(&self.inner.state).leads.find(wanted)
+    }
+
+    pub fn is_away(&self, server: &str) -> bool {
+        locked(&self.inner.state).away.contains(server)
+    }
+
     pub fn paired(&self) -> bool {
         !locked(&self.inner.state).leads.servers.is_empty()
     }

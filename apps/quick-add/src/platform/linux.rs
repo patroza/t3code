@@ -1,6 +1,6 @@
 //! Wayland: the box is a layer surface, so it floats centred above everything and takes the
 //! keyboard without a window rule. A compositor shortcut runs `t3-quick-add toggle`.
-use super::Command;
+use super::{Command, MAX_COMMAND};
 use crate::{
     app::{Act, App, Input},
     core::{files, outbox::PictureData},
@@ -91,16 +91,20 @@ fn socket_path() -> PathBuf {
 pub fn command(command: Command) -> Result<(), String> {
     if let Ok(mut stream) = UnixStream::connect(socket_path()) {
         return stream
-            .write_all(command.name().as_bytes())
+            .write_all(command.to_text().as_bytes())
             .map_err(|error| error.to_string());
     }
-    if !matches!(command, Command::Toggle | Command::Show) {
+    if !command.opens() {
         return Ok(());
     }
     // Not running yet: start it, apart from the shell or compositor that called.
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut start = std::process::Command::new(program);
-    start.args(["run", "--show"]).process_group(0);
+    start.arg("run").process_group(0);
+    if let Command::Toggle { lead } | Command::Show { lead } = command {
+        start.arg("--show");
+        start.args(lead.iter().flat_map(|lead| ["--lead", lead]));
+    }
     start.spawn().map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -138,7 +142,7 @@ fn listen(input: Sender<Input>) -> Result<(), String> {
         for stream in listener.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
             let mut text = String::new();
-            if stream.take(16).read_to_string(&mut text).is_ok()
+            if stream.take(MAX_COMMAND).read_to_string(&mut text).is_ok()
                 && let Some(command) = Command::parse(&text)
                 && input.send(Input::Command(command)).is_err()
             {
@@ -208,7 +212,7 @@ fn tell(title: String, body: String, input: Sender<Input>) {
                     Some("ActionInvoked")
                         if signal.body().deserialize::<(u32, String)>()?.0 == id =>
                     {
-                        let _ = input.send(Input::Command(Command::Show));
+                        let _ = input.send(Input::Command(Command::Show { lead: None }));
                         break;
                     }
                     Some("NotificationClosed")
@@ -289,7 +293,8 @@ struct Desk {
     app: App,
 }
 
-pub fn run(show: bool) -> Result<(), String> {
+/// `first` is carried out once the app is ready.
+pub fn run(first: Option<Command>) -> Result<(), String> {
     fn text(error: impl std::fmt::Display) -> String {
         error.to_string()
     }
@@ -350,8 +355,8 @@ pub fn run(show: bool) -> Result<(), String> {
         app,
     };
     trace("ready");
-    if show {
-        desk.show();
+    if let Some(command) = first {
+        desk.input(Input::Command(command));
     }
     events.run(None, &mut desk, |_| {}).map_err(text)?;
     let _ = fs::remove_file(socket_path());

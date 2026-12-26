@@ -1,5 +1,5 @@
 //! Windows: a hidden window that a global shortcut shows, and an icon in the notification area.
-use super::Command;
+use super::{Command, MAX_COMMAND};
 use crate::{
     app::{Act, App, Input},
     core::{files, outbox::PictureData},
@@ -11,6 +11,7 @@ use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Name, Strea
 use serde::Deserialize;
 use softbuffer::{Context, Surface};
 use std::{
+    collections::{BTreeMap, HashMap},
     fs,
     io::{Read, Write},
     num::NonZeroU32,
@@ -29,6 +30,7 @@ use tray_icon::{
 use windows_sys::Win32::{
     Foundation::HWND,
     Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromWindow},
+    System::Console::{ATTACH_PARENT_PROCESS, AttachConsole},
     UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow},
 };
 use winit::{
@@ -58,31 +60,68 @@ fn pipe_name() -> Result<Name<'static>, String> {
 
 pub fn command(command: Command) -> Result<(), String> {
     if let Ok(mut stream) = Stream::connect(pipe_name()?) {
-        return stream.write_all(command.name().as_bytes()).map_err(text);
+        return stream.write_all(command.to_text().as_bytes()).map_err(text);
     }
-    match command {
-        Command::Toggle | Command::Show => run(true),
-        Command::Hide | Command::Quit => Ok(()),
+    if command.opens() {
+        run(Some(command))
+    } else {
+        Ok(())
     }
 }
 
 #[derive(Default, Deserialize)]
 struct Settings {
     shortcut: Option<String>,
+    /// More shortcuts, each for one lead: the shortcut, then the lead's id or name.
+    #[serde(default)]
+    leads: BTreeMap<String, String>,
 }
 
-fn shortcut() -> Result<HotKey, String> {
-    let file = files::state_dir().join("settings.json");
-    let settings: Settings = fs::read(file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-    settings
-        .shortcut
-        .as_deref()
-        .unwrap_or(DEFAULT_SHORTCUT)
-        .parse()
-        .map_err(text)
+fn settings() -> Result<Settings, String> {
+    match fs::read(files::state_dir().join("settings.json")) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|error| format!("settings.json cannot be read: {error}")),
+        Err(_) => Ok(Settings::default()),
+    }
+}
+
+/// Every shortcut that works, and what is wrong with the others.
+#[derive(Default)]
+struct Shortcuts {
+    main: Option<HotKey>,
+    for_leads: HashMap<u32, String>,
+    problems: Vec<String>,
+}
+
+fn register_shortcuts(manager: &GlobalHotKeyManager) -> Shortcuts {
+    let mut done = Shortcuts::default();
+    let settings = settings().unwrap_or_else(|problem| {
+        done.problems.push(problem);
+        Settings::default()
+    });
+    let mut register = |keys: &str| {
+        let result = keys.parse::<HotKey>().map_err(text).and_then(|key| {
+            manager.register(key).map_err(text)?;
+            Ok(key)
+        });
+        result
+            .map_err(|error| done.problems.push(format!("{keys}: {error}")))
+            .ok()
+    };
+    let main = register(settings.shortcut.as_deref().unwrap_or(DEFAULT_SHORTCUT));
+    for (keys, lead) in settings.leads {
+        if let Some(key) = register(&keys) {
+            done.for_leads.insert(key.id(), lead);
+        }
+    }
+    done.main = main;
+    done
+}
+
+/// Lets a command print into the terminal it was typed in, which a windowed app does not get.
+pub fn attach_terminal() {
+    // SAFETY: takes no pointers and fails harmlessly when there is no terminal.
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }
 
 /// `reg.exe` ships with Windows and needs no unsafe code. Without a window of its own.
@@ -121,7 +160,7 @@ fn tell(title: String, body: String, wake: EventLoopProxy<Wake>) {
             .title(&title)
             .text1(&body)
             .on_activated(move |_| {
-                let _ = wake.send_event(Wake::Input(Input::Command(Command::Show)));
+                let _ = wake.send_event(Wake::Input(Input::Command(Command::Show { lead: None })));
                 Ok(())
             })
             .show();
@@ -172,15 +211,18 @@ struct Tray {
     quit: MenuItem,
 }
 
-fn tray(shortcut: Result<HotKey, String>) -> Result<Tray, String> {
+fn tray(main: Option<HotKey>, problems: &[String]) -> Result<Tray, String> {
     let open = MenuItem::new("Open", true, None);
     let autostart = CheckMenuItem::new("Start with Windows", true, starts_with_windows(), None);
     let quit = MenuItem::new("Quit", true, None);
     let menu = Menu::with_items(&[&open, &autostart, &quit]).map_err(text)?;
-    let tooltip = match shortcut {
-        Ok(shortcut) => format!("T3 Quick Add ({shortcut})"),
-        Err(reason) => format!("T3 Quick Add. The shortcut does not work: {reason}"),
+    let mut tooltip = match main {
+        Some(main) => format!("T3 Quick Add ({main})"),
+        None => "T3 Quick Add".to_owned(),
     };
+    for problem in problems {
+        tooltip += &format!("\nDoes not work: {problem}");
+    }
     let icon = TrayIconBuilder::new()
         .with_icon(icon()?)
         .with_tooltip(tooltip)
@@ -198,7 +240,8 @@ fn tray(shortcut: Result<HotKey, String>) -> Result<Tray, String> {
 
 enum Wake {
     Input(Input),
-    Shortcut,
+    /// Pressed, with the lead it is for.
+    Shortcut(Option<String>),
     Menu(MenuEvent),
 }
 
@@ -217,11 +260,12 @@ struct Desk {
     shown: bool,
     /// The window that gets the keyboard back.
     before: HWND,
-    show_first: bool,
+    first: Option<Command>,
     failed: Option<String>,
 }
 
-pub fn run(show: bool) -> Result<(), String> {
+/// `first` is carried out once the app is ready.
+pub fn run(first: Option<Command>) -> Result<(), String> {
     let events = EventLoop::<Wake>::with_user_event().build().map_err(text)?;
     events.set_control_flow(ControlFlow::Wait);
     let wake = events.create_proxy();
@@ -234,7 +278,7 @@ pub fn run(show: bool) -> Result<(), String> {
         move || {
             for stream in listener.incoming().flatten() {
                 let mut text = String::new();
-                if stream.take(16).read_to_string(&mut text).is_ok()
+                if stream.take(MAX_COMMAND).read_to_string(&mut text).is_ok()
                     && let Some(command) = Command::parse(&text)
                 {
                     let _ = wake.send_event(Wake::Input(Input::Command(command)));
@@ -244,15 +288,17 @@ pub fn run(show: bool) -> Result<(), String> {
     });
 
     let shortcuts = GlobalHotKeyManager::new().map_err(text)?;
-    let shortcut = shortcut().and_then(|shortcut| {
-        shortcuts.register(shortcut).map_err(text)?;
-        Ok(shortcut)
-    });
+    let Shortcuts {
+        main,
+        for_leads,
+        problems,
+    } = register_shortcuts(&shortcuts);
     GlobalHotKeyEvent::set_event_handler(Some({
         let wake = wake.clone();
         move |event: GlobalHotKeyEvent| {
             if event.state == HotKeyState::Pressed {
-                let _ = wake.send_event(Wake::Shortcut);
+                let lead = for_leads.get(&event.id).cloned();
+                let _ = wake.send_event(Wake::Shortcut(lead));
             }
         }
     }));
@@ -266,12 +312,12 @@ pub fn run(show: bool) -> Result<(), String> {
         let wake = wake.clone();
         move |event| {
             if let TrayIconEvent::DoubleClick { .. } = event {
-                let _ = wake.send_event(Wake::Input(Input::Command(Command::Show)));
+                let _ = wake.send_event(Wake::Input(Input::Command(Command::Show { lead: None })));
             }
         }
     }));
     thread::spawn(register_notifications);
-    let tray = tray(shortcut)?;
+    let tray = tray(main, &problems)?;
     let app = App::start({
         let wake = wake.clone();
         move |input| {
@@ -290,7 +336,7 @@ pub fn run(show: bool) -> Result<(), String> {
         pressed: None,
         shown: false,
         before: std::ptr::null_mut(),
-        show_first: show,
+        first,
         failed: None,
     };
     events.run_app(&mut desk).map_err(text)?;
@@ -468,16 +514,18 @@ impl ApplicationHandler<Wake> for Desk {
         if let Err(reason) = self.build(events) {
             self.failed = Some(reason);
             events.exit();
-        } else if self.show_first {
-            self.show();
+        } else if let Some(command) = self.first.take() {
+            self.user_event(events, Wake::Input(Input::Command(command)));
         }
     }
 
     fn user_event(&mut self, events: &ActiveEventLoop, wake: Wake) {
         let input = match wake {
             Wake::Input(input) => input,
-            Wake::Shortcut => Input::Command(Command::Toggle),
-            Wake::Menu(event) if event.id == *self.tray.open.id() => Input::Command(Command::Show),
+            Wake::Shortcut(lead) => Input::Command(Command::Toggle { lead }),
+            Wake::Menu(event) if event.id == *self.tray.open.id() => {
+                Input::Command(Command::Show { lead: None })
+            }
             Wake::Menu(event) if event.id == *self.tray.quit.id() => Input::Command(Command::Quit),
             Wake::Menu(event) => {
                 // The click has already moved the tick, so put it back when the change failed.

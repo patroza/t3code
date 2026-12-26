@@ -43,6 +43,8 @@ pub struct App {
     service: Service,
     later: Arc<dyn Fn(Input) + Send + Sync>,
     open: bool,
+    /// The lead a command asked for, by id or name.
+    wanted: Option<String>,
 }
 
 impl App {
@@ -59,6 +61,7 @@ impl App {
             service,
             later,
             open: false,
+            wanted: None,
         };
         // Drawn once out of sight, so the first box finds its fonts loaded and its text shaped.
         app.ui.open(app.service.leads(), app.service.paired());
@@ -72,21 +75,39 @@ impl App {
     pub fn opened(&mut self) {
         self.open = true;
         self.ui.open(self.service.leads(), self.service.paired());
-        self.reclaim();
+        if self.wanted.is_some() {
+            self.aim();
+            self.note_status();
+        } else {
+            self.reclaim();
+        }
         self.service.refresh();
     }
 
     pub fn closed(&mut self) {
         self.open = false;
+        self.wanted = None;
     }
 
     pub fn input(&mut self, input: Input) -> Act {
         match input {
             Input::Command(Command::Quit) => return Act::Quit,
             Input::Command(Command::Hide) => return Act::Hide,
-            Input::Command(Command::Show) => return Act::Show,
-            Input::Command(Command::Toggle) if self.open => return Act::Hide,
-            Input::Command(Command::Toggle) => return Act::Show,
+            Input::Command(Command::Toggle { lead })
+                if self.open && self.is_at(lead.as_deref()) =>
+            {
+                return Act::Hide;
+            }
+            Input::Command(Command::Show { lead } | Command::Toggle { lead }) => {
+                self.wanted = lead;
+                if !self.open {
+                    return Act::Show;
+                }
+                if self.wanted.is_some() {
+                    self.aim();
+                    self.note_status();
+                }
+            }
             Input::Service(Event::Changed) if !self.open => return Act::Nothing,
             Input::Service(Event::Changed) => {
                 self.refill();
@@ -157,6 +178,25 @@ impl App {
     fn refill(&mut self) {
         self.ui
             .set_leads(self.service.leads(), self.service.paired());
+        // The list on disk may not have had the lead yet.
+        if self.wanted.is_some() && self.ui.target().is_none() {
+            self.aim();
+        }
+    }
+
+    fn aim(&mut self) {
+        if let Some(wanted) = &self.wanted {
+            let found = self.service.find(wanted).ok();
+            self.ui.aim(found.as_deref());
+        }
+    }
+
+    /// Whether the box already points at this lead. Any lead will do when none is named.
+    fn is_at(&self, lead: Option<&str>) -> bool {
+        lead.is_none_or(|lead| {
+            let found = self.service.find(lead).ok();
+            found.is_some() && self.ui.target().map(|target| &target.thread) == found.as_ref()
+        })
     }
 
     /// Puts a refused message back into the box, unless something else is being written there.
@@ -187,7 +227,17 @@ impl App {
 
     fn note_status(&mut self) {
         let status = self.service.status();
-        self.ui.note = if let Some(name) = status.signed_out.first() {
+        let missing = self
+            .wanted
+            .as_deref()
+            .filter(|_| self.ui.target().is_none());
+        let away = self
+            .ui
+            .target()
+            .filter(|lead| self.service.is_away(&lead.server));
+        self.ui.note = if let Some(Err(reason)) = missing.map(|wanted| self.service.find(wanted)) {
+            Some(reason)
+        } else if let Some(name) = status.signed_out.first() {
             Some(format!(
                 "{name} no longer knows this device. Paste a new pairing link here."
             ))
@@ -195,6 +245,9 @@ impl App {
             Some("A message was refused. It comes back here once the box is empty.".into())
         } else {
             match status.waiting {
+                0 if away.is_some() => Some(
+                    "This lead's server is away. What you send waits here until it is back.".into(),
+                ),
                 0 => None,
                 1 => Some("1 message waits for its server.".into()),
                 count => Some(format!("{count} messages wait for their server.")),

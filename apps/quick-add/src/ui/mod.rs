@@ -121,6 +121,8 @@ pub struct Ui {
     paired: bool,
     /// Fixed while the box is open, so a refreshed list never moves it.
     target: Option<(Lead, Option<String>)>,
+    /// The lead that was asked for is not there. The user picks one; none is picked for them.
+    unaimed: bool,
     picker: Option<Picker>,
     /// Where things were drawn last.
     areas: Vec<Area>,
@@ -167,6 +169,7 @@ impl Ui {
             leads: Vec::new(),
             paired: false,
             target: None,
+            unaimed: false,
             picker: None,
             areas: Vec::new(),
             selecting: false,
@@ -252,7 +255,8 @@ impl Ui {
                 .iter()
                 .find(|(lead, _)| lead.thread == old.thread && lead.server == old.server)
         });
-        self.target = kept.or(self.leads.first()).cloned();
+        let first = self.leads.first().filter(|_| !self.unaimed);
+        self.target = kept.or(first).cloned();
         if let Some(picker) = &self.picker {
             let last = self.matches(&picker.query).len().saturating_sub(1);
             if let Some(picker) = &mut self.picker {
@@ -264,14 +268,23 @@ impl Ui {
     /// Readies the box to be shown. A draft from last time keeps its lead.
     pub fn open(&mut self, leads: Vec<(Lead, Option<String>)>, paired: bool) {
         self.picker = None;
+        self.unaimed = false;
         if self.is_empty() {
             self.target = None;
         }
         self.set_leads(leads, paired);
     }
 
-    pub fn has_target(&self) -> bool {
-        self.target.is_some()
+    pub fn target(&self) -> Option<&Lead> {
+        self.target.as_ref().map(|(lead, _)| lead)
+    }
+
+    /// Points the box at one lead, or at none until the user picks one.
+    pub fn aim(&mut self, thread: Option<&str>) {
+        let wanted = |(lead, _): &&(Lead, Option<String>)| Some(lead.thread.as_str()) == thread;
+        self.target = self.leads.iter().find(wanted).cloned();
+        self.unaimed = self.target.is_none();
+        self.picker = None;
     }
 
     pub fn insert(&mut self, text: &str) {
@@ -481,7 +494,7 @@ impl Ui {
     }
 
     fn open_picker(&mut self) {
-        if self.leads.len() > 1 {
+        if self.leads.len() > 1 || self.unaimed {
             // The one written to before this one, so Tab, Enter reaches it.
             let index = self.target.as_ref().map_or(0, |(target, _)| {
                 usize::from(self.leads[0].0.thread == target.thread)
@@ -674,10 +687,13 @@ impl Ui {
             area(0.0, y - 4.0, 400.0, 30.0, Spot::Target);
             let mut x = PAD;
             x += canvas.label("→ ", x, y, 40.0, 14.0, 20.0, colors.accent);
-            x += canvas.label(&lead.title, x, y, 330.0, 14.0, 20.0, colors.text);
+            x += canvas.label(&lead.title, x, y, 250.0, 14.0, 20.0, colors.text);
             if let Some(server) = server {
-                canvas.label(server, x + 8.0, y, 100.0, 14.0, 20.0, colors.muted);
+                canvas.label(server, x + 8.0, y, 150.0, 14.0, 20.0, colors.muted);
             }
+        } else if self.unaimed {
+            area(0.0, y - 4.0, 400.0, 30.0, Spot::Target);
+            canvas.label("No lead picked", PAD, y, 330.0, 14.0, 20.0, colors.warning);
         }
         let hints = match (&self.picker, self.leads.len()) {
             _ if pairing => "Enter connect   Esc close",
@@ -810,6 +826,25 @@ mod tests {
         assert_eq!((draft.thread.as_str(), draft.text.as_str()), ("c", "1 two"));
         assert_eq!(draft.pictures[0].bytes, [2]);
         assert_eq!(draft.pictures.len(), 1);
+    }
+
+    #[test]
+    fn a_missing_lead_is_never_replaced_by_another_one() {
+        let mut ui = Ui::new(true);
+        let leads = vec![lead("a"), lead("b")];
+        ui.open(leads.clone(), true);
+        ui.aim(None);
+        typed(&mut ui, "x");
+        ui.set_leads(leads.clone(), true);
+        assert_eq!(press(&mut ui, Key::Enter), Outcome::Nothing);
+        press(&mut ui, Key::Tab);
+        press(&mut ui, Key::Text("2".into()));
+        assert_eq!(press(&mut ui, Key::Enter), Outcome::Send);
+        assert_eq!(ui.take_draft().unwrap().thread, "b");
+
+        ui.open(leads, true);
+        ui.aim(Some("b"));
+        assert_eq!(ui.target().unwrap().thread, "b");
     }
 
     #[test]

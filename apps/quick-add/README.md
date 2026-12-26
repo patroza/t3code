@@ -25,7 +25,22 @@ The box needs no window rule: it is a layer, centred, on top and focused.
 
 Start `t3-quick-add.exe` and press **Ctrl+Alt+K**. Paste a pairing link from T3 Code and press Enter. The icon in the notification area opens the box, turns on **Start with Windows** and quits the app.
 
-To change the shortcut, write `{"shortcut": "ctrl+shift+Space"}` to `%LOCALAPPDATA%\t3-quick-add\settings.json` and start the app again.
+Other shortcuts go into `%LOCALAPPDATA%\t3-quick-add\settings.json`. Start the app again after a change:
+
+```json
+{
+  "shortcut": "ctrl+alt+KeyK",
+  "leads": { "ctrl+alt+Digit1": "Weekly planning" }
+}
+```
+
+## One lead, one key
+
+`t3-quick-add toggle --lead "Weekly planning"` opens the box for that lead, and closes it when pressed again. `show --lead` only opens. Both work from any launcher, key menu or, on Windows, a desktop shortcut to the `.exe`.
+
+- `t3-quick-add leads` lists every lead's id and name. Both work. The id always stays right. A name is remembered from its first use, so it keeps working when the lead is renamed later.
+- If no lead or several leads have that name, the box opens without one and says so. Nothing is sent until you pick a lead.
+- If its server is away, the box says so. What you send waits on this computer.
 
 ## Keys
 
@@ -37,6 +52,10 @@ To change the shortcut, write `{"shortcut": "ctrl+shift+Space"}` to `%LOCALAPPDA
 | Ctrl+V                 | Pastes text, a screenshot or copied picture files                      |
 | Backspace at the start | Removes the last picture                                               |
 | Esc                    | Closes. What you wrote stays                                           |
+
+The mouse works too: click a lead's name to pick another, the cross on a picture to remove it, and anywhere outside to close.
+
+A system notification tells you when a message was refused, a server no longer knows this device, or a message has waited for 10 minutes. No text is lost: a refused message comes back into the box.
 
 The lead you wrote to last is picked. Leads of all connected servers are in one list. To disconnect, revoke **T3 Quick Add** in T3 Code's list of devices and run `t3-quick-add forget <name>`.
 
