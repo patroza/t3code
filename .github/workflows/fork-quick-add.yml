@@ -18,7 +18,8 @@ permissions:
 
 concurrency:
   group: fork-quick-add-${{ github.ref }}
-  cancel-in-progress: true
+  # A build of fork/dev always finishes, so its download is never half replaced.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -84,3 +85,39 @@ jobs:
           path: apps/quick-add/target/release/${{ matrix.file }}
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    name: Publish the download
+    if: github.ref == 'refs/heads/fork/dev' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: quick-add-latest
+    steps:
+      - name: Collect the programs
+        run: |
+          gh run download "${GITHUB_RUN_ID}" --dir built
+          mkdir out
+          cp built/t3-quick-add-linux/t3-quick-add out/t3-quick-add-linux
+          cp built/t3-quick-add-windows/t3-quick-add.exe out/t3-quick-add-windows.exe
+          cd out
+          sha256sum t3-quick-add-linux t3-quick-add-windows.exe | tee t3-quick-add-SHA256SUMS
+
+      # Always a prerelease under a tag that is no version: T3 Code's updaters and release scripts
+      # read GitHub's "latest release" and version tags, and must never take this one for theirs.
+      - name: Replace the download
+        run: |
+          notes="Newest build of apps/quick-add from fork/dev, commit ${GITHUB_SHA}. This is not a T3 Code release."
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/${GH_REPO}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true --silent
+            gh release edit "${TAG}" --prerelease --latest=false --notes "${notes}"
+          else
+            gh release create "${TAG}" --prerelease --latest=false --target "${GITHUB_SHA}" --title "T3 Quick Add (newest build)" --notes "${notes}"
+          fi
+          gh release upload "${TAG}" out/* --clobber

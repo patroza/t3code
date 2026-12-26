@@ -69,7 +69,10 @@ struct Inner {
     /// One message or keyring change at a time.
     outbox: Mutex<Outbox>,
     sign_ins: Mutex<HashMap<String, Server>>,
+    /// The window waits for this one, so nobody holds it while using the disk or the network.
     state: Mutex<State>,
+    /// One writer of the lead list at a time.
+    list_file: Mutex<()>,
     wake: Condvar,
     notify: Box<dyn Fn(Event) + Send + Sync>,
 }
@@ -103,6 +106,7 @@ impl Service {
                 leads: Leads::load(),
                 ..State::default()
             }),
+            list_file: Mutex::default(),
             wake: Condvar::new(),
             notify: Box::new(notify),
         });
@@ -177,7 +181,8 @@ impl Service {
             }
             state.refreshed = Some(Instant::now());
         }
-        self.inner.refresh_all();
+        let inner = self.inner.clone();
+        thread::spawn(move || inner.refresh_all());
     }
 
     /// Connects a server in the background and answers with `Event::Paired`.
@@ -187,9 +192,10 @@ impl Service {
             let result = pair(inner.vault.as_ref(), &link);
             // A new sign-in replaces what is known, and messages that waited for it can go.
             locked(&inner.sign_ins).clear();
+            let saved = Leads::load();
             {
                 let mut state = locked(&inner.state);
-                state.leads = Leads::load();
+                state.leads = saved;
                 state.signed_out.clear();
                 state.status.signed_out.clear();
                 state.nudge += 1;
@@ -201,6 +207,9 @@ impl Service {
 
     /// Hands back the oldest message a server refused.
     pub fn take_refused(&self) -> Option<(Draft, String)> {
+        if locked(&self.inner.state).status.refused == 0 {
+            return None;
+        }
         let outbox = locked(&self.inner.outbox);
         let entry = outbox
             .entries()
@@ -294,14 +303,19 @@ impl Inner {
         };
         match added {
             Ok(()) => {
-                let mut state = locked(&self.state);
-                state.leads.sent(&draft.thread, api::now_ms());
-                let _ = state.leads.save();
-                drop(state);
+                let now = api::now_ms();
+                locked(&self.state).leads.sent(&draft.thread, now);
+                self.save_leads();
                 self.deliver();
             }
             Err(error) => (self.notify)(Event::NotSaved(draft, error.to_string())),
         }
+    }
+
+    fn save_leads(&self) {
+        let _writing = locked(&self.list_file);
+        let leads = locked(&self.state).leads.clone();
+        let _ = leads.save();
     }
 
     fn count(&self, outbox: &Outbox) {
@@ -379,8 +393,8 @@ impl Inner {
     fn refresh_all(self: &Arc<Self>) {
         // Pairing happens in another process and leaves its result here.
         let servers = {
-            let mut state = locked(&self.state);
             let saved = Leads::load();
+            let mut state = locked(&self.state);
             if saved.servers != state.leads.servers {
                 state.leads = saved;
             }
@@ -398,9 +412,9 @@ impl Inner {
                 state.refreshing.remove(&id);
                 if let Ok(leads) = result {
                     state.leads.refresh(&id, leads);
-                    let _ = state.leads.save();
+                    drop(state);
+                    inner.save_leads();
                 }
-                drop(state);
                 (inner.notify)(Event::Changed);
             });
         }
@@ -456,6 +470,9 @@ impl Inner {
                 }
                 Err(Failure::Refused(reason)) => {
                     attempt = 0;
+                    // The server names the thread by its id, which says nothing to the user.
+                    let id = format!("Thread {}", entry.message.thread);
+                    let reason = reason.replace(&id, "This lead");
                     if entry.refuse(reason.clone()).is_err() {
                         self.rest(nudge, retry_delay(8));
                         continue;

@@ -2,13 +2,18 @@
 
 A small app of its own that sends a thought or a screenshot to a [lead thread](../../docs/user/lead-threads.md) from anywhere. A shortcut shows a box over whatever is on screen. Type, paste, press Enter, and you are back where you were.
 
-This is the first, thin version. The **Fork Quick Add** workflow builds it for Linux and Windows and keeps the programs as downloads on each run.
+The newest build is always at the same place, the prerelease [quick-add-latest](https://github.com/patroza/t3code/releases/tag/quick-add-latest), with checksums. It is not a T3 Code release.
 
 ## Linux (Wayland)
 
 Needs a compositor with wlr-layer-shell, such as Hyprland or Sway, and a running keyring (Secret Service).
 
-1. Put `t3-quick-add` somewhere on your `PATH` and make it executable.
+1. Download `t3-quick-add-linux`, make it executable and put it on your `PATH` as `t3-quick-add`:
+
+   ```sh
+   gh release download quick-add-latest --repo patroza/t3code --pattern t3-quick-add-linux --output /tmp/t3-quick-add --clobber && install -Dm755 /tmp/t3-quick-add ~/.local/bin/t3-quick-add
+   ```
+
 2. Start it once with `t3-quick-add &`, then run `t3-quick-add toggle`. In T3 Code, create a pairing link, paste it into the box and press Enter.
 3. Let your compositor start it and give it a shortcut that is still free. For Hyprland with Lua configuration (`hyprland.lua`):
 
@@ -23,7 +28,7 @@ The box needs no window rule: it is a layer, centred, on top and focused.
 
 ## Windows 11
 
-Start `t3-quick-add.exe` and press **Ctrl+Alt+K**. Paste a pairing link from T3 Code and press Enter. The icon in the notification area opens the box, turns on **Start with Windows** and quits the app.
+Download `t3-quick-add-windows.exe` from the same place, start it and press **Ctrl+Alt+K**. Paste a pairing link from T3 Code and press Enter. The icon in the notification area opens the box, turns on **Start with Windows** and quits the app.
 
 Other shortcuts go into `%LOCALAPPDATA%\t3-quick-add\settings.json`. Start the app again after a change:
 
