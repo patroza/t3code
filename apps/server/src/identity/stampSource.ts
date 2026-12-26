@@ -211,6 +211,12 @@ export function stampOrchestrationCommandSource(input: {
     const { originSource: _clientOrigin, ...rest } = command;
     return rest;
   }
+  if (command.type === "runtime-request.respond") {
+    const { source: _clientSource, ...rest } = command;
+    // No hint here: an answer can approve something, and a script could hint at a person's client.
+    const source = resolveDispatchSource({ ...input, hint: undefined });
+    return source === undefined ? rest : { ...rest, source };
+  }
   if (command.type !== "message.dispatch") return command;
   const { sourceHint, source: _clientSource, ...rest } = command;
   const source = resolveDispatchSource({ ...input, hint: sourceHint });
@@ -242,3 +248,14 @@ export function buildIntegrationSourceRef(input: {
     hint,
   });
 }
+
+/** The part of a message's source an agent reading the thread gets. */
+export const readSource = (source: SourceRef | undefined) =>
+  source === undefined
+    ? {}
+    : {
+        source: {
+          channel: source.channel,
+          ...(source.username === undefined ? {} : { username: source.username }),
+        },
+      };

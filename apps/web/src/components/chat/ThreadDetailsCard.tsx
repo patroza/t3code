@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { LeadThreadDetails } from "../lead/LeadThreadPanel";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
   useLayoutEffect,
@@ -163,7 +164,9 @@ export function ThreadDetailsCard({
       data-thread-details-card
     >
       <ScrollArea scrollFade className="min-h-0">
-        <div ref={setContentElement}>{children(density)}</div>
+        <div ref={setContentElement}>
+          <LeadThreadDetails threadRef={threadRef}>{children(density)}</LeadThreadDetails>
+        </div>
       </ScrollArea>
     </div>
   );

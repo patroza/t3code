@@ -14,6 +14,7 @@ import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
+import { NewLeadThreadButton } from "../lead/NewLeadThreadButton";
 import { SidebarOwnershipFilter } from "./SidebarOwnershipFilter";
 import {
   activeSearchResultIndex,
@@ -98,6 +99,7 @@ export function SidebarThreadHeader({
           <>
             <SidebarOwnershipFilter />
             {projectScope}
+            <NewLeadThreadButton />
           </>
         ) : null}
         <SidebarHeaderIconButton

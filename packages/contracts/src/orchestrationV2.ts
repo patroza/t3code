@@ -98,6 +98,7 @@ import {
   UserInputAttachmentAnswerPayload,
   RuntimeMode,
 } from "./providerPolicy.ts";
+import { openRequests } from "./openRequestsFork.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import { PROJECT_TRACKED_FOLDERS_MAX, ProjectIconOverride } from "./project.ts";
@@ -679,6 +680,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /** Absent on threads written before tags existed; read as empty. */
   tags: Schema.optional(StoredThreadTags),
+  /** Fork: when the thread became a lead. */
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
@@ -2817,6 +2820,10 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
   blocking: Schema.optional(Schema.Boolean),
   /** Secret and link cards: only the user can answer them, never a coordinating agent. */
   userOnly: Schema.optional(Schema.Boolean),
+  /** Fork: every open request with its content. Absent when that is too large for a row. */
+  open: Schema.optional(
+    openRequests(OrchestrationV2RuntimeRequest.fields, OrchestrationV2UserInputQuestion),
+  ),
 });
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;
@@ -2864,6 +2871,10 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestRunBackgroundWake: Schema.optional(Schema.Boolean),
   /** The latest run is a completed scheduled task run with no reply. Absent from older servers. */
   latestRunQuiet: Schema.optional(Schema.Boolean),
+  /** Fork: when a lead thread last wrote to or answered the user. Absent on other threads. */
+  leadSpokeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** Fork: when the thread became a lead. Its replies from then on are notes to itself. */
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   activeRunId: Schema.NullOr(RunId),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   activityRunStatus: Schema.optional(
@@ -2973,6 +2984,8 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   latestRunStopRequested: OrchestrationV2ThreadShell.fields.latestRunStopRequested,
   latestRunBackgroundWake: OrchestrationV2ThreadShell.fields.latestRunBackgroundWake,
   latestRunQuiet: OrchestrationV2ThreadShell.fields.latestRunQuiet,
+  leadSpokeAt: OrchestrationV2ThreadShell.fields.leadSpokeAt,
+  leadSince: OrchestrationV2ThreadShell.fields.leadSince,
   activeRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.activeRunId),
   activityRunStartedAt: OrchestrationV2ThreadShell.fields.activityRunStartedAt,
   activityRunStatus: OrchestrationV2ThreadShell.fields.activityRunStatus,
@@ -3196,6 +3209,8 @@ export const OrchestrationV2ShellStreamItemBase = Schema.Union([
     location: Schema.Literals(["active", "archive"]),
     threadId: ThreadId,
     patch: OrchestrationV2ThreadShellPatch,
+    /** Fork: instead of `patch.pullRequests`; apply with shared/src/pullRequestLinkPatch.ts. */
+    changedPullRequests: Schema.optionalKey(Schema.Array(ThreadPullRequestLink)),
   }),
   Schema.Struct({
     kind: Schema.Literal("thread.removed"),
@@ -3251,6 +3266,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastResultAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtcFromString).pipe(
@@ -3468,6 +3484,8 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  leadSpokeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummaryJson),
@@ -3837,6 +3855,10 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     tag: ThreadTag,
     tagged: Schema.Boolean,
+    /** Fork: the lead a `fork:led-by:` tag moves the thread under. */
+    leadParent: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Fork: when a thread that already is a lead became one, for leads tagged before that was kept. */
+    leadSince: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
     /** Joins a group (object) or leaves it (null). Rejected when the thread is not in `expectedGroup`. */
@@ -4165,6 +4187,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Applies only when a message-mode answer starts a turn on an idle thread. */
     modelSelection: Schema.optional(ModelSelection),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
+    ...MessageSourceFields,
     /** Who answered, stamped by the server. Absent when the responder is unknown. */
     createdBy: Schema.optional(OrchestrationV2Actor),
     creationSource: Schema.optional(OrchestrationV2CreationSource),
@@ -4781,8 +4804,14 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
   compactIds: Schema.optionalKey(Schema.Boolean),
   /** Accepts `cursor` sequence heartbeats and sparse `thread.patched` deltas on the stream. */
   acceptShellDeltas: Schema.optionalKey(Schema.Boolean),
+  /** Fork: a `thread.patched` may hold only the pull requests that changed. */
+  acceptLinkPatches: Schema.optionalKey(Schema.Boolean),
 });
-export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
+/** Without the fork's option, which upstream's wire benchmarks would have to list. */
+export type OrchestrationV2SubscribeShellInput = Omit<
+  typeof OrchestrationV2SubscribeShellInput.Type,
+  "acceptLinkPatches"
+>;
 
 export const OrchestrationV2GetThreadFamilyInput = Schema.Struct({
   threadId: ThreadId,
@@ -4921,8 +4950,14 @@ export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
   acceptPrunedOffWindowMessages: Schema.optionalKey(Schema.Boolean),
   /** The client draws history gaps, so a bounded snapshot may carry `historyGapCursor`. */
   acceptHistoryGap: Schema.optionalKey(Schema.Boolean),
+  /** Fork: a lead may come without the content of its hidden rows (shared/src/leadView.ts). */
+  leadView: Schema.optionalKey(Schema.Boolean),
 });
-export type OrchestrationV2SubscribeThreadInput = typeof OrchestrationV2SubscribeThreadInput.Type;
+/** Without the fork's option, which upstream's wire benchmarks would have to list. */
+export type OrchestrationV2SubscribeThreadInput = Omit<
+  typeof OrchestrationV2SubscribeThreadInput.Type,
+  "leadView"
+>;
 
 export const OrchestrationV2ThreadDetailSnapshot = Schema.Struct({
   snapshotSequence: NonNegativeInt,

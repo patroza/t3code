@@ -2,6 +2,7 @@ import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { Connection } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
+import { layerLeadWire } from "@t3tools/client-runtime/state/lead-wire";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import {
   BoundedThreadSnapshotLoader,
@@ -28,6 +29,7 @@ const layerSnapshotLoader = Layer.mergeAll(
   ShellSnapshotLoader.layer,
   ThreadHistoryController.layer,
   Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
+  layerLeadWire,
 );
 
 // The sessions' config subscription options; the server config state reuses that subscription.

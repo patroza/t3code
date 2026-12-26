@@ -309,7 +309,15 @@
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
     "./message-sender": "./src/messageSender.ts",
-    "./state/identity": "./src/state/identity.ts"
+    "./state/identity": "./src/state/identity.ts",
+    "./state/lead-threads": "./src/state/leadThreads.ts",
+    "./state/lead-card-fold": "./src/state/leadCardFold.ts",
+    "./state/lead-notify": "./src/state/leadNotify.ts",
+    "./state/lead-push": "./src/state/leadPush.ts",
+    "./state/lead-wire": "./src/state/leadWire.ts",
+    "./state/open-requests": "./src/state/openRequests.ts",
+    "./state/lead-row": "./src/state/leadRow.ts",
+    "./state/project-shortcuts": "./src/state/projectShortcuts.ts"
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",

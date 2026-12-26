@@ -7,6 +7,7 @@ import {
   BoundedThreadSnapshotLoader,
   ThreadHistoryController,
 } from "@t3tools/client-runtime/state/threads";
+import { layerLeadWire } from "@t3tools/client-runtime/state/lead-wire";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -45,6 +46,7 @@ const layerSnapshotLoader = Layer.mergeAll(
   ThreadHistoryController.layer,
   PullRequestDiffLoader.layer,
   Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
+  layerLeadWire,
 );
 
 const layerClientState = ClientState.layer();

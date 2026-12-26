@@ -1,0 +1,454 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- the replaced atoms need a live server connection; this test guards the fork surfaces against upstream merges
+import "~/index.css";
+import type {
+  LeadCard,
+  LeadChild,
+  NeedsYouEntry,
+} from "@t3tools/client-runtime/state/lead-threads";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RegistryContext } from "@effect/atom-react";
+import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { createRef } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+
+import { render } from "../../../test/render";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+
+const state = vi.hoisted(() => ({
+  send: vi.fn(),
+  navigate: vi.fn(),
+  catchUp: vi.fn(),
+  dismissCatchUp: vi.fn(),
+  childrenAtom: null as unknown,
+  cardsAtom: null as unknown,
+  composerAsksAtom: null as unknown,
+  workShownAtom: null as unknown,
+  awaySinceAtom: null as unknown,
+  updatesAtom: null as unknown,
+  freshStartAtom: null as unknown,
+  startsFreshLaterAtom: null as unknown,
+  deliverUpdates: vi.fn(),
+  briefAtom: null as unknown,
+  needsYouAtom: null as unknown,
+  needsYouCountAtom: null as unknown,
+}));
+
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => state.navigate,
+  useLocation: () => "/",
+}));
+vi.mock("../../state/session", async (original) => ({
+  ...(await original<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => true,
+}));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.send }));
+vi.mock("../../state/leadThreads", async (original) => ({
+  ...(await original<typeof import("../../state/leadThreads")>()),
+  useIsLeadThread: () => true,
+  useLeadRefreshesQuietly: () => true,
+  leadThreads: {
+    updatesAtom: () => state.updatesAtom,
+    freshStartAtom: () => state.freshStartAtom,
+    startsFreshLaterAtom: () => state.startsFreshLaterAtom,
+    deliverUpdates: state.deliverUpdates,
+    childrenAtom: () => state.childrenAtom,
+    cardsAtom: () => state.cardsAtom,
+    composerAsksAtom: () => state.composerAsksAtom,
+    workShownAtom: () => state.workShownAtom,
+    awaySinceAtom: () => state.awaySinceAtom,
+    briefAtom: () => state.briefAtom,
+    get needsYouAtom() {
+      return state.needsYouAtom;
+    },
+    get needsYouCountAtom() {
+      return state.needsYouCountAtom;
+    },
+  },
+}));
+vi.mock("./useLeadThreadActions", () => ({
+  useLeadProjectRef: () => ({ environmentId: "env", projectId: "project" }),
+  useLeadThreadsEnabled: () => true,
+  useLeadThreadActions: () => ({
+    createLead: state.send,
+    catchUp: state.catchUp,
+    dismissCatchUp: state.dismissCatchUp,
+  }),
+}));
+
+import { SidebarProvider } from "../ui/sidebar";
+import { createSearchHighlight } from "../sidebar/SidebarSearchResults";
+import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
+import { LeadSyncStatus } from "./LeadSyncStatus";
+import { LeadThreadDetails } from "./LeadThreadPanel";
+import { LeadThreadQuestions } from "./LeadThreadQuestions";
+import { NeedsYouButton, NeedsYouDialogHost } from "./NeedsYou";
+
+const environmentId = EnvironmentId.make("env");
+state.cardsAtom = Atom.make([]);
+state.composerAsksAtom = Atom.make(false);
+state.freshStartAtom = Atom.make(null);
+state.startsFreshLaterAtom = Atom.make(false);
+const lead = { environmentId, threadId: ThreadId.make("lead") };
+
+const card = (child: LeadChild, over: Partial<LeadCard> = {}): LeadCard => ({
+  id: child.question?.requestId ?? child.title,
+  thread: child.thread,
+  title: child.title,
+  machine: null,
+  own: false,
+  question: child.question,
+  waitsFor: null,
+  workflows: [],
+  ...over,
+});
+
+const asking = (id: string, title: string, question: string): LeadChild => ({
+  thread: { environmentId, threadId: ThreadId.make(id) },
+  title,
+  state: "needs-you",
+  mark: "needs-you",
+  reason: null,
+  receded: false,
+  machine: null,
+  readOnly: false,
+  linked: false,
+  question: {
+    requestId: RuntimeRequestId.make(`request-${id}`),
+    createdAt: "2026-12-24T00:00:00.000Z",
+    responseCapability: "live",
+    dismissible: false,
+    questions: [
+      {
+        id: "q",
+        header: "Choice",
+        question,
+        multiSelect: false,
+        options: [
+          { label: "$50", description: "" },
+          { label: "$75", description: "" },
+        ],
+      },
+    ],
+  },
+});
+
+it("lists a lead's threads and sends an answer to the thread that asked", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([
+    asking("tone", "Rewrite checkout messages", "Which tone?"),
+    asking("shipping", "Add free shipping", "Which subtotal?"),
+    {
+      ...asking("coupon", "Fix the coupon", ""),
+      state: "open",
+      mark: "done",
+      reason: () => "PR #3414 in review",
+      question: null,
+    },
+    {
+      ...asking("docs", "Update the docs", ""),
+      state: "ready",
+      mark: "ready",
+      question: null,
+    },
+  ]);
+  state.cardsAtom = Atom.make([
+    card(asking("tone", "Rewrite checkout messages", "Which tone?")),
+    card(asking("shipping", "Add free shipping", "Which subtotal?")),
+  ]);
+  state.workShownAtom = Atom.make(false);
+  state.awaySinceAtom = Atom.make(null);
+  state.updatesAtom = Atom.make(null);
+  state.briefAtom = Atom.make(
+    AsyncResult.success({
+      brief: {
+        writtenAt: DateTime.makeUnsafe("2026-12-24T18:00:00.000Z"),
+        goal: "Launch checkout.",
+        decisions: [
+          {
+            id: "1",
+            at: DateTime.makeUnsafe("2026-12-24T17:00:00.000Z"),
+            quote: "never touch production",
+            about: "where to work",
+          },
+        ],
+        rules: [],
+        doneWhen: ["Free shipping is live"],
+        openQuestions: [],
+        unsorted: [],
+        unreadCount: 0,
+      },
+    }),
+  );
+  const onOpenThread = vi.fn();
+  await using screen = await render(
+    <>
+      <LeadThreadDetails threadRef={lead}>Branch and workspace</LeadThreadDetails>
+      <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />
+    </>,
+  );
+  await expect.element(screen.getByRole("heading", { name: "4 threads" })).toBeInTheDocument();
+  await expect.element(screen.getByRole("list", { name: "Ready to merge" })).toBeInTheDocument();
+  await expect.element(screen.getByText("PR #3414 in review")).toBeInTheDocument();
+  await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();
+  await expect.element(screen.getByTestId("lead-catch-up")).not.toBeInTheDocument();
+
+  await expect.element(screen.getByText("Your decisions")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Brief" }).click();
+  await expect
+    .element(screen.getByRole("region", { name: "Your decisions" }).getByText(/production/))
+    .toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("region", { name: "Open questions" }))
+    .not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Next question" }).click();
+  await screen.getByLabelText("Answer for Add free shipping").fill("$60");
+  await screen.getByRole("button", { name: "Answer", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$60" } },
+    }),
+  );
+});
+
+it("keeps the lead's own card beside its threads' questions, until it is answered", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.cardsAtom = Atom.make([
+    card(asking("lead", "", "Delete it?"), { own: true }),
+    card(asking("tone", "Rewrite checkout messages", "Which tone?")),
+  ]);
+  state.awaySinceAtom = Atom.make(null);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  state.cardsAtom = Atom.make([]);
+  await expect.element(screen.getByRole("region", { name: "Question for you" })).toBeVisible();
+  await expect.element(screen.getByText("1 of 2")).toBeVisible();
+  await screen.getByRole("button", { name: /\$75/ }).click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "lead", requestId: "request-lead", answers: { q: "$75" } },
+    }),
+  );
+});
+
+it("leads from a wait without a question straight to the workflow that asks", async () => {
+  state.navigate.mockReset();
+  state.cardsAtom = Atom.make([
+    card(
+      { ...asking("smart", "Install on Smart", ""), question: null },
+      {
+        machine: "smart",
+        waitsFor: "Check the dry run once a minute",
+        workflows: [{ runId: "run-1", title: "DRY RUN of T3 release" }],
+      },
+    ),
+  ]);
+  state.awaySinceAtom = Atom.make(null);
+  const onOpenThread = vi.fn();
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />,
+  );
+  state.cardsAtom = Atom.make([]);
+  await expect
+    .element(screen.getByRole("region", { name: "Install on Smart needs you" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "DRY RUN of T3 release" }).click();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/workflows",
+    search: { env: environmentId, run: "run-1" },
+  });
+  await screen.getByRole("button", { name: "Open thread" }).click();
+  expect(onOpenThread).toHaveBeenCalledWith("smart", environmentId);
+});
+
+it("offers to catch up a user who was away, and to dismiss that", async () => {
+  state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
+  state.awaySinceAtom = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
+  state.updatesAtom = Atom.make(null);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await expect.element(screen.getByText(/^You were last here/)).toBeInTheDocument();
+  await screen.getByRole("button", { name: "Catch me up" }).click();
+  expect(state.catchUp).toHaveBeenCalledWith(lead);
+  await screen.getByRole("button", { name: "Dismiss catching up" }).click();
+  expect(state.dismissCatchUp).toHaveBeenCalledWith(lead);
+});
+
+it("offers a new lead thread in the sidebar header", async () => {
+  await using screen = await render(
+    <SidebarProvider>
+      <SidebarThreadHeader
+        hasProjects
+        newThreadDisabled={false}
+        newThreadInProjectShortcutLabel={null}
+        newThreadShortcutLabel={null}
+        onNewThread={() => {}}
+        projectScope={null}
+        showNewThreadInProjectHint={false}
+        searchInputRef={createRef()}
+        isSearching={false}
+        searchHighlight={createSearchHighlight()}
+        onSearchFocus={() => {}}
+        searchQuery=""
+        searchResultKeys={[]}
+        onClearSearch={() => {}}
+        onSearchKeyDown={() => {}}
+        onSearchQueryChange={() => {}}
+      />
+    </SidebarProvider>,
+  );
+  await expect.element(screen.getByTestId("new-lead-thread")).toBeInTheDocument();
+});
+
+it("lists what needs the user, keeps a draft and answers", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.navigate.mockReset();
+  const entry = (id: string, leadTitle: string | null): NeedsYouEntry => ({
+    key: id,
+    lead:
+      leadTitle === null
+        ? null
+        : { ref: { environmentId, threadId: ThreadId.make(`lead-${id}`) }, title: leadTitle },
+    card: card(asking(id, `Thread ${id}`, `Which one for ${id}?`)),
+    approval: null,
+  });
+  const count = Atom.make(0);
+  state.needsYouCountAtom = count;
+  state.needsYouAtom = Atom.make({
+    entries: [entry("first", "Checkout"), entry("second", "Billing"), entry("third", null)],
+    loading: false,
+  });
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <SidebarProvider>
+        <NeedsYouDialogHost />
+        <NeedsYouButton />
+      </SidebarProvider>
+    </RegistryContext>,
+  );
+  await expect.element(screen.getByTestId("needs-you")).not.toBeInTheDocument();
+  appAtomRegistry.set(count, 3);
+  await screen.getByRole("button", { name: "3 threads need you" }).click();
+
+  // A number key could answer any of them, so it answers none.
+  await userEvent.keyboard("1");
+  await screen.getByLabelText("Answer for Thread second").fill("$60");
+  await screen.getByRole("button", { name: "Close" }).click();
+  await screen.getByTestId("needs-you").click();
+  await expect.element(screen.getByLabelText("Answer for Thread second")).toHaveValue("$60");
+  await screen
+    .getByRole("region", { name: "Question from Thread second" })
+    .getByRole("button", { name: "Answer", exact: true })
+    .click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "second", requestId: "request-second", answers: { q: "$60" } },
+    }),
+  );
+  expect(state.send).toHaveBeenCalledTimes(1);
+
+  await screen.getByRole("button", { name: "Billing" }).click();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId, threadId: "lead-second" },
+  });
+});
+
+it("says when updates are stuck, and offers to send or show them", async () => {
+  state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
+  state.awaySinceAtom = Atom.make(null);
+  state.updatesAtom = Atom.make({ kind: "stuck", count: 5, since: 0, canDeliver: true });
+  const workShown = Atom.make(false);
+  state.workShownAtom = workShown;
+  state.deliverUpdates.mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await expect.element(screen.getByText(/^5 updates waiting since/)).toBeInTheDocument();
+  await screen.getByRole("button", { name: "Send now" }).click();
+  expect(state.deliverUpdates.mock.calls[0]?.[1]).toEqual(lead);
+  await screen.getByRole("button", { name: "Show" }).click();
+  expect(state.deliverUpdates.mock.calls[0]?.[0].get(workShown)).toBe(true);
+});
+
+it("hints calmly that a lead refreshes behind its saved messages", async () => {
+  await using screen = await render(<LeadSyncStatus threadRef={lead} phase="syncing" />);
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Updating…");
+});
+
+it("shows a card's Markdown, and selecting its text or opening a link answers nothing", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  const child = asking("preview", "Preview", "");
+  const description = "Down for **ten** minutes, see [the plan](https://example.com/plan)";
+  const question = {
+    ...child.question!.questions[0]!,
+    question: "Type **yes to both** in `#shop`:\n\n- first\n- second",
+    options: [{ label: "Rebuild", description }],
+  };
+  state.cardsAtom = Atom.make([
+    card({ ...child, question: { ...child.question!, questions: [question] } }),
+  ]);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await expect.element(screen.getByText("yes to both", { exact: true })).toBeVisible();
+  expect(screen.getByText("yes to both", { exact: true }).element().tagName).toBe("STRONG");
+  expect(screen.getByRole("listitem").elements()).toHaveLength(2);
+  expect(screen.getByText("ten", { exact: true }).element().tagName).toBe("STRONG");
+
+  const option = screen.getByRole("button", { name: /Rebuild/ });
+  await userEvent.dragAndDrop(
+    screen.getByText("Rebuild"),
+    screen.getByText("ten", { exact: true }),
+  );
+  expect(document.getSelection()?.toString()).toContain("Down for");
+  expect(option.element().getAttribute("aria-pressed")).toBe("false");
+
+  const link = screen.getByRole("link", { name: /the plan/ });
+  link.element().addEventListener("click", (event) => event.preventDefault());
+  document.getSelection()?.removeAllRanges();
+  await link.click();
+  expect(option.element().getAttribute("aria-pressed")).toBe("false");
+
+  await screen.getByText("Rebuild").click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "preview", requestId: "request-preview", answers: { q: "Rebuild" } },
+    }),
+  );
+  expect(state.send).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the answer's button in view below a question too long for the card", async () => {
+  const child = asking("long", "Preview", "");
+  const question = {
+    ...child.question!.questions[0]!,
+    question: Array.from({ length: 80 }, (_, index) => `Line ${index}`).join("\n\n"),
+  };
+  state.cardsAtom = Atom.make([
+    card({
+      ...child,
+      question: { ...child.question!, questions: [question, { ...question, id: "q2" }] },
+    }),
+  ]);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await screen.getByLabelText("Answer for Preview").fill("$60");
+  const next = screen.getByRole("button", { name: "Next", exact: true });
+  await expect.element(next).toBeInViewport({ ratio: 1 });
+  expect(next.element().closest('[data-slot="scroll-area-viewport"]')).toBeNull();
+  await next.click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(screen.getByLabelText("Answer for Preview")).toHaveValue("$60");
+});

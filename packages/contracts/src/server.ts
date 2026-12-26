@@ -1202,6 +1202,10 @@ export type ServerEventLoopStall = typeof ServerEventLoopStall.Type;
 /** The boolean `T3CODE_FEATURE_FLAGS` a server started with. Unset flags are off. */
 export const ServerFeatureFlags = Schema.Struct({
   secretProviders: Schema.optionalKey(Schema.Boolean),
+  leadThreads: Schema.optionalKey(Schema.Boolean),
+  leadPush: Schema.optionalKey(Schema.Boolean),
+  /** Knows leadNotify.connect. A server with leadPush alone does not. */
+  leadNotify: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 

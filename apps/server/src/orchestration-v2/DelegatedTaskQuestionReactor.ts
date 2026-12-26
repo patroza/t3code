@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 
 import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { isUserCardId } from "@t3tools/shared/userCards";
 
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -186,6 +187,9 @@ const make = Effect.gen(function* () {
         return;
       }
       if (event.type !== "runtime-request.updated" || event.payload.kind !== "user_input") {
+        return;
+      }
+      if (isUserCardId(event.payload.id)) {
         return;
       }
       const child = yield* projections.getThread(event.threadId);

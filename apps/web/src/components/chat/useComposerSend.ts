@@ -125,6 +125,7 @@ import {
   multipleModelSendBlock,
   referencedThreadContexts,
 } from "./composerSend.logic";
+import { useComposerOutbox } from "./useComposerOutboxFork";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
 import {
@@ -234,7 +235,7 @@ type DraftEnvironmentRouting = ReturnType<typeof useDraftEnvironmentRouting>;
 type UsageLimitsPanel = ReturnType<typeof useUsageLimitsPanel>;
 type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
-interface ComposerSendInput {
+export interface ComposerSendInput {
   readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
@@ -342,6 +343,7 @@ interface ComposerSendInput {
  */
 export function useComposerSend(input: ComposerSendInput) {
   const m = useStableCallback(useMessages());
+  const outbox = useComposerOutbox(input);
   const {
     environmentId,
     routeThreadKey,
@@ -418,14 +420,14 @@ export function useComposerSend(input: ComposerSendInput) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
-  } = input;
+  } = outbox.input;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
-    reportFailure: false,
-  });
+  const startThreadTurn = outbox.keepLostTurn(
+    useOrchestrationCommand(startComposerTurn, { reportFailure: false }),
+  );
   const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
     reportFailure: false,
   });
@@ -566,6 +568,8 @@ export function useComposerSend(input: ComposerSendInput) {
         }),
       );
     };
+    const sending = { prompt: promptAtSend, sendCtx, dispatchMode, submissionIntent };
+    if (outbox.take({ ...sending, directAnnotation })) return;
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||

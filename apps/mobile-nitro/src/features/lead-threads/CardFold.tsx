@@ -1,0 +1,160 @@
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  cardFoldAtom,
+  foldCards,
+  foldedCardPage,
+  jumpToPlace,
+  openCard,
+  placeRequest,
+  placeRequestAtom,
+  questionLine,
+} from "@t3tools/client-runtime/state/lead-card-fold";
+import type { LeadCard, NeedsYouEntry } from "@t3tools/client-runtime/state/lead-threads";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { msg } from "gt-i18n";
+import { Keyboard, Text } from "nitro-ui-renderer";
+import { useEffect, useRef } from "react";
+
+import { useMessages } from "../../i18n/messages.ts";
+import { composerDraftsAtom, composerDraftsReadyAtom } from "../../state/composerDrafts.ts";
+import { leadThreads, useLeadTurnItems } from "../../state/leadThreads.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentThreadDetails } from "../../state/threads.ts";
+import { Icon } from "../../ui/Icon.tsx";
+import { Pressable } from "../../ui/Pressable.tsx";
+import { useTheme } from "../../ui/theme.ts";
+
+/** Which of a thread's cards shows, and whether it is folded to a line. */
+export function useCardFold(threadRef: ScopedThreadRef) {
+  const key = scopedThreadKey(threadRef);
+  const cards = useAtomValue(leadThreads.cardsAtom(threadRef));
+  const [state, setState] = useAtom(cardFoldAtom(key));
+  const page = foldedCardPage(cards, state);
+  const fold = () => {
+    if (page !== null && !page.isFolded) setState(foldCards(cards, page.card.id));
+  };
+  return {
+    page,
+    fold,
+    select: (id: string | null) => setState(openCard(id)),
+    showPlace: () => {
+      if (page === null) return;
+      void Keyboard.dismiss();
+      fold();
+      appAtomRegistry.set(placeRequestAtom, placeRequest(key, page.card, Date.now()));
+    },
+  };
+}
+
+/** From the list of everything that waits: opens the lead where the question came up. */
+export function useShowEntryPlace(
+  { lead, card }: NeedsYouEntry,
+  openThread: (thread: ScopedThreadRef, title: string) => void,
+) {
+  return () => {
+    const ref = lead?.ref ?? card.thread;
+    const key = scopedThreadKey(ref);
+    const cards = appAtomRegistry.get(leadThreads.cardsAtom(ref));
+    appAtomRegistry.set(cardFoldAtom(key), foldCards(cards.length === 0 ? [card] : cards, card.id));
+    appAtomRegistry.set(placeRequestAtom, placeRequest(key, card, Date.now()));
+    openThread(ref, lead?.title ?? card.title);
+  };
+}
+
+export function ShowPlaceButton(props: { readonly onPress: () => void }) {
+  const theme = useTheme();
+  const m = useMessages();
+  return (
+    <Pressable
+      onPress={props.onPress}
+      layout={{ minHeight: 44, maxWidth: 112, justifyContent: "center", paddingLeft: 8 }}
+    >
+      <Text fontSize={12} color={theme.primaryText} numberOfLines={2}>
+        {m(msg("Show in conversation"))}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** What is left of the card: that something waits, and how the question starts. */
+export function FoldedCard(props: {
+  readonly card: LeadCard;
+  readonly count: number;
+  readonly onOpen: () => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const line = questionLine(props.card);
+  return (
+    <Pressable
+      accessibilityTitle={m(msg`Open the question: ${{ line }}`)}
+      onPress={props.onOpen}
+      layout={{
+        minHeight: 44,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingLeft: 14,
+        paddingRight: 14,
+        borderWidth: 1,
+      }}
+      style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
+    >
+      <Icon name="questionmark.circle.fill" size={15} color={theme.warningForeground} />
+      <Text fontSize={14} color={theme.foreground} numberOfLines={1} layout={{ flex: 1 }}>
+        {line}
+      </Text>
+      {props.count > 1 ? (
+        <Text fontSize={12} color={theme.muted}>
+          {String(props.count)}
+        </Text>
+      ) : null}
+      <Icon name="chevron.up" size={11} color={theme.iconMuted} />
+    </Pressable>
+  );
+}
+
+function DraftWatch(props: { readonly draftKey: string; readonly onType: () => void }) {
+  const text = useAtomValue(composerDraftsAtom, (drafts) => drafts[props.draftKey]?.text ?? "");
+  const { onType } = props;
+  const previous = useRef(text);
+  useEffect(() => {
+    if (previous.current === text) return;
+    previous.current = text;
+    if (text.trim() !== "") onType();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- only a changed draft is typing
+  }, [text]);
+  return null;
+}
+
+/** Calls back when the user writes a message to this thread, not when a saved draft loads. */
+export function OnTyping(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onType: () => void;
+}) {
+  const ready = useAtomValue(composerDraftsReadyAtom);
+  return ready ? (
+    <DraftWatch draftKey={scopedThreadKey(props.threadRef)} onType={props.onType} />
+  ) : null;
+}
+
+function PlaceSearch({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const request = useAtomValue(placeRequestAtom);
+  const rows = useLeadTurnItems(
+    threadRef,
+    useAtomValue(environmentThreadDetails.isolatedTimelineVisibleTurnItemsAtom(threadRef)),
+  );
+  useEffect(() => {
+    if (request !== null && jumpToPlace(request, rows, Date.now())) {
+      appAtomRegistry.set(placeRequestAtom, null);
+    }
+  }, [request, rows]);
+  return null;
+}
+
+/** Reads the timeline only while a place is asked for. */
+export function PlaceJump({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const asked = useAtomValue(placeRequestAtom)?.threadKey === scopedThreadKey(threadRef);
+  return asked ? <PlaceSearch threadRef={threadRef} /> : null;
+}

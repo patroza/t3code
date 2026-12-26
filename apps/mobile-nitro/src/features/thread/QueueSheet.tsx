@@ -48,6 +48,7 @@ import {
   useQueuedRunEdit,
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
+import { useLeadQueue } from "../../state/leadThreads.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GlassSurface } from "../../ui/GlassSurface.tsx";
@@ -110,7 +111,10 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
   const theme = useTheme();
   const m = useMessages();
   const { target } = props;
-  const workflow = useAtomValue(environmentThreadDetails.queueWorkflowAtom(target));
+  const workflow = useLeadQueue(
+    target,
+    useAtomValue(environmentThreadDetails.queueWorkflowAtom(target)),
+  );
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(target));
   const shell = useAtomValue(environmentThreadShells.threadShellAtom(target));
   const workspaceMissing = useMissingWorkspace(shell) !== null;

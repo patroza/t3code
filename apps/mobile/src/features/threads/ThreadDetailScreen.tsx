@@ -1,10 +1,15 @@
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { isPlaced } from "@t3tools/client-runtime/state/lead-card-fold";
+import { useLeadDockMaxHeight, useLiftBelowHeader } from "../lead-threads/cardHeight";
+import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
+import { useLeadTurnItems, usePillInputs, useShowsAgents } from "../../state/leadThreads";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { watchShownPage } from "./threadForkNavigation";
 import { useForkFromRun } from "./useForkFromRun";
+import { renderMessageSender } from "../identity/MessageSenderCaption";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -498,7 +503,10 @@ function ThreadTimelineFeed(
   const { pendingCreationMessage, ...feedProps } = props;
   const resolve = useMessages();
   const locale = useLocale();
-  const timelineVisibleTurnItems = useTimelineVisibleTurnItems(feedProps.detailRef);
+  const timelineVisibleTurnItems = useLeadTurnItems(
+    feedProps.detailRef,
+    useTimelineVisibleTurnItems(feedProps.detailRef),
+  );
   const structure = useQuietThreadStructure(feedProps.detailRef);
   const acknowledgedMessages = useAtomValue(acknowledgedThreadMessagesAtom);
   const threadKey = scopedThreadKey(feedProps.environmentId, feedProps.threadId);
@@ -673,10 +681,13 @@ function ThreadDetailBody(
   const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
   const selectedThreadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
-  const childThreadInputs = useChildThreadInputs({
-    environmentId: props.environmentId,
-    threadId: props.selectedThread.id,
-  });
+  const childThreadInputs = usePillInputs(
+    props.selectedThreadDetailRef,
+    useChildThreadInputs({
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+    }),
+  );
   const composerError = messages(
     useAtomValue(threadComposerErrorsAtom)[selectedThreadKey]?.message ?? null,
   );
@@ -688,7 +699,10 @@ function ThreadDetailBody(
     ? preferences.value.openThreadsAtLastUserMessage === true
     : false;
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
-  const hasSubagents = useThreadHasSubagents(props.selectedThreadDetailRef);
+  const hasSubagents = useShowsAgents(
+    props.selectedThreadDetailRef,
+    useThreadHasSubagents(props.selectedThreadDetailRef),
+  );
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
   const agentsSegment = hasSubagents ? resolveSubagentPillSegment(turnSubagents, messages) : null;
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
@@ -1156,7 +1170,9 @@ function ThreadDetailBody(
     jumpMessageId !== null &&
     (selectedThreadFeed !== undefined
       ? selectedThreadFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpMessageId))
-      : props.pendingCreationMessage?.messageId === jumpMessageId || jumpMessageInRows);
+      : props.pendingCreationMessage?.messageId === jumpMessageId ||
+        jumpMessageInRows ||
+        isPlaced(jumpMessageId));
   const historyForJump = props.historyControls;
   // History down to the message in one request; another page if it is not
   // there yet.
@@ -1381,6 +1397,13 @@ function ThreadDetailBody(
         (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
     }),
   );
+  const leadDockMaxHeight = useLeadDockMaxHeight({
+    screenHeight: screenAreaHeight,
+    headerHeight: navigationHeaderHeight,
+    composerHeight: composerOverlapHeight,
+    keyboardTranslation: keyboardStickyEnabled ? keyboardTranslation : null,
+    panelMaxHeight: pendingUserInputMaxHeight,
+  });
   // A question pads itself clear of the bottom inset, below the card's own height limit.
   const questionBottomInset = activeUserInputRequestId !== null ? composerBottomInset : 0;
   const composerPanelsHeightStyle = useAnimatedStyle(() => ({
@@ -1498,6 +1521,13 @@ function ThreadDetailBody(
       ),
     [userInputCoverageApplies],
   );
+  const controlLift = useLiftBelowHeader(floatingControlLift, {
+    screenHeight: screenAreaHeight,
+    headerHeight: navigationHeaderHeight,
+    controlHeight: FLOATING_WORKING_CONTROL_COVERAGE,
+    panelsHeight: contentInsetEndAdjustment,
+    keyboardTranslation: keyboardStickyEnabled ? keyboardTranslation : null,
+  });
   // A jump this thread never reached lets go when it closes.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the thread scope, clears its timers and ends a pending message jump when the thread changes
   useEffect(() => {
@@ -1834,6 +1864,7 @@ function ThreadDetailBody(
   };
 
   const feedProps = {
+    renderMessageSender: renderMessageSender(props.environmentId, props.selectedThread.id),
     toolCallVisibility,
     windowsHost: props.serverConfig?.environment.platform.os === "windows",
     environmentId: props.environmentId,
@@ -2051,7 +2082,7 @@ function ThreadDetailBody(
                         ? extensionStatus
                         : null
                     }
-                    lift={floatingControlLift}
+                    lift={controlLift}
                     devicePreview={
                       devicePreviewCount > 0
                         ? { count: devicePreviewCount, onPress: openDevicePreview }
@@ -2124,6 +2155,11 @@ function ThreadDetailBody(
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}
+                    />
+                    <LeadThreadDock
+                      threadRef={props.selectedThreadDetailRef}
+                      maxHeight={leadDockMaxHeight}
+                      onInputFocusChange={handleOwnedInputFocusChange}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}

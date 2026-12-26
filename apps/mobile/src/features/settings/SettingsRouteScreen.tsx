@@ -35,6 +35,7 @@ import { filterSettingsSections, type SettingsSearchRow } from "./settings-searc
 import { usePaneRole } from "../../components/ui/Pane";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { openAccount } from "../layout/account-presentation";
+import { leadPushSettingsRows } from "../lead-threads/LeadPushScreen";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -154,6 +155,7 @@ function LocalSettingsRouteScreen() {
       connections={[
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
         accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
+        ...leadPushSettingsRows(gt`Notifications`),
       ]}
     />
   );

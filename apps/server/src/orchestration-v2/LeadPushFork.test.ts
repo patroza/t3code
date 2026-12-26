@@ -1,0 +1,553 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { assert, it } from "@effect/vitest";
+import type { ClientActivityLease } from "@t3tools/contracts/background";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { LeadNotifyEvent } from "@t3tools/contracts/leadThreadRpc";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import * as Clock from "effect/Clock";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as LeadPushFork from "./LeadPushFork.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+
+const PHONE = "ExponentPushToken[phone]";
+const LEAD_PATH = "/threads/here/lead";
+
+interface Sent {
+  readonly to: string;
+  readonly title: string;
+  readonly body: string;
+  readonly data: { readonly deepLink: string };
+}
+
+const thread = (id: string, over: Partial<OrchestrationV2ThreadShell> = {}) =>
+  ({
+    id: ThreadId.make(id),
+    title: id,
+    status: "running",
+    activeRunId: null,
+    pendingRuntimeRequest: null,
+    archivedAt: null,
+    deletedAt: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+    ...over,
+  }) as unknown as OrchestrationV2ThreadShell;
+const lead = (id: string) => thread(id, { tags: [LEAD_THREAD_TAG], title: `Lead ${id}` });
+const under = (parent: string): Partial<OrchestrationV2ThreadShell> => ({
+  lineage: {
+    parentThreadId: ThreadId.make(parent),
+    relationshipToParent: "subagent",
+    rootThreadId: ThreadId.make(parent),
+  },
+});
+const asking = (...ids: ReadonlyArray<string>) =>
+  ({
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(ids[0]!),
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe(0),
+      open: ids.map((id) => ({
+        id,
+        kind: "user_input",
+        questions: [{ question: "Ship the secret plan?" }],
+      })),
+    },
+  }) as unknown as Partial<OrchestrationV2ThreadShell>;
+
+const makeServer = Effect.fnUntraced(function* (
+  options: {
+    readonly flags?: string;
+    readonly secrets?: Map<string, Uint8Array>;
+    readonly error?: string;
+    /** Leaves it in its first minute, in which it waits for computers to reconnect. */
+    readonly justStarted?: boolean;
+  } = {},
+) {
+  const threads = new Map<string, OrchestrationV2ThreadShell>();
+  const put = (...all: ReadonlyArray<OrchestrationV2ThreadShell>) => {
+    for (const each of all) threads.set(each.id, each);
+  };
+  put(lead("lead"));
+  const secrets = options.secrets ?? new Map<string, Uint8Array>();
+  const sent: Array<ReadonlyArray<Sent>> = [];
+  const clients: Array<ClientActivityLease> = [];
+  const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const find = (id: ThreadId) => Effect.sync(() => threads.get(id) ?? null);
+
+  const context = yield* Layer.build(
+    Layer.effect(LeadPushFork.LeadPush, LeadPushFork.make).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(Orchestrator.OrchestratorV2, {
+            streamReactorEvents: () => Stream.fromQueue(events),
+          } as unknown as Orchestrator.OrchestratorV2["Service"]),
+          Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+            getThreadShell: find,
+            findThread: find,
+            getShellSnapshot: () => Effect.sync(() => ({ threads: [...threads.values()] })),
+          } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+          Layer.succeed(ServerSecretStore.ServerSecretStore, {
+            get: (name: string) => Effect.sync(() => Option.fromUndefinedOr(secrets.get(name))),
+            set: (name: string, value: Uint8Array) => Effect.sync(() => secrets.set(name, value)),
+          } as unknown as ServerSecretStore.ServerSecretStore["Service"]),
+          Layer.succeed(BackgroundPolicy.BackgroundPolicy, {
+            snapshot: Effect.sync(() => ({ leases: clients })),
+          } as unknown as BackgroundPolicy.BackgroundPolicy["Service"]),
+          Layer.succeed(ServerEnvironment.ServerEnvironment, {
+            getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
+          } as unknown as ServerEnvironment.ServerEnvironment["Service"]),
+          Layer.succeed(HostProcess.Environment, {
+            T3CODE_FEATURE_FLAGS: options.flags ?? "lead_push",
+          }),
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.sync(() => {
+                assert.isTrue(request.url.startsWith("https://exp.host/--/api/v2/push/"));
+                const body = JSON.parse(
+                  new TextDecoder().decode((request.body as { readonly body: Uint8Array }).body),
+                );
+                const answer = {
+                  status: options.error === undefined ? "ok" : "error",
+                  details: { error: options.error },
+                };
+                if (request.url.endsWith("/send")) sent.push(body);
+                const data = request.url.endsWith("/send")
+                  ? body.map(() => ({ status: "ok", id: "ticket" }))
+                  : { ticket: answer };
+                return HttpClientResponse.fromWeb(request, Response.json({ data }));
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  const push = yield* LeadPushFork.LeadPush.pipe(Effect.provideContext(context));
+  if (options.justStarted !== true) yield* TestClock.adjust("61 seconds");
+  return {
+    push,
+    secrets,
+    sent,
+    clients,
+    put,
+    turnOn: (includeQuestion = false) =>
+      push.set("session", { token: PHONE, on: true, includeQuestion }),
+    ask: (...all: ReadonlyArray<OrchestrationV2ThreadShell>) => {
+      put(...all);
+      return Effect.forEach(all, ({ id }) =>
+        Queue.offer(events, {
+          type: "runtime-request.updated",
+          threadId: id,
+          payload: { status: "pending", kind: "user_input" },
+        } as unknown as OrchestrationV2DomainEvent),
+      ).pipe(Effect.andThen(TestClock.adjust("1 second")));
+    },
+  };
+});
+
+const run = <A, E>(
+  test: Effect.Effect<A, E, SqlClient.SqlClient | SecureRandom.SecureRandom | Scope.Scope>,
+) =>
+  test.pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer)),
+  );
+
+it.effect("notifies once when something under a lead asks, with no more than the lead's name", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const child = thread("child", { ...under("lead"), ...asking("q1") });
+      yield* server.ask(child);
+      assert.lengthOf(server.sent, 0);
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(
+        server.sent.map((batch) =>
+          batch.map(({ to, title, body, data }) => ({ to, title, body, data })),
+        ),
+        [
+          [
+            {
+              to: PHONE,
+              title: "Lead lead",
+              body: "Needs you",
+              data: { deepLink: LEAD_PATH },
+            },
+          ],
+        ],
+      );
+      assert.notInclude(JSON.stringify(server.sent), "secret plan");
+
+      yield* server.ask(child);
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(server.sent, 1);
+      // Neither after a restart, which only sends what the last server did not get to.
+      const next = yield* makeServer({ secrets: server.secrets, justStarted: true });
+      next.put(child, thread("other", { ...under("lead"), ...asking("q2") }));
+      yield* TestClock.adjust("90 seconds");
+      assert.lengthOf(next.sent, 1);
+    }),
+  ),
+);
+
+it.effect("joins what comes together and opens the list when several leads wait", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      server.put(lead("second"));
+      yield* server.ask(
+        thread("a", { ...under("lead"), ...asking("a") }),
+        thread("b", { tags: [ledByTag("second")], ...asking("b") }),
+      );
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      assert.deepInclude(server.sent[0]![0], { title: "T3 Code", body: "2 leads need you" });
+      assert.strictEqual(server.sent[0]![0]!.data.deepLink, "/needs-you");
+    }),
+  ),
+);
+
+it.effect("stays quiet for ordinary threads and quick answers", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      yield* server.ask(thread("ordinary", asking("q0")));
+      const quick = thread("quick", under("lead"));
+      yield* server.ask({ ...quick, ...asking("q1") });
+      server.put(quick);
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(server.sent, 0);
+    }),
+  ),
+);
+
+it.effect("sends the question only to a phone that wants it", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn(true);
+      yield* server.ask(thread("child", { ...under("lead"), ...asking("q1") }));
+      yield* TestClock.adjust("10 seconds");
+      assert.strictEqual(server.sent[0]![0]!.body, "Ship the secret plan?");
+    }),
+  ),
+);
+
+it.effect("stops at once when turned off, revoked, or the app is gone from the phone", () =>
+  run(
+    Effect.gen(function* () {
+      const child = (id: string) => thread(id, { ...under("lead"), ...asking(id) });
+      const off = yield* makeServer();
+      yield* off.turnOn();
+      yield* off.push.set("session", { token: PHONE, on: false, includeQuestion: false });
+      yield* off.ask(child("a"));
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(off.sent, 0);
+
+      const gone = yield* makeServer({ error: "DeviceNotRegistered" });
+      yield* gone.turnOn();
+      yield* gone.ask(child("b"));
+      yield* TestClock.adjust("1 minute");
+      yield* gone.ask(child("c"));
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(gone.sent, 1);
+
+      const revoked = yield* makeServer();
+      yield* revoked.turnOn();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, revoked_at)
+        VALUES ('session', 'owner', '[]', 'bearer-access-token', '2026', '2027', '2026')
+      `;
+      yield* revoked.ask(child("d"));
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(revoked.sent, 0);
+    }),
+  ),
+);
+
+it.effect("a test says what is missing, and without the flag nothing turns on", () =>
+  run(
+    Effect.gen(function* () {
+      const test = Effect.fnUntraced(function* (error?: string) {
+        const server = yield* makeServer(error === undefined ? {} : { error });
+        yield* server.turnOn();
+        const fiber = yield* server.push.test(PHONE).pipe(Effect.forkChild);
+        yield* TestClock.adjust("10 seconds");
+        return yield* Fiber.join(fiber);
+      });
+      assert.isNull(yield* test());
+      assert.strictEqual(yield* test("InvalidCredentials"), "apple-key");
+      const plain = yield* makeServer({ flags: "" });
+      assert.strictEqual((yield* Effect.flip(plain.turnOn()))._tag, "LeadPushError");
+    }),
+  ),
+);
+
+type Server = Effect.Success<ReturnType<typeof makeServer>>;
+
+/** A computer with the app open, connected to any number of servers. */
+const makeComputer = Effect.fnUntraced(function* (
+  deviceId: string,
+  options: { readonly canShow?: boolean } = {},
+) {
+  const { canShow = true } = options;
+  const state = { usedAt: yield* Clock.currentTimeMillis, awake: true };
+  const shown: Array<LeadNotifyEvent & { readonly type: "show" }> = [];
+  const closed: Array<string> = [];
+  return {
+    shown,
+    closed,
+    use: Effect.map(Clock.currentTimeMillis, (now) => void (state.usedAt = now)),
+    /** Asleep, off or out of reach: the server hears nothing, not even a goodbye. */
+    vanish: () => void (state.awake = false),
+    connect: (server: Server) =>
+      server.push.devices!.connect(deviceId).pipe(
+        Stream.runForEach((event) =>
+          Effect.gen(function* () {
+            if (!state.awake) return;
+            if (event.type === "close") return void closed.push(event.id);
+            if (event.type === "show" && canShow) shown.push(event);
+            const idleMs = (yield* Clock.currentTimeMillis) - state.usedAt;
+            const isShown = event.type === "show" && canShow;
+            yield* server.push.devices!.reply({ id: event.id, idleMs, shown: isShown });
+          }),
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      ),
+  };
+});
+const childAsks = (id: string) => thread(id, { ...under("lead"), ...asking(id) });
+
+it.effect("shows it on the computer in use, and on the phone once when the user leaves", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(
+        laptop.shown.map(({ lead: where, leadCount }) => ({ where, leadCount })),
+        [
+          {
+            where: { environmentId: "here", threadId: "lead", title: "Lead lead" } as never,
+            leadCount: 1,
+          },
+        ],
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* laptop.use;
+      yield* TestClock.adjust("2 minutes");
+      assert.lengthOf(server.sent, 0);
+      // Left open and alone, it stays connected.
+      yield* TestClock.adjust("80 seconds");
+      assert.lengthOf(server.sent, 1);
+      assert.deepEqual(laptop.closed, [laptop.shown[0]!.id]);
+      yield* laptop.use;
+      yield* TestClock.adjust("20 minutes");
+      assert.lengthOf(server.sent, 1);
+      assert.lengthOf(laptop.shown, 1);
+    }),
+  ),
+);
+
+it.effect("goes to the phone when the computer vanished, before or after showing it", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      laptop.vanish();
+      yield* TestClock.adjust("40 seconds");
+      assert.lengthOf(server.sent, 0);
+      yield* TestClock.adjust("45 seconds");
+      assert.lengthOf(server.sent, 1);
+
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("15 seconds");
+      assert.lengthOf(server.sent, 2);
+      assert.lengthOf(laptop.shown, 1);
+    }),
+  ),
+);
+
+it.effect("an answer before the user leaves ends it everywhere", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      server.put(thread("a", under("lead")));
+      yield* TestClock.adjust("20 minutes");
+      assert.deepEqual(laptop.closed, [laptop.shown[0]!.id]);
+      assert.lengthOf(server.sent, 0);
+    }),
+  ),
+);
+
+it.effect("picks the device used last, phone included, and moves on between computers", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      const desktop = yield* makeComputer("desktop");
+      yield* laptop.connect(server);
+      yield* desktop.connect(server);
+      yield* TestClock.adjust("1 minute");
+      yield* laptop.use;
+      yield* TestClock.adjust("1 minute");
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(laptop.shown, 1);
+      assert.lengthOf(desktop.shown, 0);
+
+      yield* TestClock.adjust("90 seconds");
+      yield* desktop.use;
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(desktop.shown, 1);
+      assert.lengthOf(server.sent, 0);
+
+      const now = yield* Clock.currentTimeMillis;
+      server.clients.push({
+        clientKind: "mobile",
+        visible: true,
+        focused: true,
+        updatedAt: DateTime.makeUnsafe(now),
+        expiresAt: DateTime.makeUnsafe(now + 120_000),
+      } as unknown as ClientActivityLease);
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      yield* desktop.use;
+      yield* server.ask(childAsks("c"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      assert.lengthOf(desktop.shown, 2);
+    }),
+  ),
+);
+
+it.effect("each server asks the same computer, whichever one is used there", () =>
+  run(
+    Effect.gen(function* () {
+      const servers = [yield* makeServer(), yield* makeServer()];
+      const laptop = yield* makeComputer("laptop");
+      for (const server of servers) {
+        yield* server.turnOn();
+        yield* laptop.connect(server);
+        yield* server.ask(childAsks("a"));
+      }
+      yield* TestClock.adjust("15 seconds");
+      assert.lengthOf(laptop.shown, 2);
+      yield* TestClock.adjust("4 minutes");
+      for (const server of servers) assert.lengthOf(server.sent, 1);
+    }),
+  ),
+);
+
+it.effect("a computer that cannot show it leaves it to the phone, and counts without one", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const blocked = yield* makeComputer("blocked", { canShow: false });
+      yield* blocked.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+
+      const phoneless = yield* makeServer();
+      const idle = yield* makeComputer("idle");
+      yield* idle.connect(phoneless);
+      yield* TestClock.adjust("1 hour");
+      yield* phoneless.ask(childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(idle.shown, 1);
+    }),
+  ),
+);
+
+it.effect("a restart neither repeats nor loses what a computer shows", () =>
+  run(
+    Effect.gen(function* () {
+      const first = yield* makeServer();
+      yield* first.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(first);
+      yield* first.ask(childAsks("a"), childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(laptop.shown, 1);
+      const saved = new Map(first.secrets);
+
+      const back = yield* makeServer({ secrets: new Map(saved), justStarted: true });
+      back.put(childAsks("a"), childAsks("b"));
+      yield* TestClock.adjust("30 seconds");
+      yield* laptop.connect(back);
+      yield* laptop.use;
+      yield* TestClock.adjust("2 minutes");
+      assert.lengthOf(back.sent, 0);
+      assert.lengthOf(laptop.shown, 1);
+      yield* TestClock.adjust("2 minutes");
+      assert.lengthOf(back.sent, 1);
+
+      // The laptop never came back, and one was answered while the server was down.
+      const alone = yield* makeServer({ secrets: new Map(saved), justStarted: true });
+      alone.put(childAsks("b"));
+      yield* TestClock.adjust("10 minutes");
+      assert.deepEqual(
+        alone.sent.map((batch) => batch.map(({ body }) => body)),
+        [["Needs you"]],
+      );
+    }),
+  ),
+);
+
+it.effect("the first start with this feature does not bring up what waited before", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer({ justStarted: true });
+      server.put(childAsks("old"));
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* TestClock.adjust("2 minutes");
+      yield* server.ask(childAsks("new"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(laptop.shown, 1);
+    }),
+  ),
+);

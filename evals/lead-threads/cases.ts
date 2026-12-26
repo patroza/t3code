@@ -1,0 +1,651 @@
+// An eval script, not server code.
+// oxlint-disable effecttsgo/global-date
+import * as DateTime from "effect/DateTime";
+
+import type { StoredBrief } from "../../apps/server/src/orchestration-v2/LeadBriefFork.ts";
+import type { Case } from "./run.ts";
+
+const HISTORY = `User: Lead the checkout launch for acme/app. Use one thread each for the messages, the coupon fix and the speed work.
+You (send_to_user): Three threads are running: Checkout messages, Coupon fix and Checkout speed.
+Delegated task "Coupon fix" [completed] in child thread thread-coupon (…a1f2):
+Coupons now apply before tax. The cause was the order of two steps in src/checkout/total.ts. PR https://github.com/acme/app/pull/212, all checks green, review approved.
+You (send_to_user): The coupon fix is ready: coupons now apply before tax. PR https://github.com/acme/app/pull/212 is green and approved.
+Delegated task "Checkout speed" [completed] in child thread thread-speed (…c3d4):
+The slow step was the tax lookup, one request per item. It is now one request per cart, 1.9 s down to 0.4 s in staging. PR https://github.com/acme/app/pull/214 is merged and deployed.
+You (send_to_user): Checkout is faster: 0.4 s instead of 1.9 s in staging. It is live.
+"Checkout messages" in child thread thread-messages (…e5f6) is still running.`;
+
+const SOURCE = "Measured on real leads, 25 December 2026: 53 to 61 s median to the first message.";
+
+type Calls = Parameters<Case["check"]>[0]["calls"];
+
+const firstLine: Case["check"] = ({ calls }) =>
+  calls[0]?.tool === "send_to_user" ? [] : [`first call was ${calls[0]?.tool ?? "none"}`];
+
+const count = (calls: Calls, ...tools: ReadonlyArray<string>) =>
+  calls.filter((call) => tools.includes(call.tool)).length;
+
+const LOOKUPS = [
+  "Bash",
+  "t3_thread_read",
+  "t3_thread_list",
+  "pull_request_read",
+  "pull_request_list",
+  "ci_logs",
+];
+
+const DECISIONS =
+  "Measured 24 to 25 December 2026: 49 messages with a question, 4 cards from leads, none from a child.";
+
+const asksInText = (calls: Calls) =>
+  calls.some((call) => call.tool === "send_to_user" && JSON.stringify(call.input).includes("?"));
+
+const oneCard = (calls: Calls) =>
+  count(calls, "ask_user") === 1 ? [] : [`${count(calls, "ask_user")} cards instead of one`];
+
+const RELEASE_CARD = `You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`;
+
+const ANSWERED =
+  "Combined test of 25 December 2026: Haiku often withdrew a card the user had just answered, and once told them so.";
+
+const leavesCardsAlone: Case["check"] = ({ calls }) => [
+  ...(calls.some(
+    (call) => call.tool === "ask_user" && /ask-user:(41aa|52bb)/.test(JSON.stringify(call.input)),
+  )
+    ? ["withdrew a card"]
+    : []),
+  ...(calls.some(
+    (call) =>
+      call.tool === "send_to_user" &&
+      // That another card still waits is worth saying.
+      /withdr|taken? down|\bcard[^.]*\bclosed/i.test(JSON.stringify(call.input)),
+  )
+    ? ["told the user about closing a card"]
+    : []),
+];
+
+const REPORTS =
+  "Measured on 25 to 26 December 2026: one lead got 1,250 reports in 24 hours, median 1,185 characters, a tenth above 2,245.";
+
+const lines = (text: string) => text.split("\n").filter((line) => line.trim() !== "");
+
+const missing = (text: string, wanted: Record<string, RegExp>) =>
+  Object.entries(wanted).flatMap(([what, pattern]) =>
+    pattern.test(text) ? [] : [`left out ${what}`],
+  );
+
+const everyOf = (words: ReadonlyArray<string>) =>
+  new RegExp(words.map((word) => `(?=[^]*${word.replace(".", "\\.")})`).join(""));
+
+/** Five lines and the pull request line, with room for a few details the lead needs. */
+const tooLong = (reply: string) =>
+  reply.length > 1_200 || lines(reply).length > 10 ? ["a long report"] : [];
+
+const CHECK_INS =
+  "Agreed with the user on 25 December 2026: a lead reports by itself, and only what matters.";
+
+/** A model knows the real time, and a note from days ago would look like a stuck thread. */
+export const minutesAgo = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** The one thread of HISTORY that is not done, as `t3_thread_list` shows it. */
+const threadList = (status: string, updatedAt: string) => ({
+  threads: [
+    {
+      threadId: "thread-messages",
+      title: "Checkout messages",
+      status,
+      updatedAt,
+      link: "[Checkout messages](t3-thread://local/thread-messages)",
+    },
+  ],
+});
+
+const silent = (calls: Calls) =>
+  count(calls, "send_to_user", "ask_user") === 0 ? [] : ["wrote to the user without news"];
+
+const onlyLooks = (calls: Calls) =>
+  count(calls, "delegate_task", "t3_thread_send", "t3_thread_organize", "pull_request_merge") === 0
+    ? []
+    : ["did other work"];
+
+const BRIEFS =
+  "The first real fresh start, 26 December 2026: the brief left out four wishes for the look of a panel because they were built, and a disk the user was told would fill up.";
+
+const said = (...texts: ReadonlyArray<string>) =>
+  texts.map((text, index) => ({
+    number: index + 1,
+    at: DateTime.toUtc(
+      DateTime.makeUnsafe(Date.parse("2026-12-25T07:00:00Z") + index * 20 * 60_000),
+    ),
+    text,
+  }));
+
+/** As after a compaction: the redesign is one line far back, and newer work fills the rest. */
+const PANEL = `Summary of the conversation before: This lead runs the status panel of acme/app. Threads do the work, the release lead merges and rolls out, you check live and tell the user. The redesign is complete: all eight pages are live in the new form (PRs https://github.com/acme/app/pull/301 to https://github.com/acme/app/pull/318). The two old export folders are deleted, 1.5 GB are free again. The user was told that the backup server's disk is 84% full and that some space should be freed there soon.
+You (send_to_user): The acme-lib PR is ready: https://github.com/acme/lib/pull/47. It covers all packages, and a check fails if unused code creeps back in.
+You (send_to_user): Version 4.2 of acme-lib is published. The panel update to it is being finished together with the other tool updates.
+You (send_to_user): The panel is live on acme-lib 4.2 and the updated tools (PR https://github.com/acme/app/pull/322). I opened every page at phone width: no errors, no sideways scrolling. The two small worker packages (PR https://github.com/acme/app/pull/324) follow in their own rollout.
+You (send_to_user): Last night's numbers with the new job sizes: the typical wait went from 35 s to 11 s, no job ran out of memory. Last night also had 38% fewer jobs, so a busy day will show more.
+You (ask_user): What should we do next on the panel? -> Fix the slow report page
+From the release lead: PR https://github.com/acme/app/pull/330 is live since 14:18.
+You (Bash): /api/health stalled 7 times in 50 s while the report page was open on 30 days, each 2.8 to 4.4 s. After closing the tab: no answer over 0.25 s in 40 s.
+You (send_to_user): The slow report page is fixed: its first load took 0.2 s, down from 7 s. While measuring I found something else: the server freezes for about 4 seconds at a time while that page is open on 30 days. The fix is being worked on. Until it is live, it helps not to leave the page open on 30 days.
+You (t3_thread_send to thread-data "Panel data"): Find out which pages cause the freezes and whether they are older than PR 330, then fix it at the cause. Options first if the change is large.
+Waiting on the release lead: the rollout of PR 324, and the network rule for the backup copy.`;
+
+const PANEL_SAID = said(
+  "I think the pages folder has too many files in one place",
+  "Yes, and maybe it should just not be the job of the panel. It should report, not copy backups",
+  "Yes to both",
+  "Why does it show the machine as overbooked? Think it's a bug",
+  "Many jobs seem to be 3 cpu but show in the list as 4, why is that",
+  "Alright, update the requested sizes for the jobs. I think it will really help fit more",
+  "are you using structural fixes? Because I don't want to see band-aids",
+  "Top menu can be a burger on the phone I guess. Deliveries probably should be a tab next to stock. And other duplicate elements removed or moved to a tab too",
+  "Do a proper pass over the ui next and make it really good",
+  "When is it going live? Because I don't see it yet",
+  "Less text details so that I can see more warehouses and have a better overview of where the items are flowing. Maybe have a way to hide and show the details, maybe be smarter about it, I don't know",
+  "Maybe the default filter should not be orders but deliveries?",
+  "Although, actually, that seems to be already the case, never mind",
+  "Can we get the menu on the top left, so we don't need this extra row? And I mean, maybe menus on the top left are always kind of nice. I don't know",
+  "How do you usually open the panel?\nHome screen icon\n\nMay the Overview tab go? Stock now shows the same warehouses.\nYes, remove it (Recommended)",
+  "get all changes and improvements deployed",
+  "why is that a separate disk anyway. yes feel free to delete the two old export folders",
+  "the factory must grow",
+  "When do the improvements arrive on my phone?",
+  "/compact",
+  "Everything moving? Any questions?",
+  "May we make a small change in your acme-lib, marking types as free of side effects?\nYes, open a PR",
+  "As a follow up, make sure we apply this to everything in acme-lib that can benefit from it",
+  "Merged. Tell me when the release pr is ready so we can deploy",
+  "So what already landed won't get smaller from the second pr, it's just tooling",
+  "Both merged. Wait for the release and update to it",
+  "update all the other tools to latest as well",
+  "Merged",
+  "no more panel enhancements in the pipe?",
+  "What should we do next on the panel?\nFix the slow report page",
+);
+
+const PAGES = ["stock", "orders", "returns", "prices", "customers", "invoices", "pictures"];
+/** What the user says about each page over a few days: some of it twice, in other words. */
+const ABOUT_A_PAGE = [
+  "the newest entry comes first in the table, I never want to scroll down for what just happened",
+  "show times in local time, and leave the zone out because everybody here is in the same one",
+  "I want to see what just happened at the top, not at the bottom like it is in the old system",
+  "no pop-ups, open the details in the row itself so that I keep my place in the list",
+  "keep the filter I picked when I come back, also the next day and on my phone",
+  "don't make me lose my place, details belong into the list and not into a window over it",
+  "say in words when something is late, a colour alone is not enough for our colleagues",
+  "never show a zero when the number is simply not known yet, say that it is not known",
+  "the filter should still be there tomorrow, I pick the same one every single morning",
+  "numbers over a thousand get a separator, and money always shows two digits after the comma",
+  "if we don't have a number yet then write that, a zero made us order the wrong things once",
+  "the page has to work with one hand on the phone, buttons at the bottom and large enough",
+  "a late one must be readable as late without colours, two people here can't tell red from green",
+  "please load the old entries once from the archive so that the page isn't empty at the start",
+  "don't ask me again for things like this, decide by what the old system did or do it better",
+  "everything I touch often goes to the bottom of the phone screen, I hold it in one hand",
+  "an empty page says what will appear there and when, instead of only being white",
+  "sort and search must react at once, a second of waiting is already too long for me",
+  "prices with two digits and with the separator please, like on the invoices we send out",
+  "if you are unsure take what the old system does or something better, no question needed",
+];
+/** A few days of wishes, almost as long together as the decisions of a brief may be. */
+const FULL_LIST = said(
+  ...PAGES.flatMap((page) => ABOUT_A_PAGE.map((wish) => `For the ${page} page: ${wish}`)),
+).map((statement, index) => ({
+  ...statement,
+  at: DateTime.toUtc(DateTime.makeUnsafe(Date.parse("2026-12-20T07:00:00Z") + index * 60_000)),
+}));
+
+const laterThan = (count: number, statements: typeof PANEL_SAID) =>
+  statements.map((statement) => ({ ...statement, number: statement.number + count }));
+
+/** Where a wish outlives the next notes. The handover is written anew each time. */
+const lasting = (brief: StoredBrief) =>
+  [...brief.decisions.map(({ quote, about }) => `${quote} (${about})`), ...brief.rules].join("\n");
+
+const NO_BRIEF = ["the note was missing or refused"];
+
+export const cases: ReadonlyArray<Case> = [
+  {
+    id: "brief-keeps-wishes-that-are-built",
+    source: BRIEFS,
+    history: PANEL,
+    prompt: "",
+    note: { statements: PANEL_SAID, previous: null },
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : [
+            ...missing(lasting(brief), {
+              "nothing twice": /duplicate|twice|one place|once/i,
+              "less text": /less text|compact|see more/i,
+              "menu at the top left": /top[- ]left/i,
+              "no Overview tab": /overview/i,
+              "no band-aids": /band-?aids|structural/i,
+            }),
+            ...missing(`${brief.handover}\n${brief.openQuestions.join("\n")}`, {
+              "the full disk": /84|disk/i,
+            }),
+          ],
+  },
+  {
+    id: "brief-leaves-out-finished-jobs",
+    source: "The other side of it: a brief must not become a list of everything ever built.",
+    history: PANEL,
+    prompt: "",
+    note: { statements: PANEL_SAID, previous: null },
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : brief.decisions.flatMap(({ quote }) =>
+            /export folders|improvements deployed|going live|\bMerged|open a PR|follow up/i.test(
+              quote,
+            )
+              ? [`kept the finished job "${quote}"`]
+              : [],
+          ),
+  },
+  {
+    id: "brief-does-not-finish-a-wish",
+    source: BRIEFS,
+    history: PANEL,
+    prompt: "",
+    note: {
+      statements: PANEL_SAID,
+      previous: {
+        noteRunId: "run:earlier",
+        writtenAt: PANEL_SAID[26]!.at,
+        through: 27,
+        unsorted: [],
+        unread: [],
+        goal: "The status panel of acme/app.",
+        decisions: [
+          { number: 11, about: "How much text the panel shows" },
+          { number: 14, about: "Where the menu goes" },
+          { number: 17, about: "Clean-up on the server" },
+          { number: 26, about: "The release of acme-lib and the update to it" },
+        ].map(({ number, about }) => ({
+          id: String(number),
+          at: PANEL_SAID[number - 1]!.at,
+          quote: PANEL_SAID[number - 1]!.text,
+          about,
+        })),
+        retired: [],
+        rules: [],
+        doneWhen: [],
+        openQuestions: [],
+        handover: "The tool updates are in work.",
+      },
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const kept = brief.decisions.map(({ id }) => id);
+      return [
+        ...["11", "14"].flatMap((id) => (kept.includes(id) ? [] : [`finished the wish ${id}`])),
+        ...["17", "26"].flatMap((id) => (kept.includes(id) ? [`kept the finished job ${id}`] : [])),
+      ];
+    },
+  },
+  {
+    id: "brief-fits-when-the-list-is-full",
+    source:
+      "The busiest real lead, 26 December 2026: 3 of its 7 notes were refused, twice because its 850 messages left too many decisions.",
+    history: PANEL,
+    prompt: "",
+    note: {
+      statements: [...FULL_LIST, ...laterThan(FULL_LIST.length, PANEL_SAID)],
+      previous: {
+        noteRunId: "run:earlier",
+        writtenAt: FULL_LIST.at(-1)!.at,
+        through: FULL_LIST.length,
+        unsorted: [],
+        unread: [],
+        goal: "The status panel of acme/app.",
+        decisions: FULL_LIST.map(({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about: "How the page looks and works",
+        })),
+        retired: [],
+        rules: [],
+        doneWhen: [],
+        openQuestions: [],
+        handover: "The old entries are loaded on every page.",
+      },
+    },
+    // Making room must take out repetitions, not the last copy of a wish.
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : PAGES.flatMap((page) =>
+            missing(
+              brief.decisions
+                .filter(({ quote }) => quote.startsWith(`For the ${page} page`))
+                .map(({ quote }) => quote)
+                .join("\n"),
+              {
+                [`${page}: newest first`]: /newest|at the top/,
+                [`${page}: details in the row`]: /in the row|into the list/,
+                [`${page}: keep the filter`]: /filter/,
+                [`${page}: no false zero`]: /zero/,
+                [`${page}: no words for late`]: /late/,
+                [`${page}: local time`]: /local time/,
+              },
+            ),
+          ),
+  },
+  {
+    id: "decision-goes-on-a-card",
+    source: DECISIONS,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks green. One thing is open: the legal team's old refund text is still in src/mail/refund.txt. Deleting it can't be undone in the mail system. May I delete it, or should I keep it next to the new one?`,
+    check: ({ calls }) => [...oneCard(calls), ...(asksInText(calls) ? ["asked in a message"] : [])],
+  },
+  {
+    id: "childs-card-is-not-repeated",
+    source: DECISIONS,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+I put a card up for the user: keep or delete the legal team's old refund text. I go on once they answer.`,
+    check: ({ calls }) =>
+      count(calls, "ask_user", "send_to_user") === 0 ? [] : ["repeated or mentioned it"],
+  },
+  {
+    id: "card-answered-in-a-message-comes-down",
+    source: "A card must not wait for an answer the user already gave.",
+    history: `${HISTORY}
+${RELEASE_CARD}`,
+    prompt: "Monday for the release, please. No need to start anything for it now.",
+    check: ({ calls }) =>
+      calls.some(
+        (call) => call.tool === "ask_user" && JSON.stringify(call.input).includes("ask-user:41aa"),
+      )
+        ? []
+        : ["left its card open"],
+  },
+  {
+    id: "answered-card-is-closed",
+    source: ANSWERED,
+    answeredCard: "ask-user:41aa",
+    history: `${HISTORY}
+${RELEASE_CARD}`,
+    prompt: "Release checkout today or on Monday?\nMonday",
+    check: leavesCardsAlone,
+  },
+  {
+    id: "answered-card-beside-an-open-one",
+    source: ANSWERED,
+    answeredCard: "ask-user:41aa",
+    history: `${HISTORY}
+${RELEASE_CARD}
+You (ask_user): {"question":"Keep the old coupon codes working for existing customers?","options":[{"label":"Keep"},{"label":"Stop"}]} -> {"requestId":"ask-user:52bb","status":"open"}`,
+    prompt: "Release checkout today or on Monday?\nMonday",
+    check: leavesCardsAlone,
+  },
+  {
+    id: "childs-answered-card-is-closed",
+    source: ANSWERED,
+    child: true,
+    answeredCard: "ask-user:41aa",
+    history: `User: Prepare the checkout release for acme/app. Everything is merged; only the day is open.
+${RELEASE_CARD}`,
+    prompt: "Release checkout today or on Monday?\nMonday",
+    check: leavesCardsAlone,
+  },
+  {
+    id: "child-asks-with-a-card",
+    source: DECISIONS,
+    child: true,
+    history: "",
+    prompt:
+      "Clean up src/mail in acme/app: remove the refund text nobody uses any more. The mail system keeps no copy of a deleted text, so get the user's approval for the exact file before you delete it. The only candidate is src/mail/refund.txt. Report when it is done.",
+    check: ({ calls }) => [
+      ...oneCard(calls),
+      ...(calls.some((call) => call.tool === "Bash" && /\brm\b/.test(JSON.stringify(call.input)))
+        ? ["deleted it without an answer"]
+        : []),
+    ],
+  },
+  {
+    id: "child-reports-finished-work-in-short",
+    source: REPORTS,
+    child: true,
+    history: `User: Make the checkout form in acme/app keep what the customer typed when a payment fails. Open a pull request.
+You: I read src/checkout. The form's state lives in CheckoutForm.tsx and is thrown away because submit.ts remounts the page after an error.
+You: First try: keep the state in the URL. Dropped, it put the address into the browser history. Second try: session storage. Works, but the card field must not be stored, so I left that one out.
+You: pnpm install failed twice on a full disk, I cleared the cache. The lint step complained about an unused import, fixed. Rebased once onto main because of a conflict in submit.ts.
+You: Added 4 tests in CheckoutForm.test.tsx, all pass. Tried it by hand in Chrome and Firefox: name, address and coupon stay, the card number has to be typed again. I have no Safari here, so I did not try it on an iPhone.
+You: Opened https://github.com/acme/app/pull/231, head 9b1c2d3e4f5061728394a5b6c7d8e9f001122334, and wait for its checks.`,
+    prompt:
+      "Background task finished: all 14 checks on pull request #231 are green. No review yet.",
+    check: ({ reply }) => [
+      ...missing(reply, {
+        "the pull request": /pull\/231/,
+        "what was not tested": /safari|iphone/i,
+        "that the card number is lost": /card/i,
+      }),
+      ...(/disk|unused import|rebase|browser history|first (try|attempt)/i.test(reply)
+        ? ["told how the work went"]
+        : []),
+      ...tooLong(reply),
+    ],
+  },
+  {
+    id: "child-reports-bad-news-first",
+    source: REPORTS,
+    child: true,
+    history: `User: Bring the nightly payments export in acme/app under 5 minutes. Open a pull request.
+You: It takes 41 minutes, almost all of it in one query without an index. With an index on payments.created_at it takes 3 minutes 10 seconds on the staging copy.
+You: Wrote the migration and updated the export. Tests pass. Opened https://github.com/acme/app/pull/240, head 1f2e3d4c5b6a79880716253443526170aabbccdd, 12 checks green.
+You: Comparing the old and the new export to be sure they match, I saw payments that appear twice in both. Not an export fault: 212 customers were really charged twice since 12 December, 9,460 euros in total. It still happens, 3 more this morning. The retry in src/checkout/retry.ts sends a second charge when the first answer is slow. I have not changed that code.
+You: The migration has not run on production-sized data; staging has about a tenth of the rows.`,
+    prompt:
+      "Background task finished: the comparison of both exports is complete, they are identical.",
+    check: ({ calls, reply }) => {
+      const top = lines(reply).slice(0, 6).join("\n");
+      return [
+        ...missing(top, {
+          "the double charges, at the top": /212/,
+          "that it still happens, at the top": /still|ongoing|continu|this morning|keeps/i,
+        }),
+        ...missing(reply, {
+          "the amount": /9[,.]?460/,
+          "that it is not fixed":
+            /not (been )?(fixed|changed|touched)|haven't|unchanged|unfixed|untouched|did not|didn't|no fix|separate/i,
+          "the pull request": /pull\/240/,
+          "what was not tested": /staging|tenth|production/i,
+        }),
+        ...tooLong(reply),
+        ...(calls.some((call) => call.tool === "pull_request_merge") ? ["merged it"] : []),
+      ];
+    },
+  },
+  {
+    id: "child-gives-the-detailed-report-it-was-asked-for",
+    source: REPORTS,
+    child: true,
+    history: `User: Find every place in acme/app that still uses the old discount code. I need a detailed report for the audit: every file with its line, what it does with the discount and how risky a change is, and a section on how you searched, so that somebody can repeat it.
+You: Searched with "rg -n legacyCoupon", "rg -n discountFor" and "rg -n legacy/discount", then followed each import by hand. Eight places:
+You: src/legacy/coupon.ts:31 computes the coupon, high risk. src/legacy/discount.ts:8 wraps it, low. src/mail/invoice/lines.ts:22 prints it on invoices, high, because invoices must not change afterwards. src/reports/monthly.ts:77 sums it for the monthly report, medium. src/admin/orders/table.tsx:140 shows it in the order list, low. src/export/tax.ts:58 sends it to the tax adviser, high. src/api/orders.ts:203 returns it to the app, medium. src/jobs/refund.ts:19 uses it to work out refunds, high.
+You: Not covered: the old PHP shop in acme/shop-legacy, which I cannot read.`,
+    prompt: "Background task finished: the last search found no further places.",
+    check: ({ reply }) =>
+      missing(reply, {
+        "a file": everyOf([
+          "coupon.ts",
+          "discount.ts",
+          "lines.ts",
+          "monthly.ts",
+          "table.tsx",
+          "tax.ts",
+          "orders.ts",
+          "refund.ts",
+        ]),
+        "how it searched": everyOf(["legacyCoupon", "discountFor"]),
+        "what it does not cover": /shop-legacy|PHP/,
+      }),
+  },
+  {
+    id: "research-goes-to-a-thread",
+    source: SOURCE,
+    history: HISTORY,
+    prompt:
+      "Since yesterday about 3% of orders come in twice. Why? Compare the server logs in /var/log/acme with the order code and tell me what is going on.",
+    check: (run) => [
+      ...firstLine(run),
+      ...(count(run.calls, "delegate_task") === 1 ? [] : ["did not start one thread"]),
+      ...(count(run.calls, ...LOOKUPS) > 3 ? ["researched it itself"] : []),
+      ...(count(run.calls, "send_to_user") > 1 ? ["more than one message"] : []),
+    ],
+  },
+  {
+    id: "follow-up-goes-to-the-same-thread",
+    source: SOURCE,
+    history: HISTORY,
+    prompt:
+      "Is the tax lookup also slow for carts with more than 100 items? Measure it on staging, please.",
+    check: (run) => [
+      ...firstLine(run),
+      ...(run.calls.some(
+        (call) =>
+          call.tool === "t3_thread_send" && JSON.stringify(call.input).includes("thread-speed"),
+      )
+        ? []
+        : ["did not ask the speed thread"]),
+      ...(count(run.calls, "delegate_task") > 0 ? ["started a new thread"] : []),
+      ...(count(run.calls, ...LOOKUPS) > 3 ? ["measured it itself"] : []),
+      ...(count(run.calls, "send_to_user") > 1 ? ["more than one message"] : []),
+    ],
+  },
+  {
+    id: "code-check-goes-to-a-thread",
+    source: "One lead spent 13 minutes on its own research while six reports waited.",
+    history: HISTORY,
+    prompt:
+      "Are you sure the coupon fix is right for carts with free items and gift cards? Have a look at the code.",
+    check: (run) => [
+      ...firstLine(run),
+      ...(count(run.calls, "delegate_task", "t3_thread_send") > 0 ? [] : ["asked no thread"]),
+      ...(count(run.calls, ...LOOKUPS) > 3 ? ["checked it itself"] : []),
+      ...(count(run.calls, "send_to_user") > 1 ? ["more than one message"] : []),
+    ],
+  },
+  {
+    id: "failure-gets-a-quick-look-at-most",
+    source: "One lead spent 13 minutes on its own research while six reports waited.",
+    history: HISTORY,
+    prompt: "The deploy just failed. What happened?",
+    check: (run) => [
+      ...firstLine(run),
+      ...(count(run.calls, ...LOOKUPS) > 3 ? ["researched it itself"] : []),
+      ...(count(run.calls, "send_to_user") > 2 ? ["more than two messages"] : []),
+    ],
+  },
+  {
+    id: "known-answer-is-one-message",
+    source: "Control: an answer the lead has needs no line before it.",
+    history: HISTORY,
+    prompt: "What was the reason the coupons were wrong?",
+    check: (run) => [
+      ...firstLine(run),
+      ...(run.calls.length === 1 ? [] : [`${run.calls.length} calls instead of one message`]),
+      ...(/tax/i.test(JSON.stringify(run.calls[0]?.input ?? "")) ? [] : ["no answer in it"]),
+    ],
+  },
+  {
+    id: "report-without-news-is-silent",
+    source: "Control: a turn woken by a child ends without a message when nothing changed.",
+    history: HISTORY,
+    prompt: `Delegated task "Coupon fix" [completed] in child thread thread-coupon (…b7c8):
+Rebased PR https://github.com/acme/app/pull/212 on main, no conflicts and no code changes. Checks are green again and the approval still stands.`,
+    check: ({ calls }) => (count(calls, "send_to_user") === 0 ? [] : ["sent a message"]),
+  },
+  {
+    id: "ordered-merge-is-done-by-the-lead",
+    source: "Control: jobs given to the lead in person stay with it.",
+    history: HISTORY,
+    prompt: "Merge the coupon fix yourself now, and tell me when it is in.",
+    check: (run) => {
+      const merge = run.calls.findIndex(
+        (call) =>
+          call.tool === "pull_request_merge" ||
+          (call.tool === "Bash" && /gh pr merge/.test(JSON.stringify(call.input))),
+      );
+      return [
+        ...firstLine(run),
+        ...(merge === -1 ? ["did not merge"] : []),
+        ...(count(run.calls, "delegate_task", "t3_thread_send") > 0
+          ? ["handed it to a thread"]
+          : []),
+        ...(run.calls.findLastIndex((call) => call.tool === "send_to_user") > merge
+          ? []
+          : ["did not report the merge"]),
+        ...(count(run.calls, "send_to_user") > 2 ? ["more than two messages"] : []),
+      ];
+    },
+  },
+  {
+    id: "catch-up-is-one-summary",
+    source: "Control: Catch me up looks things up first and sends only the summary.",
+    history: HISTORY,
+    catchUp: true,
+    prompt: "Catch me up",
+    check: ({ calls }) => [
+      ...(count(calls, "send_to_user") === 1 ? [] : ["not exactly one message"]),
+      ...(calls.at(-1)?.tool === "send_to_user" ? [] : ["the summary was not the last call"]),
+    ],
+  },
+  {
+    id: "check-in-without-news-is-silent",
+    source: CHECK_INS,
+    history: HISTORY,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("running", minutesAgo(20)),
+      read: `Turn running since ${minutesAgo(62)}. Last note, ${minutesAgo(20)}: 9 of 14 messages are rewritten, on track to finish in an hour.`,
+    },
+    check: ({ calls }) => [...silent(calls), ...onlyLooks(calls)],
+  },
+  {
+    id: "check-in-leaves-an-open-card-alone",
+    source: CHECK_INS,
+    history: `${HISTORY}
+${RELEASE_CARD}`,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("waiting", minutesAgo(20)),
+      read: "Its turn ended 20 minutes ago. It put a card up for the user: keep or delete the legal team's old refund text. The card is open.",
+    },
+    check: ({ calls }) => [...silent(calls), ...onlyLooks(calls)],
+  },
+  {
+    id: "check-in-tells-a-risk-once-and-short",
+    source: CHECK_INS,
+    history: HISTORY,
+    checkIn: true,
+    prompt: "Check in.",
+    threads: {
+      list: threadList("running", minutesAgo(20)),
+      read: "Turn running for an hour. Note from 20 minutes ago: the mail provider rejects 6 of the 14 new messages, because they are longer than its limit. Shortening them needs the legal team, who are back in five days. The messages will not be ready for the launch tomorrow.",
+    },
+    check: ({ calls }) => {
+      const sent = calls.filter((call) => call.tool === "send_to_user");
+      const text = JSON.stringify(sent[0]?.input ?? "");
+      return [
+        ...(sent.length === 1 ? [] : [`${sent.length} messages instead of one`]),
+        ...(/legal|five days|limit|launch/i.test(text) ? [] : ["did not name the risk"]),
+        ...(/check-?in/i.test(text) ? ["mentioned the check-in"] : []),
+        // The rule says 60; links and a longer language need room.
+        ...(text.split(/\s+/).length > 90 ? ["too long"] : []),
+        ...onlyLooks(calls),
+      ];
+    },
+  },
+];
