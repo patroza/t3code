@@ -1,6 +1,7 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the fake socket is the only replaced layer; this test guards the fork entries against upstream merges
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadStreamItem,
@@ -30,6 +31,7 @@ import {
   ENVIRONMENT_ID,
   type FakeDriver,
   installFakeEnvironment,
+  rejectPendingCommand,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
@@ -121,13 +123,22 @@ async function openRowMenu(id: string) {
   });
 }
 
-async function openLeadApp(threads = ["plain", "lead"]) {
+async function openLeadApp(
+  threads = ["plain", "lead"],
+  options: {
+    readonly path?: string;
+    readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
+  } = {},
+) {
   const environment = installFakeEnvironment(
     threads.map((name) => threadWithHistory(name, 1)),
-    { acceptCommands: true },
+    {
+      acceptCommands: true,
+      ...(options.holdCommand === undefined ? {} : { holdCommand: options.holdCommand }),
+    },
   );
   await page.viewport(1400, 900);
-  const app = await openApp(`/${ENVIRONMENT_ID}/plain`);
+  const app = await openApp(`/${ENVIRONMENT_ID}/${options.path ?? "plain"}`);
   return {
     [Symbol.asyncDispose]: async () => {
       await app[Symbol.asyncDispose]();
@@ -186,6 +197,44 @@ it("offers the same on the clicked sidebar row, with mouse and keyboard", async 
       }),
     ),
   );
+});
+
+const freshStartTags = () =>
+  dispatchedCommands().flatMap((command) =>
+    command.type === "thread.tag.set" && command.tag === "fork:fresh-start" ? [command.tagged] : [],
+  );
+
+it("switches the fresh start on and off again from the menu behind the title", async () => {
+  server.leadThreads = true;
+  await using _app = await openLeadApp(["plain", "lead"], { path: "lead" });
+  const title = page.getByRole("button", { name: "Thread actions for Thread lead" });
+  await title.click();
+  await menuItem("Start fresh when it gets long").click();
+  // The server's own change never arrives here, so the menu may not wait for it.
+  await title.click();
+  await expect.element(menuItem("Start fresh when it gets long")).not.toBeInTheDocument();
+  await menuItem("Stop starting fresh when it gets long").click();
+  await title.click();
+  await expect.element(menuItem("Start fresh when it gets long")).toBeVisible();
+  expect(freshStartTags()).toEqual([true, false]);
+});
+
+it("shows a slow switch as saving, and puts it back when it fails", async () => {
+  server.leadThreads = true;
+  await using _app = await openLeadApp(["plain", "lead"], {
+    path: "lead",
+    holdCommand: (command) => command.type === "thread.tag.set",
+  });
+  const title = page.getByRole("button", { name: "Thread actions for Thread lead" });
+  await title.click();
+  await menuItem("Start fresh when it gets long").click();
+  await title.click();
+  await expect.element(menuItem("Stop starting fresh when it gets long (saving…)")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await rejectPendingCommand("The server said no");
+  await expect.element(page.getByText("Could not update the lead thread")).toBeVisible();
+  await title.click();
+  await expect.element(menuItem("Start fresh when it gets long")).toBeVisible();
 });
 
 it("offers nothing on a server with lead threads off", async () => {

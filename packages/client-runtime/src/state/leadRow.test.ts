@@ -12,6 +12,7 @@ import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import {
   DEFAULT_SIDEBAR_ROW_LAYOUT,
   MOBILE_DEFAULT_STORED_LAYOUT,
@@ -75,7 +76,12 @@ const leadRow = (
   const vpsAtom = Atom.make<Snapshot>(snapshot(remote));
   const config = { featureFlags: { leadThreads: true }, environment: { label: "machine" } };
   const atoms = createLeadThreadAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"]),
+        Layer.succeed(ThreadCommandQueue, {} as ThreadCommandQueue["Service"]),
+      ),
+    ),
     {
       serverConfigsAtom: Atom.make(
         new Map([

@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type LeadBriefView, leadBriefView } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  LEAD_STARTS_FRESH_LATER,
+  type LeadBriefView,
+  leadBriefView,
+} from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
@@ -55,7 +59,14 @@ export function LeadBrief({ threadRef }: { readonly threadRef: ScopedThreadRef }
       }),
     ),
   );
-  if (view === null) return null;
+  const startsLater = useAtomValue(leadThreads.startsFreshLaterAtom(threadRef));
+  if (view === null) {
+    return startsLater ? (
+      <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4, paddingTop: 8 }}>
+        {m(LEAD_STARTS_FRESH_LATER)}
+      </Text>
+    ) : null;
+  }
   return (
     <View>
       <Pressable

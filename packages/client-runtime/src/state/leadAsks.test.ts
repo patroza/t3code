@@ -12,6 +12,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import { createLeadThreadAtoms, leadActivityLabel, leadStatus } from "./leadThreads.ts";
 import type { ThreadPendingUserInput } from "./threadRequests.ts";
 import { v2Now, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
@@ -83,7 +84,12 @@ const surfaces = (threads: Threads, options: { readonly smartOffline?: boolean }
     questions: [{ runId: "run-1" }],
   } as unknown as WorkflowRunsSnapshot;
   const leads = createLeadThreadAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"]),
+        Layer.succeed(ThreadCommandQueue, {} as ThreadCommandQueue["Service"]),
+      ),
+    ),
     {
       serverConfigsAtom: Atom.make(
         new Map(

@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { leadUpdatesLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { leadFreshStartLabel, leadUpdatesLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -23,7 +23,26 @@ function formatSince(at: number, timestampFormat: TimestampFormat): string {
     : formatDateTimeTimestamp(iso, timestampFormat);
 }
 
-/** Says so when updates the lead's view leaves out do not reach the lead. On hold, the composer has Resume. */
+function LeadFreshStartLine({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const m = useMessages();
+  const shown = useAtomValue(leadThreads.freshStartAtom(threadRef));
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  if (shown === null) return null;
+  return (
+    <div
+      role="status"
+      data-testid="lead-fresh-start"
+      className="mb-2 px-3 text-sm text-muted-foreground"
+    >
+      {m(leadFreshStartLabel(shown, (at) => formatSince(at, timestampFormat)))}
+    </div>
+  );
+}
+
+/**
+ * Says so when the lead starts fresh, or when updates its view leaves out do not reach it. On hold,
+ * the composer has Resume.
+ */
 export function LeadUpdates({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
@@ -32,7 +51,7 @@ export function LeadUpdates({ threadRef }: { threadRef: ScopedThreadRef }) {
   const setWorkShown = useAtomSet(leadThreads.workShownAtom(threadRef));
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
-  if (updates === null) return null;
+  if (updates === null) return <LeadFreshStartLine threadRef={threadRef} />;
   const label = leadUpdatesLabel(updates, (at) => formatSince(at, timestampFormat));
   const deliver = async () => {
     const result = await leadThreads.deliverUpdates(registry, threadRef, randomUUID);

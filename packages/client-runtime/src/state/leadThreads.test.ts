@@ -11,7 +11,7 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import { FRESH_START_TAG, LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -21,6 +21,7 @@ import { mSource } from "gt-i18n";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import { threadKey } from "./entities.ts";
 import { createLeadAsks } from "./leadAsks.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
@@ -463,7 +464,12 @@ it("lists threads on linked machines, and answers only where this app is connect
       { featureFlags: { leadThreads: true }, environment: { label } },
     ] as const;
   const atoms = createLeadThreadAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"]),
+        Layer.succeed(ThreadCommandQueue, {} as ThreadCommandQueue["Service"]),
+      ),
+    ),
     {
       serverConfigsAtom: Atom.make(
         new Map([config("here"), config("laptop")]) as unknown as ServerConfigs,
@@ -531,7 +537,12 @@ const leadAtoms = (
       { featureFlags: { leadThreads: true }, environment: { label } },
     ] as const;
   return createLeadThreadAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"]),
+        Layer.succeed(ThreadCommandQueue, {} as ThreadCommandQueue["Service"]),
+      ),
+    ),
     {
       serverConfigsAtom: Atom.make(
         new Map([config("here"), config("vps")]) as unknown as ServerConfigs,
@@ -933,4 +944,70 @@ it("offers every lead action in a row's menu and acts on that thread", async () 
     ["lead", "top", false],
     ["check in", "top", 4 * 3_600_000],
   ]);
+});
+
+it("reads from a lead's own tags whether it starts fresh", () => {
+  const environmentId = EnvironmentId.make("here");
+  const lead = (id: string, tags: ReadonlyArray<string>) => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    tags: [...tags],
+  });
+  const atoms = leadAtoms({
+    here: [
+      lead("on", [LEAD_THREAD_TAG, FRESH_START_TAG]),
+      lead("off", [LEAD_THREAD_TAG]),
+      lead("normal", [FRESH_START_TAG]),
+    ],
+  });
+  const registry = AtomRegistry.make();
+  const startsFresh = (id: string) =>
+    registry.get(atoms.actionsAtom({ environmentId, threadId: ThreadId.make(id) })).startsFresh;
+  expect([startsFresh("on"), startsFresh("off"), startsFresh("normal")]).toEqual([
+    true,
+    false,
+    null,
+  ]);
+});
+
+it("says while a lead writes its note, starts fresh, and for a while that it did", () => {
+  let now = 1_800_000_000_000;
+  vi.useFakeTimers({ now });
+  onTestFinished(() => void vi.useRealTimers());
+  const structure = Atom.make<ThreadStructure | null>(null);
+  const lead = { environmentId: EnvironmentId.make("here"), threadId: ThreadId.make("lead") };
+  const atoms = leadAtoms(
+    { here: [{ ...v2ThreadShell, id: lead.threadId, tags: [LEAD_THREAD_TAG, FRESH_START_TAG] }] },
+    structure,
+  );
+  const registry = AtomRegistry.make();
+  const shown = atoms.freshStartAtom(lead);
+  onTestFinished(registry.mount(shown));
+  const runs = (...rows: ReadonlyArray<readonly [message: string, status: string]>) => {
+    registry.set(structure, {
+      runs: rows.map(([userMessageId, status]) => ({
+        userMessageId,
+        status,
+        completedAt: status === "completed" ? DateTime.makeUnsafe(now) : null,
+      })),
+    } as unknown as ThreadStructure);
+    return registry.get(shown);
+  };
+  const pass = (ms: number) => {
+    now += ms;
+    vi.advanceTimersByTime(ms);
+    return registry.get(shown);
+  };
+  expect(runs(["message", "running"])).toBeNull();
+  expect(registry.get(atoms.startsFreshLaterAtom(lead))).toBe(true);
+  expect(runs(["lead-note:1:run", "running"])).toEqual({ kind: "writing" });
+  expect(registry.get(atoms.startsFreshLaterAtom(lead))).toBe(false);
+  expect(runs(["lead-note:1:run", "completed"], ["lead-fresh:note", "running"])).toEqual({
+    kind: "starting",
+  });
+  // The next round follows within seconds, so it is not done yet.
+  const at = now;
+  expect(runs(["lead-fresh:note", "completed"])).toEqual({ kind: "starting" });
+  expect(pass(15_000)).toEqual({ kind: "started", at });
+  expect(pass(5 * 60_000)).toBeNull();
 });

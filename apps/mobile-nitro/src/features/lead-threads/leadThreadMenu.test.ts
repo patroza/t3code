@@ -22,6 +22,7 @@ vi.mock("../../state/leadThreads.ts", () => ({
         leads: [{ ref: lead, title: "Checkout" }],
         canTakeOut: true,
         startsFresh: null,
+        savesStartsFresh: false,
         checkIns: [],
       }),
     putUnderLead: state.putUnderLead,

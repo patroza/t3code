@@ -1,6 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { leadUpdatesLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { leadFreshStartLabel, leadUpdatesLabel } from "@t3tools/client-runtime/state/lead-threads";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -27,7 +27,24 @@ const BUTTON_LAYOUT = {
   paddingRight: 12,
 } as const;
 
-/** Says so when updates the lead's view leaves out do not reach the lead. On hold, the composer has Resume. */
+function LeadFreshStartLine(props: { readonly threadRef: ScopedThreadRef }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const shown = useAtomValue(leadThreads.freshStartAtom(props.threadRef));
+  if (shown === null) return null;
+  return (
+    <View layout={{ minHeight: 44, justifyContent: "center", paddingLeft: 4 }}>
+      <Text fontSize={12} color={theme.muted} numberOfLines={2}>
+        {m(leadFreshStartLabel(shown, (at) => formatMessageTimestamp(new Date(at).toISOString())))}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Says so when the lead starts fresh, or when updates its view leaves out do not reach it. On hold,
+ * the composer has Resume.
+ */
 export function LeadUpdates(props: { readonly threadRef: ScopedThreadRef }) {
   const theme = useTheme();
   const m = useMessages();
@@ -35,7 +52,7 @@ export function LeadUpdates(props: { readonly threadRef: ScopedThreadRef }) {
   const updates = useAtomValue(leadThreads.updatesAtom(threadRef));
   const setWorkShown = useAtomSet(leadThreads.workShownAtom(threadRef));
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
-  if (updates === null) return null;
+  if (updates === null) return <LeadFreshStartLine threadRef={threadRef} />;
   const deliver = async () => {
     const result = await leadThreads.deliverUpdates(appAtomRegistry, threadRef, randomUUID);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;

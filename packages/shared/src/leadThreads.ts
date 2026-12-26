@@ -52,6 +52,10 @@ export function withoutWaitingReports<Projection extends LeadProjection>(
 /** On a lead that may continue with a fresh context once its own grows large. */
 export const FRESH_START_TAG = "fork:fresh-start";
 
+/** Ids of T3 Code's own messages that ask for the handover note and begin the fresh context. */
+export const LEAD_NOTE_MESSAGE_PREFIX = "lead-note:";
+export const LEAD_FRESH_MESSAGE_PREFIX = "lead-fresh:";
+
 export const mayStartFresh = (thread: TaggedThread): boolean =>
   isLeadThread(thread) && ownTags(thread).includes(FRESH_START_TAG);
 

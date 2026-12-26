@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type LeadBriefView, leadBriefView } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  LEAD_STARTS_FRESH_LATER,
+  type LeadBriefView,
+  leadBriefView,
+} from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -37,6 +41,7 @@ function Brief({ view }: { readonly view: LeadBriefView }) {
 
 /** What the lead carries over when it continues with a fresh context. Absent until it has. */
 export function LeadBrief({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const m = useMessages();
   const [shown, setShown] = useState(false);
   const view = leadBriefView(
     useAtomValue(
@@ -46,7 +51,12 @@ export function LeadBrief({ threadRef }: { readonly threadRef: ScopedThreadRef }
       }),
     ),
   );
-  if (view === null) return null;
+  const startsLater = useAtomValue(leadThreads.startsFreshLaterAtom(threadRef));
+  if (view === null) {
+    return startsLater ? (
+      <Text className="px-1 py-2 text-xs text-foreground-muted">{m(LEAD_STARTS_FRESH_LATER)}</Text>
+    ) : null;
+  }
   return (
     <View>
       <Pressable

@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type LeadBriefView, leadBriefView } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  LEAD_STARTS_FRESH_LATER,
+  type LeadBriefView,
+  leadBriefView,
+} from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
@@ -46,8 +50,14 @@ const useBrief = (threadRef: ScopedThreadRef) =>
 
 /** What the lead carries over when it continues with a fresh context. Absent until it has. */
 export function LeadBrief({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const m = useMessages();
   const view = useBrief(threadRef);
-  if (view === null) return null;
+  const startsLater = useAtomValue(leadThreads.startsFreshLaterAtom(threadRef));
+  if (view === null) {
+    return startsLater ? (
+      <p className="px-2 py-1.5 text-xs text-muted-foreground">{m(LEAD_STARTS_FRESH_LATER)}</p>
+    ) : null;
+  }
   return (
     <Collapsible>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent/60">
