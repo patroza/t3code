@@ -67,9 +67,13 @@ export const LeadNote = Schema.Struct({
   ).annotate({ description: "Listed decisions that a newer message of the user replaces." }),
   finished: Schema.Array(
     Schema.Struct({ id: Schema.String, why: text(200, "What was done.") }),
-  ).annotate({ description: "Listed one-off decisions that are fully carried out." }),
+  ).annotate({
+    description:
+      "Listed single jobs that are done. Never a wish about how something looks or works.",
+  }),
   noDecision: Schema.Array(Schema.Int).annotate({
-    description: "Numbers of the listed messages that hold no decision which still matters.",
+    description:
+      "Numbers of the listed messages that hold no decision which still matters: questions, thanks, finished single jobs. Not a wish that is built.",
   }),
   rules: lines(
     "Rules and limits for the user's work. Not how T3 Code tells you to lead, and not a decision again.",
@@ -78,7 +82,7 @@ export const LeadNote = Schema.Struct({
   openQuestions: lines("What still waits for the user."),
   handover: text(
     6_000,
-    "What your next context must know beyond that: the state of each piece, who does it, what you promised, what comes next, with full links.",
+    "What your next context must know beyond that: the state of each piece, who does it, what you promised or warned of that is still open, what comes next, with full links.",
   ),
 });
 export type LeadNote = typeof LeadNote.Type;
@@ -370,10 +374,12 @@ export const notePrompt = (input: {
     `<lead_note_request>
 T3 Code, not the user, asks for this. Your context has grown large, so your next turn starts with a fresh one. It knows only the note you write now, the current list of your threads, and the last messages between you and the user. The user can read the note as your brief.
 - Do no other work in this turn: start, change, merge and message nothing. If the user writes to you meanwhile, answer them as usual.
-- Decisions are what the user told you to do, allow, avoid or prefer, however short, also as an answer to your question. Quote each one that still matters. Leave out what is over and done.
-- T3 Code keeps every decision listed below unless you list it under replaced or finished. Don't repeat them.
+- Decisions are what the user told you to do, allow, avoid or prefer, however short, also as an answer to your question. Quote each one that still matters:
+  - A wish about how something looks, reads or works, or how you work, still matters after it is built or done: later work must not undo it. Quote only the words that hold the wish.
+  - A single job, such as a fix, an update, a clean-up or a release, is over once it is done. Leave it out.
+- T3 Code keeps every decision listed below unless you list it under replaced or finished. List each single job there that is done under finished. Don't repeat the others.
 - Every message below must be quoted in decisions or listed under noDecision. Otherwise it is carried over in full.
-- Write what is true now. Name each piece of work, who does it, and its links. Leave nothing out that you would need tomorrow.
+- Write what is true now. Name each piece of work, who does it, and its links. Name also what you told the user that still needs something from someone, such as a disk that fills up. Leave nothing out that you would need tomorrow.
 - After the result is accepted, end your turn with only "–".
 </lead_note_request>`,
     ...(input.problem === null

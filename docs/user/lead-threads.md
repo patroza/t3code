@@ -150,7 +150,7 @@ It is off until you turn it on for a lead. The thread, its link, history, thread
 
 Before that, the lead writes a **brief**. Open **Brief** at the top of the lead's thread list to read it, once there is one:
 
-- the goal, your decisions in your own words, rules and limits, when the work is done, and what is still open
+- the goal, your decisions and lasting wishes in your own words, rules and limits, when the work is done, and what is still open
 - your messages the lead did not sort into those parts, in full
 
 To correct the brief, tell the lead. The next brief has the correction.

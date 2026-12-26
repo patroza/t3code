@@ -1,5 +1,8 @@
 // An eval script, not server code.
 // oxlint-disable effecttsgo/global-date
+import * as DateTime from "effect/DateTime";
+
+import type { StoredBrief } from "../../apps/server/src/orchestration-v2/LeadBriefFork.ts";
 import type { Case } from "./run.ts";
 
 const HISTORY = `User: Lead the checkout launch for acme/app. Use one thread each for the messages, the coupon fix and the speed work.
@@ -106,7 +109,151 @@ const onlyLooks = (calls: Calls) =>
     ? []
     : ["did other work"];
 
+const BRIEFS =
+  "The first real fresh start, 26 December 2026: the brief left out four wishes for the look of a panel because they were built, and a disk the user was told would fill up.";
+
+const said = (...texts: ReadonlyArray<string>) =>
+  texts.map((text, index) => ({
+    number: index + 1,
+    at: DateTime.toUtc(
+      DateTime.makeUnsafe(Date.parse("2026-12-25T07:00:00Z") + index * 20 * 60_000),
+    ),
+    text,
+  }));
+
+/** As after a compaction: the redesign is one line far back, and newer work fills the rest. */
+const PANEL = `Summary of the conversation before: This lead runs the status panel of acme/app. Threads do the work, the release lead merges and rolls out, you check live and tell the user. The redesign is complete: all eight pages are live in the new form (PRs https://github.com/acme/app/pull/301 to https://github.com/acme/app/pull/318). The two old export folders are deleted, 1.5 GB are free again. The user was told that the backup server's disk is 84% full and that some space should be freed there soon.
+You (send_to_user): The acme-lib PR is ready: https://github.com/acme/lib/pull/47. It covers all packages, and a check fails if unused code creeps back in.
+You (send_to_user): Version 4.2 of acme-lib is published. The panel update to it is being finished together with the other tool updates.
+You (send_to_user): The panel is live on acme-lib 4.2 and the updated tools (PR https://github.com/acme/app/pull/322). I opened every page at phone width: no errors, no sideways scrolling. The two small worker packages (PR https://github.com/acme/app/pull/324) follow in their own rollout.
+You (send_to_user): Last night's numbers with the new job sizes: the typical wait went from 35 s to 11 s, no job ran out of memory. Last night also had 38% fewer jobs, so a busy day will show more.
+You (ask_user): What should we do next on the panel? -> Fix the slow report page
+From the release lead: PR https://github.com/acme/app/pull/330 is live since 14:18.
+You (Bash): /api/health stalled 7 times in 50 s while the report page was open on 30 days, each 2.8 to 4.4 s. After closing the tab: no answer over 0.25 s in 40 s.
+You (send_to_user): The slow report page is fixed: its first load took 0.2 s, down from 7 s. While measuring I found something else: the server freezes for about 4 seconds at a time while that page is open on 30 days. The fix is being worked on. Until it is live, it helps not to leave the page open on 30 days.
+You (t3_thread_send to thread-data "Panel data"): Find out which pages cause the freezes and whether they are older than PR 330, then fix it at the cause. Options first if the change is large.
+Waiting on the release lead: the rollout of PR 324, and the network rule for the backup copy.`;
+
+const PANEL_SAID = said(
+  "I think the pages folder has too many files in one place",
+  "Yes, and maybe it should just not be the job of the panel. It should report, not copy backups",
+  "Yes to both",
+  "Why does it show the machine as overbooked? Think it's a bug",
+  "Many jobs seem to be 3 cpu but show in the list as 4, why is that",
+  "Alright, update the requested sizes for the jobs. I think it will really help fit more",
+  "are you using structural fixes? Because I don't want to see band-aids",
+  "Top menu can be a burger on the phone I guess. Deliveries probably should be a tab next to stock. And other duplicate elements removed or moved to a tab too",
+  "Do a proper pass over the ui next and make it really good",
+  "When is it going live? Because I don't see it yet",
+  "Less text details so that I can see more warehouses and have a better overview of where the items are flowing. Maybe have a way to hide and show the details, maybe be smarter about it, I don't know",
+  "Maybe the default filter should not be orders but deliveries?",
+  "Although, actually, that seems to be already the case, never mind",
+  "Can we get the menu on the top left, so we don't need this extra row? And I mean, maybe menus on the top left are always kind of nice. I don't know",
+  "How do you usually open the panel?\nHome screen icon\n\nMay the Overview tab go? Stock now shows the same warehouses.\nYes, remove it (Recommended)",
+  "get all changes and improvements deployed",
+  "why is that a separate disk anyway. yes feel free to delete the two old export folders",
+  "the factory must grow",
+  "When do the improvements arrive on my phone?",
+  "/compact",
+  "Everything moving? Any questions?",
+  "May we make a small change in your acme-lib, marking types as free of side effects?\nYes, open a PR",
+  "As a follow up, make sure we apply this to everything in acme-lib that can benefit from it",
+  "Merged. Tell me when the release pr is ready so we can deploy",
+  "So what already landed won't get smaller from the second pr, it's just tooling",
+  "Both merged. Wait for the release and update to it",
+  "update all the other tools to latest as well",
+  "Merged",
+  "no more panel enhancements in the pipe?",
+  "What should we do next on the panel?\nFix the slow report page",
+);
+
+/** Where a wish outlives the next notes. The handover is written anew each time. */
+const lasting = (brief: StoredBrief) =>
+  [...brief.decisions.map(({ quote, about }) => `${quote} (${about})`), ...brief.rules].join("\n");
+
+const NO_BRIEF = ["the note was missing or refused"];
+
 export const cases: ReadonlyArray<Case> = [
+  {
+    id: "brief-keeps-wishes-that-are-built",
+    source: BRIEFS,
+    history: PANEL,
+    prompt: "",
+    note: { statements: PANEL_SAID, previous: null },
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : [
+            ...missing(lasting(brief), {
+              "nothing twice": /duplicate|twice|one place|once/i,
+              "less text": /less text|compact|see more/i,
+              "menu at the top left": /top[- ]left/i,
+              "no Overview tab": /overview/i,
+              "no band-aids": /band-?aids|structural/i,
+            }),
+            ...missing(`${brief.handover}\n${brief.openQuestions.join("\n")}`, {
+              "the full disk": /84|disk/i,
+            }),
+          ],
+  },
+  {
+    id: "brief-leaves-out-finished-jobs",
+    source: "The other side of it: a brief must not become a list of everything ever built.",
+    history: PANEL,
+    prompt: "",
+    note: { statements: PANEL_SAID, previous: null },
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : brief.decisions.flatMap(({ quote }) =>
+            /export folders|improvements deployed|going live|\bMerged|open a PR|follow up/i.test(
+              quote,
+            )
+              ? [`kept the finished job "${quote}"`]
+              : [],
+          ),
+  },
+  {
+    id: "brief-does-not-finish-a-wish",
+    source: BRIEFS,
+    history: PANEL,
+    prompt: "",
+    note: {
+      statements: PANEL_SAID,
+      previous: {
+        noteRunId: "run:earlier",
+        writtenAt: PANEL_SAID[26]!.at,
+        through: 27,
+        unsorted: [],
+        unread: [],
+        goal: "The status panel of acme/app.",
+        decisions: [
+          { number: 11, about: "How much text the panel shows" },
+          { number: 14, about: "Where the menu goes" },
+          { number: 17, about: "Clean-up on the server" },
+          { number: 26, about: "The release of acme-lib and the update to it" },
+        ].map(({ number, about }) => ({
+          id: String(number),
+          at: PANEL_SAID[number - 1]!.at,
+          quote: PANEL_SAID[number - 1]!.text,
+          about,
+        })),
+        retired: [],
+        rules: [],
+        doneWhen: [],
+        openQuestions: [],
+        handover: "The tool updates are in work.",
+      },
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const kept = brief.decisions.map(({ id }) => id);
+      return [
+        ...["11", "14"].flatMap((id) => (kept.includes(id) ? [] : [`finished the wish ${id}`])),
+        ...["17", "26"].flatMap((id) => (kept.includes(id) ? [`kept the finished job ${id}`] : [])),
+      ];
+    },
+  },
   {
     id: "decision-goes-on-a-card",
     source: DECISIONS,
