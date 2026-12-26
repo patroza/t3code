@@ -73,6 +73,7 @@ import * as DesktopLegacyLocalStorage from "./app/DesktopLegacyLocalStorage.ts";
 import * as DesktopLowPowerMode from "./telemetry/DesktopLowPowerMode.ts";
 import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
+import * as DesktopDirInstallUpdates from "./updates/DesktopDirInstallUpdates.ts";
 import * as DesktopUpdatePolicy from "./updates/DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./updates/DesktopUpdates.ts";
 import * as BrowserImport from "./preview/BrowserImport/BrowserImport.ts";
@@ -263,6 +264,7 @@ const layerDesktopApplication = Layer.mergeAll(
   Layer.provideMerge(layerDesktopTray),
   Layer.provideMerge(
     DesktopUpdates.layer.pipe(
+      Layer.provide(DesktopDirInstallUpdates.layer),
       Layer.provide(DesktopUpdatePolicy.layer),
       Layer.provide(DesktopNetworkCost.layer),
       Layer.provide(DesktopAlwaysOn.layer),

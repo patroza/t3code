@@ -1,3 +1,4 @@
+import { resolveCurrentProviderEnvironment } from "@t3tools/provider-core/server/DirenvEnvironment";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -9482,11 +9483,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           readonly turnItem: OrchestrationV2TurnItem;
         }) {
           yield* emitProviderEvent({
-            type: "node.updated",
-            driver: CLAUDE_PROVIDER,
-            node: artifacts.node,
-          });
-          yield* emitProviderEvent({
             type: "turn_item.updated",
             driver: CLAUDE_PROVIDER,
             toolNode: artifacts.node,
@@ -17090,7 +17086,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               {
-                ...adapterOptions.environment,
+                ...(yield* resolveCurrentProviderEnvironment(
+                  turnInput.runtimePolicy.cwd ?? process.cwd(),
+                  adapterOptions.environment,
+                  turnInput.appThread.id,
+                )),
                 ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
               },
               turnInput.appThread,
