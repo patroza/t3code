@@ -207,6 +207,69 @@ describe("lead threads", () => {
     );
   });
 
+  for (const isLead of [true, false]) {
+    it.effect(
+      isLead
+        ? "keeps a lead that asked to stay open so through its reports, and writes it once"
+        : "lets a wake end a normal thread's wish to stay open, as before",
+      () => {
+        const name = isLead ? "open-lead" : "open-thread";
+        const story = Story.make({ name });
+        const parent = Thread.ref(name);
+        const child = Thread.ref(`${name}-child`);
+        const records = (expected: number) =>
+          Story.when({
+            _tag: "CommandBuilder",
+            label: `${expected} changes of where it stands`,
+            threadId: parent,
+            build: Effect.fnUntraced(function* (ctx, tid) {
+              const throughSequence = yield* ctx.orchestrator.getThreadEventSequence(tid);
+              const changes = yield* ctx.orchestrator
+                .streamStoredEventsFrom({
+                  threadId: tid,
+                  afterSequence: 0,
+                  throughSequence,
+                  eventType: "thread.unsettled",
+                })
+                .pipe(Stream.runCollect);
+              assert.lengthOf(Array.from(changes), expected);
+              return {
+                type: "thread.auto-settle.set" as const,
+                commandId: ctx.nextCommandId("noop"),
+                threadId: tid,
+                enabled: true,
+              };
+            }, Effect.orDie),
+          });
+        return story(
+          Story.runningTurn(parent, "launch checkout"),
+          ...(isLead ? [Story.when(tag(parent, LEAD_THREAD_TAG))] : []),
+          Story.when(
+            Thread.delegate(parent, "free shipping", { as: child, completionWake: "always" }),
+          ),
+          Story.turnStarts(child, /free shipping/),
+          Story.when(Thread.unsettle(parent)),
+          settled(parent, "active"),
+          records(1),
+          Story.when(Thread.unsettle(parent)),
+          records(isLead ? 1 : 2),
+          Story.emit(Provider.turnCompleted(parent)),
+          ...childFinishes(child),
+          ...(isLead ? [Story.when(reportsAreDue(parent))] : []),
+          Story.turnStarts(parent, /SHIPPING_DONE/),
+          settled(parent, isLead ? "active" : null),
+          records(isLead ? 1 : 3),
+          Story.emit(Provider.turnCompleted(parent)),
+
+          Story.when(Thread.send(parent, "how is it going?")),
+          settled(parent, null),
+          Story.turnStarts(parent, /how is it going/),
+          Story.emit(Provider.turnCompleted(parent)),
+        );
+      },
+    );
+  }
+
   it.effect("brings a settled lead back once it writes to the user", () => {
     const { wrapProjectionStore, react } = makeReactions();
     const story = Story.make({ name: "lead-writes", wrapProjectionStore });

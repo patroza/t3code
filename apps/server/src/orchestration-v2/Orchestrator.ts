@@ -12,7 +12,12 @@ import {
   waitsForMoreReports,
 } from "./LeadReportsFork.ts";
 import { withLeadParent } from "./LeadThreadParentFork.ts";
-import { staysSettled, worksWhileSettled } from "./LeadThreadSettledFork.ts";
+import {
+  isAlreadyOpen,
+  mayChangeNothing,
+  staysSettled,
+  worksWhileSettled,
+} from "./LeadThreadSettledFork.ts";
 import {
   answeredByAgent,
   answerSender,
@@ -6970,6 +6975,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
     if (command.type === "thread.pull-request.watch" && updatedThread === thread) return;
+    if (isAlreadyOpen(thread, command)) return;
     const eventType = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -19239,7 +19245,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           messageId: command.messageId,
           now,
         });
-    if (parentRunId === undefined) {
+    if (parentRunId === undefined && !worksWhileSettled(projection.thread)) {
       yield* emit(
         events,
         command,
@@ -20137,6 +20143,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           planned.events.length > 0 ||
           // A pending restart may already have a stop marker from another command.
           pendingRestartStop !== undefined ||
+          mayChangeNothing(command) ||
           isUnobservedAcknowledgement(command) ||
           command.type === "thread.background-work.settle" ||
           // A stale visit changes no read state.
