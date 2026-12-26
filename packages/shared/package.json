@@ -224,7 +224,11 @@
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
     "./identityAvatar": "./src/identityAvatar.ts",
     "./identityMap": "./src/identityMap.ts",
-    "./sourceAttribution": "./src/sourceAttribution.ts"
+    "./sourceAttribution": "./src/sourceAttribution.ts",
+    "./integrationThreadView": "./src/integrationThreadView.ts",
+    "./jiraBareKeyProjects": "./src/jiraBareKeyProjects.ts",
+    "./turnResponseStats": "./src/turnResponseStats.ts",
+    "./providerModelSelection": "./src/providerModelSelection.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",
