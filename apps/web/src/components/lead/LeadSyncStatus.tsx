@@ -19,11 +19,11 @@ export function useLeadSyncStatus(
 export function LeadSyncStatus({
   threadRef,
   phase,
-  loadError,
+  loadError = null,
 }: {
   threadRef: ScopedThreadRef | null;
   phase: ThreadSyncPhase;
-  loadError: ThreadSyncError | null;
+  loadError?: ThreadSyncError | null;
 }) {
   const isQuiet = useLeadRefreshesQuietly(threadRef);
   if (!isQuiet || phase !== "syncing")
