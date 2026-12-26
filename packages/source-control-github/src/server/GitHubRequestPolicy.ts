@@ -17,6 +17,7 @@ import * as Result from "effect/Result";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
+import * as GitHubRepositoryAppCredential from "./GitHubRepositoryAppCredential.ts";
 
 const DEFAULT_TIMEOUT = Duration.seconds(30);
 /** GitHub's secondary limits penalize concurrent bursts. */
@@ -392,6 +393,14 @@ export const make = Effect.gen(function* () {
       if (pinned.host !== host) {
         return yield* new GitHubApiAuthenticationError({ host, operation: "credential" });
       }
+      const overPin = yield* GitHubRepositoryAppCredential.outrankingPin(
+        host,
+        pinned.credentialFingerprint,
+        credentials.get(host),
+      );
+      if (Option.isSome(overPin)) {
+        return { ...overPin.value, source: "app", fromApp: true } satisfies ChosenCredential;
+      }
       return {
         token: pinned.token,
         fingerprint: pinned.credentialFingerprint,
@@ -421,7 +430,12 @@ export const make = Effect.gen(function* () {
       (yield* Effect.option(credentials.get(host, repository))).pipe(
         Option.exists((own) => own.ruled === true),
       );
-    if (personal || ruled) return yield* personalCredential(host, repository);
+    if (ruled) return yield* personalCredential(host, repository);
+    const forRepository = yield* GitHubRepositoryAppCredential.forHost(host);
+    if (Option.isSome(forRepository)) {
+      return { ...forRepository.value, source: "app", fromApp: true } satisfies ChosenCredential;
+    }
+    if (personal) return yield* personalCredential(host, repository);
     const app = yield* Effect.result(appCredential(host));
     // An app session that cannot refresh right now steps aside for the user's own credential.
     if (Result.isFailure(app)) {

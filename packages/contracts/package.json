@@ -35,6 +35,7 @@
     "./environmentHttp": "./src/environmentHttp.ts",
     "./filesystem": "./src/filesystem.ts",
     "./git": "./src/git.ts",
+    "./githubActionRpc": "./src/githubActionRpc.ts",
     "./guestShare": "./src/guestShare.ts",
     "./guestStream": "./src/guestStream.ts",
     "./homeWidget": "./src/homeWidget.ts",

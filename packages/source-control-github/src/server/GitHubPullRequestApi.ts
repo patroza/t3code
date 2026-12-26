@@ -739,6 +739,13 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly number: number;
     }) => Effect.Effect<GitHubPullRequestCore, GitHubPullRequestApiError>;
 
+    readonly getPullRequestHeadSha: (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly host: string;
+      readonly number: number;
+    }) => Effect.Effect<string | null, GitHubPullRequestApiError>;
+
     /** The state and checks alone, or null when answering takes the whole detail. */
     readonly getPullRequestChecks: (input: {
       readonly cwd: string;
@@ -981,6 +988,7 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly stackNumber?: number;
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
       readonly expectedHeadSha?: string;
+      readonly adminMerge?: boolean;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
       readonly updateMethod?: PullRequestUpdateMethod;
@@ -1256,6 +1264,8 @@ const decodeRevisionRefs = Schema.decodeUnknownOption(
     }),
   ),
 );
+
+const isFullCommitOid = (value: string): boolean => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
 
 /** Where a pull request's head forked off its base, the commit its patch is computed from. */
 const decodeMergeBase = Schema.decodeUnknownOption(
@@ -2844,6 +2854,20 @@ export const make = Effect.gen(function* () {
     pullRequestEvents: yield* GitHubPullRequestEvents.make,
 
     getPullRequestDetail,
+    getPullRequestHeadSha: Effect.fn("GitHubPullRequestApi.getPullRequestHeadSha")(
+      function* (input) {
+        const { owner, name } = parseRepositorySelector(input.repository);
+        const response = yield* api.rest({
+          host: input.host,
+          operation: "getPullRequestHeadSha",
+          path: `repos/${owner}/${name}/pulls/${input.number}`,
+          allowReserve: true,
+        });
+        const refs = decodeRevisionRefs(response.body);
+        const headSha = Option.isSome(refs) ? refs.value.head?.sha : undefined;
+        return typeof headSha === "string" && isFullCommitOid(headSha) ? headSha : null;
+      },
+    ),
     getPullRequestChecks,
     getPullRequestPreview: Effect.fn("GitHubPullRequestApi.getPullRequestPreview")(
       function (input) {
@@ -3833,7 +3857,10 @@ export const make = Effect.gen(function* () {
             );
         }
         const ready = IMMEDIATELY_MERGEABLE.has(state.mergeStateStatus);
-        if (state.isMergeQueueEnabled && (ready || !repository.autoMergeAllowed)) {
+        // An explicitly confirmed admin merge asks GitHub to merge directly. Repository
+        // rules still decide whether the authenticated user may bypass the queue.
+        const useQueue = state.isMergeQueueEnabled && !input.adminMerge;
+        if (useQueue && (ready || !repository.autoMergeAllowed)) {
           return yield* client
             .EnqueuePullRequest({
               input: {
@@ -3855,7 +3882,7 @@ export const make = Effect.gen(function* () {
         const method = yield* resolveGitHubMergeMethod(
           state.stack?.baseRefName ?? state.baseRefName,
           capabilities,
-          state.isMergeQueueEnabled ? undefined : input.mergeMethod,
+          useQueue ? undefined : input.mergeMethod,
         );
         let body: string | undefined;
         let expectedHead: string | undefined;
@@ -3888,7 +3915,7 @@ export const make = Effect.gen(function* () {
             }
           }
         }
-        const auto = state.isMergeQueueEnabled || (action === "enable-auto-merge" && !ready);
+        const auto = useQueue || (action === "enable-auto-merge" && !ready);
         const merge = {
           pullRequestId: state.id,
           mergeMethod: GRAPHQL_MERGE_METHODS[method],
