@@ -31,6 +31,7 @@ import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
 import { IdentityClaimGate } from "../components/identity/IdentityClaimGate";
+import { LeadQuickAddHost } from "../components/lead/LeadQuickAdd";
 import { ThreadOutboxDeliveryCoordinator } from "../state/threadOutboxDeliveryFork";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
@@ -230,6 +231,7 @@ function RootRouteBranch() {
       <UseInAnotherAppDialogHost />
       <IdentityClaimGate />
       <ThreadOutboxDeliveryCoordinator />
+      <LeadQuickAddHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );
