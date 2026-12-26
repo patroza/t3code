@@ -4,6 +4,7 @@ import {
   useLeadRowLabel,
   useLeadRowLayout,
 } from "../lead-threads/leadRow";
+import { LeadRowMenu } from "../lead-threads/LeadRowMenu";
 import {
   threadGroupRowLayout,
   type ThreadGroupRow,
@@ -2847,7 +2848,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const withMenu = (close: () => void, swipe?: ThreadSwipeAccessibility) => {
     const accessibility = rowAccessibility(swipe);
     return (
-      <Menu
+      <LeadRowMenu
+        thread={thread}
+        canOperate={canOperateThread}
         {...accessibility}
         accessibilityLabel={rowAccessibilityLabel}
         actions={
@@ -2859,7 +2862,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         shouldOpenOnLongPress
       >
         {rowContent(close, accessibility)}
-      </Menu>
+      </LeadRowMenu>
     );
   };
   return (
