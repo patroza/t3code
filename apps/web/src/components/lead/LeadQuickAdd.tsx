@@ -211,7 +211,7 @@ function QuickAddBox({ textRef }: { textRef: RefObject<HTMLTextAreaElement | nul
                 <Button
                   size="icon-xs"
                   variant="secondary"
-                  className="absolute -end-1.5 -top-1.5"
+                  className="absolute end-1 top-1"
                   aria-label={gt`Remove ${{ name: image.name }}`}
                   onClick={() => removeQuickAddImage(image.id)}
                 >
