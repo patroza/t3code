@@ -68,27 +68,28 @@ export function NeedsYouScreen() {
           if (navigation.canGoBack()) navigation.goBack();
         }}
       />
-      {entries.length === 0 ? (
-        <EmptyState
-          variant="plain"
-          title={loading ? gt`Loading…` : gt`Nothing is waiting for you.`}
-          detail={
-            loading ? gt`One moment.` : gt`Questions and approvals from your threads show up here.`
-          }
-        />
-      ) : (
-        <ScreenScrollView
-          automaticallyAdjustKeyboardInsets
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-4 px-4 pt-3"
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-        >
-          {entries.map((entry) => (
-            <Entry key={entry.key} entry={entry} />
-          ))}
-        </ScreenScrollView>
-      )}
+      {/* The empty state scrolls too: only a scroll view makes room for the bar on iOS. */}
+      <ScreenScrollView
+        automaticallyAdjustKeyboardInsets
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 px-4 pt-3"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+      >
+        {entries.length === 0 ? (
+          <EmptyState
+            variant="plain"
+            title={loading ? gt`Loading…` : gt`Nothing is waiting for you.`}
+            detail={
+              loading
+                ? gt`One moment.`
+                : gt`Questions and approvals from your threads show up here.`
+            }
+          />
+        ) : (
+          entries.map((entry) => <Entry key={entry.key} entry={entry} />)
+        )}
+      </ScreenScrollView>
     </View>
   );
 }
