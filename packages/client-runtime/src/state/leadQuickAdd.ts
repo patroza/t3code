@@ -32,7 +32,7 @@ export interface QuickAddSource {
 }
 
 /** The leads, the one the user wrote to last first. `sentAt` knows of messages still on their way. */
-export function quickAddLeads(
+function quickAddLeads(
   sources: ReadonlyArray<QuickAddSource>,
   sentAt: ReadonlyMap<string, number>,
 ): ReadonlyArray<QuickAddLead> {
