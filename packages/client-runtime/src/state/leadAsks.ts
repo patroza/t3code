@@ -28,6 +28,8 @@ export interface LeadAsk {
   readonly via: string;
   /** Upstream's approval cards do not reach a lead that was put under this one. */
   readonly pastLead: boolean;
+  /** Steps from the lead, so that of two leads the nearest one can claim it. */
+  readonly depth: number;
 }
 
 type ChildrenByParent = ReadonlyMap<
@@ -76,7 +78,8 @@ function leadAsks(
     readonly threadId: ThreadId;
     readonly via: string | null;
     readonly pastLead: boolean;
-  }> = [{ key: threadKey(lead), threadId: lead.threadId, via: null, pastLead: false }];
+    readonly depth: number;
+  }> = [{ key: threadKey(lead), threadId: lead.threadId, via: null, pastLead: false, depth: 0 }];
   for (const parent of queue) {
     for (const tagged of [false, true]) {
       const key = tagged ? ledKey(ledByTag(parent.threadId)) : parent.key;
@@ -88,9 +91,10 @@ function leadAsks(
         seen.add(childKey);
         const via = parent.via ?? childKey;
         const pastLead = parent.pastLead || tagged;
-        queue.push({ key: childKey, threadId: thread.id, via, pastLead });
+        const depth = parent.depth + 1;
+        queue.push({ key: childKey, threadId: thread.id, via, pastLead, depth });
         const kind = leadAskKind(thread);
-        if (kind !== null) asks.push({ environmentId, thread, kind, via, pastLead });
+        if (kind !== null) asks.push({ environmentId, thread, kind, via, pastLead, depth });
       }
     }
   }
@@ -141,7 +145,8 @@ export function createLeadAsks(input: {
               (ask, index) =>
                 ask.thread === right[index]!.thread &&
                 ask.kind === right[index]!.kind &&
-                ask.via === right[index]!.via,
+                ask.via === right[index]!.via &&
+                ask.depth === right[index]!.depth,
             ),
         ),
       ),
