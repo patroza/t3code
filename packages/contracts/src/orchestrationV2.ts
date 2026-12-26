@@ -3187,6 +3187,8 @@ export const OrchestrationV2ShellStreamItemBase = Schema.Union([
     location: Schema.Literals(["active", "archive"]),
     threadId: ThreadId,
     patch: OrchestrationV2ThreadShellPatch,
+    /** Fork: instead of `patch.pullRequests`; apply with shared/src/pullRequestLinkPatch.ts. */
+    changedPullRequests: Schema.optionalKey(Schema.Array(ThreadPullRequestLink)),
   }),
   Schema.Struct({
     kind: Schema.Literal("thread.removed"),
@@ -4776,8 +4778,14 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
   compactIds: Schema.optionalKey(Schema.Boolean),
   /** Accepts `cursor` sequence heartbeats and sparse `thread.patched` deltas on the stream. */
   acceptShellDeltas: Schema.optionalKey(Schema.Boolean),
+  /** Fork: a `thread.patched` may hold only the pull requests that changed. */
+  acceptLinkPatches: Schema.optionalKey(Schema.Boolean),
 });
-export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
+/** Without the fork's option, which upstream's wire benchmarks would have to list. */
+export type OrchestrationV2SubscribeShellInput = Omit<
+  typeof OrchestrationV2SubscribeShellInput.Type,
+  "acceptLinkPatches"
+>;
 
 export const OrchestrationV2GetThreadFamilyInput = Schema.Struct({
   threadId: ThreadId,

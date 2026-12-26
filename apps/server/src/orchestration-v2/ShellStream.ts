@@ -35,6 +35,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import type * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import { maxPatchFields, patchedThread } from "./PullRequestLinkPatchFork.ts";
 import { bufferLatestLiveStream } from "./LiveStreamBudget.ts";
 import type { ActiveShellIndexEntry } from "./ProjectionStore.ts";
 import type { ShellChanges } from "./ShellChangeLog.ts";
@@ -919,6 +920,7 @@ function shellValuesEqual(left: unknown, right: unknown): boolean {
 export function diffThreadShell(
   previous: OrchestrationV2ThreadShell,
   next: OrchestrationV2ThreadShell,
+  maxFields: number = MAX_SHELL_PATCH_FIELDS,
 ): OrchestrationV2ThreadShellPatch | null {
   if (previous.id !== next.id) return null;
   const prevRecord = previous as Readonly<Record<string, unknown>>;
@@ -935,7 +937,7 @@ export function diffThreadShell(
     if (nextValue === undefined) continue;
     if (shellValuesEqual(prevRecord[key], nextValue)) continue;
     changed++;
-    if (changed > MAX_SHELL_PATCH_FIELDS) return null;
+    if (changed > maxFields) return null;
     patch[key] = nextValue;
   }
   return patch as OrchestrationV2ThreadShellPatch;
@@ -963,6 +965,7 @@ interface ShellStreamWireOptions {
   readonly compactShell?: boolean;
   readonly compactIds?: boolean;
   readonly acceptShellDeltas?: boolean;
+  readonly acceptLinkPatches?: boolean;
 }
 
 /**
@@ -1030,7 +1033,11 @@ export function applyShellStreamWireOptions<E, R>(
                 }
                 const previous = lastSent.get(item.thread.id);
                 if (previous !== undefined) {
-                  const patch = diffThreadShell(previous.thread, item.thread);
+                  const patch = diffThreadShell(
+                    previous.thread,
+                    item.thread,
+                    maxPatchFields(item.thread, options.acceptLinkPatches),
+                  );
                   if (patch !== null) {
                     const patchKeys = Object.keys(patch);
                     if (
@@ -1045,13 +1052,18 @@ export function applyShellStreamWireOptions<E, R>(
                     sent.push(
                       patchKeys.length === 0
                         ? { kind: "cursor" as const, sequence: item.sequence }
-                        : {
-                            kind: "thread.patched" as const,
-                            sequence: item.sequence,
-                            location: item.location,
-                            threadId: item.thread.id,
-                            patch,
-                          },
+                        : patchedThread(
+                            {
+                              kind: "thread.patched" as const,
+                              sequence: item.sequence,
+                              location: item.location,
+                              threadId: item.thread.id,
+                              patch,
+                            },
+                            previous.thread,
+                            options.acceptLinkPatches,
+                            shellValuesEqual,
+                          ),
                     );
                     break;
                   }

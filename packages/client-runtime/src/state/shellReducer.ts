@@ -6,6 +6,7 @@ import type {
   OrchestrationV2ThreadShellPatch,
 } from "@t3tools/contracts/orchestrationV2";
 import { sameData } from "./sameData.ts";
+import { wholeShellPatch } from "./shellLinkPatch.ts";
 
 export function sameThreadPullRequests(
   left: OrchestrationV2ThreadShell["pullRequests"],
@@ -198,7 +199,7 @@ function applyActiveThreadPatch(
   const existingIndex = findIndexById(snapshot.threads, event.threadId);
   if (existingIndex === -1) return null;
   const existing = snapshot.threads[existingIndex]!;
-  const patched = applyShellStreamThreadPatch(existing, event.patch);
+  const patched = applyShellStreamThreadPatch(existing, wholeShellPatch(existing, event));
   if (patched === existing) {
     return { ...snapshot, snapshotSequence: event.sequence };
   }
@@ -387,7 +388,7 @@ export function applyShellStreamEventsWithStatus(
             missingPatchTarget = true;
             break;
           }
-          const patched = applyShellStreamThreadPatch(previous, event.patch);
+          const patched = applyShellStreamThreadPatch(previous, wholeShellPatch(previous, event));
           if (patched !== previous) threads.set(patched);
         } else {
           threads.remove(id);
