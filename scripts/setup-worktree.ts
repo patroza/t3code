@@ -3,6 +3,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { sharedStoreFlag } from "./lib/shared-store-fork.ts";
+
 const ENV_FILES = [".env", NodePath.join("infra", "relay", ".env")];
 
 const worktree = NodePath.dirname(import.meta.dirname);
@@ -49,7 +51,8 @@ if (!projectRoot) {
 // Use the shell for Windows vp shims. Unattended installs need pnpm's confirmation
 // flag and closed stdin so other prompts fail. A stale lockfile must fail, not be rewritten.
 // Pipe output so the failure marker can keep its tail.
-const install = NodeChildProcess.spawn("vp i --frozen-lockfile -- --yes", {
+const installCommand = `vp i --frozen-lockfile -- --yes ${sharedStoreFlag(worktree)}`;
+const install = NodeChildProcess.spawn(installCommand, {
   cwd: worktree,
   shell: true,
   stdio: ["ignore", "pipe", "pipe"],
