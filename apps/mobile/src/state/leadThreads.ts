@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { openRequestsOf } from "@t3tools/client-runtime/state/open-requests";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -30,7 +31,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   serverConfigsAtom: environmentPresentations.serverConfigsAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).askedRequestsAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   leadAsksAtom: environmentThreadShells.leadAsksAtom,

@@ -9,6 +9,7 @@ import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useLeadQueuedCount } from "../state/leadThreads";
 import { useThreadTitle } from "../state/threadTitles";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { useOpenRequests } from "../state/openRequests";
 import { HiddenLeadWork } from "./lead/LeadTimeline";
 import { LeadThreadQuestions } from "./lead/LeadThreadQuestions";
 import { LeadSyncStatus, useLeadSyncStatus } from "./lead/LeadSyncStatus";
@@ -736,9 +737,9 @@ export default function ChatView(props: ChatViewProps) {
           runtime: serverRunState.runtime,
           ...fallbackRowCounts,
         });
-  const serverPendingRequests = useThreadStructureValue(
+  const serverPendingRequests = useOpenRequests(
     routeThreadDetailRef,
-    selectPendingRequests,
+    useThreadStructureValue(routeThreadDetailRef, selectPendingRequests),
   );
   const promptRef = useRef("");
   const localComposerRef = useRef<ChatComposerHandle | null>(null);
