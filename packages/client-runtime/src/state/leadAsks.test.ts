@@ -106,6 +106,7 @@ const surfaces = (threads: Threads, options: { readonly smartOffline?: boolean }
         }),
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) => Atom.make(select(null)),
+      scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
       subagentsAtom: () => Atom.make({ subagents: [] }),
       linkedThreadViewAtom: () => Atom.make(AsyncResult.initial()),
     },

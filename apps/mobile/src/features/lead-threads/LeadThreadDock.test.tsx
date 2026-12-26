@@ -67,6 +67,7 @@ vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));
 vi.mock("../threads/QuestionAttachments", () => ({ QuestionAttachments: () => null }));
+vi.mock("./LeadCheckIns", () => ({ LeadCheckIns: () => null }));
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
 vi.mock("../../components/ui/useControlTheme", () => ({ useControlTheme: () => ({}) }));

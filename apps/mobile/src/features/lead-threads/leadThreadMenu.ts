@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { createLeadThreadMenu } from "@t3tools/client-runtime/state/lead-threads";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -12,10 +13,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { leadThreads } from "../../state/leadThreads";
 
 /** Whether the command went through. Says why when it did not. */
-export function leadCommandSucceeded(
-  result: Awaited<ReturnType<typeof leadThreads.setLead>>,
-  m: M,
-): boolean {
+export function leadCommandSucceeded(result: AtomCommandResult<unknown, unknown>, m: M): boolean {
   if (result._tag !== "Failure") return true;
   if (!isAtomCommandInterrupted(result)) {
     Dialog.alert(
@@ -26,10 +24,10 @@ export function leadCommandSucceeded(
   return false;
 }
 
-export const leadThreadMenu = createLeadThreadMenu({
+export const leadThreadMenu = createLeadThreadMenu<AtomCommandResult<unknown, unknown>>({
   leadThreads,
   registry: appAtomRegistry,
   newId: uuidv4,
-  onResult: (result: Parameters<typeof leadCommandSucceeded>[0], m) =>
-    void leadCommandSucceeded(result, m),
+  creationSource: "mobile",
+  onResult: (result, m) => void leadCommandSucceeded(result, m),
 });

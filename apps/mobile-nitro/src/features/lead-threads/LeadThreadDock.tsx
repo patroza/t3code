@@ -29,6 +29,7 @@ import { PendingUserInputCard } from "../thread/RequestCards.tsx";
 import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
 import { LeadBrief } from "./LeadBrief.tsx";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
+import { LeadCheckIns } from "./LeadCheckIns.tsx";
 import { LeadUpdates } from "./LeadUpdates.tsx";
 
 const ROW_LAYOUT = {
@@ -143,6 +144,7 @@ function ThreadList(props: {
     >
       <ScrollViewContent>
         <LeadBrief threadRef={props.threadRef} />
+        <LeadCheckIns threadRef={props.threadRef} />
         {props.rows.length === 0 ? (
           <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4 }}>
             {m(msg("Threads the lead starts show up here."))}

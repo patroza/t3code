@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -19,7 +20,7 @@ import { showAlert } from "../../ui/uikit.ts";
 
 /** Whether the command went through. Says why when it did not. */
 export function leadCommandSucceeded(
-  result: Awaited<ReturnType<typeof leadThreads.setLead>>,
+  result: AtomCommandResult<unknown, unknown>,
   m: MessageResolver,
 ): boolean {
   if (result._tag !== "Failure") return true;
@@ -32,12 +33,12 @@ export function leadCommandSucceeded(
   return false;
 }
 
-export const leadThreadMenu = createLeadThreadMenu({
+export const leadThreadMenu = createLeadThreadMenu<AtomCommandResult<unknown, unknown>>({
   leadThreads,
   registry: appAtomRegistry,
   newId: randomUUID,
-  onResult: (result: Parameters<typeof leadCommandSucceeded>[0], m) =>
-    void leadCommandSucceeded(result, m),
+  creationSource: "mobile",
+  onResult: (result, m) => void leadCommandSucceeded(result, m),
 });
 
 const refOf = (thread: EnvironmentThreadShell) => ({
@@ -57,7 +58,13 @@ export const withLeadRowMenu = (
       id,
       title,
       systemImage: image,
-      ...(subactions && { children: subactions }),
+      ...(subactions && {
+        children: subactions.map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          on: entry.state === "on",
+        })),
+      }),
     })),
     "children",
   );
