@@ -306,6 +306,7 @@
     "./message-sender": "./src/messageSender.ts",
     "./state/identity": "./src/state/identity.ts",
     "./state/lead-threads": "./src/state/leadThreads.ts",
+    "./state/lead-wire": "./src/state/leadWire.ts",
     "./state/open-requests": "./src/state/openRequests.ts",
     "./state/lead-row": "./src/state/leadRow.ts",
     "./state/lead-quick-add": "./src/state/leadQuickAdd.ts",

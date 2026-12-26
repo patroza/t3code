@@ -18,6 +18,7 @@ apps/desktop/src/preview/Passkeys.ts  # webauthn: registers the service's WebAut
 apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
 apps/desktop/src/window/DesktopWindow.ts  # webauthn: preview guests disable the WebAuth blink feature when no authenticator works (preview/WebAuthnPolicy.ts)
 apps/mobile-nitro/src/App.tsx  # lead-threads: startLeadQuickAdd sends what quick add left waiting (features/lead-threads/quickAddActions.ts)
+apps/mobile-nitro/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile-nitro/src/features/home/HomeScreen.tsx  # project-shortcuts: useProjectShortcutChips puts the pinned projects in front of the filter chips (features/project-shortcuts/); lead-threads: useLeadInbox places leads by what their threads do (state/leadThreads.ts)
 apps/mobile-nitro/src/features/home/ThreadListRow.tsx  # lead-threads: passes leadThread to ThreadRowLines, which draws every lead's card; withLeadRowMenu and runLeadRowMenu put the lead actions into the long-press menu
@@ -37,6 +38,7 @@ apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobil
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
 apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-threads: mounts LeadQuickAddHost (features/lead-threads/LeadQuickAdd.tsx)
 apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx)
+apps/mobile/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx  # mobile-download: FileHeader renders ForkFileHeaderBar, media actions fall back to fileDownloadSource, and File actions pass through forkFileMenuActions, so header and menu save any workspace file (files/fileDownloadFork.tsx)
 apps/mobile/src/features/home/HomeRouteScreen.tsx  # identity: useOwnershipThreadList filters the home thread list and wraps its filter menu (features/identity/OwnershipFilter.tsx)
@@ -146,6 +148,7 @@ apps/web/src/components/sidebar/SidebarThreadHeader.tsx  # identity: renders the
 apps/web/src/components/sidebar/SidebarThreadRow.tsx  # identity: rows show the origin/participant mark (identity/ParticipantStack.tsx); lead-threads: useLeadRowProps and leadRowItem put a lead's projects and thread status into the row layout (components/lead/LeadRow.tsx)
 apps/web/src/components/threadActionMenu.logic.ts  # lead-threads: optional leadItems, shown after Add to group and at the end of Organize; the ids must live inside upstream's ThreadActionMenuId (components/lead/leadThreadMenu.ts)
 apps/web/src/connection/platform.ts  # message-outbox: removing an environment discards its waiting messages with a notice (state/threadOutboxNoticesFork.ts); drop when pingdotgg/t3code#59089 or its successor covers it
+apps/web/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/web/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/web/src/contextMenuFallback.ts  # lead-threads: the waypoints icon in the in-page menu's icon table
 apps/web/src/hooks/useThreadActionMenu.ts  # lead-threads: optional leadMenu input lists and runs the lead entries; an input, because upstream's test mocks state/threads (components/lead/leadThreadMenu.ts)
@@ -157,12 +160,12 @@ docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms 
 evals/package.json  # lead-threads: the script of the fork-only lead-threads eval
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
 package.json  # tooling: prepare runs scripts/fork-prepare.mjs; pr:ready and dist:desktop:linux:dir scripts; i18n: i18n:check runs scripts/fork-i18n.ts
-packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender; lead-threads: subpath export for state/lead-threads; project-shortcuts: subpath export for state/project-shortcuts; open-requests: exports state/open-requests
+packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender; lead-threads: subpath export for state/lead-threads; project-shortcuts: subpath export for state/project-shortcuts; open-requests: exports state/open-requests; lead-wire: exports state/lead-wire
 packages/client-runtime/src/connection/index.ts  # vscode: re-exports appendOrchestrationProtocol so headless clients append the orchestration protocol and client capabilities to their WebSocket URL
 packages/client-runtime/src/platform/index.ts  # github-pr-actions: expose the device GitHub token store
 packages/client-runtime/src/platform/storageDocument.ts  # github-pr-actions: persist optional device token in the connection catalog
 packages/client-runtime/src/rpc/index.ts  # vscode + discord: re-exports RpcSessionFactory/rpcSessionFactoryLayer and applyServerConfigProjection so headless clients (extension, bot) open and follow their own RPC session
-packages/client-runtime/src/state/environmentShells.ts  # link-patches: asks for acceptLinkPatches
+packages/client-runtime/src/state/environmentShells.ts  # link-patches: asks for acceptLinkPatches when an app turned it on (state/leadWire.ts)
 packages/client-runtime/src/state/environmentThreads.ts  # lead-view: the subscription asks for a lead's small view, notes which copy it holds and reloads for the lead's own work (state/leadView.ts)
 packages/client-runtime/src/state/pullRequestRouting.ts  # github-pr-actions: keep personal requests on the selected connection
 packages/client-runtime/src/state/pullRequests.ts  # github-pr-actions: overlay personal permissions on host detail and merge preflight

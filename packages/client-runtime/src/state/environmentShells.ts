@@ -35,6 +35,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
+import { linkPatchInput } from "./leadWire.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import {
   type EnvironmentRpcInput,
@@ -258,6 +259,7 @@ interface LiveShell {
 }
 
 export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")(function* () {
+  const linkPatches = yield* linkPatchInput;
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
   const snapshotLoader = yield* ShellSnapshotLoader.ShellSnapshotLoader;
@@ -1191,7 +1193,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           compactShell: true as const,
           compactIds: true as const,
           acceptShellDeltas: true as const,
-          acceptLinkPatches: true as const,
+          ...linkPatches,
         };
         if (attemptId === null) {
           return { ...omission, requestCompletionMarker: true as const };

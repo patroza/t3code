@@ -105,6 +105,7 @@ export function leadViewSync<State extends Loaded>(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   state: SubscriptionRef.SubscriptionRef<State>,
+  enabled: boolean,
 ) {
   const key = threadKey({ environmentId, threadId });
   /** Where the rows start that came with the small view. Older ones came as pages. */
@@ -115,6 +116,7 @@ export function leadViewSync<State extends Loaded>(
   return {
     /** After a stream that failed, the whole thread, as before this view existed. */
     subscribeInput: (failures: number) => {
+      if (!enabled) return {};
       if (failures === 0 && !wantsWork.has(key)) return { leadView: true as const };
       const now = SubscriptionRef.getUnsafe(state);
       if (holdsSmall.has(key) && now.history.expanded) before = now;
