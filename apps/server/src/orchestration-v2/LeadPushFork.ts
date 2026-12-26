@@ -1,12 +1,14 @@
 /**
- * Fork: notifies the user's phone when something under one of this server's leads starts to wait
- * for them. It goes through Expo's push service, which holds the app's Apple key, so a server
- * needs nothing but the phone's address. Off unless T3CODE_FEATURE_FLAGS lists `lead_push`.
+ * Fork: notifies the user when something under one of this server's leads starts to wait for them:
+ * on the computer they use, or else on their phone. The phone is reached through Expo's push
+ * service, which holds the app's Apple key, so a server needs nothing but the phone's address.
+ * Off unless T3CODE_FEATURE_FLAGS lists `lead_push`.
  */
 import type { ClientActivityLease } from "@t3tools/contracts/background";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   LEAD_THREAD_WS_METHODS,
+  type LeadNotifyReply,
   LeadPushError,
   type LeadPushProblem,
   type LeadPushSetInput,
@@ -17,6 +19,7 @@ import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,6 +38,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import { isLinkedLead } from "./LeadFamilyFork.ts";
+import * as LeadNotifyDevices from "./LeadNotifyDevicesFork.ts";
 import { mayAskUser } from "./LeadThreadReturnFork.ts";
 import { flagIs, leadThreadsOn } from "./LeadThreadTurnFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -48,6 +52,14 @@ const NEEDS_YOU_PATH = "/needs-you";
 /** A question answered within this time notifies nobody, and later ones join the first. */
 const QUIET_MS = 8_000;
 const LONGEST_WAIT_MS = 30_000;
+/** Without input for this long, the user is no longer at that computer. */
+const IDLE_MS = 3 * 60_000;
+/** A closed app, a sleeping laptop or a lost connection may be back within this time. */
+const GONE_MS = 60_000;
+/** How often the computer that shows a notification is asked whether the user is still there. */
+const CHECK_EVERY = "15 seconds";
+/** A phone app on screen says so only every 75 seconds, so it counts as used this recently. */
+const PHONE_USED_MS = 30_000;
 const MAX_SENT_KEYS = 500;
 const MAX_QUESTION_LENGTH = 160;
 
@@ -70,6 +82,16 @@ const PushState = Schema.Struct({
   ),
   /** What was notified already, so a restart does not send it again. */
   sent: Schema.Array(Schema.String),
+  /** Not on the phone yet: still to be shown, or shown on a computer and not answered. */
+  waiting: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        threadId: ThreadId,
+        keys: Schema.Array(Schema.String),
+        shown: Schema.NullOr(Schema.Struct({ id: Schema.String, deviceId: Schema.String })),
+      }),
+    ),
+  ),
 });
 type PushState = typeof PushState.Type;
 const PushStateJson = Schema.fromJsonString(PushState);
@@ -110,27 +132,48 @@ interface WaitingLead {
   readonly id: string;
   readonly title: string | null;
   readonly path: string;
+  /** Set when it is on another machine. */
+  readonly environmentId?: EnvironmentId;
 }
 
-/**
- * The one place that decides whether to notify. To stay quiet while the user is active on another
- * machine, add that here: each lease names its kind of client and whether someone uses it.
- */
-const shouldNotify = (
-  ask: { readonly threadId: string; readonly lead: Pick<WaitingLead, "id"> },
-  clients: ReadonlyArray<ClientActivityLease>,
-): boolean =>
-  !clients.some(
-    (client) =>
-      client.visible &&
-      client.focused &&
-      client.recentlyInteracted &&
-      client.scopes.some(
-        (scope) =>
-          scope.type === "thread" &&
-          (scope.threadId === ask.lead.id || scope.threadId === ask.threadId),
-      ),
+/** When the phone app was last on screen, as far as it said so. */
+const phoneUsedAt = (clients: ReadonlyArray<ClientActivityLease>, now: number): number =>
+  Math.max(
+    Number.NEGATIVE_INFINITY,
+    ...clients
+      .filter(
+        (client) =>
+          client.clientKind === "mobile" &&
+          client.visible &&
+          client.focused &&
+          DateTime.toEpochMillis(client.expiresAt) > now,
+      )
+      .map(({ updatedAt }) => Math.max(DateTime.toEpochMillis(updatedAt), now - PHONE_USED_MS)),
   );
+
+/**
+ * The one place that decides where a notification goes: to the computers it returns, in that order,
+ * and to the phone when none of them can show it. "later" while computers may still reconnect.
+ */
+function whereTo(input: {
+  readonly devices: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>;
+  readonly hasPhone: boolean;
+  readonly phoneUsedAt: number;
+  readonly now: number;
+  readonly startedAt: number;
+}): ReadonlyArray<LeadNotifyDevices.AnsweringDevice> | "later" {
+  const { devices, hasPhone, now } = input;
+  const inUse = devices.filter(({ idleMs }) => idleMs <= IDLE_MS);
+  if (
+    inUse.length === 0 &&
+    now - input.startedAt < GONE_MS &&
+    input.phoneUsedAt === Number.NEGATIVE_INFINITY
+  ) {
+    return "later";
+  }
+  // Without a phone, a computer nobody uses is better than nothing.
+  return hasPhone ? inUse.filter(({ idleMs }) => now - idleMs >= input.phoneUsedAt) : devices;
+}
 
 /** Expo, Apple and the lock screen see this, so it holds the lead's name and no more. */
 function pushMessage(asks: ReadonlyArray<WaitingAsk>, includeQuestion: boolean): PushMessage {
@@ -149,6 +192,26 @@ function pushMessage(asks: ReadonlyArray<WaitingAsk>, includeQuestion: boolean):
 
 const threadPath = (environmentId: string, threadId: string) =>
   `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
+
+/** The same for a computer, which words it in its own language. */
+function shownLead(
+  environmentId: EnvironmentId,
+  asks: ReadonlyArray<WaitingAsk>,
+): LeadNotifyDevices.ShownLead {
+  const leads = new Map(asks.map(({ lead }) => [lead.id, lead]));
+  const [only] = leads.values();
+  return {
+    leadCount: leads.size,
+    lead:
+      only === undefined || leads.size > 1 || only.path === NEEDS_YOU_PATH
+        ? null
+        : {
+            environmentId: only.environmentId ?? environmentId,
+            threadId: ThreadId.make(only.id),
+            title: only.title,
+          },
+  };
+}
 
 const askKeys = (thread: OrchestrationV2ThreadShell): ReadonlyArray<string> => {
   const request = thread.pendingRuntimeRequest;
@@ -189,6 +252,8 @@ export class LeadPush extends Context.Service<
     ) => Effect.Effect<void, LeadPushError>;
     /** Sends one test and waits for what Apple said, as far as Expo knows it by then. */
     readonly test: (token: string) => Effect.Effect<LeadPushProblem | null, LeadPushError>;
+    /** Null when this server does not notify. */
+    readonly devices: Effect.Success<typeof LeadNotifyDevices.make> | null;
   }
 >()("t3/orchestration-v2/LeadPushFork/LeadPush") {}
 
@@ -203,6 +268,8 @@ export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const scope = yield* Effect.scope;
   const enabled = yield* leadPushEnabled;
+  const devices = yield* LeadNotifyDevices.make;
+  const random = yield* SecureRandom.SecureRandom;
   const oneAtATime = Semaphore.makeUnsafe(1);
 
   const readState = secrets
@@ -258,7 +325,12 @@ export const make = Effect.gen(function* () {
         thread = parent;
       } else if (from != null && isLinkedLead(from)) {
         const path = threadPath(from.environmentId, from.threadId);
-        return { id: from.threadId, title: from.title ?? null, path };
+        return {
+          id: from.threadId,
+          title: from.title ?? null,
+          path,
+          environmentId: from.environmentId,
+        };
       } else return null;
     }
     return null;
@@ -368,44 +440,117 @@ export const make = Effect.gen(function* () {
     return phones.filter(({ sessionId }) => !ids.has(sessionId));
   });
 
-  const notify = Effect.fn("LeadPush.notify")(
-    function* (threads: ReadonlyArray<OrchestrationV2ThreadShell | null>) {
-      const state = yield* readState;
-      const phones = yield* allowedPhones(state);
-      if (phones.length === 0) return;
-      const sent = new Set(state.sent);
-      const asks = (yield* Effect.forEach(threads, waitingAsk)).flatMap((ask) => {
-        const keys = ask?.keys.filter((key) => !sent.has(key)) ?? [];
-        return ask === null || keys.length === 0 ? [] : [{ ...ask, keys }];
+  /** Notes what is new. From here on it is not lost: settling takes it off again. */
+  const take = Effect.fnUntraced(function* (
+    threads: ReadonlyArray<OrchestrationV2ThreadShell | null>,
+  ) {
+    const sent = new Set((yield* readState).sent);
+    const asks = (yield* Effect.forEach(threads, waitingAsk)).flatMap((ask) => {
+      const keys = ask?.keys.filter((key) => !sent.has(key)) ?? [];
+      return ask === null || keys.length === 0
+        ? []
+        : [{ threadId: ask.threadId, keys, shown: null }];
+    });
+    if (asks.length === 0) return;
+    yield* updateState((state) => ({
+      ...withSent(
+        state,
+        asks.flatMap(({ keys }) => keys),
+      ),
+      waiting: [...(state.waiting ?? []), ...asks],
+    }));
+  });
+
+  const startedAt = yield* Clock.currentTimeMillis;
+  /** When each computer last said that the user is there. */
+  const usedAt = new Map<string, number>();
+
+  /** Takes the next step for everything that waits, and returns whether something still does. */
+  const settle = Effect.fn("LeadPush.settle")(function* () {
+    const state = yield* readState;
+    const before = state.waiting ?? [];
+    if (before.length === 0) return false;
+    let changed = false;
+    const open: Array<{ readonly entry: (typeof before)[number]; readonly ask: WaitingAsk }> = [];
+    for (const entry of before) {
+      const ask = yield* waitingAsk(yield* projections.getThreadShell(entry.threadId));
+      const keys = ask?.keys.filter((key) => entry.keys.includes(key)) ?? [];
+      if (keys.length !== entry.keys.length) changed = true;
+      if (ask !== null && keys.length > 0) {
+        open.push({ entry: { ...entry, keys }, ask: { ...ask, keys } });
+      }
+    }
+
+    const phones = open.length === 0 ? [] : yield* allowedPhones(state);
+    const hasPhone = phones.length > 0;
+    const answering =
+      open.length > 0 && (hasPhone || open.some(({ entry }) => entry.shown === null))
+        ? yield* devices.answering
+        : [];
+    const now = yield* Clock.currentTimeMillis;
+    for (const { deviceId, idleMs } of answering) {
+      if (idleMs <= IDLE_MS) usedAt.set(deviceId, now);
+    }
+    const isStillThere = (deviceId: string) => {
+      const device = answering.find((candidate) => candidate.deviceId === deviceId);
+      return device !== undefined
+        ? device.idleMs <= IDLE_MS
+        : now - (usedAt.get(deviceId) ?? startedAt) < GONE_MS;
+    };
+    const stays = ({ entry: { shown } }: (typeof open)[number]) =>
+      shown !== null && (!hasPhone || isStillThere(shown.deviceId));
+    const kept = open.filter(stays).map(({ entry }) => entry);
+    const moving = open.filter((one) => !stays(one));
+
+    if (moving.length > 0) {
+      const asks = moving.map(({ ask }) => ask);
+      const targets = whereTo({
+        devices: answering,
+        hasPhone,
+        phoneUsedAt: phoneUsedAt((yield* background.snapshot).leases, now),
+        now,
+        startedAt,
       });
-      if (asks.length === 0) return;
-      const { leases } = yield* background.snapshot;
-      const now = yield* Clock.currentTimeMillis;
-      const clients = leases.filter(({ expiresAt }) => DateTime.toEpochMillis(expiresAt) > now);
-      // Before sending: a restart in between may lose a notification, but never doubles one.
-      yield* updateState((current) =>
-        withSent(
-          current,
-          asks.flatMap(({ keys }) => keys),
-        ),
-      );
-      const wanted = asks.filter((ask) => shouldNotify(ask, clients));
-      if (wanted.length === 0) return;
-      yield* deliver(
-        phones.map(({ token, includeQuestion }) => ({
-          token,
-          message: pushMessage(wanted, includeQuestion),
-        })),
-      ).pipe(Effect.forkIn(scope));
-    },
-    Effect.catchCause((cause) =>
-      Effect.logWarning("looking for questions to notify about failed", { cause }),
-    ),
-  );
+      if (targets === "later") {
+        kept.push(...moving.map(({ entry }) => entry));
+      } else {
+        changed = true;
+        let shown: { readonly id: string; readonly deviceId: string } | null = null;
+        for (const device of targets) {
+          const id = yield* random.uuidV4();
+          if (yield* devices.show(device, id, shownLead(environmentId, asks))) {
+            shown = { id, deviceId: device.deviceId };
+            break;
+          }
+        }
+        if (shown !== null) {
+          usedAt.set(shown.deviceId, now);
+          for (const { entry } of moving) kept.push({ ...entry, shown });
+        }
+        if (shown === null && hasPhone) {
+          // Off the list before sending: a restart in between may lose one, but never doubles it.
+          yield* updateState((current) => ({ ...current, waiting: kept }));
+          yield* deliver(
+            phones.map(({ token, includeQuestion }) => ({
+              token,
+              message: pushMessage(asks, includeQuestion),
+            })),
+          ).pipe(Effect.forkIn(scope));
+        }
+      }
+    }
+    if (changed) {
+      yield* updateState((current) => ({ ...current, waiting: kept }));
+      const showing = new Set(kept.map(({ shown }) => shown?.id));
+      const ended = new Set(before.flatMap(({ shown }) => (shown === null ? [] : [shown.id])));
+      for (const id of ended) if (!showing.has(id)) yield* devices.close(id);
+    }
+    return kept.length > 0;
+  });
 
   const queue = yield* Queue.unbounded<ThreadId>();
-  const collect = Effect.gen(function* () {
-    const threadIds = new Set([yield* Queue.take(queue)]);
+  const collect = Effect.fnUntraced(function* (first: ThreadId) {
+    const threadIds = new Set([first]);
     const until = (yield* Clock.currentTimeMillis) + LONGEST_WAIT_MS;
     for (;;) {
       const left = until - (yield* Clock.currentTimeMillis);
@@ -418,19 +563,37 @@ export const make = Effect.gen(function* () {
     const threads = yield* Effect.forEach(threadIds, (id) =>
       projections.getThreadShell(id).pipe(Effect.orElseSucceed(() => null)),
     );
-    yield* notify(threads);
+    yield* take(threads);
   });
 
   /** For what was asked just before the server stopped. */
   const catchUp = Effect.gen(function* () {
-    if ((yield* readState).phones.length === 0) return;
     yield* Effect.sleep(QUIET_MS);
-    yield* notify(yield* allAsking);
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("looking for questions asked before the restart failed", { cause }),
-    ),
-  );
+    const state = yield* readState;
+    const asking = yield* allAsking;
+    if (state.waiting !== undefined || state.phones.length > 0) return yield* take(asking);
+    // The first start with nobody to notify: what waits by now is no news to anyone.
+    yield* updateState((current) => ({
+      ...withSent(current, asking.flatMap(askKeys)),
+      waiting: [],
+    }));
+  });
+
+  const guarded = <E, R>(effect: Effect.Effect<unknown, E, R>) =>
+    effect.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("notifying about questions failed", { cause }).pipe(Effect.as(true)),
+      ),
+    );
+  const work = Effect.gen(function* () {
+    yield* guarded(catchUp);
+    for (;;) {
+      const next = (yield* guarded(settle()))
+        ? yield* Queue.take(queue).pipe(Effect.timeoutOption(CHECK_EVERY))
+        : Option.some(yield* Queue.take(queue));
+      if (Option.isSome(next)) yield* guarded(collect(next.value));
+    }
+  });
 
   if (enabled) {
     yield* forkParked(
@@ -440,8 +603,7 @@ export const make = Effect.gen(function* () {
         Effect.catchCause((cause) => Effect.logWarning("lead push event stream failed", { cause })),
       ),
     );
-    yield* forkParked(Effect.forever(collect));
-    yield* forkParked(catchUp);
+    yield* forkParked(work);
   }
 
   const set = Effect.fn("LeadPush.set")(
@@ -518,7 +680,7 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  return LeadPush.of({ set, test });
+  return LeadPush.of({ set, test, devices: enabled ? devices : null });
 });
 
 export const layer = Layer.effect(LeadPush, make).pipe(Layer.provide(ProjectionStore.layer));
@@ -535,5 +697,9 @@ export const makeLeadPushWsHandlers = Effect.fnUntraced(function* (sessionId: st
       push === null ? unavailable : push.set(sessionId, input).pipe(Effect.as({})),
     [LEAD_THREAD_WS_METHODS.leadPushTest]: ({ token }: { readonly token: string }) =>
       push === null ? unavailable : push.test(token).pipe(Effect.map((problem) => ({ problem }))),
+    [LEAD_THREAD_WS_METHODS.leadNotifyConnect]: ({ deviceId }: { readonly deviceId: string }) =>
+      push?.devices?.connect(deviceId) ?? Stream.fromEffect(unavailable),
+    [LEAD_THREAD_WS_METHODS.leadNotifyReply]: (reply: LeadNotifyReply) =>
+      (push?.devices?.reply(reply) ?? Effect.void).pipe(Effect.as({})),
   };
 });

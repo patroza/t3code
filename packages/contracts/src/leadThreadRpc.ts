@@ -8,7 +8,7 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
-import { NonNegativeInt, ThreadId, TurnItemId } from "./baseSchemas.ts";
+import { EnvironmentId, NonNegativeInt, ThreadId, TurnItemId } from "./baseSchemas.ts";
 import { OrchestrationV2ProjectedTurnItem } from "./orchestrationV2.ts";
 
 /** Something the user said, kept word for word. `about` is what it answers, in the lead's words. */
@@ -40,6 +40,8 @@ export const LEAD_THREAD_WS_METHODS = {
   leadThreadBrief: "leadThread.brief",
   leadPushSet: "leadPush.set",
   leadPushTest: "leadPush.test",
+  leadNotifyConnect: "leadNotify.connect",
+  leadNotifyReply: "leadNotify.reply",
 } as const;
 
 export class LeadThreadMessagesError extends Schema.TaggedError<LeadThreadMessagesError>()(
@@ -79,6 +81,37 @@ export class LeadPushError extends Schema.TaggedError<LeadPushError>()("LeadPush
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
+/** What a server sends an app that can show system notifications. */
+export const LeadNotifyEvent = Schema.Union([
+  /** How long ago the user last used the app. */
+  Schema.Struct({ type: Schema.Literal("ask"), id: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("show"),
+    id: Schema.String,
+    /** Null when several leads wait, or only another machine knows the lead. */
+    lead: Schema.NullOr(
+      Schema.Struct({
+        environmentId: EnvironmentId,
+        threadId: ThreadId,
+        title: Schema.NullOr(Schema.String),
+      }),
+    ),
+    leadCount: NonNegativeInt,
+  }),
+  /** Answered, or shown elsewhere by now. */
+  Schema.Struct({ type: Schema.Literal("close"), id: Schema.String }),
+]);
+export type LeadNotifyEvent = typeof LeadNotifyEvent.Type;
+
+export const LeadNotifyReply = Schema.Struct({
+  /** Of the event it answers. */
+  id: Schema.String,
+  idleMs: NonNegativeInt,
+  /** For "show": the system displayed it, or the user is looking at the lead. */
+  shown: Schema.Boolean,
+});
+export type LeadNotifyReply = typeof LeadNotifyReply.Type;
+
 export const LeadThreadRpcGroup = RpcGroup.make(
   /** The last messages to and from the user before an item, oldest first. A bounded number. */
   Rpc.make(LEAD_THREAD_WS_METHODS.leadThreadMessages, {
@@ -102,16 +135,32 @@ export const LeadThreadRpcGroup = RpcGroup.make(
     success: Schema.Struct({ problem: Schema.NullOr(LeadPushProblem) }),
     error: Schema.Union([LeadPushError, EnvironmentAuthorizationError]),
   }),
+  /** Open for as long as this app may show notifications. An app without it never gets one. */
+  Rpc.make(LEAD_THREAD_WS_METHODS.leadNotifyConnect, {
+    /** Names the installed app, so that it is known again after a restart of the server. */
+    payload: Schema.Struct({ deviceId: Schema.String.check(Schema.isMaxLength(128)) }),
+    success: LeadNotifyEvent,
+    error: Schema.Union([LeadPushError, EnvironmentAuthorizationError]),
+    stream: true,
+  }),
+  Rpc.make(LEAD_THREAD_WS_METHODS.leadNotifyReply, {
+    payload: LeadNotifyReply,
+    success: Schema.Struct({}),
+    error: EnvironmentAuthorizationError,
+  }),
 );
 
 /** Spread into the server's `RPC_REQUIRED_SCOPES`. */
 export const LEAD_THREAD_RPC_SCOPES = {
   [LEAD_THREAD_WS_METHODS.leadThreadMessages]: AuthOrchestrationReadScope,
   [LEAD_THREAD_WS_METHODS.leadThreadBrief]: AuthOrchestrationReadScope,
+  // It gets the user's questions in place of the phone, so not with read access alone.
+  [LEAD_THREAD_WS_METHODS.leadNotifyConnect]: AuthOrchestrationOperateScope,
 } as const;
 
 /** Spread into `CLIENT_GUARDED_RPC_SCOPES`, which the server's required scopes include. */
 export const LEAD_THREAD_GUARDED_RPC_SCOPES = {
   [LEAD_THREAD_WS_METHODS.leadPushSet]: AuthOrchestrationOperateScope,
   [LEAD_THREAD_WS_METHODS.leadPushTest]: AuthOrchestrationOperateScope,
+  [LEAD_THREAD_WS_METHODS.leadNotifyReply]: AuthOrchestrationOperateScope,
 } as const;

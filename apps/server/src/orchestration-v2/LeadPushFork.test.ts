@@ -1,12 +1,16 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import type { ClientActivityLease } from "@t3tools/contracts/background";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { LeadNotifyEvent } from "@t3tools/contracts/leadThreadRpc";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import * as Clock from "effect/Clock";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -77,6 +81,8 @@ const makeServer = Effect.fnUntraced(function* (
     readonly flags?: string;
     readonly secrets?: Map<string, Uint8Array>;
     readonly error?: string;
+    /** Leaves it in its first minute, in which it waits for computers to reconnect. */
+    readonly justStarted?: boolean;
   } = {},
 ) {
   const threads = new Map<string, OrchestrationV2ThreadShell>();
@@ -140,6 +146,7 @@ const makeServer = Effect.fnUntraced(function* (
     ),
   );
   const push = yield* LeadPushFork.LeadPush.pipe(Effect.provideContext(context));
+  if (options.justStarted !== true) yield* TestClock.adjust("61 seconds");
   return {
     push,
     secrets,
@@ -161,8 +168,13 @@ const makeServer = Effect.fnUntraced(function* (
   };
 });
 
-const run = <A, E>(test: Effect.Effect<A, E, SqlClient.SqlClient | Scope.Scope>) =>
-  test.pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory));
+const run = <A, E>(
+  test: Effect.Effect<A, E, SqlClient.SqlClient | SecureRandom.SecureRandom | Scope.Scope>,
+) =>
+  test.pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer)),
+  );
 
 it.effect("notifies once when something under a lead asks, with no more than the lead's name", () =>
   run(
@@ -194,9 +206,9 @@ it.effect("notifies once when something under a lead asks, with no more than the
       yield* TestClock.adjust("1 minute");
       assert.lengthOf(server.sent, 1);
       // Neither after a restart, which only sends what the last server did not get to.
-      const next = yield* makeServer({ secrets: server.secrets });
+      const next = yield* makeServer({ secrets: server.secrets, justStarted: true });
       next.put(child, thread("other", { ...under("lead"), ...asking("q2") }));
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("90 seconds");
       assert.lengthOf(next.sent, 1);
     }),
   ),
@@ -220,7 +232,7 @@ it.effect("joins what comes together and opens the list when several leads wait"
   ),
 );
 
-it.effect("stays quiet for ordinary threads, quick answers and a lead the user looks at", () =>
+it.effect("stays quiet for ordinary threads and quick answers", () =>
   run(
     Effect.gen(function* () {
       const server = yield* makeServer();
@@ -229,18 +241,6 @@ it.effect("stays quiet for ordinary threads, quick answers and a lead the user l
       const quick = thread("quick", under("lead"));
       yield* server.ask({ ...quick, ...asking("q1") });
       server.put(quick);
-      yield* TestClock.adjust("1 minute");
-      assert.lengthOf(server.sent, 0);
-
-      const looking = {
-        visible: true,
-        focused: true,
-        recentlyInteracted: true,
-        scopes: [{ type: "thread", threadId: "lead" }],
-        expiresAt: DateTime.makeUnsafe(Number.MAX_SAFE_INTEGER / 2),
-      } as unknown as ClientActivityLease;
-      server.clients.push(looking);
-      yield* server.ask(thread("seen", { ...under("lead"), ...asking("q2") }));
       yield* TestClock.adjust("1 minute");
       assert.lengthOf(server.sent, 0);
     }),
@@ -306,6 +306,248 @@ it.effect("a test says what is missing, and without the flag nothing turns on", 
       assert.strictEqual(yield* test("InvalidCredentials"), "apple-key");
       const plain = yield* makeServer({ flags: "" });
       assert.strictEqual((yield* Effect.flip(plain.turnOn()))._tag, "LeadPushError");
+    }),
+  ),
+);
+
+type Server = Effect.Success<ReturnType<typeof makeServer>>;
+
+/** A computer with the app open, connected to any number of servers. */
+const makeComputer = Effect.fnUntraced(function* (
+  deviceId: string,
+  options: { readonly canShow?: boolean } = {},
+) {
+  const { canShow = true } = options;
+  const state = { usedAt: yield* Clock.currentTimeMillis, awake: true };
+  const shown: Array<LeadNotifyEvent & { readonly type: "show" }> = [];
+  const closed: Array<string> = [];
+  return {
+    shown,
+    closed,
+    use: Effect.map(Clock.currentTimeMillis, (now) => void (state.usedAt = now)),
+    /** Asleep, off or out of reach: the server hears nothing, not even a goodbye. */
+    vanish: () => void (state.awake = false),
+    connect: (server: Server) =>
+      server.push.devices!.connect(deviceId).pipe(
+        Stream.runForEach((event) =>
+          Effect.gen(function* () {
+            if (!state.awake) return;
+            if (event.type === "close") return void closed.push(event.id);
+            if (event.type === "show" && canShow) shown.push(event);
+            const idleMs = (yield* Clock.currentTimeMillis) - state.usedAt;
+            const isShown = event.type === "show" && canShow;
+            yield* server.push.devices!.reply({ id: event.id, idleMs, shown: isShown });
+          }),
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      ),
+  };
+});
+const childAsks = (id: string) => thread(id, { ...under("lead"), ...asking(id) });
+
+it.effect("shows it on the computer in use, and on the phone once when the user leaves", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(
+        laptop.shown.map(({ lead: where, leadCount }) => ({ where, leadCount })),
+        [
+          {
+            where: { environmentId: "here", threadId: "lead", title: "Lead lead" } as never,
+            leadCount: 1,
+          },
+        ],
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* laptop.use;
+      yield* TestClock.adjust("2 minutes");
+      assert.lengthOf(server.sent, 0);
+      // Left open and alone, it stays connected.
+      yield* TestClock.adjust("80 seconds");
+      assert.lengthOf(server.sent, 1);
+      assert.deepEqual(laptop.closed, [laptop.shown[0]!.id]);
+      yield* laptop.use;
+      yield* TestClock.adjust("20 minutes");
+      assert.lengthOf(server.sent, 1);
+      assert.lengthOf(laptop.shown, 1);
+    }),
+  ),
+);
+
+it.effect("goes to the phone when the computer vanished, before or after showing it", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      laptop.vanish();
+      yield* TestClock.adjust("40 seconds");
+      assert.lengthOf(server.sent, 0);
+      yield* TestClock.adjust("45 seconds");
+      assert.lengthOf(server.sent, 1);
+
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("15 seconds");
+      assert.lengthOf(server.sent, 2);
+      assert.lengthOf(laptop.shown, 1);
+    }),
+  ),
+);
+
+it.effect("an answer before the user leaves ends it everywhere", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      server.put(thread("a", under("lead")));
+      yield* TestClock.adjust("20 minutes");
+      assert.deepEqual(laptop.closed, [laptop.shown[0]!.id]);
+      assert.lengthOf(server.sent, 0);
+    }),
+  ),
+);
+
+it.effect("picks the device used last, phone included, and moves on between computers", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      const desktop = yield* makeComputer("desktop");
+      yield* laptop.connect(server);
+      yield* desktop.connect(server);
+      yield* TestClock.adjust("1 minute");
+      yield* laptop.use;
+      yield* TestClock.adjust("1 minute");
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(laptop.shown, 1);
+      assert.lengthOf(desktop.shown, 0);
+
+      yield* TestClock.adjust("90 seconds");
+      yield* desktop.use;
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(desktop.shown, 1);
+      assert.lengthOf(server.sent, 0);
+
+      const now = yield* Clock.currentTimeMillis;
+      server.clients.push({
+        clientKind: "mobile",
+        visible: true,
+        focused: true,
+        updatedAt: DateTime.makeUnsafe(now),
+        expiresAt: DateTime.makeUnsafe(now + 120_000),
+      } as unknown as ClientActivityLease);
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      yield* desktop.use;
+      yield* server.ask(childAsks("c"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      assert.lengthOf(desktop.shown, 2);
+    }),
+  ),
+);
+
+it.effect("each server asks the same computer, whichever one is used there", () =>
+  run(
+    Effect.gen(function* () {
+      const servers = [yield* makeServer(), yield* makeServer()];
+      const laptop = yield* makeComputer("laptop");
+      for (const server of servers) {
+        yield* server.turnOn();
+        yield* laptop.connect(server);
+        yield* server.ask(childAsks("a"));
+      }
+      yield* TestClock.adjust("15 seconds");
+      assert.lengthOf(laptop.shown, 2);
+      yield* TestClock.adjust("4 minutes");
+      for (const server of servers) assert.lengthOf(server.sent, 1);
+    }),
+  ),
+);
+
+it.effect("a computer that cannot show it leaves it to the phone, and counts without one", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const blocked = yield* makeComputer("blocked", { canShow: false });
+      yield* blocked.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+
+      const phoneless = yield* makeServer();
+      const idle = yield* makeComputer("idle");
+      yield* idle.connect(phoneless);
+      yield* TestClock.adjust("1 hour");
+      yield* phoneless.ask(childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(idle.shown, 1);
+    }),
+  ),
+);
+
+it.effect("a restart neither repeats nor loses what a computer shows", () =>
+  run(
+    Effect.gen(function* () {
+      const first = yield* makeServer();
+      yield* first.turnOn();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(first);
+      yield* first.ask(childAsks("a"), childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(laptop.shown, 1);
+      const saved = new Map(first.secrets);
+
+      const back = yield* makeServer({ secrets: new Map(saved), justStarted: true });
+      back.put(childAsks("a"), childAsks("b"));
+      yield* TestClock.adjust("30 seconds");
+      yield* laptop.connect(back);
+      yield* laptop.use;
+      yield* TestClock.adjust("2 minutes");
+      assert.lengthOf(back.sent, 0);
+      assert.lengthOf(laptop.shown, 1);
+      yield* TestClock.adjust("2 minutes");
+      assert.lengthOf(back.sent, 1);
+
+      // The laptop never came back, and one was answered while the server was down.
+      const alone = yield* makeServer({ secrets: new Map(saved), justStarted: true });
+      alone.put(childAsks("b"));
+      yield* TestClock.adjust("10 minutes");
+      assert.deepEqual(
+        alone.sent.map((batch) => batch.map(({ body }) => body)),
+        [["Needs you"]],
+      );
+    }),
+  ),
+);
+
+it.effect("the first start with this feature does not bring up what waited before", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer({ justStarted: true });
+      server.put(childAsks("old"));
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* TestClock.adjust("2 minutes");
+      yield* server.ask(childAsks("new"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(laptop.shown, 1);
     }),
   ),
 );

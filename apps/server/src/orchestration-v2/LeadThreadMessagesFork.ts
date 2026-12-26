@@ -30,6 +30,8 @@ export const leadThreadRpcAggregates = {
   [LEAD_THREAD_WS_METHODS.leadThreadBrief]: "orchestration-v2",
   [LEAD_THREAD_WS_METHODS.leadPushSet]: "server",
   [LEAD_THREAD_WS_METHODS.leadPushTest]: "server",
+  [LEAD_THREAD_WS_METHODS.leadNotifyConnect]: "server",
+  [LEAD_THREAD_WS_METHODS.leadNotifyReply]: "server",
 } as const;
 
 interface MessageRow {

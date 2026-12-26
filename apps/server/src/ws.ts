@@ -2495,6 +2495,7 @@ export const layerServerConfigWsRpc = (options: {
             secretProviders: featureFlags.secretProviders,
             leadThreads: yield* leadThreadsEnabled,
             leadPush: yield* leadPushEnabled,
+            leadNotify: yield* leadPushEnabled,
           },
           ...Option.match(scratchWorkspaceRoot, {
             onNone: () => ({}),
