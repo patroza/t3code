@@ -1,4 +1,5 @@
 /** Fork: what a lead thread shows its user. See packages/shared/src/leadThreads.ts. */
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { CommandId, type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LEAD_THREAD_WS_METHODS } from "@t3tools/contracts/leadThreadRpc";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -57,6 +58,7 @@ import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.t
 import { createLeadCatchUp } from "./leadCatchUp.ts";
 import { createLeadCheckIns, type LeadCheckInChoice } from "./leadCheckIn.ts";
 import { createLeadConversation, leadMessagesPersistence } from "./leadConversation.ts";
+import { createLeadQuickAdd, type QuickAddSource } from "./leadQuickAdd.ts";
 import { type EnvironmentThreadShell, presentThreadShell, type ThreadStructure } from "./models.ts";
 import { getUserQueuedThreadRuns, resolveActiveThreadRun } from "./threadWorkflows.ts";
 import type { LinkedThreadViewTarget } from "./peerLinks.ts";
@@ -66,6 +68,7 @@ import {
   runAtomCommand,
 } from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
+import { createEnvironmentSessionAtoms, sessionDeniesScope } from "./session.ts";
 import { groupWorkflowRuns } from "../workflows.ts";
 import { presentPendingBackgroundWork } from "./threadExecution.ts";
 import {
@@ -906,17 +909,37 @@ export function createLeadThreadAtoms<R, E>(
     return { listed, seen };
   };
 
+  /** The leads on one machine that the user still works with. */
+  const openLeads = (get: Atom.AtomContext, environmentId: EnvironmentId) => {
+    const leads = get(leadIdsAtom(environmentId));
+    if (leads.size === 0) return [];
+    return (get(input.snapshotAtom(environmentId))?.threads ?? []).filter(
+      (shell) => leads.has(shell.id) && isListed(shell) && shell.settledOverride !== "settled",
+    );
+  };
+
+  // Machines that cannot be reached count too: a message for them waits on this device.
+  const { sessionStateAtom } = createEnvironmentSessionAtoms(runtime);
+  const quickAdd = createLeadQuickAdd({
+    connectedAtom: (environmentId) =>
+      Atom.map(input.connectionPhaseAtom(environmentId), (phase) => phase === "connected"),
+    sourcesAtom: Atom.make((get): ReadonlyArray<QuickAddSource> =>
+      [...get(input.serverConfigsAtom)].flatMap(([environmentId, { environment }]) => {
+        const leads = openLeads(get, environmentId);
+        if (leads.length === 0) return [];
+        const session = get(sessionStateAtom(environmentId));
+        if (sessionDeniesScope(session, AuthOrchestrationOperateScope)) return [];
+        return leads.map((shell) => ({ environmentId, machine: environment.label, shell }));
+      }),
+    ),
+  });
+
   // Every lead a thread can be put under, most recently used first.
   const leadChoicesAtom = Atom.make((get): ReadonlyArray<LeadChoice> => {
     const choices: Array<LeadChoice & { readonly at: number }> = [];
     for (const [environmentId] of get(input.serverConfigsAtom)) {
       if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
-      const leads = get(leadIdsAtom(environmentId));
-      if (leads.size === 0) continue;
-      for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
-        if (!leads.has(shell.id) || !isListed(shell) || shell.settledOverride === "settled") {
-          continue;
-        }
+      for (const shell of openLeads(get, environmentId)) {
         choices.push({
           ref: { environmentId, threadId: shell.id },
           title: shell.title,
@@ -1462,6 +1485,7 @@ export function createLeadThreadAtoms<R, E>(
 
   return {
     ...catchUp,
+    quickAdd,
     briefAtom,
     enabledAtom,
     setLead,

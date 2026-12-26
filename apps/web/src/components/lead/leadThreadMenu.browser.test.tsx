@@ -16,8 +16,15 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
+import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { leadThreads } from "~/state/leadThreads";
+import {
+  createMemoryWebOutboxStorage,
+  resetWebThreadOutboxForTest,
+  webOutboxByThreadKeyAtom,
+  type WebQueuedThreadMessage,
+} from "~/state/threadOutboxFork";
 import {
   dispatchedCommands,
   ENVIRONMENT_ID,
@@ -32,7 +39,7 @@ const server = vi.hoisted(() => ({
   messages: [] as ReadonlyArray<OrchestrationV2ConversationMessage>,
 }));
 
-// The fake socket, on a server with lead threads where "lead" leads.
+// The fake socket, on a server with lead threads where "lead" and "lead-two" lead.
 vi.mock(
   "../../../../../packages/client-runtime/src/connection/driver.ts",
   async (importOriginal) => {
@@ -56,7 +63,7 @@ vi.mock(
             snapshot: {
               ...item.snapshot,
               threads: item.snapshot.threads.map((thread) =>
-                thread.id === "lead" ? { ...thread, tags: [LEAD_THREAD_TAG] } : thread,
+                thread.id.startsWith("lead") ? { ...thread, tags: [LEAD_THREAD_TAG] } : thread,
               ),
             },
           }
@@ -114,9 +121,9 @@ async function openRowMenu(id: string) {
   });
 }
 
-async function openLeadApp() {
+async function openLeadApp(threads = ["plain", "lead"]) {
   const environment = installFakeEnvironment(
-    ["plain", "lead"].map((name) => threadWithHistory(name, 1)),
+    threads.map((name) => threadWithHistory(name, 1)),
     { acceptCommands: true },
   );
   await page.viewport(1400, 900);
@@ -188,6 +195,94 @@ it("offers nothing on a server with lead threads off", async () => {
   await expect.element(menuItem("Rename thread")).toBeVisible();
   await expect.element(menuItem("Make this a lead thread")).not.toBeInTheDocument();
   await expect.element(menuItem("Put under a lead")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.keyboard(QUICK_ADD_KEYS);
+  await expect.element(quickAddText()).not.toBeInTheDocument();
+  await expect.element(page.getByTestId("lead-quick-add")).not.toBeInTheDocument();
+});
+
+const QUICK_ADD_KEYS = "{Control>}{Alt>}k{/Alt}{/Control}";
+const quickAddText = () => page.getByRole("textbox", { name: "Message to the lead" });
+const quickAddSend = () =>
+  page.getByRole("dialog", { name: "Quick add" }).getByRole("button", { name: "Send" });
+const leadPicker = () => page.getByRole("combobox", { name: "Lead" });
+
+it("adds a thought to the only lead from another thread, and keeps it when closed by accident", async () => {
+  server.leadThreads = true;
+  resetWebThreadOutboxForTest(createMemoryWebOutboxStorage());
+  await using _app = await openLeadApp();
+  await expect.element(page.getByTestId("lead-quick-add")).toBeVisible();
+  const composer = page.getByTestId("composer-editor");
+  await userEvent.click(composer);
+  await userEvent.keyboard(QUICK_ADD_KEYS);
+  await expect.element(quickAddText()).toHaveFocus();
+  // With one lead there is nothing to pick.
+  await expect.element(leadPicker()).not.toBeInTheDocument();
+  await expect.element(quickAddSend()).toBeDisabled();
+  await userEvent.keyboard("Try a darker header");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(quickAddText()).not.toBeInTheDocument();
+  await expect.element(composer).toHaveFocus();
+
+  await page.getByTestId("lead-quick-add").click();
+  await expect.element(quickAddText()).toHaveValue("Try a darker header");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(quickAddText()).not.toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        threadId: "lead",
+        text: "Try a darker header",
+      }),
+    ),
+  );
+  // Still where the user was, and the box starts empty.
+  await expect
+    .element(page.getByRole("button", { name: "Thread actions for Thread plain" }))
+    .toBeVisible();
+  await page.getByTestId("lead-quick-add").click();
+  await expect.element(quickAddText()).toHaveValue("");
+  await userEvent.keyboard("{Escape}");
+});
+
+it("adds a pasted screenshot to the lead that was picked, and starts there next time", async () => {
+  server.leadThreads = true;
+  resetWebThreadOutboxForTest(createMemoryWebOutboxStorage());
+  await using _app = await openLeadApp(["plain", "lead", "lead-two"]);
+  await page.getByTestId("lead-quick-add").click();
+  await expect.element(leadPicker()).toBeVisible();
+  const other = leadPicker().element().textContent?.includes("lead-two") ? "lead" : "lead-two";
+  await leadPicker().click();
+  await page.getByRole("option", { name: `Thread ${other}`, exact: true }).click();
+
+  const canvas = new OffscreenCanvas(8, 8);
+  canvas.getContext("2d")!.fillRect(0, 0, 8, 8);
+  const screenshot = await canvas.convertToBlob({ type: "image/png" });
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([screenshot], "screenshot.png", { type: "image/png" }));
+  quickAddText()
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("img", { name: "screenshot.png" })).toBeVisible();
+
+  const waiting: Array<WebQueuedThreadMessage> = [];
+  const stop = appAtomRegistry.subscribe(webOutboxByThreadKeyAtom, (threads) =>
+    waiting.push(...Object.values(threads).flat()),
+  );
+  await quickAddSend().click();
+  await expect.element(quickAddText()).not.toBeInTheDocument();
+  stop();
+  // The outbox holds the picture's bytes, so it can wait for the server.
+  expect(waiting[0]).toMatchObject({
+    threadId: other,
+    attachments: [{ name: "screenshot.png", type: "image", blobKey: expect.any(String) }],
+  });
+
+  await page.getByTestId("lead-quick-add").click();
+  await expect.element(leadPicker()).toHaveTextContent(`Thread ${other}`);
+  await expect.element(page.getByRole("img", { name: "screenshot.png" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
 });
 
 it("shows and sends only the user's own queued messages in a lead", async () => {

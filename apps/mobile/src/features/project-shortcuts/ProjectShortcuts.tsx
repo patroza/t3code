@@ -8,6 +8,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { cn } from "../../lib/cn";
 import { leadThreads } from "../../state/leadThreads";
+import { LeadQuickAddButton, useHasLeads } from "../lead-threads/LeadQuickAdd";
 
 /** HomeScreen's hook above the thread filters: a button per pinned project. Tap again for all. */
 export function ProjectShortcuts(props: {
@@ -25,7 +26,8 @@ export function ProjectShortcuts(props: {
     threads: props.threads,
     askingLeads,
   });
-  if (shortcuts.length === 0) return null;
+  const hasLeads = useHasLeads();
+  if (shortcuts.length === 0 && !hasLeads) return null;
   return (
     <ScrollView
       horizontal
@@ -33,6 +35,7 @@ export function ProjectShortcuts(props: {
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 10, gap: 8 }}
     >
+      {hasLeads ? <LeadQuickAddButton /> : null}
       {shortcuts.map((shortcut) => {
         const project = shortcut.representative;
         return (

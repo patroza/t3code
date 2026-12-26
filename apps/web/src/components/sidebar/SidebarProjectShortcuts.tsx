@@ -6,6 +6,7 @@ import { useGT } from "gt-react";
 import { cn } from "../../lib/utils";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { leadThreads } from "../../state/leadThreads";
+import { LeadQuickAddButton } from "../lead/LeadQuickAdd";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -30,9 +31,17 @@ export function SidebarProjectShortcuts(props: {
     threads: props.threads,
     askingLeads,
   });
-  if (shortcuts.length === 0) return null;
+  const hasLeads = useAtomValue(leadThreads.quickAdd.leadsAtom, (leads) => leads.length > 0);
+  if (shortcuts.length === 0) {
+    return hasLeads ? (
+      <div className="mt-1 flex px-2">
+        <LeadQuickAddButton />
+      </div>
+    ) : null;
+  }
   return (
     <div role="group" aria-label={gt`Pinned projects`} className="mt-1 flex flex-wrap gap-1 px-2">
+      <LeadQuickAddButton />
       {shortcuts.map((shortcut) => (
         <SharedTooltipTrigger
           key={shortcut.key}
