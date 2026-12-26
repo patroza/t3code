@@ -56,6 +56,7 @@
     "./peerLink": "./src/peerLink.ts",
     "./preview": "./src/preview.ts",
     "./previewAutomation": "./src/previewAutomation.ts",
+    "./previewAutomationHostRpc": "./src/previewAutomationHostRpc.ts",
     "./previewCapture": "./src/previewCapture.ts",
     "./project": "./src/project.ts",
     "./projectClone": "./src/projectClone.ts",
