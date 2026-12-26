@@ -6,7 +6,7 @@ A lead thread handles one piece of related work from a single conversation. You 
 
 - Choose **New lead thread** in the sidebar header, or run it from the command palette. It starts in the project you have open.
 - To turn a thread you already have into a lead, choose **Make this a lead thread**. **Stop leading: make this a normal thread** turns it back. Both are in the menu behind the open thread's title, in the command palette, and under **Organize** when you right-click a thread in the sidebar.
-- On mobile, they are in an open thread's menu. A new lead starts in that thread's project, with its model.
+- On mobile, they are in an open thread's menu, and under **More** when you touch and hold a thread in the list. **New lead thread** is only in the open thread's menu. It starts in that thread's project, with its model.
 
 Then describe the work as you would to a colleague, such as “Get checkout ready to launch. Use one thread for each: the messages, free shipping, the coupon fix.”
 
@@ -155,7 +155,7 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,needsYou,leadThreadUnread,leadCatchUp,leadRow,leadBrief,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/leadThreads.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadRow,leadBrief,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file. In `apps/mobile` and `apps/mobile-nitro`, also take the button for what needs you out of `features/project-shortcuts/`.
 3. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 

@@ -80,6 +80,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import { environmentThreadShells, warmThread } from "../../state/threads.ts";
+import { runLeadRowMenu, withLeadRowMenu } from "../lead-threads/leadThreadMenu.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -1442,6 +1443,7 @@ function ThreadListRowView(props: ThreadRowData) {
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
         );
     }
+    if (runLeadRowMenu(thread, id, m)) return;
     if (id.startsWith("group:join:")) {
       const groupId = id.slice("group:join:".length);
       const group = appAtomRegistry
@@ -1518,7 +1520,9 @@ function ThreadListRowView(props: ThreadRowData) {
       threadGroups,
       resolve: m,
     });
-    return triageOnly ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id)) : menu;
+    return triageOnly
+      ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id))
+      : withLeadRowMenu(menu, thread, m);
   };
 
   const customButtons = hasDefaultThreadSwipes(context.threadSwipes)
