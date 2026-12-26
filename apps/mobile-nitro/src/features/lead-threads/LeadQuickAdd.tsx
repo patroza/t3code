@@ -190,6 +190,7 @@ function QuickAddBox({ session }: { readonly session: number }) {
       >
         <ComposerEditor
           layout={{ height: 120 }}
+          style={{}}
           placeholder={m(msg("A thought, a task, a screenshot…"))}
           textColor={theme.foreground}
           placeholderColor={theme.muted}
