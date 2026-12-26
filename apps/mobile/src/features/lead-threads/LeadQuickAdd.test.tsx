@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // oxlint-disable t3code/no-mock-soup-in-tests -- the native views are replaced; the button, the navigation, the route and the composer's own hooks are real, which is where the box crashed
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";

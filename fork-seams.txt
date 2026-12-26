@@ -68,7 +68,7 @@ apps/mobile/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with wi
 apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine/Theirs ownership choice (features/identity/ownershipFilterOptions.ts)
 apps/mobile/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts)
 apps/mobile/tsconfig.json  # shared-store: paths to types that packages in pnpm's shared store use but do not declare
-apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare
+apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare; lead-threads: reactTests lists LeadQuickAdd.test.tsx, which needs a DOM
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
 apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES; bot-browser: spreads PREVIEW_AUTOMATION_HOST_RPC_SCOPES (previewAutomationHostRpc.ts); lead-threads: spreads LEAD_THREAD_RPC_SCOPES
 apps/server/src/cli/auth.ts  # mcp-tokens: --runtime-mode-ceiling flag on auth session issue (cli/mcpClientTokenCeiling.ts)
