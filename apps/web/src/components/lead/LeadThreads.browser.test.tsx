@@ -6,6 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 
@@ -303,4 +304,48 @@ it("says when updates are stuck, and offers to send or show them", async () => {
 it("hints calmly that a lead refreshes behind its saved messages", async () => {
   await using screen = await render(<LeadSyncStatus threadRef={lead} phase="syncing" />);
   await expect.element(screen.getByRole("status")).toHaveTextContent("Updating…");
+});
+
+it("shows a card's Markdown, and selecting its text or opening a link answers nothing", async () => {
+  state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  const child = asking("preview", "Preview", "");
+  const description = "Down for **ten** minutes, see [the plan](https://example.com/plan)";
+  const question = {
+    ...child.question!.questions[0]!,
+    question: "Type **yes to both** in `#shop`:\n\n- first\n- second",
+    options: [{ label: "Rebuild", description }],
+  };
+  state.cardsAtom = Atom.make([
+    card({ ...child, question: { ...child.question!, questions: [question] } }),
+  ]);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await expect.element(screen.getByText("yes to both", { exact: true })).toBeVisible();
+  expect(screen.getByText("yes to both", { exact: true }).element().tagName).toBe("STRONG");
+  expect(screen.getByRole("listitem").elements()).toHaveLength(2);
+  expect(screen.getByText("ten", { exact: true }).element().tagName).toBe("STRONG");
+
+  const option = screen.getByRole("button", { name: /Rebuild/ });
+  await userEvent.dragAndDrop(
+    screen.getByText("Rebuild"),
+    screen.getByText("ten", { exact: true }),
+  );
+  expect(document.getSelection()?.toString()).toContain("Down for");
+  expect(option.element().getAttribute("aria-pressed")).toBe("false");
+
+  const link = screen.getByRole("link", { name: /the plan/ });
+  link.element().addEventListener("click", (event) => event.preventDefault());
+  document.getSelection()?.removeAllRanges();
+  await link.click();
+  expect(option.element().getAttribute("aria-pressed")).toBe("false");
+
+  await screen.getByText("Rebuild").click();
+  await vi.waitFor(() =>
+    expect(state.send).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: "preview", requestId: "request-preview", answers: { q: "Rebuild" } },
+    }),
+  );
+  expect(state.send).toHaveBeenCalledTimes(1);
 });

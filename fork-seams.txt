@@ -24,6 +24,7 @@ apps/mobile-nitro/src/features/home/ThreadRowLines.tsx  # lead-threads: useLeadR
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
 apps/mobile-nitro/src/features/thread/QueueSheet.tsx  # lead-threads: the queue passes through useLeadQueue (state/leadThreads.ts)
+apps/mobile-nitro/src/features/thread/RequestCards.tsx  # lead-threads: an option's description is Markdown and its long press copies it (lead-threads/cardOptionMenu.ts); the card's height leaves room for the keyboard and for what a lead docks above it (reserve)
 apps/mobile-nitro/src/features/thread/ThreadScreen.tsx  # lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts), a lead's sync hint takes its delay and label from useLeadSyncDelay and useLeadSyncLabel (same file), LeadThreadDock mounts above the composer and useLeadThreadMenuItems joins the thread menu (features/lead-threads/); the queue pill's count passes through useLeadQueuedCount; lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts)
 apps/mobile-nitro/src/i18n/messages.ts  # i18n: wraps the catalog loader with withForkTranslations (forkTranslations.ts)
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
@@ -36,6 +37,7 @@ apps/mobile/src/features/home/HomeScreen.tsx  # project-shortcuts: mounts Projec
 apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chip beside the environment and project chips
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
+apps/mobile/src/features/threads/PendingUserInputCard.tsx  # lead-threads: options are drawn by CardOption (lead-threads/CardOption.tsx), so their text can be selected; exports QuestionText, which also draws descriptions
 apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed; lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts) and LeadThreadDock mounts above the composer (features/lead-threads/); lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts)
 apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code; mobile-download: file attachments show the download button (FORK_FILE_ATTACHMENTS_DOWNLOAD) and audio cards get onDownload (threads/fileDownloadFork.tsx)
 apps/mobile/src/features/threads/ThreadInlineFilePreview.tsx  # mobile-download: optional onDownload prop; FileCardHeader is upstream's header wrapped by withForkDownloadButton (threads/fileDownloadFork.tsx)
@@ -114,6 +116,7 @@ apps/web/src/components/Sidebar.browser.test.tsx  # tooling: withoutComposerDraf
 apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownership filter (ownershipFilter.ts); project-shortcuts: mounts SidebarProjectShortcuts under the header (sidebar/SidebarProjectShortcuts.tsx); lead-threads: withLeadPlacements places leads by what their threads do (state/leadThreads.ts), and the row menu lists and runs leadThreadMenu's entries (lead/leadThreadMenu.ts)
 apps/web/src/components/chat/ChatComposer.tsx  # message-outbox: the send button stays usable while an existing thread's message can wait; drop when pingdotgg/t3code#59089 or its successor covers it
 apps/web/src/components/chat/ChatHeader.tsx  # lead-threads: passes leadThreadMenu to useThreadActionMenu (components/lead/leadThreadMenu.ts)
+apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx  # lead-threads: options are CardOption (lead/CardOption.tsx) instead of <button>, so their text can be selected, with descriptions as Markdown
 apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageSender into the row context
 apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate
 apps/web/src/components/chat/QueuedRunsControl.tsx  # lead-threads: the queue passes through useLeadQueue, which leaves a lead only the user's own messages (state/leadThreads.ts)

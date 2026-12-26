@@ -29,6 +29,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
   - **On hold**, for example after you stopped the lead: select **Resume thread** in the composer to go on.
   - **Waiting since a time:** the oldest one waits for more than 10 minutes, or the lead does nothing and has not started it for 3 minutes. **Show** brings up the lead's own work. When the lead is idle, **Send now** starts the next one.
 - **Questions.** When the lead or one of its threads needs a decision from you, a card appears above the lead's composer. Pick an option, or type an answer and press Enter, and use the arrows when there are several. The answer goes straight to the thread that asked.
+  - You can select and copy a card's text. On a phone, hold it; a tap on an option picks it.
   - A card stays until you answer it, dismiss it with ✕, or the agent takes it down, whatever is written after it. It also survives a restart of the server.
   - Cards also come from threads further down, such as one that a lead's thread started on another machine. The lead's row in the thread list says **Input** exactly when the lead has a card or an approval for you.
   - Some waits have no question, such as a sign-in or a [workflow](./workflows.md) that waits for you. Their card says what they wait for and opens the thread. When a workflow on that machine waits for your answer, the card opens that run too.

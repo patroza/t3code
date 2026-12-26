@@ -17,7 +17,14 @@ import type { ProviderApprovalOption } from "@t3tools/contracts/providerPolicy";
 import { msg, plural, part as gtPart } from "gt-i18n";
 import { isLiquidGlassSupported } from "nitro-ui-glass";
 import { useState } from "react";
-import { ScrollView, ScrollViewContent, Text, TextInput, View } from "nitro-ui-renderer";
+import {
+  ScrollView,
+  ScrollViewContent,
+  Text,
+  TextInput,
+  useKeyboardInset,
+  View,
+} from "nitro-ui-renderer";
 
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
@@ -40,6 +47,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { cardOptionMenu, copyCardOption } from "../lead-threads/cardOptionMenu.ts";
 import { useScreenSize } from "./embedWidth.ts";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
 
@@ -330,6 +338,8 @@ export function PendingUserInputCard(props: {
   readonly canOperate: boolean;
   readonly onStop: (() => void) | null;
   readonly composerShowsStop: boolean;
+  /** Fork: the height of what is docked above this card. */
+  readonly reserve?: number;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -401,7 +411,7 @@ export function PendingUserInputCard(props: {
   }
 
   return (
-    <ScreenBoundCard>
+    <ScreenBoundCard reserve={props.reserve}>
       {canRespond ? null : (
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
           {m(NO_LONGER_AVAILABLE)}
@@ -459,14 +469,9 @@ export function PendingUserInputCard(props: {
                               {option.label}
                             </Text>
                             {description ? (
-                              <Text
-                                fontSize={14}
-                                lineHeight={20}
-                                color={theme.secondary}
-                                numberOfLines={0}
-                              >
-                                {description}
-                              </Text>
+                              <View style={{ opacity: 0.75 }}>
+                                <MessageMarkdown threadRef={props.threadRef} text={description} />
+                              </View>
                             ) : null}
                           </View>
                           <View layout={{ width: 24, alignItems: "center" }}>
@@ -476,8 +481,9 @@ export function PendingUserInputCard(props: {
                           </View>
                           {disabled ? null : (
                             <MenuOverlay
-                              items={[]}
-                              onSelect={NOOP_SELECT}
+                              // Fork: the overlay takes every touch, so a long press copies the text.
+                              items={cardOptionMenu(m)}
+                              onSelect={() => copyCardOption(option.label, description)}
                               accessibilityTitle={hint ? [selection, hint].join(". ") : selection}
                               onPress={() =>
                                 selectUserInputOption(props.threadRef, request, question, value)
@@ -580,12 +586,16 @@ const MIN_CARD_HEIGHT = 200;
  * A Card that stops below the navigation bar instead of growing under it. Reads the top inset
  * here so the nav bar's per-frame minimize animation re-renders only this wrapper.
  */
-function ScreenBoundCard(props: { readonly children: React.ReactNode }) {
+function ScreenBoundCard(props: {
+  readonly children: React.ReactNode;
+  readonly reserve?: number | undefined;
+}) {
   const theme = useTheme();
   const { height } = useScreenSize();
   const insets = useSafeArea("top");
-  const bottomInset = useBottomInset();
-  const maxHeight = Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - COMPOSER_RESERVE);
+  const bottomInset = Math.max(useBottomInset(), useKeyboardInset());
+  const reserve = COMPOSER_RESERVE + (props.reserve ?? 0);
+  const maxHeight = Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - reserve);
   return (
     <View
       layout={{ gap: 10, padding: 16, borderWidth: 1, maxHeight }}
