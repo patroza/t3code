@@ -11,12 +11,14 @@ import { getMessages, msg } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { makeQueuedMessageMetadata } from "../../lib/commandMetadata";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../../lib/followUpBehavior";
+import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { leadThreads } from "../../state/leadThreads";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import {
   clearComposerDraftContent,
+  ensureComposerDraftsLoaded,
   getComposerDraftSnapshot,
   isComposerDraftEmpty,
   mergeComposerDraftContent,
@@ -27,13 +29,12 @@ import type { IncomingShareDraft } from "../sharing/incoming-share-model";
 
 const { quickAdd } = leadThreads;
 
-export const quickAddOpenAtom = Atom.make(false).pipe(Atom.keepAlive);
-
 /** Opens the box over whatever is on screen. */
 export function openLeadQuickAdd(): void {
+  ensureComposerDraftsLoaded();
   const draft = getComposerDraftSnapshot(LEAD_QUICK_ADD_DRAFT);
   quickAdd.opened(appAtomRegistry, !isComposerDraftEmpty(draft));
-  appAtomRegistry.set(quickAddOpenAtom, true);
+  whenRootNavigationReady(() => rootNavigationRef.navigate("LeadQuickAdd"));
 }
 
 /**

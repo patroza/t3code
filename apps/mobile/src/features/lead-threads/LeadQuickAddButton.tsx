@@ -11,7 +11,7 @@ export const useHasLeads = () =>
 
 /**
  * In front of the project buttons above the thread list. Apart from the box, whose composer imports
- * the thread list's layout: it only opens the box, which App mounts.
+ * the thread list's layout: it only opens the box's route.
  */
 export function LeadQuickAddButton() {
   const gt = useGT();
