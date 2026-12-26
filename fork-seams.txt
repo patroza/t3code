@@ -166,6 +166,7 @@ packages/client-runtime/package.json  # identity: subpath exports for state/iden
 packages/client-runtime/src/connection/index.ts  # vscode: re-exports appendOrchestrationProtocol so headless clients append the orchestration protocol and client capabilities to their WebSocket URL
 packages/client-runtime/src/platform/index.ts  # github-pr-actions: expose the device GitHub token store
 packages/client-runtime/src/platform/storageDocument.ts  # github-pr-actions: persist optional device token in the connection catalog
+packages/client-runtime/src/rpc/client.ts  # preview-automation: EnvironmentStreamCommandRpcTag includes ForkStreamRpcTag (rpc/clientFork.ts) so the fork's streaming previewAutomation.connect stays out of the unary request map
 packages/client-runtime/src/rpc/index.ts  # vscode + discord: re-exports RpcSessionFactory/rpcSessionFactoryLayer and applyServerConfigProjection so headless clients (extension, bot) open and follow their own RPC session
 packages/client-runtime/src/state/environmentShells.ts  # link-patches: asks for acceptLinkPatches when an app turned it on (state/leadWire.ts)
 packages/client-runtime/src/state/environmentThreads.ts  # lead-view: the subscription asks for a lead's small view, notes which copy it holds and reloads for the lead's own work (state/leadView.ts)
