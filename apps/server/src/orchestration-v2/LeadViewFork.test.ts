@@ -7,11 +7,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import { vi } from "vite-plus/test";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import { newestRecord } from "../persistence/leadRecordsFork.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
@@ -135,6 +137,52 @@ it.effect("a lead's small view resumes on its own and never passes for the whole
       loaded: `${missed} updates`,
       id: `lead:${eventLogId}`,
     });
+
+    // Only the newest record repeats the pull requests, and nothing else is missing or moved.
+    for (const number of [1, 2]) {
+      yield* threads.dispatch({
+        type: "thread.pull-request.link",
+        commandId: commandId(),
+        threadId: lead,
+        host: "github.com",
+        repository: "acme/shop",
+        number,
+        url: `https://github.com/acme/shop/pull/${number}`,
+        source: "manual",
+      });
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: commandId(),
+        threadId: lead,
+        title: `After ${number}`,
+      });
+    }
+    const before = yield* threads.getThreadEventSequence(lead);
+    const { readAgentEvents } = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const range = { threadId: lead, afterSequence, throughSequence: before };
+    const newest = yield* newestRecord(yield* SqlClient.SqlClient, range);
+    const read = (leanRecordsBefore?: number) =>
+      readAgentEvents({ ...range, leanRecordsBefore }).pipe(
+        Stream.map(({ sequence, event }) => {
+          const { pullRequests, ...payload } = event.payload as Record<string, unknown>;
+          return { sequence, type: event.type, payload, pullRequests };
+        }),
+        Stream.runCollect,
+        Effect.map((events) => Array.from(events)),
+      );
+    const whole = yield* read();
+    const lean = yield* read(newest);
+    assert.deepEqual(
+      lean.map((event) => ({ ...event, pullRequests: null })),
+      whole.map((event) => ({ ...event, pullRequests: null })),
+    );
+    const isRecord = ({ type }: { readonly type: string }) => type === "thread.metadata-updated";
+    assert.deepEqual(lean.findLast(isRecord), whole.findLast(isRecord));
+    assert.lengthOf(whole.findLast(isRecord)?.pullRequests as ReadonlyArray<unknown>, 2);
+    assert.lengthOf(
+      lean.filter((event) => isRecord(event) && event.pullRequests !== undefined),
+      1,
+    );
 
     vi.stubEnv("T3CODE_FEATURE_FLAGS", "lead_small_view=false");
     yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));

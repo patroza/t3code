@@ -37,6 +37,7 @@ import * as Stream from "effect/Stream";
 import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
 import { makeShellChangeLog, type ShellChanges } from "../orchestration-v2/ShellChangeLog.ts";
 
+import { type LeanRecords, leanPayload, leanPayloadBytes } from "./leadRecordsFork.ts";
 import {
   toPersistenceDecodeError,
   toPersistenceSqlError,
@@ -85,22 +86,26 @@ export class OrchestrationEventStore extends Context.Service<
     }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, OrchestrationEventStoreError>;
 
     /** Unknown event types fail unless skipUnknownEventTypes logs and drops them; only client replay may opt in. */
-    readonly readAgentEvents: (input?: {
-      readonly afterSequence?: number;
-      readonly throughSequence?: number;
-      readonly threadId?: ThreadId;
-      readonly commandId?: CommandId;
-      readonly eventType?: OrchestrationV2DomainEvent["type"];
-      readonly limit?: number;
-      readonly skipUnknownEventTypes?: boolean;
-    }) => Stream.Stream<OrchestrationV2StoredEvent, OrchestrationEventStoreError>;
+    readonly readAgentEvents: (
+      input?: {
+        readonly afterSequence?: number;
+        readonly throughSequence?: number;
+        readonly threadId?: ThreadId;
+        readonly commandId?: CommandId;
+        readonly eventType?: OrchestrationV2DomainEvent["type"];
+        readonly limit?: number;
+        readonly skipUnknownEventTypes?: boolean;
+      } & LeanRecords,
+    ) => Stream.Stream<OrchestrationV2StoredEvent, OrchestrationEventStoreError>;
 
-    readonly getAgentReplayStats: (input: {
-      readonly threadId: ThreadId;
-      readonly afterSequence: number;
-      readonly throughSequence: number;
-      readonly maxEvents: number;
-    }) => Effect.Effect<
+    readonly getAgentReplayStats: (
+      input: {
+        readonly threadId: ThreadId;
+        readonly afterSequence: number;
+        readonly throughSequence: number;
+        readonly maxEvents: number;
+      } & LeanRecords,
+    ) => Effect.Effect<
       {
         readonly eventCount: number;
         readonly rawPayloadBytes: number;
@@ -570,15 +575,17 @@ const makeEventStore = Effect.gen(function* () {
       ),
     );
 
-  const readApplicationRows = (input: {
-    readonly afterSequence: number;
-    readonly throughSequence?: number;
-    readonly threadId?: ThreadId;
-    readonly commandId?: CommandId;
-    readonly eventType?: OrchestrationV2DomainEvent["type"];
-    readonly onlyAgentEvents?: boolean;
-    readonly limit: number;
-  }) =>
+  const readApplicationRows = (
+    input: {
+      readonly afterSequence: number;
+      readonly throughSequence?: number;
+      readonly threadId?: ThreadId;
+      readonly commandId?: CommandId;
+      readonly eventType?: OrchestrationV2DomainEvent["type"];
+      readonly onlyAgentEvents?: boolean;
+      readonly limit: number;
+    } & LeanRecords,
+  ) =>
     sql<ApplicationEventRow>`
       SELECT
         sequence,
@@ -588,7 +595,7 @@ const makeEventStore = Effect.gen(function* () {
         stream_id,
         event_type,
         occurred_at,
-        ${restoredPayloadJson} AS payload_json,
+        ${leanPayload(sql, input, restoredPayloadJson)} AS payload_json,
         metadata_json,
         application_event_version,
         causation_event_id,
@@ -792,6 +799,7 @@ const makeEventStore = Effect.gen(function* () {
           ...(input?.commandId === undefined ? {} : { commandId: input.commandId }),
           ...(input?.eventType === undefined ? {} : { eventType: input.eventType }),
           onlyAgentEvents: true,
+          leanRecordsBefore: input?.leanRecordsBefore,
           limit: pageLimit,
         }).pipe(
           Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.readAgentEvents:query")),
@@ -838,7 +846,7 @@ const makeEventStore = Effect.gen(function* () {
         COALESCE(SUM(payload_bytes), 0) AS "rawPayloadBytes",
         COALESCE(MAX(event_type = 'thread.created'), 0) AS "hasCreateEvent"
       FROM (
-        SELECT ${restoredPayloadBytes} AS payload_bytes, event_type
+        SELECT ${leanPayloadBytes(sql, input, restoredPayloadBytes)} AS payload_bytes, event_type
         FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
         WHERE aggregate_kind = 'thread'
           AND stream_id = ${input.threadId}

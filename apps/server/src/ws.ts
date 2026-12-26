@@ -1621,13 +1621,18 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
 
-    const loadReplayThrough = (afterSequence: number, throughSequence: number) =>
+    const loadReplayThrough = (
+      afterSequence: number,
+      throughSequence: number,
+      leanRecordsBefore: number | undefined,
+    ) =>
       applicationEvents
         .readAgentEvents({
           threadId: input.threadId,
           afterSequence,
           throughSequence,
           limit: view.maxReplayEvents + 1,
+          leanRecordsBefore,
           // Downgrades can leave unknown rows; skip them and resume live from highWater so later events survive.
           skipUnknownEventTypes: true,
         })
@@ -1736,12 +1741,18 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       ) {
         return yield* snapshotThenLive();
       }
+      const leanRecordsBefore = yield* view.leanRecordsBefore({
+        threadId: input.threadId,
+        afterSequence: input.afterSequence,
+        throughSequence: highWater,
+      });
       const stats = yield* applicationEvents
         .getAgentReplayStats({
           threadId: input.threadId,
           afterSequence: input.afterSequence,
           throughSequence: highWater,
           maxEvents: view.maxReplayEvents,
+          leanRecordsBefore,
         })
         .pipe(
           Effect.mapError(
@@ -1766,7 +1777,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
         if (shell !== null) return yield* snapshotThenLive();
       }
-      const replayed = yield* loadReplayThrough(input.afterSequence, highWater);
+      const replayed = yield* loadReplayThrough(input.afterSequence, highWater, leanRecordsBefore);
       // Pruning publishes its boundary before deleting, so a pass during the read shows up here.
       if (
         input.afterSequence < highWater &&
