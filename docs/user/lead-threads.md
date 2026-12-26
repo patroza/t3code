@@ -6,7 +6,7 @@ A lead thread handles one piece of related work from a single conversation. You 
 
 - Choose **New lead thread** in the sidebar header, or run it from the command palette. It starts in the project you have open.
 - To turn a thread you already have into a lead, choose **Make this a lead thread**. **Stop leading: make this a normal thread** turns it back. Both are in the menu behind the open thread's title, in the command palette, and under **Organize** when you right-click a thread in the sidebar.
-- On mobile, they are in an open thread's menu, and under **More** when you touch and hold a thread in the list. **New lead thread** is only in the open thread's menu. It starts in that thread's project, with its model.
+- On mobile, tap the open thread's title, or touch and hold a thread in the list and choose **More**. **New lead thread** is on the screen where you start a new thread. It uses the project and model chosen there.
 
 Then describe the work as you would to a colleague, such as “Get checkout ready to launch. Use one thread for each: the messages, free shipping, the coupon fix.”
 
@@ -107,7 +107,7 @@ Open a lead after three hours or more away, and if something happened in it sinc
 
 - The offer is the same on all your devices. It goes away when you use it, dismiss it or write to the lead. Until then it keeps the moment you left, even if you only look in for a second.
 - A lead that is working finishes that first. Your request waits in its queue.
-- To ask at any other time, run **Catch me up** from the command palette, or from the thread's menu on mobile. If the lead is not offering it, the summary starts from your last message.
+- To ask at any other time, run **Catch me up** from the command palette, or tap the thread's title on mobile. If the lead is not offering it, the summary starts from your last message.
 - It is a normal message to the lead, so it uses tokens. Nothing runs until you select it.
 - Coming back does not bring up the offer when the only news is from a thread you put under the lead on another machine.
 
