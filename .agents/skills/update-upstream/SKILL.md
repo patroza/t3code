@@ -46,9 +46,9 @@ If `upstream/main` is already an ancestor of `origin/fork/dev`, say so and stop.
 
 List open PRs into `fork/dev` whose head branch matches `sync/upstream-*`. Keep a single one.
 
-1. `origin/fork/dev` is not an ancestor of its head: merge `origin/fork/dev` into the weld branch. Do not rebase a branch that already contains the upstream merge commit.
+1. `fork/dev` moved past its head: leave it, unless the PR shows a merge conflict (`mergeable` is `CONFLICTING`). Then merge `origin/fork/dev` into the weld branch and resolve the conflicts. Do not rebase a branch that already contains the upstream merge commit.
 2. `upstream/main` moved past the head: leave it. Do not merge it in, retitle, or push for it.
-3. The PR is ready, `mergeable` is `MERGEABLE`, the base is `fork/dev`, `origin/fork/dev` is an ancestor of the head, and every required check on that head is green: land it (see Land), then ask about the next batch. Do not open that batch in the same turn.
+3. The PR is ready, `mergeable` is `MERGEABLE`, the base is `fork/dev`, and every required check on that head is green: land it (see Land), then ask about the next batch. Do not open that batch in the same turn.
 4. A check is still running: watch that head. Do not merge newer upstream while you wait or open another PR.
 5. A check failed: fix it on that branch without widening it to a newer `upstream/main`.
 
@@ -123,10 +123,10 @@ Keep the weld a draft until the batch is ready to land, then publish once with `
 
 Wait until every required check on the PR head is green, `Fork Seams` included. A `sync/upstream*` pull request runs the full suite on GitHub; the local gate does not replace it.
 
-Before landing, and whenever a check is stuck, fetch `origin/fork/dev`. It must be an ancestor of the head. If not, merge it into the weld branch, push, and wait for the new head to go green.
+Before landing, fetch `origin/fork/dev` and check `mergeable`. A head behind `fork/dev` lands as is; merge `origin/fork/dev` into the weld branch only for a conflict, then push and wait for the new head to go green. The Fork Candidate after landing tests the combined tree.
 
-- **`fork/dev` moved:** merge it, never rerun. A rerun repeats the old workflow file on the old merge commit, so it misses a CI fix that landed since.
-- **A check was cancelled without running** ("The job was not acquired by Runner"): look for a fix on `fork/dev` first and merge that. Rerun once only when `fork/dev` has not moved. If it gets no runner again, stop and report it: the job needs another runner, not more reruns.
+- **`fork/dev` moved:** not a reason to merge it. A check that fails because of a CI fix that landed on `fork/dev` since is the exception: merge `origin/fork/dev` for that fix rather than rerunning, since a rerun repeats the old workflow file.
+- **A check was cancelled without running** ("The job was not acquired by Runner"): rerun it once. If `fork/dev` carries a fix for that job, merge it instead. If it gets no runner again, stop and report it: the job needs another runner, not more reruns.
 - **A check failed:** read its log and fix the cause in the weld branch.
 - **A cancelled entry beside a newer run of the same commit** is a replaced run. Ignore it.
 

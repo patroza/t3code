@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Publish only after latest fork/dev ancestry and the changed-file gate; avoid paying the shim gate
- * twice.
+ * Publish only when HEAD merges cleanly into the latest fork/dev and the changed-file gate passes;
+ * avoid paying the shim gate twice.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeProcess from "node:process";
 import { runAgentShipGate } from "./agent-pre-push.mjs";
-import { assertUpToDateWithForkDev } from "./lib/agent-fork-dev.mjs";
+import { assertMergesCleanlyWithForkDev } from "./lib/agent-fork-dev.mjs";
 import { resolveOpenPrState } from "./lib/agent-pr-state.mjs";
 
 const root = NodeProcess.cwd();
@@ -24,12 +24,14 @@ if (prState.mode === "unknown") {
   NodeProcess.exit(1);
 }
 
-const forkDev = assertUpToDateWithForkDev({ cwd: root });
+const forkDev = assertMergesCleanlyWithForkDev({ cwd: root });
 if (!forkDev.ok) {
   console.error(`agent pr:ready: ${forkDev.detail}`);
   NodeProcess.exit(1);
 }
-console.error(`agent pr:ready: up to date with ${forkDev.ref}`);
+console.error(
+  `agent pr:ready: ${forkDev.behind ? "behind but merges cleanly into" : "up to date with"} ${forkDev.ref}`,
+);
 
 if (prState.mode === "ready") {
   console.error(
