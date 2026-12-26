@@ -49,10 +49,7 @@ fn main() -> ExitCode {
         )),
         _ => {
             print!("{HELP}");
-            ExitCode::from(u8::from(!matches!(
-                word.as_str(),
-                "help" | "--help" | "-h"
-            )))
+            ExitCode::from(u8::from(!matches!(word.as_str(), "help" | "--help" | "-h")))
         }
     }
 }

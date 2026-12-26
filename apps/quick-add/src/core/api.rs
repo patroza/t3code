@@ -1,10 +1,5 @@
 //! T3 Code's client API, as much of it as this app needs: pair, list leads, send a message.
-use super::{
-    device_key::DeviceKey,
-    leads::Lead,
-    outbox::Message,
-    pairing::PairingTarget,
-};
+use super::{device_key::DeviceKey, leads::Lead, outbox::Message, pairing::PairingTarget};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -56,10 +51,15 @@ pub fn now_ms() -> i64 {
         .map_or(0, |since| since.as_millis() as i64)
 }
 
+#[allow(deprecated)] // Its only alternative needs a C toolchain with NASM on Windows.
+fn crypto() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crypto().install_default();
         ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(20)))
@@ -70,9 +70,7 @@ fn agent() -> &'static ureq::Agent {
             .tls_config(
                 ureq::tls::TlsConfig::builder()
                     .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                    .unversioned_rustls_crypto_provider(Arc::new(
-                        rustls::crypto::ring::default_provider(),
-                    ))
+                    .unversioned_rustls_crypto_provider(Arc::new(crypto()))
                     .build(),
             )
             .build()
@@ -93,7 +91,9 @@ fn check(status: u16) -> Result<()> {
         426 => Err(Failure::Unreachable(
             "This server needs a newer version of Quick add.".into(),
         )),
-        _ => Err(Failure::Unreachable(format!("The server answered {status}."))),
+        _ => Err(Failure::Unreachable(format!(
+            "The server answered {status}."
+        ))),
     }
 }
 
@@ -115,7 +115,10 @@ fn exchange(base: &str, key: &DeviceKey, subject: &str, kind: &str) -> Result<To
     let url = join(base, "/oauth/token")?;
     let os = if cfg!(windows) { "Windows" } else { "Linux" };
     let mut form = vec![
-        ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
+        (
+            "grant_type",
+            "urn:ietf:params:oauth:grant-type:token-exchange",
+        ),
         ("subject_token", subject),
         ("subject_token_type", kind),
         ("requested_token_type", ACCESS_TOKEN),
@@ -294,8 +297,11 @@ impl Server {
     fn connect(&self) -> Result<Rpc> {
         let ticket = self.ticket()?;
         let mut url = join(&self.base, "/ws")?;
+        // The ticket is bound to this device's key, so opening the socket takes a proof as well.
+        let proof = self.key()?.proof("GET", &url, Some(&ticket));
         url.query_pairs_mut()
             .append_pair("wsTicket", &ticket)
+            .append_pair("dpop", &proof)
             .append_pair("orchestrationProtocol", "2");
         let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
         let port = url.port_or_known_default().unwrap_or(443);
@@ -402,7 +408,9 @@ impl Rpc {
                 Frame::Text(text) => serde_json::from_str::<Value>(&text),
                 Frame::Binary(bytes) => serde_json::from_slice(&bytes),
                 Frame::Close(_) => {
-                    return Err(Failure::Unreachable("The server closed the connection.".into()));
+                    return Err(Failure::Unreachable(
+                        "The server closed the connection.".into(),
+                    ));
                 }
                 _ => continue,
             }
@@ -417,7 +425,9 @@ impl Rpc {
                         return read_exit(answer["exit"].take());
                     }
                     Some("Defect" | "ClientProtocolError") => {
-                        return Err(Failure::Refused("The server did not understand this.".into()));
+                        return Err(Failure::Refused(
+                            "The server did not understand this.".into(),
+                        ));
                     }
                     _ => {}
                 }
@@ -440,7 +450,9 @@ fn read_exit(mut exit: Value) -> Result<Value> {
     }
     let reason = error["message"].as_str().or(error["detail"].as_str());
     Err(Failure::Refused(
-        reason.unwrap_or("The server refused the message.").to_owned(),
+        reason
+            .unwrap_or("The server refused the message.")
+            .to_owned(),
     ))
 }
 
@@ -481,6 +493,9 @@ mod tests {
             failed(r#"{"_tag":"Fail","error":{"_tag":"OrchestrationDispatchCommandError","message":"No."}}"#),
             Failure::Refused(reason) if reason == "No."
         ));
-        assert!(matches!(failed(r#"{"_tag":"Interrupt"}"#), Failure::Unreachable(_)));
+        assert!(matches!(
+            failed(r#"{"_tag":"Interrupt"}"#),
+            Failure::Unreachable(_)
+        ));
     }
 }

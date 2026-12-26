@@ -66,7 +66,14 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     path.line_to(right - r, y);
     path.cubic_to(right - r + k, y, right, y + r - k, right, y + r);
     path.line_to(right, bottom - r);
-    path.cubic_to(right, bottom - r + k, right - r + k, bottom, right - r, bottom);
+    path.cubic_to(
+        right,
+        bottom - r + k,
+        right - r + k,
+        bottom,
+        right - r,
+        bottom,
+    );
     path.line_to(x + r, bottom);
     path.cubic_to(x + r - k, bottom, x, bottom - r + k, x, bottom - r);
     path.line_to(x, y + r);
@@ -164,7 +171,10 @@ impl Canvas<'_> {
         let text = text.replace('\n', " ");
         buffer.set_text(&text, &super::attrs(), Shaping::Advanced, None);
         buffer.shape_until_scroll(self.fonts, false);
-        let used = buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max);
+        let used = buffer
+            .layout_runs()
+            .map(|run| run.line_w)
+            .fold(0.0, f32::max);
         (buffer, used / self.scale)
     }
 
@@ -193,7 +203,15 @@ impl Canvas<'_> {
         used
     }
 
-    pub fn label_right(&mut self, text: &str, right: f32, y: f32, size: f32, line: f32, color: Color) {
+    pub fn label_right(
+        &mut self,
+        text: &str,
+        right: f32,
+        y: f32,
+        size: f32,
+        line: f32,
+        color: Color,
+    ) {
         let (mut buffer, used) = self.layout(text, 300.0, size, line);
         self.text(&mut buffer, right - used, y, color);
     }
@@ -208,7 +226,11 @@ impl Canvas<'_> {
     ) {
         let (left, top) = ((x * self.scale) as i32, (y * self.scale) as i32);
         let caret_width = (1.5 * self.scale).round().max(1.0) as u32;
-        let caret = if focused { colors.accent } else { Color::rgba(0, 0, 0, 0) };
+        let caret = if focused {
+            colors.accent
+        } else {
+            Color::rgba(0, 0, 0, 0)
+        };
         let pixmap = &mut *self.pixmap;
         editor.draw(
             self.fonts,
@@ -218,7 +240,11 @@ impl Canvas<'_> {
             colors.selection,
             colors.text,
             |x, y, w, h, color| {
-                let w = if color == caret && w == 1 && h > 1 { caret_width } else { w };
+                let w = if color == caret && w == 1 && h > 1 {
+                    caret_width
+                } else {
+                    w
+                };
                 blend(pixmap, left + x, top + y, w, h, color);
             },
         );

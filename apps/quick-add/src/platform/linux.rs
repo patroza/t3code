@@ -2,13 +2,9 @@
 //! keyboard without a window rule. A compositor shortcut runs `t3-quick-add toggle`.
 use super::Command;
 use crate::{
-    core::{
-        files,
-        outbox::PictureData,
-        service::{Draft, Event, Service},
-        vault::SystemKeyring,
-    },
-    ui::{self, Key, Mods, Outcome, Ui},
+    app::{Act, App, Input},
+    core::{files, outbox::PictureData},
+    ui::{self, Key, Mods},
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
@@ -74,15 +70,6 @@ use std::{
     time::Duration,
 };
 use tiny_skia::Pixmap;
-
-enum Input {
-    Command(Command),
-    Service(Event),
-    PastedText(String),
-    PastedPictures(Vec<PictureData>),
-    Thumb(u64, Pixmap),
-    Dark(bool),
-}
 
 fn socket_path() -> PathBuf {
     match (
@@ -166,13 +153,11 @@ fn watch_theme(input: Sender<Input>) {
             let bus = zbus::Connection::session().await?;
             let settings = zbus::Proxy::new(&bus, PORTAL, PATH, SETTINGS).await?;
             let mut changes = settings.receive_signal("SettingChanged").await?;
-            let value: zbus::zvariant::OwnedValue =
-                settings.call("ReadOne", &(GROUP, NAME)).await?;
+            let value: zbus::OwnedVariant = settings.call("ReadOne", &(GROUP, NAME)).await?;
             let _ = input.send(Input::Dark(u32::try_from(value).is_ok_and(|v| v == 1)));
             while let Some(change) = changes.next().await {
                 let body = change.body();
-                let (group, name, value): (&str, &str, zbus::zvariant::Value) =
-                    body.deserialize()?;
+                let (group, name, value): (&str, &str, zbus::Variant) = body.deserialize()?;
                 let dark = u32::try_from(value).is_ok_and(|v| v == 1);
                 if group == GROUP && name == NAME && input.send(Input::Dark(dark)).is_err() {
                     break;
@@ -202,7 +187,7 @@ impl Drop for Shown {
     }
 }
 
-struct App {
+struct Desk {
     registry: RegistryState,
     seats: SeatState,
     outputs: OutputState,
@@ -219,14 +204,13 @@ struct App {
     mods: Mods,
     serial: u32,
     connection: Connection,
-    qh: QueueHandle<App>,
-    handle: LoopHandle<'static, App>,
+    qh: QueueHandle<Desk>,
+    handle: LoopHandle<'static, Desk>,
     stop: LoopSignal,
     input: Sender<Input>,
     shown: Option<Shown>,
     scale: f32,
-    ui: Ui,
-    service: Service,
+    app: App,
 }
 
 pub fn run(show: bool) -> Result<(), String> {
@@ -237,29 +221,29 @@ pub fn run(show: bool) -> Result<(), String> {
     listen(input.clone())?;
     let connection =
         Connection::connect_to_env().map_err(|_| "No Wayland session was found.".to_owned())?;
-    let (globals, queue) = registry_queue_init::<App>(&connection).map_err(text)?;
+    let (globals, queue) = registry_queue_init::<Desk>(&connection).map_err(text)?;
     let qh = queue.handle();
-    let mut events = EventLoop::<App>::try_new().map_err(text)?;
+    let mut events = EventLoop::<Desk>::try_new().map_err(text)?;
     let handle = events.handle();
     WaylandSource::new(connection.clone(), queue)
         .insert(handle.clone())
         .map_err(text)?;
     handle
-        .insert_source(inputs, |event, (), app| {
+        .insert_source(inputs, |event, (), desk| {
             if let channel::Event::Msg(input) = event {
-                app.input(input);
+                desk.input(input);
             }
         })
         .map_err(text)?;
     watch_theme(input.clone());
-    let service = Service::start(SystemKeyring, {
+    let app = App::start({
         let input = input.clone();
         move |event| {
-            let _ = input.send(Input::Service(event));
+            let _ = input.send(event);
         }
-    })
-    .map_err(text)?;
-    let mut app = App {
+    })?;
+    trim();
+    let mut desk = Desk {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
         outputs: OutputState::new(&globals, &qh),
@@ -283,15 +267,13 @@ pub fn run(show: bool) -> Result<(), String> {
         input,
         shown: None,
         scale: 1.0,
-        ui: Ui::new(true),
-        service,
+        app,
     };
-    app.warm_up();
     trace("ready");
     if show {
-        app.show();
+        desk.show();
     }
-    events.run(None, &mut app, |_| {}).map_err(text)?;
+    events.run(None, &mut desk, |_| {}).map_err(text)?;
     let _ = fs::remove_file(socket_path());
     Ok(())
 }
@@ -305,85 +287,31 @@ fn trim() {
     }
 }
 
-impl App {
-    /// Draws once out of sight, so the first box finds its fonts loaded and its text shaped.
-    fn warm_up(&mut self) {
-        self.ui.open(self.service.leads(), self.service.paired());
-        if let Some(mut pixmap) = Pixmap::new(ui::WIDTH, ui::MAX_HEIGHT) {
-            self.ui.draw(&mut pixmap);
-        }
-        trim();
-    }
-
+impl Desk {
     fn input(&mut self, input: Input) {
-        match input {
-            Input::Command(Command::Quit) => self.stop.stop(),
-            Input::Command(Command::Hide) => self.hide(),
-            Input::Command(Command::Show) => self.show(),
-            Input::Command(Command::Toggle) if self.shown.is_some() => self.hide(),
-            Input::Command(Command::Toggle) => self.show(),
-            Input::Service(Event::Changed) if self.shown.is_none() => {}
-            Input::Service(Event::Changed) => {
-                self.ui
-                    .set_leads(self.service.leads(), self.service.paired());
-                self.note_status();
-                self.redraw();
-            }
-            Input::Service(Event::NotSaved(draft, reason)) => {
-                self.show();
-                self.give_back(draft, reason);
-                self.redraw();
-            }
-            Input::PastedText(text) => {
-                self.ui.insert(&text);
-                self.redraw();
-            }
-            Input::PastedPictures(pictures) => {
-                for picture in pictures {
-                    let id = self.ui.attach(picture.clone());
-                    self.make_thumb(id, picture);
-                }
-                self.redraw();
-                trace("pasted");
-            }
-            Input::Thumb(id, thumb) => {
-                self.ui.set_thumb(id, thumb);
-                self.redraw();
-                trace("thumb");
-            }
-            Input::Dark(dark) => {
-                self.ui.dark = dark;
-                self.redraw();
-            }
-        }
-    }
-
-    fn give_back(&mut self, draft: Draft, reason: String) {
-        for (id, picture) in self.ui.give_back(draft, reason) {
-            self.make_thumb(id, picture);
-        }
-    }
-
-    fn make_thumb(&self, id: u64, picture: PictureData) {
-        let input = self.input.clone();
-        thread::spawn(move || {
-            // Twice its size, so it stays sharp on a dense screen.
-            if let Some(thumb) = ui::picture::thumbnail(&picture, 2 * ui::THUMB) {
-                let _ = input.send(Input::Thumb(id, thumb));
-            }
-        });
-    }
-
-    fn note_status(&mut self) {
-        let status = self.service.status();
-        self.ui.note = match (status.signed_out.first(), status.waiting) {
-            (Some(name), _) => Some(format!(
-                "{name} no longer knows this device. Run: t3-quick-add pair"
-            )),
-            (None, 0) => None,
-            (None, 1) => Some("1 message waits for its server.".into()),
-            (None, count) => Some(format!("{count} messages wait for their server.")),
+        let step = match &input {
+            Input::PastedPictures(_) => "pasted",
+            Input::Thumb(..) => "thumb",
+            _ => "input",
         };
+        let act = self.app.input(input);
+        self.act(act);
+        trace(step);
+    }
+
+    fn act(&mut self, act: Act) {
+        match act {
+            Act::Nothing => {}
+            Act::Redraw => self.redraw(),
+            Act::Show => self.show(),
+            Act::Hide => self.hide(),
+            Act::Quit => self.stop.stop(),
+            Act::Copy(text) => {
+                self.copy(text);
+                self.redraw();
+            }
+            Act::Paste => self.paste(),
+        }
     }
 
     fn show(&mut self) {
@@ -391,13 +319,7 @@ impl App {
             return;
         }
         trace("show");
-        self.ui.open(self.service.leads(), self.service.paired());
-        self.note_status();
-        if self.ui.is_empty()
-            && let Some((draft, reason)) = self.service.take_refused()
-        {
-            self.give_back(draft, reason);
-        }
+        self.app.opened();
         let surface = self.compositor.create_surface(&self.qh);
         let viewport = self
             .viewporter
@@ -427,13 +349,13 @@ impl App {
             fractional,
             configured: false,
         });
-        self.service.refresh();
     }
 
     fn hide(&mut self) {
         if self.shown.take().is_some() {
             let _ = self.connection.flush();
             trace("hidden");
+            self.app.closed();
             trim();
         }
     }
@@ -443,13 +365,13 @@ impl App {
             return;
         };
         let surface = shown.layer.wl_surface();
-        self.ui.set_scale(self.scale);
+        self.app.ui.set_scale(self.scale);
         let pixels = |size: u32| (size as f32 * self.scale).round() as u32;
         let (width, height) = (pixels(ui::WIDTH), pixels(ui::MAX_HEIGHT));
         let Some(mut pixmap) = Pixmap::new(width, height) else {
             return;
         };
-        self.ui.draw(&mut pixmap);
+        self.app.ui.draw(&mut pixmap);
         // A pool per frame costs little next to drawing, and nothing stays while hidden.
         let Ok(mut pool) = SlotPool::new((width * height * 4) as usize, &self.shm) else {
             return;
@@ -458,15 +380,15 @@ impl App {
         let Ok((buffer, canvas)) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else {
             return;
         };
-        let drawn = pixmap.data().chunks_exact(4);
-        for (to, from) in canvas.chunks_exact_mut(4).zip(drawn) {
-            to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+        let drawn = pixmap.data().as_chunks::<4>().0;
+        for (to, from) in canvas.as_chunks_mut::<4>().0.iter_mut().zip(drawn) {
+            *to = [from[2], from[1], from[0], from[3]];
         }
         if let Some(viewport) = &shown.viewport {
             viewport.set_destination(ui::WIDTH as i32, ui::MAX_HEIGHT as i32);
         }
         if let Ok(region) = Region::new(&self.compositor) {
-            region.add(0, 0, ui::WIDTH as i32, self.ui.height() as i32);
+            region.add(0, 0, ui::WIDTH as i32, self.app.ui.height() as i32);
             surface.set_input_region(Some(region.wl_region()));
         }
         surface.damage_buffer(0, 0, w, h);
@@ -540,23 +462,8 @@ impl App {
                 None => return,
             },
         };
-        match self.ui.key(key, self.mods) {
-            Outcome::Nothing => {}
-            Outcome::Redraw => self.redraw(),
-            Outcome::Hide => self.hide(),
-            Outcome::Send => {
-                trace("send");
-                self.hide();
-                if let Some(draft) = self.ui.take_draft() {
-                    self.service.send(draft);
-                }
-            }
-            Outcome::Copy(text) => {
-                self.copy(text);
-                self.redraw();
-            }
-            Outcome::Paste => self.paste(),
-        }
+        let act = self.app.key(key, self.mods);
+        self.act(act);
     }
 }
 
@@ -576,13 +483,9 @@ fn read_paste(files: Offered, text: Offered, picture: Offered) -> Option<Input> 
         return Some(Input::PastedPictures(files));
     }
     let text = read(text).map(as_text);
-    // A spreadsheet adds a picture of the text it copies, and there the text is meant. A browser
-    // adds the address of the picture it copies, and there the picture is.
-    let picture_is_meant = text.as_deref().is_none_or(|text| {
-        let text = text.trim();
-        text.is_empty() || (text.starts_with("http") && !text.contains(char::is_whitespace))
-    });
-    if picture_is_meant && let Some((mime, bytes)) = read(picture) {
+    if ui::picture::is_meant(text.as_deref())
+        && let Some((mime, bytes)) = read(picture)
+    {
         return Some(Input::PastedPictures(vec![PictureData { mime, bytes }]));
     }
     text.map(Input::PastedText)
@@ -590,23 +493,12 @@ fn read_paste(files: Offered, text: Offered, picture: Offered) -> Option<Input> 
 
 fn picture_files(list: &str) -> Vec<PictureData> {
     list.lines()
-        .filter_map(|line| {
-            let path = url::Url::parse(line.trim()).ok()?.to_file_path().ok()?;
-            let end = path.extension()?.to_str()?.to_lowercase();
-            let kind = match end.as_str() {
-                "png" | "webp" | "gif" | "bmp" => end.as_str(),
-                "jpg" | "jpeg" => "jpeg",
-                _ => return None,
-            };
-            Some(PictureData {
-                mime: format!("image/{kind}"),
-                bytes: fs::read(&path).ok()?,
-            })
-        })
+        .filter_map(|line| url::Url::parse(line.trim()).ok()?.to_file_path().ok())
+        .filter_map(|path| ui::picture::from_file(&path))
         .collect()
 }
 
-impl LayerShellHandler for App {
+impl LayerShellHandler for Desk {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
         self.hide();
     }
@@ -630,7 +522,7 @@ impl LayerShellHandler for App {
     }
 }
 
-impl KeyboardHandler for App {
+impl KeyboardHandler for Desk {
     fn enter(
         &mut self,
         _: &Connection,
@@ -707,7 +599,7 @@ impl KeyboardHandler for App {
     }
 }
 
-impl SeatHandler for App {
+impl SeatHandler for Desk {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seats
     }
@@ -724,7 +616,7 @@ impl SeatHandler for App {
         if capability != Capability::Keyboard || self.keyboard.is_some() {
             return;
         }
-        let repeat = Box::new(|app: &mut App, _: &WlKeyboard, event: KeyEvent| app.key(&event));
+        let repeat = Box::new(|desk: &mut Desk, _: &WlKeyboard, event: KeyEvent| desk.key(&event));
         self.keyboard = self
             .seats
             .get_keyboard_with_repeat(qh, &seat, None, self.handle.clone(), repeat)
@@ -750,7 +642,7 @@ impl SeatHandler for App {
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
 }
 
-impl DataSourceHandler for App {
+impl DataSourceHandler for Desk {
     fn accept_mime(
         &mut self,
         _: &Connection,
@@ -787,7 +679,7 @@ impl DataSourceHandler for App {
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
 }
 
-impl DataDeviceHandler for App {
+impl DataDeviceHandler for Desk {
     fn enter(
         &mut self,
         _: &Connection,
@@ -801,22 +693,14 @@ impl DataDeviceHandler for App {
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
-    fn motion(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlDataDevice,
-        _: f64,
-        _: f64,
-    ) {
-    }
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
 
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 }
 
-impl DataOfferHandler for App {
+impl DataOfferHandler for Desk {
     fn source_actions(
         &mut self,
         _: &Connection,
@@ -836,7 +720,7 @@ impl DataOfferHandler for App {
     }
 }
 
-impl CompositorHandler for App {
+impl CompositorHandler for Desk {
     fn scale_factor_changed(
         &mut self,
         _: &Connection,
@@ -884,7 +768,7 @@ impl CompositorHandler for App {
     }
 }
 
-impl PresentationTimeHandler for App {
+impl PresentationTimeHandler for Desk {
     fn presentation_time_state(&mut self) -> &mut PresentationTimeState {
         &mut self.presentation
     }
@@ -920,14 +804,14 @@ struct Quiet;
 
 macro_rules! quiet {
     ($($object:ty),*) => {$(
-        impl Dispatch2<$object, App> for Quiet {
+        impl Dispatch2<$object, Desk> for Quiet {
             fn event(
                 &self,
-                _: &mut App,
+                _: &mut Desk,
                 _: &$object,
                 _: <$object as Proxy>::Event,
                 _: &Connection,
-                _: &QueueHandle<App>,
+                _: &QueueHandle<Desk>,
             ) {
             }
         }
@@ -935,26 +819,26 @@ macro_rules! quiet {
 }
 quiet!(WpViewporter, WpViewport, WpFractionalScaleManagerV1);
 
-impl Dispatch2<WpFractionalScaleV1, App> for Quiet {
+impl Dispatch2<WpFractionalScaleV1, Desk> for Quiet {
     fn event(
         &self,
-        app: &mut App,
+        desk: &mut Desk,
         _: &WpFractionalScaleV1,
         event: wp_fractional_scale_v1::Event,
         _: &Connection,
-        _: &QueueHandle<App>,
+        _: &QueueHandle<Desk>,
     ) {
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
             let scale = scale as f32 / 120.0;
-            if scale != app.scale {
-                app.scale = scale;
-                app.redraw();
+            if scale != desk.scale {
+                desk.scale = scale;
+                desk.redraw();
             }
         }
     }
 }
 
-impl OutputHandler for App {
+impl OutputHandler for Desk {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.outputs
     }
@@ -966,18 +850,18 @@ impl OutputHandler for App {
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 }
 
-impl ShmHandler for App {
+impl ShmHandler for Desk {
     fn shm_state(&mut self) -> &mut Shm {
         &mut self.shm
     }
 }
 
-impl ProvidesRegistryState for App {
+impl ProvidesRegistryState for Desk {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry
     }
     registry_handlers![OutputState, SeatState];
 }
 
-delegate_registry!(App);
-delegate_dispatch2!(App);
+delegate_registry!(Desk);
+delegate_dispatch2!(Desk);

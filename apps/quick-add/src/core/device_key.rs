@@ -21,7 +21,14 @@ pub fn new_id() -> String {
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|byte| format!("{byte:02x}")).collect();
-    [&hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]].join("-")
+    [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ]
+    .join("-")
 }
 
 impl DeviceKey {
@@ -34,7 +41,9 @@ impl DeviceKey {
     }
 
     pub fn from_text(text: &str) -> Option<Self> {
-        SigningKey::from_slice(&B64.decode(text).ok()?).ok().map(Self)
+        SigningKey::from_slice(&B64.decode(text).ok()?)
+            .ok()
+            .map(Self)
     }
 
     pub fn to_text(&self) -> String {

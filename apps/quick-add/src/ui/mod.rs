@@ -3,7 +3,7 @@
 mod paint;
 pub mod picture;
 
-use crate::core::{leads::Lead, outbox::PictureData, service::Draft};
+use crate::core::{leads::Lead, outbox::PictureData, pairing::read_pairing_link, service::Draft};
 use cosmic_text::{
     Action, Attrs, Buffer, Change, Cursor, Edit, Editor, Family, FontSystem, Metrics, Motion,
     Selection, Shaping, SwashCache, Wrap,
@@ -52,8 +52,9 @@ pub enum Outcome {
     Nothing,
     Redraw,
     Hide,
-    /// Hide the box, then hand `take_draft` to the service.
     Send,
+    /// Connect the server this link belongs to. The box stays open.
+    Pair(String),
     Copy(String),
     Paste,
 }
@@ -171,6 +172,10 @@ impl Ui {
         self.pictures.is_empty() && self.text().trim().is_empty()
     }
 
+    fn holds_pairing_link(&self) -> bool {
+        self.pictures.is_empty() && read_pairing_link(&self.text()).is_some()
+    }
+
     fn set_text(&mut self, text: &str) {
         self.editor.with_buffer_mut(|buffer| {
             buffer.set_text(text, &attrs(), Shaping::Advanced, None);
@@ -277,7 +282,11 @@ impl Ui {
             thread: lead.thread,
             lead: lead.title,
             text: self.text().trim().to_owned(),
-            pictures: self.pictures.drain(..).map(|picture| picture.data).collect(),
+            pictures: self
+                .pictures
+                .drain(..)
+                .map(|picture| picture.data)
+                .collect(),
         };
         self.set_text("");
         self.note = None;
@@ -290,7 +299,11 @@ impl Ui {
         let between = if typed.is_empty() { "" } else { "\n\n" };
         self.set_text(&format!("{}{between}{typed}", draft.text));
         self.note = Some(format!("Not sent to {}: {reason}", draft.lead));
-        if let Some(found) = self.leads.iter().find(|(lead, _)| lead.thread == draft.thread) {
+        if let Some(found) = self
+            .leads
+            .iter()
+            .find(|(lead, _)| lead.thread == draft.thread)
+        {
             self.target = Some(found.clone());
         }
         draft
@@ -337,6 +350,12 @@ impl Ui {
             Key::Enter if mods.shift => {
                 self.edit(|editor, fonts| editor.action(fonts, Action::Enter));
                 return Outcome::Redraw;
+            }
+            Key::Enter if self.holds_pairing_link() => {
+                let link = self.text();
+                // The link is a secret, so no undo step keeps it.
+                self.set_text("");
+                return Outcome::Pair(link);
             }
             Key::Enter if self.is_empty() || self.target.is_none() => return Outcome::Nothing,
             Key::Enter => return Outcome::Send,
@@ -438,7 +457,11 @@ impl Ui {
             Key::Enter => pick = found.get(picker.index),
             Key::Tab if mods.shift => picker.index = picker.index.checked_sub(1).unwrap_or(last),
             Key::Tab | Key::Down => {
-                picker.index = if picker.index >= last { 0 } else { picker.index + 1 }
+                picker.index = if picker.index >= last {
+                    0
+                } else {
+                    picker.index + 1
+                }
             }
             Key::Up => picker.index = picker.index.checked_sub(1).unwrap_or(last),
             Key::Backspace => {
@@ -446,7 +469,10 @@ impl Ui {
                 picker.index = 0;
             }
             Key::Text(text) if !mods.ctrl && !text.chars().all(char::is_control) => {
-                let digit = text.parse::<usize>().ok().filter(|_| picker.query.is_empty());
+                let digit = text
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|_| picker.query.is_empty());
                 pick = digit.and_then(|digit| found.get(digit.checked_sub(1)?));
                 if pick.is_none() {
                     picker.query.push_str(&text);
@@ -482,6 +508,7 @@ impl Ui {
     pub fn draw(&mut self, pixmap: &mut Pixmap) {
         pixmap.fill(tiny_skia::Color::TRANSPARENT);
         let colors = Palette::new(self.dark);
+        let pairing = self.holds_pairing_link();
         let (scale, width, height) = (self.scale, WIDTH as f32, self.height() as f32);
         let mut canvas = Canvas {
             pixmap,
@@ -499,7 +526,7 @@ impl Ui {
             let hint = match &self.target {
                 Some(_) => "Write a message or paste a screenshot",
                 None if self.paired => "No lead threads yet. Start one in T3 Code.",
-                None => "Not connected yet. Run: t3-quick-add pair",
+                None => "Paste a pairing link from T3 Code to connect",
             };
             canvas.label(hint, PAD, y, width, 18.0, LINE, colors.muted);
         }
@@ -520,7 +547,10 @@ impl Ui {
             y += 24.0;
         }
 
-        if let Some((lead, server)) = &self.target {
+        if pairing {
+            let text = "Connect this device to that server";
+            canvas.label(text, PAD, y, 330.0, 14.0, 20.0, colors.accent);
+        } else if let Some((lead, server)) = &self.target {
             let mut x = PAD;
             x += canvas.label("→ ", x, y, 40.0, 14.0, 20.0, colors.accent);
             x += canvas.label(&lead.title, x, y, 330.0, 14.0, 20.0, colors.text);
@@ -529,6 +559,7 @@ impl Ui {
             }
         }
         let hints = match (&self.picker, self.leads.len()) {
+            _ if pairing => "Enter connect   Esc close",
             (Some(_), _) => "1–9 or type a name",
             (None, 0 | 1) => "Enter send   Esc close",
             (None, _) => "Tab lead   Enter send   Esc close",
@@ -539,8 +570,11 @@ impl Ui {
         if let Some(picker) = &self.picker {
             canvas.line(PAD, y - 2.0, width - 2.0 * PAD, colors.border);
             y += 4.0;
-            let words: Vec<String> =
-                picker.query.split_whitespace().map(str::to_lowercase).collect();
+            let words: Vec<String> = picker
+                .query
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect();
             let found: Vec<_> = self
                 .leads
                 .iter()
@@ -608,14 +642,26 @@ mod tests {
         ui.open(leads.clone(), true);
         assert_eq!(press(&mut ui, Key::Enter), Outcome::Nothing);
         typed(&mut ui, "hi");
-        ui.key(Key::Enter, Mods { shift: true, ..Mods::default() });
+        ui.key(
+            Key::Enter,
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        );
         typed(&mut ui, "there");
         assert_eq!(press(&mut ui, Key::Enter), Outcome::Send);
         let draft = ui.take_draft().unwrap();
-        assert_eq!((draft.thread.as_str(), draft.text.as_str()), ("a", "hi\nthere"));
+        assert_eq!(
+            (draft.thread.as_str(), draft.text.as_str()),
+            ("a", "hi\nthere")
+        );
         assert!(ui.is_empty());
 
-        for (keys, thread) in [([Key::Tab, Key::Enter], "b"), ([Key::Tab, Key::Text("3".into())], "c")] {
+        for (keys, thread) in [
+            ([Key::Tab, Key::Enter], "b"),
+            ([Key::Tab, Key::Text("3".into())], "c"),
+        ] {
             ui.open(leads.clone(), true);
             typed(&mut ui, "x");
             for key in keys {
@@ -635,7 +681,10 @@ mod tests {
         let mut draft = ui.take_draft().unwrap();
         assert_eq!(draft.thread, "a");
 
-        draft.pictures.push(PictureData { mime: "image/png".into(), bytes: vec![1] });
+        draft.pictures.push(PictureData {
+            mime: "image/png".into(),
+            bytes: vec![1],
+        });
         typed(&mut ui, "later");
         ui.give_back(draft, "No.".into());
         assert_eq!(ui.text(), "x\n\nlater");

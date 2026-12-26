@@ -23,6 +23,8 @@ pub enum Event {
     Changed,
     /// The message could not be saved on this computer. It goes back into the box.
     NotSaved(Draft, String),
+    /// The name of the server that is connected now, or why it is not.
+    Paired(Result<String, String>),
 }
 
 #[derive(Clone)]
@@ -72,7 +74,9 @@ pub struct Service {
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn retry_delay(attempt: u32) -> Duration {
@@ -153,6 +157,25 @@ impl Service {
             state.refreshed = Some(Instant::now());
         }
         self.inner.refresh_all();
+    }
+
+    /// Connects a server in the background and answers with `Event::Paired`.
+    pub fn pair(&self, link: String) {
+        let inner = self.inner.clone();
+        thread::spawn(move || {
+            let result = pair(inner.vault.as_ref(), &link);
+            // A new sign-in replaces what is known, and messages that waited for it can go.
+            locked(&inner.sign_ins).clear();
+            {
+                let mut state = locked(&inner.state);
+                state.leads = Leads::load();
+                state.signed_out.clear();
+                state.status.signed_out.clear();
+                state.nudge += 1;
+            }
+            inner.wake.notify_all();
+            (inner.notify)(Event::Paired(result));
+        });
     }
 
     /// Hands back the oldest message a server refused.

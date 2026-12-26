@@ -1,0 +1,58 @@
+# T3 Quick Add
+
+A small app of its own that sends a thought or a screenshot to a [lead thread](../../docs/user/lead-threads.md) from anywhere. A shortcut shows a box over whatever is on screen. Type, paste, press Enter, and you are back where you were.
+
+This is the first, thin version. The **Fork Quick Add** workflow builds it for Linux and Windows and keeps the programs as downloads on each run.
+
+## Linux (Wayland)
+
+Needs a compositor with wlr-layer-shell, such as Hyprland or Sway, and a running keyring (Secret Service).
+
+1. Put `t3-quick-add` somewhere on your `PATH` and make it executable.
+2. Start it once with `t3-quick-add &`, then run `t3-quick-add toggle`. In T3 Code, create a pairing link, paste it into the box and press Enter.
+3. Let your compositor start it and give it a shortcut. For Hyprland:
+
+   ```ini
+   exec-once = t3-quick-add
+   bind = SUPER ALT, K, exec, t3-quick-add toggle
+   # Optional: no fade, so the box is there at once
+   layerrule = noanim, t3-quick-add
+   ```
+
+The box needs no window rule: it is a layer, centred, on top and focused.
+
+## Windows 11
+
+Start `t3-quick-add.exe` and press **Ctrl+Alt+K**. Paste a pairing link from T3 Code and press Enter. The icon in the notification area opens the box, turns on **Start with Windows** and quits the app.
+
+To change the shortcut, write `{"shortcut": "ctrl+shift+Space"}` to `%LOCALAPPDATA%\t3-quick-add\settings.json` and start the app again.
+
+## Keys
+
+| Key                    | Does                                                                   |
+| ---------------------- | ---------------------------------------------------------------------- |
+| Enter                  | Sends and closes                                                       |
+| Shift+Enter            | New line                                                               |
+| Tab                    | Lists the leads. Enter picks the next one, 1–9 picks directly, or type |
+| Ctrl+V                 | Pastes text, a screenshot or copied picture files                      |
+| Backspace at the start | Removes the last picture                                               |
+| Esc                    | Closes. What you wrote stays                                           |
+
+The lead you wrote to last is picked. Leads of all connected servers are in one list. To disconnect, revoke **T3 Quick Add** in T3 Code's list of devices and run `t3-quick-add forget <name>`.
+
+## What it keeps
+
+- Server address, sign-in and device key: in the system's keyring only.
+- The names of your leads, and messages that wait for a server, pictures included: in `~/.local/state/t3-quick-add` or `%LOCALAPPDATA%\t3-quick-add`, readable by you only. A message leaves the disk when its server has it.
+
+## Working on it
+
+`src/core` talks to T3 Code, `src/ui` draws the box into plain pixels, `src/app.rs` is what the box does, and `src/platform` shows it on one system. A new system needs a new file there and nothing else.
+
+```sh
+cargo test
+cargo run --release
+python3 scripts/measure.py target/release/t3-quick-add   # times and memory, Linux
+```
+
+`T3_QUICK_ADD_HOME=<folder>` runs a second copy with files of its own. The keyring is still the system's.

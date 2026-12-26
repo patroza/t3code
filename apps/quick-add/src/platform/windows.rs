@@ -1,0 +1,495 @@
+//! Windows: a hidden window that a global shortcut shows, and an icon in the notification area.
+use super::Command;
+use crate::{
+    app::{Act, App, Input},
+    core::{files, outbox::PictureData},
+    ui::{self, Key, Mods},
+};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
+use image::{ExtendedColorType, ImageEncoder, codecs::png};
+use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Name, Stream, prelude::*};
+use serde::Deserialize;
+use softbuffer::{Context, Surface};
+use std::{
+    fs,
+    io::{Read, Write},
+    num::NonZeroU32,
+    process::Command as Process,
+    rc::Rc,
+    thread,
+};
+use tiny_skia::Pixmap;
+use tray_icon::{
+    Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem},
+};
+use windows_sys::Win32::{
+    Foundation::HWND,
+    UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow},
+};
+use winit::{
+    application::ApplicationHandler,
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    event::{ElementState, Ime, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle},
+    keyboard::{Key as Pressed, NamedKey},
+    platform::windows::{CornerPreference, WindowAttributesExtWindows},
+    window::{Theme, Window, WindowId, WindowLevel},
+};
+
+const DEFAULT_SHORTCUT: &str = "ctrl+alt+KeyK";
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_NAME: &str = "T3 Quick Add";
+
+fn text(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+fn pipe_name() -> Result<Name<'static>, String> {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    format!("t3-quick-add-{user}")
+        .to_ns_name::<GenericNamespaced>()
+        .map_err(text)
+}
+
+pub fn command(command: Command) -> Result<(), String> {
+    if let Ok(mut stream) = Stream::connect(pipe_name()?) {
+        return stream.write_all(command.name().as_bytes()).map_err(text);
+    }
+    match command {
+        Command::Toggle | Command::Show => run(true),
+        Command::Hide | Command::Quit => Ok(()),
+    }
+}
+
+#[derive(Default, Deserialize)]
+struct Settings {
+    shortcut: Option<String>,
+}
+
+fn shortcut() -> Result<HotKey, String> {
+    let file = files::state_dir().join("settings.json");
+    let settings: Settings = fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    settings
+        .shortcut
+        .as_deref()
+        .unwrap_or(DEFAULT_SHORTCUT)
+        .parse()
+        .map_err(text)
+}
+
+/// `reg.exe` ships with Windows and needs no unsafe code. Without a window of its own.
+fn registry(args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let done = Process::new("reg")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    done.is_ok_and(|output| output.status.success())
+}
+
+fn starts_with_windows() -> bool {
+    registry(&["query", RUN_KEY, "/v", RUN_NAME])
+}
+
+fn set_start_with_windows(on: bool) -> bool {
+    if !on {
+        return registry(&["delete", RUN_KEY, "/v", RUN_NAME, "/f"]);
+    }
+    let Ok(program) = std::env::current_exe() else {
+        return false;
+    };
+    let program = format!("\"{}\"", program.display());
+    registry(&[
+        "add", RUN_KEY, "/v", RUN_NAME, "/t", "REG_SZ", "/d", &program, "/f",
+    ])
+}
+
+/// The tray library draws no icon itself, so this is a plain rounded square with an arrow's colour.
+fn icon() -> Result<Icon, String> {
+    const SIZE: u32 = 32;
+    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let edge = |at: u32| at.min(SIZE - 1 - at);
+            let inside = edge(x) + edge(y) > 5;
+            let bar = (9..12).contains(&y) && (8..24).contains(&x);
+            let stem = (9..24).contains(&y) && (14..18).contains(&x);
+            pixels.extend(match (inside, bar || stem) {
+                (false, _) => [0; 4],
+                (true, true) => [255; 4],
+                (true, false) => [66, 84, 214, 255],
+            });
+        }
+    }
+    Icon::from_rgba(pixels, SIZE, SIZE).map_err(text)
+}
+
+struct Tray {
+    _icon: TrayIcon,
+    open: MenuItem,
+    autostart: CheckMenuItem,
+    quit: MenuItem,
+}
+
+fn tray(shortcut: Result<HotKey, String>) -> Result<Tray, String> {
+    let open = MenuItem::new("Open", true, None);
+    let autostart = CheckMenuItem::new("Start with Windows", true, starts_with_windows(), None);
+    let quit = MenuItem::new("Quit", true, None);
+    let menu = Menu::with_items(&[&open, &autostart, &quit]).map_err(text)?;
+    let tooltip = match shortcut {
+        Ok(shortcut) => format!("T3 Quick Add ({shortcut})"),
+        Err(reason) => format!("T3 Quick Add. The shortcut does not work: {reason}"),
+    };
+    let icon = TrayIconBuilder::new()
+        .with_icon(icon()?)
+        .with_tooltip(tooltip)
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .build()
+        .map_err(text)?;
+    Ok(Tray {
+        _icon: icon,
+        open,
+        autostart,
+        quit,
+    })
+}
+
+enum Wake {
+    Input(Input),
+    Shortcut,
+    Menu(MenuEvent),
+}
+
+struct Desk {
+    app: App,
+    wake: EventLoopProxy<Wake>,
+    window: Option<Rc<Window>>,
+    surface: Option<Surface<OwnedDisplayHandle, Rc<Window>>>,
+    /// Has to live as long as the shortcut should work.
+    _shortcuts: GlobalHotKeyManager,
+    tray: Tray,
+    mods: Mods,
+    shown: bool,
+    /// The window that gets the keyboard back.
+    before: HWND,
+    show_first: bool,
+    failed: Option<String>,
+}
+
+pub fn run(show: bool) -> Result<(), String> {
+    let events = EventLoop::<Wake>::with_user_event().build().map_err(text)?;
+    events.set_control_flow(ControlFlow::Wait);
+    let wake = events.create_proxy();
+    let listener = ListenerOptions::new()
+        .name(pipe_name()?)
+        .create_sync()
+        .map_err(|_| "It is already running.".to_owned())?;
+    thread::spawn({
+        let wake = wake.clone();
+        move || {
+            for stream in listener.incoming().flatten() {
+                let mut text = String::new();
+                if stream.take(16).read_to_string(&mut text).is_ok()
+                    && let Some(command) = Command::parse(&text)
+                {
+                    let _ = wake.send_event(Wake::Input(Input::Command(command)));
+                }
+            }
+        }
+    });
+
+    let shortcuts = GlobalHotKeyManager::new().map_err(text)?;
+    let shortcut = shortcut().and_then(|shortcut| {
+        shortcuts.register(shortcut).map_err(text)?;
+        Ok(shortcut)
+    });
+    GlobalHotKeyEvent::set_event_handler(Some({
+        let wake = wake.clone();
+        move |event: GlobalHotKeyEvent| {
+            if event.state == HotKeyState::Pressed {
+                let _ = wake.send_event(Wake::Shortcut);
+            }
+        }
+    }));
+    MenuEvent::set_event_handler(Some({
+        let wake = wake.clone();
+        move |event| {
+            let _ = wake.send_event(Wake::Menu(event));
+        }
+    }));
+    TrayIconEvent::set_event_handler(Some({
+        let wake = wake.clone();
+        move |event| {
+            if let TrayIconEvent::DoubleClick { .. } = event {
+                let _ = wake.send_event(Wake::Input(Input::Command(Command::Show)));
+            }
+        }
+    }));
+    let tray = tray(shortcut)?;
+    let app = App::start({
+        let wake = wake.clone();
+        move |input| {
+            let _ = wake.send_event(Wake::Input(input));
+        }
+    })?;
+    let mut desk = Desk {
+        app,
+        wake,
+        window: None,
+        surface: None,
+        _shortcuts: shortcuts,
+        tray,
+        mods: Mods::default(),
+        shown: false,
+        before: std::ptr::null_mut(),
+        show_first: show,
+        failed: None,
+    };
+    events.run_app(&mut desk).map_err(text)?;
+    desk.failed.map_or(Ok(()), Err)
+}
+
+impl Desk {
+    fn build(&mut self, events: &ActiveEventLoop) -> Result<(), String> {
+        let attributes = Window::default_attributes()
+            .with_title("T3 Quick Add")
+            .with_visible(false)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_inner_size(LogicalSize::new(ui::WIDTH, self.app.ui.height()))
+            .with_window_level(WindowLevel::AlwaysOnTop)
+            .with_skip_taskbar(true)
+            .with_undecorated_shadow(true)
+            .with_corner_preference(CornerPreference::Round);
+        let window = Rc::new(events.create_window(attributes).map_err(text)?);
+        window.set_ime_allowed(true);
+        self.app.ui.dark = window.theme() != Some(Theme::Light);
+        let context = Context::new(events.owned_display_handle()).map_err(text)?;
+        self.surface = Some(Surface::new(&context, window.clone()).map_err(text)?);
+        self.window = Some(window);
+        Ok(())
+    }
+
+    fn act(&mut self, act: Act, events: &ActiveEventLoop) {
+        match act {
+            Act::Nothing => {}
+            Act::Redraw => self.redraw(),
+            Act::Show => self.show(),
+            Act::Hide => self.hide(true),
+            Act::Quit => events.exit(),
+            Act::Copy(copied) => {
+                if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                    let _ = clipboard.set_text(copied);
+                }
+                self.redraw();
+            }
+            Act::Paste => {
+                let wake = self.wake.clone();
+                thread::spawn(move || {
+                    if let Some(input) = read_clipboard() {
+                        let _ = wake.send_event(Wake::Input(input));
+                    }
+                });
+            }
+        }
+    }
+
+    fn show(&mut self) {
+        let Some(window) = self.window.clone().filter(|_| !self.shown) else {
+            return;
+        };
+        // SAFETY: takes no pointers.
+        self.before = unsafe { GetForegroundWindow() };
+        self.shown = true;
+        self.app.opened();
+        self.place(&window);
+        self.redraw();
+        window.set_visible(true);
+        // A hidden window keeps no pixels, so they are drawn again now that it is there.
+        self.redraw();
+        window.focus_window();
+    }
+
+    /// Centred, a little above the middle, on the screen that has the pointer's window.
+    fn place(&self, window: &Window) {
+        let Some(screen) = window
+            .current_monitor()
+            .or_else(|| window.primary_monitor())
+        else {
+            return;
+        };
+        let (area, at, scale) = (screen.size(), screen.position(), screen.scale_factor());
+        let width = (f64::from(ui::WIDTH) * scale) as i32;
+        let height = (f64::from(ui::MAX_HEIGHT) * scale) as i32;
+        window.set_outer_position(PhysicalPosition::new(
+            at.x + (area.width as i32 - width) / 2,
+            at.y + (area.height as i32 - height) / 2,
+        ));
+    }
+
+    fn hide(&mut self, give_back_focus: bool) {
+        if !std::mem::replace(&mut self.shown, false) {
+            return;
+        }
+        if give_back_focus && !self.before.is_null() {
+            // SAFETY: a window that is gone by now only makes this fail.
+            unsafe { SetForegroundWindow(self.before) };
+        }
+        if let Some(window) = &self.window {
+            window.set_visible(false);
+        }
+        self.app.closed();
+        self.mods = Mods::default();
+    }
+
+    fn redraw(&mut self) {
+        let (Some(window), Some(surface)) = (&self.window, &mut self.surface) else {
+            return;
+        };
+        if !self.shown {
+            return;
+        }
+        let scale = window.scale_factor() as f32;
+        self.app.ui.set_scale(scale);
+        let pixels = |size: u32| ((size as f32 * scale).round() as u32).max(1);
+        let size = PhysicalSize::new(pixels(ui::WIDTH), pixels(self.app.ui.height()));
+        if window.inner_size() != size {
+            let _ = window.request_inner_size(size);
+        }
+        let (Some(mut pixmap), Some(width), Some(height)) = (
+            Pixmap::new(size.width, size.height),
+            NonZeroU32::new(size.width),
+            NonZeroU32::new(size.height),
+        ) else {
+            return;
+        };
+        self.app.ui.draw(&mut pixmap);
+        if surface.resize(width, height).is_err() {
+            return;
+        }
+        let Ok(mut buffer) = surface.buffer_mut() else {
+            return;
+        };
+        for (to, from) in buffer.iter_mut().zip(pixmap.data().as_chunks::<4>().0) {
+            *to = u32::from_be_bytes([0, from[0], from[1], from[2]]);
+        }
+        let _ = buffer.present();
+    }
+}
+
+fn read_clipboard() -> Option<Input> {
+    let mut clipboard = arboard::Clipboard::new().ok()?;
+    if let Ok(files) = clipboard.get().file_list() {
+        let pictures: Vec<_> = files
+            .iter()
+            .filter_map(|path| ui::picture::from_file(path))
+            .collect();
+        if !pictures.is_empty() {
+            return Some(Input::PastedPictures(pictures));
+        }
+    }
+    let words = clipboard.get_text().ok();
+    if ui::picture::is_meant(words.as_deref())
+        && let Ok(image) = clipboard.get_image()
+    {
+        let mut bytes = Vec::new();
+        let (width, height) = (image.width as u32, image.height as u32);
+        // Fast settings: a screenshot takes a tenth of the time and is a little larger.
+        png::PngEncoder::new_with_quality(
+            &mut bytes,
+            png::CompressionType::Fast,
+            png::FilterType::Sub,
+        )
+        .write_image(&image.bytes, width, height, ExtendedColorType::Rgba8)
+        .ok()?;
+        let mime = "image/png".into();
+        return Some(Input::PastedPictures(vec![PictureData { mime, bytes }]));
+    }
+    words.map(Input::PastedText)
+}
+
+impl ApplicationHandler<Wake> for Desk {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        if let Err(reason) = self.build(events) {
+            self.failed = Some(reason);
+            events.exit();
+        } else if self.show_first {
+            self.show();
+        }
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, wake: Wake) {
+        let input = match wake {
+            Wake::Input(input) => input,
+            Wake::Shortcut => Input::Command(Command::Toggle),
+            Wake::Menu(event) if event.id == *self.tray.open.id() => Input::Command(Command::Show),
+            Wake::Menu(event) if event.id == *self.tray.quit.id() => Input::Command(Command::Quit),
+            Wake::Menu(event) => {
+                // The click has already moved the tick, so put it back when the change failed.
+                if event.id == *self.tray.autostart.id()
+                    && !set_start_with_windows(self.tray.autostart.is_checked())
+                {
+                    self.tray.autostart.set_checked(starts_with_windows());
+                }
+                return;
+            }
+        };
+        let act = self.app.input(input);
+        self.act(act, events);
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let act = match event {
+            WindowEvent::RedrawRequested | WindowEvent::ScaleFactorChanged { .. } => Act::Redraw,
+            // Another window has the keyboard now and keeps it.
+            WindowEvent::Focused(false) => {
+                self.hide(false);
+                return;
+            }
+            WindowEvent::CloseRequested => Act::Hide,
+            WindowEvent::ThemeChanged(theme) => self.app.input(Input::Dark(theme == Theme::Dark)),
+            WindowEvent::ModifiersChanged(mods) => {
+                let state = mods.state();
+                self.mods = Mods {
+                    ctrl: state.control_key(),
+                    shift: state.shift_key(),
+                    alt: state.alt_key(),
+                };
+                Act::Nothing
+            }
+            WindowEvent::Ime(Ime::Commit(words)) => self.app.input(Input::PastedText(words)),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let key = match (&event.logical_key, &event.text) {
+                    (Pressed::Named(NamedKey::Enter), _) => Key::Enter,
+                    (Pressed::Named(NamedKey::Escape), _) => Key::Escape,
+                    (Pressed::Named(NamedKey::Tab), _) => Key::Tab,
+                    (Pressed::Named(NamedKey::Backspace), _) => Key::Backspace,
+                    (Pressed::Named(NamedKey::Delete), _) => Key::Delete,
+                    (Pressed::Named(NamedKey::ArrowLeft), _) => Key::Left,
+                    (Pressed::Named(NamedKey::ArrowRight), _) => Key::Right,
+                    (Pressed::Named(NamedKey::ArrowUp), _) => Key::Up,
+                    (Pressed::Named(NamedKey::ArrowDown), _) => Key::Down,
+                    (Pressed::Named(NamedKey::Home), _) => Key::Home,
+                    (Pressed::Named(NamedKey::End), _) => Key::End,
+                    (Pressed::Character(letter), _) if self.mods.ctrl && !self.mods.alt => {
+                        Key::Text(letter.to_string())
+                    }
+                    (_, Some(words)) => Key::Text(words.to_string()),
+                    _ => return,
+                };
+                self.app.key(key, self.mods)
+            }
+            _ => return,
+        };
+        self.act(act, events);
+    }
+}
