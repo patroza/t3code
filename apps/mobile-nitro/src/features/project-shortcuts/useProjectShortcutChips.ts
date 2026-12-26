@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { leadThreads } from "../../state/leadThreads.ts";
 import type { ChipButton } from "../../ui/MenuChips.tsx";
 import type { FilterGroup } from "../../ui/NavigationBar.tsx";
+import { useLeadQuickAddChip } from "../lead-threads/LeadQuickAdd.tsx";
 
 /** HomeScreen's hook in front of its filter chips: one per pinned project. Tap again for all. */
 export function useProjectShortcutChips(input: {
@@ -22,6 +23,7 @@ export function useProjectShortcutChips(input: {
 } {
   const { scopes, threads, selectedKey, onSelect, chips, chipsKey } = input;
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
+  const quickAdd = useLeadQuickAddChip();
   return useMemo(() => {
     const shortcuts = projectShortcuts({
       groups: scopes,
@@ -37,6 +39,7 @@ export function useProjectShortcutChips(input: {
     ]);
     return {
       listChips: [
+        ...(quickAdd === null ? [] : [quickAdd]),
         ...shortcuts.map((shortcut) => ({
           id: `project-shortcut:${shortcut.key}`,
           label: shortcut.title,
@@ -46,7 +49,7 @@ export function useProjectShortcutChips(input: {
         })),
         ...chips,
       ],
-      listChipsKey: `${JSON.stringify(state)}${chipsKey}`,
+      listChipsKey: `${quickAdd?.label ?? ""}${JSON.stringify(state)}${chipsKey}`,
     };
-  }, [scopes, threads, selectedKey, onSelect, chips, chipsKey, askingLeads]);
+  }, [scopes, threads, selectedKey, onSelect, chips, chipsKey, askingLeads, quickAdd]);
 }
