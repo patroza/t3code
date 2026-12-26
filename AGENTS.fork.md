@@ -78,6 +78,20 @@ The rules:
 - After a merge that touches dependencies, regenerate the lockfile
   (`CI= pnpm install --no-frozen-lockfile`) instead of taking either side of `pnpm-lock.yaml`.
 
+## Rebuilding fork/dev
+
+Only when a person asks for it: rolling merged PRs into the fork's area commits, or moving those onto
+a newer upstream, replaces the history with a force push. Fork Release and the machines take only a
+version that contains the one they have, so the new history has to contain the old tip, or releases
+stop:
+
+1. Fetch, and keep the old tip as a tag: `git tag fork-dev-before-rebuild-<date> origin/fork/dev`.
+2. `scripts/link-rebuilt-history.sh <tag> <new tip>` prints the commit to push: the new tip's content
+   with the old tip as second parent. It refuses when the new tip lacks something. Read each file it
+   lists, and name only those where nothing is missing.
+3. Push exactly that commit, with `--force-with-lease=fork/dev:<old tip>`. If the lease fails, a PR
+   landed meanwhile: rebuild again with it, never just retry.
+
 ## Package installs
 
 New worktrees link packages from pnpm's shared store; a full copy per worktree froze the disk for
