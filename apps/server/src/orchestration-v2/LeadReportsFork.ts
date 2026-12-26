@@ -21,6 +21,7 @@ import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { isLeadThread } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 import { unattendedSteerAllowed } from "./CommandPolicy.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
@@ -332,6 +333,34 @@ export const isUnreadReport = (item: OrchestrationV2TurnItem): boolean =>
   item.status === "pending" &&
   ((item.source.kind === "monitor" && item.source.pullRequest !== undefined) ||
     item.source.kind === "delegated_task");
+
+/** `isUnreadReport` for the threads a restart looks through, on a turn item `item`. */
+export const unreadReportRows = (sql: SqlClient.SqlClient) => sql`(
+  item.type = 'notification' AND item.status = 'pending' AND (
+    json_extract(item.payload_json, '$.source.kind') = 'delegated_task'
+    OR (
+      json_extract(item.payload_json, '$.source.kind') = 'monitor'
+      AND json_type(item.payload_json, '$.source.pullRequest') IS NOT NULL
+    )
+  )
+)`;
+
+/**
+ * A child's result counts as delivered once the provider took it, which can be before the agent
+ * read it. If the server stops in between, the message cannot be sent again as it is, because
+ * newer results went out since. Its tasks have to become pending again instead.
+ */
+export const isAcceptedUnread = (
+  message: Pick<OrchestrationV2ConversationMessage, "id" | "delegatedCompletion">,
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "delegatedCompletion">>,
+): boolean => {
+  const parentRunId = message.delegatedCompletion?.parentRunId;
+  return (
+    parentRunId !== undefined &&
+    runs.find((run) => run.id === parentRunId)?.delegatedCompletion?.delivery?.messageId !==
+      message.id
+  );
+};
 
 const senderOf = (message: OrchestrationV2ConversationMessage): string =>
   message.delegatedCompletion !== undefined
