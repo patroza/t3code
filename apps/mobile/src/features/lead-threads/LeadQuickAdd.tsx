@@ -6,11 +6,10 @@ import {
 } from "@t3tools/client-runtime/state/lead-quick-add";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { ComposerEditor } from "../../components/ComposerEditor";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { KeyboardSheetBody } from "../../components/ui/KeyboardSheetBody";
@@ -28,29 +27,11 @@ import {
   useComposerDraft,
 } from "../../state/use-composer-drafts";
 import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
-import { openLeadQuickAdd, quickAddOpenAtom, sendQuickAdd } from "./quickAddActions";
+import { quickAddOpenAtom, sendQuickAdd } from "./quickAddActions";
 
 const { quickAdd } = leadThreads;
 const leadLabel = ({ title, machine }: QuickAddLead) =>
   machine === null ? title : `${title} · ${machine}`;
-
-export const useHasLeads = () => useAtomValue(quickAdd.leadsAtom, (leads) => leads.length > 0);
-
-/** In front of the project buttons above the thread list. */
-export function LeadQuickAddButton() {
-  const gt = useGT();
-  return (
-    <Pressable
-      testID="lead-quick-add"
-      accessibilityRole="button"
-      accessibilityLabel={gt`Quick add to a lead`}
-      className="size-11 items-center justify-center rounded-2xl bg-subtle active:opacity-70"
-      onPress={openLeadQuickAdd}
-    >
-      <SymbolView name="bolt.circle" size={24} tintColorClassName="accent-icon" />
-    </Pressable>
-  );
-}
 
 /** App's hook: the box, over any screen. */
 export function LeadQuickAddHost() {
