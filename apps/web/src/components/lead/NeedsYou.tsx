@@ -41,7 +41,7 @@ export function NeedsYouButton() {
       }}
     >
       <CircleHelpIcon />
-      <span className="absolute -end-0.5 -top-0.5 min-w-4 rounded-full bg-warning px-1 text-center text-3xs leading-4 font-semibold text-background tabular-nums">
+      <span className="absolute end-0 top-0 min-w-3.5 rounded-full bg-warning px-0.5 text-center text-3xs leading-3.5 font-semibold text-background tabular-nums">
         {count}
       </span>
     </SidebarHeaderIconButton>
@@ -58,7 +58,10 @@ function Entry({ entry, onOpenThread }: { entry: NeedsYouEntry; onOpenThread: Op
         <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
           <span className="min-w-0 truncate" dir={textDirection(lead.title)}>
-            <InlineButton onClick={() => onOpenThread(lead.ref.threadId, lead.ref.environmentId)}>
+            <InlineButton
+              touchTarget="padded"
+              onClick={() => onOpenThread(lead.ref.threadId, lead.ref.environmentId)}
+            >
               {lead.title}
             </InlineButton>
           </span>
