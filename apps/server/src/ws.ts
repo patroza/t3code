@@ -364,6 +364,7 @@ import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { makeIdentityWsSession } from "./identity/identityWsHandlers.ts";
+import { makePreviewAutomationHostWsHandlers } from "./preview/forkPreviewAutomationHost.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
@@ -3708,6 +3709,7 @@ const layerWsRpc = (
         const identitySession = yield* makeIdentityWsSession(currentSessionId);
         const rawHandlers = RemainingWsRpcGroup.of({
           ...identitySession.handlers,
+          ...(yield* makePreviewAutomationHostWsHandlers()),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
