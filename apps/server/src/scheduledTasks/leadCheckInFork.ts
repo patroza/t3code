@@ -3,10 +3,11 @@
  * switch are the service's. This decides whether one that is due is worth a turn: a lead's context
  * is large, so it gets none when T3 Code itself can see that there is nothing to say.
  */
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import {
+  checkInLeadId,
   isCheckInTask,
   isLeadThread,
   leadCheckInInstructions,
@@ -212,6 +213,25 @@ export const holdsCheckIn = Effect.fn("LeadCheckIn.holds")(function* (
         AND updated_at = ${task.updatedAt}
     `;
   return true;
+});
+
+/**
+ * ScheduledTaskService's hook where it moves a time that is too far away for its interval, as a
+ * wrong clock saves it. A check-in held until the user's morning is that far away on purpose.
+ */
+export const waitsForMorning = Effect.fn("LeadCheckIn.waitsForMorning")(function* (
+  threads: Pick<Threads, "getThreadShell">,
+  row: { readonly task_id: string; readonly next_run_at: string },
+  now: DateTime.DateTime,
+) {
+  const leadId = checkInLeadId(row.task_id);
+  if (leadId === null) return false;
+  const lead = yield* threads
+    .getThreadShell(ThreadId.make(leadId))
+    .pipe(Effect.orElseSucceed(() => null));
+  if (lead === null) return false;
+  const morning = nightEndsAt(now, timeZoneOf(lead));
+  return morning !== null && ms(morning) === ms(DateTime.makeUnsafe(row.next_run_at));
 });
 
 /** ScheduledTaskService's hook for what a run sends: a check-in gets its rules in front. */

@@ -94,7 +94,7 @@ import {
   nextScheduledRunAt,
   rezonedFixedTimeSlot,
 } from "./Schedule.ts";
-import { holdsCheckIn, withCheckInRules } from "./leadCheckInFork.ts";
+import { holdsCheckIn, waitsForMorning, withCheckInRules } from "./leadCheckInFork.ts";
 import { storedAuthor } from "./taskAuthorFork.ts";
 import {
   redactHeaders,
@@ -2033,7 +2033,7 @@ export const layer = Layer.effect(
               ? undefined
               : Option.getOrUndefined(DateTime.make(row.last_run_at)),
           ) ?? rezonedFixedTimeSlot(schedule.value, saved.value, now);
-        if (slot === null) continue;
+        if (slot === null || (yield* waitsForMorning(threadManagement, row, now))) continue;
         yield* sql`
           UPDATE scheduled_tasks SET next_run_at = ${iso(slot)}, updated_at = ${iso(now)}
           WHERE task_id = ${row.task_id} AND next_run_at = ${row.next_run_at}
