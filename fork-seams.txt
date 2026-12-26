@@ -228,3 +228,4 @@ scripts/build-desktop-artifact.ts  # dir-install-updates: Windows builds keep wi
 scripts/install.test.ts  # tooling: SHELL "" instead of unset; where /bin/sh is bash (Arch), bash refills an unset SHELL from the login shell. Upstream candidate, drop once upstream has it
 scripts/release-smoke.ts  # discord: adds apps/discord-bot/package.json to the smoke workspace so the dfx patch in pnpm-workspace.yaml is used
 scripts/setup-worktree.ts  # shared-store: sharedStoreFlag() installs a new worktree from pnpm's shared store (lib/shared-store-fork.ts)
+vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare
