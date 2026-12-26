@@ -45,7 +45,7 @@ it.effect("asks for a lead's own work once, and hides it again without a reload"
     const shown = workShownAtom(key);
     const unmount = [registry.mount(shown), registry.mount(holdsSmallViewAtom(key))];
     const state = yield* SubscriptionRef.make(thread([5, 6], "empty"));
-    const sync = leadViewSync(ref.environmentId, ref.threadId, state);
+    const sync = leadViewSync(ref.environmentId, ref.threadId, state, true);
     const reloads = yield* Queue.unbounded<void>();
     const following = yield* Effect.forkChild(
       sync.resubscribe.pipe(Stream.runForEach(() => Queue.offer(reloads, undefined))),
@@ -83,7 +83,7 @@ it.effect("shows the work with the pages the user had scrolled through still in 
     const unmount = [registry.mount(workShownAtom(key)), registry.mount(small)];
     // Rows 5 and 6 came without content; the user then scrolled up to row 1.
     const state = yield* SubscriptionRef.make(thread([5, 6], "empty"));
-    const sync = leadViewSync(ref.environmentId, ref.threadId, state);
+    const sync = leadViewSync(ref.environmentId, ref.threadId, state, true);
     sync.holds("lead:log");
     yield* SubscriptionRef.set(state, thread([1, 2, 3, 4, 5, 6, 7, 8, 9], "page", true));
     registry.set(workShownAtom(key), true);
@@ -133,7 +133,7 @@ it.effect("installs the whole copy together with those pages when it reaches the
   Effect.gen(function* () {
     const registry = AtomRegistry.make();
     const state = yield* SubscriptionRef.make(thread([5, 6], "empty"));
-    const sync = leadViewSync(ref.environmentId, ref.threadId, state);
+    const sync = leadViewSync(ref.environmentId, ref.threadId, state, true);
     sync.holds("lead:log");
     yield* SubscriptionRef.set(state, thread([1, 2, 3, 4, 5, 6, 7], "page", true));
     registry.set(workShownAtom(key), true);

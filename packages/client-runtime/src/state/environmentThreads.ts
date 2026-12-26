@@ -67,6 +67,7 @@ import {
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
 import { leadViewSync } from "./leadView.ts";
+import { LeadWire } from "./leadWire.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { removedEnvironmentIds } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
@@ -447,7 +448,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const lastSequence = yield* SubscriptionRef.make(initialSequence);
   // Read and written with `lastSequence`: the server checks the two together on a resume.
   let eventLogId = retained ? retained.eventLogId : Option.getOrUndefined(cached)?.eventLogId;
-  const leadView = leadViewSync(environmentId, threadId, state);
+  const leadView = leadViewSync(environmentId, threadId, state, yield* LeadWire);
   leadView.holds(eventLogId);
   let committed: ThreadResumeSnapshot = {
     state: initialState,
