@@ -1201,6 +1201,7 @@ export type ServerEventLoopStall = typeof ServerEventLoopStall.Type;
 export const ServerFeatureFlags = Schema.Struct({
   secretProviders: Schema.optionalKey(Schema.Boolean),
   leadThreads: Schema.optionalKey(Schema.Boolean),
+  leadPush: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 

@@ -142,6 +142,7 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
+import { leadPushEnabled } from "./orchestration-v2/LeadPushFork.ts";
 import { makeLeadThreadWsHandlers } from "./orchestration-v2/LeadThreadMessagesFork.ts";
 import { leadThreadsEnabled } from "./orchestration-v2/LeadThreadTurnFork.ts";
 import { threadViewFor } from "./orchestration-v2/LeadViewFork.ts";
@@ -2518,6 +2519,7 @@ export const layerServerConfigWsRpc = (options: {
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
             leadThreads: yield* leadThreadsEnabled,
+            leadPush: yield* leadPushEnabled,
           },
           ...Option.match(scratchWorkspaceRoot, {
             onNone: () => ({}),
@@ -3751,7 +3753,7 @@ const layerWsRpc = (
         const identitySession = yield* makeIdentityWsSession(currentSessionId);
         const rawHandlers = RemainingWsRpcGroup.of({
           ...identitySession.handlers,
-          ...(yield* makeLeadThreadWsHandlers(threadManagement.getTurnItem)),
+          ...(yield* makeLeadThreadWsHandlers(threadManagement.getTurnItem, currentSessionId)),
           ...(yield* makePreviewAutomationHostWsHandlers()),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),

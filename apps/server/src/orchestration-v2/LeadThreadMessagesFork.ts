@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readLeadBrief } from "./LeadBriefStoreFork.ts";
+import { makeLeadPushWsHandlers } from "./LeadPushFork.ts";
 import { mayShowUser, showsUser } from "./LeadThreadShellFork.ts";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
 import type { ThreadManagementService } from "./ThreadManagementService.ts";
@@ -27,6 +28,8 @@ const MAX_SCANNED = 5_000;
 export const leadThreadRpcAggregates = {
   [LEAD_THREAD_WS_METHODS.leadThreadMessages]: "orchestration-v2",
   [LEAD_THREAD_WS_METHODS.leadThreadBrief]: "orchestration-v2",
+  [LEAD_THREAD_WS_METHODS.leadPushSet]: "server",
+  [LEAD_THREAD_WS_METHODS.leadPushTest]: "server",
 } as const;
 
 interface MessageRow {
@@ -105,9 +108,11 @@ export const readLeadMessages = Effect.fn("LeadThread.readMessages")(function* (
 
 export const makeLeadThreadWsHandlers = Effect.fnUntraced(function* (
   getTurnItem: ThreadManagementService["Service"]["getTurnItem"],
+  sessionId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return {
+    ...(yield* makeLeadPushWsHandlers(sessionId)),
     [LEAD_THREAD_WS_METHODS.leadThreadMessages]: (input: Parameters<typeof readLeadMessages>[1]) =>
       readLeadMessages(getTurnItem, input).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),

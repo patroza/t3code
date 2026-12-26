@@ -61,6 +61,10 @@ function returnsLead(event: OrchestrationV2DomainEvent): "own" | "family" | null
   }
 }
 
+/** Whether a thread may have started to wait for the user. Its list row has the last word. */
+export const mayAskUser = (event: OrchestrationV2DomainEvent): boolean =>
+  returnsLead(event) === "family";
+
 /** The same rule on a stored row, for what happened just before the server stopped. */
 const missedReturn = (shell: OrchestrationV2ThreadShell): boolean => {
   const { settledAt } = shell;

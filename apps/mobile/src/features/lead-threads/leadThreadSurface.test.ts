@@ -44,6 +44,12 @@ it.each([
   ["../../../../server/src/scheduledTasks/ScheduledTaskService.ts", "holdsCheckIn("],
   ["../../../../server/src/scheduledTasks/ScheduledTaskService.ts", "withCheckInRules("],
   ["../../Stack.tsx", "NeedsYou: createNativeStackScreen("],
+  // Phone notifications: the switch, what keeps the servers in step, the tap and the sender.
+  ["../../Stack.tsx", 'path: "needs-you"'],
+  ["../../App.tsx", "installLeadPush()"],
+  ["../settings/SettingsNotificationsRouteScreen.tsx", "<LeadPushSettings />"],
+  ["../agent-awareness/notificationPayload.ts", "leadPushPath("],
+  ["../../../../server/src/server.ts", "LeadPushFork.layer"],
   ["../project-shortcuts/ProjectShortcuts.tsx", "<NeedsYouChip"],
   ["./NeedsYouChip.tsx", 'testID="needs-you"'],
   ["../../../../mobile-nitro/src/navigation/detailScreens.tsx", "component={NeedsYouScreen}"],
