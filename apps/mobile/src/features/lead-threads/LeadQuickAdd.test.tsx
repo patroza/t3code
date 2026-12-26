@@ -66,7 +66,9 @@ vi.mock("../../native/T3ComposerEditor", () => ({
 vi.mock("../../components/ComposerContextSheet", () => ({ ComposerContextSheet: () => null }));
 vi.mock("../../components/AssistantCitationSheet", () => ({ AssistantCitationSheet: () => null }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "uuid" }));
-vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({ useWorkspacePaneState: () => ({}) }));
+vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
+  useWorkspacePaneState: () => ({ fileInspector: { supported: false } }),
+}));
 vi.mock("../../state/peerLinks", () => ({
   useLinkedEnvironments: () => [],
   useLinkedEnvironmentNameReader: () => () => undefined,
