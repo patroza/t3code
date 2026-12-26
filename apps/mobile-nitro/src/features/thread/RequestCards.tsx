@@ -534,6 +534,10 @@ export function PendingUserInputCard(props: {
           })}
         </ScrollViewContent>
       </ScrollView>
+      {/* Fork: where a lead's long question goes on under the fixed row. */}
+      {props.reserve === undefined ? null : (
+        <View layout={{ height: 1, flexShrink: 0 }} style={{ background: theme.border }} />
+      )}
       <View layout={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <View
           layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}

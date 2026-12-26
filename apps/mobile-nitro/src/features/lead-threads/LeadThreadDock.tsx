@@ -5,7 +5,6 @@ import {
   type LeadCard,
   type LeadChildMark,
   leadActivityLabel,
-  leadCardPage,
   leadStatus,
   leadThreadCountLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
@@ -27,6 +26,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { PendingUserInputCard } from "../thread/RequestCards.tsx";
 import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
+import { FoldedCard, OnTyping, PlaceJump, ShowPlaceButton, useCardFold } from "./CardFold.tsx";
 import { LeadBrief } from "./LeadBrief.tsx";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
 import { LeadCheckIns } from "./LeadCheckIns.tsx";
@@ -205,6 +205,8 @@ const DOCK_HEIGHT = 52;
 export function LeadCardView(props: {
   readonly card: LeadCard;
   readonly pager?: ReactNode;
+  /** Goes to where the question came up. */
+  readonly onShowPlace: () => void;
   readonly reserve?: number;
 }) {
   const theme = useTheme();
@@ -237,6 +239,7 @@ export function LeadCardView(props: {
             </Text>
           )}
         </Pressable>
+        <ShowPlaceButton onPress={props.onShowPlace} />
         {props.pager}
       </View>
       {question === null ? (
@@ -289,22 +292,28 @@ export function LeadCardView(props: {
   );
 }
 
-function Questions(props: { readonly threadRef: ScopedThreadRef; readonly reserve: number }) {
+function Questions(props: {
+  readonly cardFold: ReturnType<typeof useCardFold>;
+  readonly reserve: number;
+}) {
   const theme = useTheme();
   const m = useMessages();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
+  const { page, select, showPlace } = props.cardFold;
   if (page === null) return null;
+  if (page.isFolded) {
+    return <FoldedCard card={page.card} count={page.count} onOpen={() => select(page.card.id)} />;
+  }
   return (
     <LeadCardView
       card={page.card}
+      onShowPlace={showPlace}
       reserve={props.reserve}
       pager={
         page.count > 1 ? (
           <>
             <Pressable
               accessibilityTitle={m(msg("Previous question"))}
-              onPress={() => setSelectedId(page.previousId)}
+              onPress={() => select(page.previousId)}
               layout={PAGER_BUTTON_LAYOUT}
             >
               <Icon name="chevron.left" size={13} color={theme.icon} />
@@ -314,7 +323,7 @@ function Questions(props: { readonly threadRef: ScopedThreadRef; readonly reserv
             </Text>
             <Pressable
               accessibilityTitle={m(msg("Next question"))}
-              onPress={() => setSelectedId(page.nextId)}
+              onPress={() => select(page.nextId)}
               layout={PAGER_BUTTON_LAYOUT}
             >
               <Icon name="chevron.right" size={13} color={theme.icon} />
@@ -333,6 +342,8 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const lead = useAtomValue(environmentThreadShells.quietThreadShellAtom(props.threadRef));
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const [listShown, setListShown] = useState(false);
+  const cardFold = useCardFold(props.threadRef);
+  const isFolded = cardFold.page?.isFolded === true && !composerAsks && !listShown;
   const status = leadStatus(
     useAtomValue(leadThreads.countsAtom(props.threadRef)),
     leadActivityLabel(lead),
@@ -340,43 +351,52 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   );
   return (
     <View layout={{ gap: 6 }}>
+      <OnTyping
+        threadRef={props.threadRef}
+        onType={() => {
+          setListShown(false);
+          cardFold.fold();
+        }}
+      />
       {/* Opaque, because the timeline scrolls underneath. */}
-      <View
-        layout={{ paddingLeft: 12, paddingRight: 12, borderWidth: 1 }}
-        style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
-      >
-        <LeadCatchUp threadRef={props.threadRef} />
-        <LeadUpdates threadRef={props.threadRef} />
-        <Pressable
-          accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
-            .map((label) => m(label))
-            .join(", ")}
-          onPress={() => setListShown(!listShown)}
-          layout={{ ...ROW_LAYOUT, gap: 8 }}
+      {isFolded ? null : (
+        <View
+          layout={{ paddingLeft: 12, paddingRight: 12, borderWidth: 1 }}
+          style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
         >
-          <Icon name="point.3.connected.trianglepath.dotted" size={13} color={theme.muted} />
-          <Text fontSize={12} color={theme.foreground}>
-            {m(leadThreadCountLabel(rows.length))}
-          </Text>
-          <Text
-            fontSize={12}
-            color={status.needsYou ? theme.warningForeground : theme.muted}
-            numberOfLines={1}
-            layout={{ flex: 1 }}
+          <LeadCatchUp threadRef={props.threadRef} />
+          <LeadUpdates threadRef={props.threadRef} />
+          <Pressable
+            accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
+              .map((label) => m(label))
+              .join(", ")}
+            onPress={() => setListShown(!listShown)}
+            layout={{ ...ROW_LAYOUT, gap: 8 }}
           >
-            {rows.length === 0 && !status.needsYou ? "" : m(status.label)}
-          </Text>
-          <Icon
-            name={listShown ? "chevron.down" : "chevron.up"}
-            size={11}
-            color={theme.iconMuted}
-          />
-        </Pressable>
-        {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
-      </View>
+            <Icon name="point.3.connected.trianglepath.dotted" size={13} color={theme.muted} />
+            <Text fontSize={12} color={theme.foreground}>
+              {m(leadThreadCountLabel(rows.length))}
+            </Text>
+            <Text
+              fontSize={12}
+              color={status.needsYou ? theme.warningForeground : theme.muted}
+              numberOfLines={1}
+              layout={{ flex: 1 }}
+            >
+              {rows.length === 0 && !status.needsYou ? "" : m(status.label)}
+            </Text>
+            <Icon
+              name={listShown ? "chevron.down" : "chevron.up"}
+              size={11}
+              color={theme.iconMuted}
+            />
+          </Pressable>
+          {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
+        </View>
+      )}
       {/* A question that blocks the lead docks in the composer and needs the room; so does the list. */}
       {listShown || composerAsks ? null : (
-        <Questions threadRef={props.threadRef} reserve={TITLE_HEIGHT + DOCK_HEIGHT} />
+        <Questions cardFold={cardFold} reserve={TITLE_HEIGHT + DOCK_HEIGHT} />
       )}
     </View>
   );
@@ -384,8 +404,12 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
 
 /** An `ask_user` card on a thread that leads nothing, such as a lead's child opened by itself. */
 function OwnCards(props: { readonly threadRef: ScopedThreadRef }) {
+  const cardFold = useCardFold(props.threadRef);
   return useAtomValue(leadThreads.composerAsksAtom(props.threadRef)) ? null : (
-    <Questions threadRef={props.threadRef} reserve={TITLE_HEIGHT} />
+    <>
+      <OnTyping threadRef={props.threadRef} onType={cardFold.fold} />
+      <Questions cardFold={cardFold} reserve={TITLE_HEIGHT} />
+    </>
   );
 }
 
@@ -393,9 +417,12 @@ function OwnCards(props: { readonly threadRef: ScopedThreadRef }) {
 export function LeadThreadDock(props: { readonly threadRef: ScopedThreadRef }) {
   const Content = useAtomValue(leadThreads.isLeadAtom(props.threadRef)) ? Dock : OwnCards;
   return (
-    <Content
-      key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
-      threadRef={props.threadRef}
-    />
+    <>
+      <PlaceJump threadRef={props.threadRef} />
+      <Content
+        key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
+        threadRef={props.threadRef}
+      />
+    </>
   );
 }

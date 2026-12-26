@@ -11,12 +11,14 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ChildApproval } from "../thread/ChildThreadApprovals.tsx";
+import { useShowEntryPlace } from "./CardFold.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
 
 function Entry(props: { readonly entry: NeedsYouEntry }) {
   const theme = useTheme();
   const m = useMessages();
   const openThread = useOpenThread();
+  const showPlace = useShowEntryPlace(props.entry, openThread);
   const { lead, card, approval } = props.entry;
   // An approval's card names its thread without a way there, so without a lead this row is it.
   const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
@@ -43,7 +45,7 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
         </Pressable>
       )}
       {approval === null ? (
-        <LeadCardView card={card} />
+        <LeadCardView card={card} onShowPlace={showPlace} />
       ) : (
         <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
       )}

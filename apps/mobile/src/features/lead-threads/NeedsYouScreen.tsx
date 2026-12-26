@@ -13,11 +13,15 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { leadThreads } from "../../state/leadThreads";
 import { ChildApproval } from "../threads/ChildThreadApprovals";
 import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
+import { useShowEntryPlace } from "./CardFold";
+import { useListCardMaxHeight } from "./cardHeight";
 import { LeadCardView } from "./LeadThreadDock";
 
 function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
   const gt = useGT();
   const openThread = useOpenLinkedThread();
+  const maxHeight = useListCardMaxHeight();
+  const showPlace = useShowEntryPlace(entry);
   const { lead, card, approval } = entry;
   // An approval's card names its thread without a way there, so without a lead this row is it.
   const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
@@ -43,8 +47,8 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
       )}
       <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
         {approval === null ? (
-          <View className="px-3 pb-4 pt-2">
-            <LeadCardView card={card} />
+          <View className="px-3 pb-3" style={{ maxHeight }}>
+            <LeadCardView card={card} onShowPlace={showPlace} />
           </View>
         ) : (
           <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />

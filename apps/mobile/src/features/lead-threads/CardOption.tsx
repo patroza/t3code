@@ -25,6 +25,8 @@ export function CardOption(props: {
   readonly multiSelect: boolean;
   readonly selected: boolean;
   readonly disabled: boolean;
+  /** Tighter, for a card that shares the screen with a conversation. */
+  readonly dense?: boolean;
   readonly onPress: () => void;
   readonly children?: ReactNode;
 }) {
@@ -35,7 +37,8 @@ export function CardOption(props: {
       accessibilityState={{ checked: props.selected, disabled: props.disabled }}
       disabled={props.disabled}
       className={cn(
-        "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle",
+        "flex-row items-center gap-3 px-4 active:bg-subtle",
+        props.dense ? "min-h-12 py-2" : "min-h-14 py-3",
         props.disabled && "opacity-45",
       )}
       onPress={props.onPress}

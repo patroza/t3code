@@ -158,7 +158,7 @@ export function QuestionCard({
       </div>
       {collapsed ? null : (
         // The panel's own header repeats this one's controls under the question's short label.
-        <div className="[&_[data-pending-user-input-toggle]]:hidden">
+        <div className="[&_[data-pending-user-input-toggle]]:hidden [&_div:has(>[data-slot=scroll-area-viewport])]:max-h-[min(36rem,55dvh)]">
           <ComposerPendingUserInputPanel
             pendingUserInputs={[request]}
             cwd={undefined}
@@ -183,14 +183,28 @@ export function QuestionCard({
             onAdvance={advance}
             onDismiss={() => {}}
           />
-          {active === null || (active.allowCustomAnswer === false && !needsSending) ? null : (
+          {active === null ||
+          (active.allowCustomAnswer === false &&
+            !needsSending &&
+            progress.questionIndex === 0) ? null : (
             <form
+              data-testid="card-answer"
               className="flex items-center gap-2 px-3 pt-1 pb-2.5"
               onSubmit={(event) => {
                 event.preventDefault();
                 advance();
               }}
             >
+              {progress.questionIndex === 0 ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setQuestionIndex(progress.questionIndex - 1)}
+                >
+                  <T>Back</T>
+                </Button>
+              )}
               {active.allowCustomAnswer === false ? (
                 <span className="flex-1" />
               ) : (

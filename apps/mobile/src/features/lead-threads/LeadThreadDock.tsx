@@ -6,7 +6,6 @@ import {
   type LeadChild,
   type LeadChildMark,
   leadActivityLabel,
-  leadCardPage,
   leadStatus,
   leadThreadCountLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
@@ -25,6 +24,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
+import { FoldedCard, OnTyping, PlaceJump, ShowPlaceButton, useCardFold } from "./CardFold";
 import { LeadBrief } from "./LeadBrief";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadCheckIns } from "./LeadCheckIns";
@@ -175,6 +175,8 @@ function PagerButton(props: {
 export function LeadCardView(props: {
   readonly card: LeadCard;
   readonly pager?: ReactNode;
+  /** Goes to where the question came up. */
+  readonly onShowPlace: () => void;
   readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
 }) {
   const gt = useGT();
@@ -189,7 +191,7 @@ export function LeadCardView(props: {
       ? gt`${{ title: card.title }} needs you`
       : gt`Question from ${{ title: card.title }}`;
   return (
-    <View testID="lead-thread-question" accessibilityLabel={label} className="gap-2">
+    <View testID="lead-thread-question" accessibilityLabel={label} className="min-h-0 shrink gap-1">
       <View className="min-h-11 flex-row items-center">
         <Pressable
           accessibilityRole={own ? "header" : "button"}
@@ -206,6 +208,7 @@ export function LeadCardView(props: {
             </Text>
           )}
         </Pressable>
+        <ShowPlaceButton onPress={props.onShowPlace} />
         {props.pager}
       </View>
       {question === null ? (
@@ -255,18 +258,18 @@ export function LeadCardView(props: {
 }
 
 function Questions(props: {
-  readonly threadRef: ScopedThreadRef;
+  readonly cardFold: ReturnType<typeof useCardFold>;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const gt = useGT();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const page = leadCardPage(useAtomValue(leadThreads.cardsAtom(props.threadRef)), selectedId);
+  const { page, select, showPlace } = props.cardFold;
   if (page === null) return null;
   return (
-    <View className="border-t border-border px-3 pb-4 pt-2">
+    <View className="min-h-0 shrink border-t border-border px-3 pb-3">
       <LeadCardView
         key={page.card.id}
         card={page.card}
+        onShowPlace={showPlace}
         onInputFocusChange={props.onInputFocusChange}
         pager={
           page.count > 1 ? (
@@ -274,7 +277,7 @@ function Questions(props: {
               <PagerButton
                 label={gt`Previous question`}
                 icon="chevron.left"
-                onPress={() => setSelectedId(page.previousId)}
+                onPress={() => select(page.previousId)}
               />
               <Text className="text-xs text-foreground-muted">
                 {gt`${{ index: page.position }} of ${{ count: page.count }}`}
@@ -282,7 +285,7 @@ function Questions(props: {
               <PagerButton
                 label={gt`Next question`}
                 icon="chevron.right"
-                onPress={() => setSelectedId(page.nextId)}
+                onPress={() => select(page.nextId)}
               />
             </>
           ) : null
@@ -301,10 +304,11 @@ function Dock(props: {
   const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
   const lead = useQuietThreadShell(props.threadRef);
   const [listShown, setListShown] = useState(false);
+  const cardFold = useCardFold(props.threadRef);
+  const { page } = cardFold;
   const { maxHeight } = props;
-  // A question that blocks the lead docks below this and needs the room.
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value }));
   const status = leadStatus(
     useAtomValue(leadThreads.countsAtom(props.threadRef)),
     leadActivityLabel(lead),
@@ -318,44 +322,67 @@ function Dock(props: {
     >
       <LeadCatchUp threadRef={props.threadRef} />
       <LeadUpdates threadRef={props.threadRef} />
-      <Pressable
-        testID="lead-thread-dock"
-        accessibilityRole="button"
-        accessibilityState={{ expanded: listShown }}
-        className="min-h-11 flex-row items-center gap-2 px-4 active:opacity-70"
-        onPress={() => setListShown(!listShown)}
-      >
-        <SymbolView
-          name="point.3.connected.trianglepath.dotted"
-          size={13}
-          tintColorClassName="accent-foreground-muted"
+      <OnTyping
+        threadRef={props.threadRef}
+        onType={() => {
+          setListShown(false);
+          cardFold.fold();
+        }}
+      />
+      {page?.isFolded && !composerAsks && !listShown ? (
+        <FoldedCard
+          card={page.card}
+          count={page.count}
+          onOpen={() => cardFold.select(page.card.id)}
         />
-        <Text className="text-xs">{m(leadThreadCountLabel(rows.length))}</Text>
-        {rows.length === 0 && !status.needsYou ? null : (
-          <Text
-            className={
-              status.needsYou
-                ? "min-w-0 shrink text-xs text-warning-foreground"
-                : "min-w-0 shrink text-xs text-foreground-muted"
-            }
-            numberOfLines={1}
+      ) : (
+        <>
+          <Pressable
+            testID="lead-thread-dock"
+            accessibilityRole="button"
+            accessibilityState={{ expanded: listShown }}
+            className="min-h-11 flex-row items-center gap-2 px-4 active:opacity-70"
+            onPress={() => setListShown(!listShown)}
           >
-            {m(status.label)}
-          </Text>
-        )}
-        <View className="flex-1" />
-        <SymbolView
-          name={listShown ? "chevron.down" : "chevron.up"}
-          size={11}
-          tintColorClassName="accent-foreground-muted"
-        />
-      </Pressable>
-      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
-        {listShown ? <ThreadList threadRef={props.threadRef} rows={rows} /> : null}
-        {composerAsks ? null : (
-          <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
-        )}
-      </ScrollView>
+            <SymbolView
+              name="point.3.connected.trianglepath.dotted"
+              size={13}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <Text className="text-xs">{m(leadThreadCountLabel(rows.length))}</Text>
+            {rows.length === 0 && !status.needsYou ? null : (
+              <Text
+                className={
+                  status.needsYou
+                    ? "min-w-0 shrink text-xs text-warning-foreground"
+                    : "min-w-0 shrink text-xs text-foreground-muted"
+                }
+                numberOfLines={1}
+              >
+                {m(status.label)}
+              </Text>
+            )}
+            <View className="flex-1" />
+            <SymbolView
+              name={listShown ? "chevron.down" : "chevron.up"}
+              size={11}
+              tintColorClassName="accent-foreground-muted"
+            />
+          </Pressable>
+          {/* A question that blocks the lead docks below this and needs the room; so does the list. */}
+          {listShown ? (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+              style={{ flexShrink: 1 }}
+            >
+              <ThreadList threadRef={props.threadRef} rows={rows} />
+            </ScrollView>
+          ) : composerAsks ? null : (
+            <Questions cardFold={cardFold} onInputFocusChange={props.onInputFocusChange} />
+          )}
+        </>
+      )}
     </Animated.View>
   );
 }
@@ -366,19 +393,27 @@ function OwnCards(props: {
   readonly maxHeight: DerivedValue<number>;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
-  const cards = useAtomValue(leadThreads.cardsAtom(props.threadRef));
+  const cardFold = useCardFold(props.threadRef);
+  const { page } = cardFold;
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const { maxHeight } = props;
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value * 0.75 }));
-  if (cards.length === 0 || composerAsks) return null;
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value }));
+  if (page === null || composerAsks) return null;
   return (
     <Animated.View
       style={heightStyle}
       className="mx-4 mb-2 overflow-hidden rounded-[20px] border-continuous border border-border bg-card"
     >
-      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
-        <Questions threadRef={props.threadRef} onInputFocusChange={props.onInputFocusChange} />
-      </ScrollView>
+      <OnTyping threadRef={props.threadRef} onType={cardFold.fold} />
+      {page.isFolded ? (
+        <FoldedCard
+          card={page.card}
+          count={page.count}
+          onOpen={() => cardFold.select(page.card.id)}
+        />
+      ) : (
+        <Questions cardFold={cardFold} onInputFocusChange={props.onInputFocusChange} />
+      )}
     </Animated.View>
   );
 }
@@ -394,10 +429,13 @@ export function LeadThreadDock(props: {
   if (threadRef === null) return null;
   const Content = isLead ? Dock : OwnCards;
   return (
-    <Content
-      key={scopedThreadKey(threadRef.environmentId, threadRef.threadId)}
-      {...props}
-      threadRef={threadRef}
-    />
+    <>
+      <PlaceJump threadRef={threadRef} />
+      <Content
+        key={scopedThreadKey(threadRef.environmentId, threadRef.threadId)}
+        {...props}
+        threadRef={threadRef}
+      />
+    </>
   );
 }

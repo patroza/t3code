@@ -338,7 +338,10 @@ it("lists what needs the user, keeps a draft and answers", async () => {
   await screen.getByRole("button", { name: "Close" }).click();
   await screen.getByTestId("needs-you").click();
   await expect.element(screen.getByLabelText("Answer for Thread second")).toHaveValue("$60");
-  await screen.getByRole("button", { name: "Answer", exact: true }).click();
+  await screen
+    .getByRole("region", { name: "Question from Thread second" })
+    .getByRole("button", { name: "Answer", exact: true })
+    .click();
   await vi.waitFor(() =>
     expect(state.send).toHaveBeenCalledWith({
       environmentId,
@@ -418,4 +421,28 @@ it("shows a card's Markdown, and selecting its text or opening a link answers no
     }),
   );
   expect(state.send).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the answer's button in view below a question too long for the card", async () => {
+  const child = asking("long", "Preview", "");
+  const question = {
+    ...child.question!.questions[0]!,
+    question: Array.from({ length: 80 }, (_, index) => `Line ${index}`).join("\n\n"),
+  };
+  state.cardsAtom = Atom.make([
+    card({
+      ...child,
+      question: { ...child.question!, questions: [question, { ...question, id: "q2" }] },
+    }),
+  ]);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  await screen.getByLabelText("Answer for Preview").fill("$60");
+  const next = screen.getByRole("button", { name: "Next", exact: true });
+  await expect.element(next).toBeInViewport({ ratio: 1 });
+  expect(next.element().closest('[data-slot="scroll-area-viewport"]')).toBeNull();
+  await next.click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(screen.getByLabelText("Answer for Preview")).toHaveValue("$60");
 });
