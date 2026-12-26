@@ -1,9 +1,73 @@
-# RFC: GitHub PR conversations
+# GitHub pull request conversations
+
+There are two ways to talk to an agent from a pull request on GitHub:
+
+- **`@omegent-app`** reaches the thread that already works on the pull request, on whichever of your machines it runs. Your submitted reviews reach it without a mention. This is off until you [switch it on](#switch-it-on).
+- **`@omegent`** goes to the older [webhook bridge](#rfc-github-pr-conversations), which can also start a new thread. It works as before.
+
+What the bridge answers does not go to the thread as well, so one comment never gets two answers.
+
+## Comments that reach the working thread
+
+### What you write
+
+| On GitHub                                                   | What happens                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------- |
+| You submit a review with a text or several line comments    | One message with all of it. The agent treats it as your order |
+| You request changes                                         | The same                                                      |
+| You write a single comment, or a review of one line comment | Your order if it says `@omegent-app`. Otherwise nothing       |
+| You approve without a text                                  | As before: a thread that watches the pull request is told     |
+| A team member with write access says `@omegent-app`         | The thread gets it as information, never as an order          |
+| One of your own bots reviews or comments                    | As before: every thread that watches is told                  |
+| Anyone else, or another bot                                 | Nothing                                                       |
+
+GitHub stores **Add single comment** and a reply as a review with one line comment and no text. That is why a lone line comment always needs the mention. A mention inside a quote or code does not count.
+
+An account counts by its GitHub number, not by its name or by what a text says. If GitHub does not confirm that someone may write to the repository, they count as a stranger. A comment that somebody else edited reaches nobody.
+
+### Which thread gets it
+
+Exactly one, in this order: the thread that opened the pull request, the one on its branch, the newest other thread linked to it, its [lead](./lead-threads.md). A settled thread is reopened, except a lead, which goes on working out of sight. Archived threads are skipped.
+
+T3 Code puts 👀 on your comment once a thread has it. On a review without a text, look at its first line comment. A message goes into the running turn if the agent can take it there.
+
+A thread that did not open the pull request and is not on its branch waits for the 👀 first, because the right thread may be on another machine: 4 minutes, or 10 for a lead. So a lead steps in when a worker's machine is off.
+
+Your words arrive within about 2 minutes, or up to about 7 when no thread watches the pull request. Each comment counts once. Editing it later does not send it again.
+
+### Switch it on
+
+First make sure of this:
+
+- **No agent can write on GitHub as you.** An agent with a shell and your GitHub login could submit a review that counts as your order. T3 Code cannot tell the two apart. Let agents use a GitHub App, and block your own login for them on every machine.
+- **Every machine with threads on your pull requests runs this version.** Switch it on everywhere at the same time. On a machine without it, a watching thread still reacts to every comment.
+
+Then set these for each server and restart it:
+
+| Variable                | Value                                                                                                                                                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `T3CODE_FEATURE_FLAGS`  | Add `pr_comments_to_thread=true` to the list                                                                                                                                                                            |
+| `T3CODE_PR_ORDERS_FROM` | The GitHub account numbers whose words are orders, separated by commas. `https://api.github.com/users/<name>` shows yours as `id`                                                                                       |
+| `T3CODE_PR_BOTS`        | Your own bots, separated by commas. `omegent-app`, `omegent-reviewer` and the names in [`github-apps.json`](#agent-mcp-pr-tool-routing-github-appsjson) are included. A bot that is missing here no longer wakes anyone |
+
+`T3CODE_PR_ORDERS_FROM` has to be in the server's own environment, not only in your shell profile. Without it the feature stays off, and the log says so.
+
+Comments from before the first start with the feature on are not sent. To switch it off, remove the flag and restart: threads that watch a pull request are then told about every comment again, as before.
+
+### Limits
+
+- The pull request has to be linked to a thread, or be watched by one.
+- On a server that reads GitHub with your own login instead of an App, your comments do not arrive. T3 Code takes them for its own.
+- A comment you write in T3 Code on a server with a GitHub App appears under the App's name, so it does not count as yours.
+- If the App may not add reactions, the 👀 is missing and a lead on another machine gets the comment too.
+- Only GitHub is supported.
+
+## RFC: GitHub PR conversations
 
 **Status:** implemented MVP
 **Scope:** GitHub.com pull-request comments backed by an existing T3 thread and worktree
 
-## Summary
+### Summary
 
 An authorized GitHub user can mention the T3 GitHub App in a pull-request conversation or an inline
 review comment and continue the T3 thread linked to that PR.
@@ -21,7 +85,7 @@ It never creates a **project**. A Jira-first or Discord-first session continues 
 PR is linked to the thread, which happens when the thread opens the PR or T3 detects it on the
 thread's branch.
 
-## User experience
+### User experience
 
 The bridge handles two GitHub comment surfaces on pull requests:
 
@@ -43,7 +107,7 @@ and diff hunk from the review comment:
 @t3-code please fix this null check
 ```
 
-### Thread mode (session selection)
+#### Thread mode (session selection)
 
 Both surfaces share the **PR worktree** (the linked thread's checkout). Sessions differ:
 
@@ -73,7 +137,7 @@ The app:
 If the chosen T3 thread is already running, the app asks the user to retry instead of queuing. Edited
 comments, mention-free comments, normal issue comments (non-PR), and app-authored comments are ignored.
 
-## Link definition
+### Link definition
 
 The PR link is the thread's own pull request link, so the PR shows in the thread header and the
 thread shows in the PR's linked threads. The bridge links the PR to the main thread it joins or
@@ -81,7 +145,7 @@ creates; sibling sessions share the branch and do not get an explicit link, so t
 winning later mentions. Unlinking the PR from a thread, archiving it, or linking the PR to a second
 thread changes which thread the next conversation mention continues.
 
-## Architecture
+### Architecture
 
 ```text
 GitHub App issue_comment | pull_request_review_comment webhook
@@ -113,7 +177,7 @@ thread projection polling
 Implementation lives under `apps/server/src/github/`. It runs inside the T3 server so it uses the same
 orchestration projection and command engine as the web application.
 
-## Security model
+### Security model
 
 - Verify `X-Hub-Signature-256` against the exact raw request body before decoding JSON.
 - Accept at most 1 MiB per webhook body.
@@ -132,7 +196,7 @@ Private repositories should set `T3CODE_GITHUB_ALLOWED_REPOSITORIES`; an empty v
 repository on which the app is installed. Entries are `owner/repo` or `owner/*` (every repository
 under that owner).
 
-## Reliability
+### Reliability
 
 Processed deliveries are persisted atomically in:
 
@@ -159,7 +223,7 @@ comment limit is truncated explicitly.
 
 Temporary GitHub/T3 failures are logged and answered with a stable failure response.
 
-## Configuration
+### Configuration
 
 | Variable                             | Required | Default             | Purpose                                           |
 | ------------------------------------ | -------- | ------------------- | ------------------------------------------------- |
@@ -173,7 +237,7 @@ Temporary GitHub/T3 failures are logged and answered with a stable failure respo
 
 The route returns 404 unless all four required variables are configured.
 
-### Agent MCP PR tool routing (`github-apps.json`)
+#### Agent MCP PR tool routing (`github-apps.json`)
 
 Agent MCP PR tools (`pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, `pull_request_merge`, `pull_request_read`, `pull_request_list`, `ci_logs`, `ci_rerun`) can route per owner or per repository through `~/.config/t3/github-apps.json` (or `T3_GITHUB_APPS_FILE`):
 
@@ -208,7 +272,7 @@ so one server can show repositories from several organizations. A token saved in
 Source control & issues still takes precedence. Repositories where the App is not installed or not
 mapped, and anything GitHub refuses to the App token, use the server's usual GitHub credential.
 
-## Failure semantics
+### Failure semantics
 
 | Condition                                      | Result                                                 |
 | ---------------------------------------------- | ------------------------------------------------------ |
@@ -228,7 +292,7 @@ auth failures (exit 4 / 401) are retried **inside the guest `gh-app-wrapper`** (
 remint `--no-cache`, one retry)—not in this bridge—so agents and status polls get the
 same fix. That wrapper ships with the microVM image (`infra/microvm/github-app` in ops).
 
-## Tests and acceptance criteria
+### Tests and acceptance criteria
 
 Automated coverage includes raw-body signatures, invocation parsing, bot/issue/empty-prompt ignores,
 permission ordering, GitHub App JWT signing, repository matching, and linked-thread selection.
@@ -243,7 +307,7 @@ End-to-end acceptance:
 5. Confirm the reply lands in that review thread and the turn prompt includes path/line context.
 6. Redeliver the same webhook and confirm no duplicate comment or turn appears.
 
-## Deferred scope
+### Deferred scope
 
 - Approval and structured user-input interactions in GitHub.
 - GitHub Checks output.

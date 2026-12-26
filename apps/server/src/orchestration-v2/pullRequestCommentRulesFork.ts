@@ -13,7 +13,7 @@ import { extractMentionPrompt } from "../github/GitHubWebhookPayload.ts";
 import { flagIs } from "./LeadThreadTurnFork.ts";
 
 /** What people write to reach the thread, in any case. No GitHub user has this name. */
-export const PR_MENTION = "omegent-app";
+const PR_MENTION = "omegent-app";
 /** The webhook bridge's name (github/GitHubPrBridge.ts). What it answers, no thread gets as well. */
 const BRIDGE_MENTION = "omegent";
 /** Our own bots. Their comments and reviews go through the watch, as they always did. */
@@ -29,6 +29,9 @@ const list = (value: string | undefined) =>
   (value ?? "").split(",").flatMap((entry) => entry.trim() || []);
 const botName = (login: string) => login.toLowerCase().replace(/\[bot\]$/, "");
 
+export const isSwitchedOn = (env: NodeJS.ProcessEnv): boolean =>
+  flagIs(env, "pr_comments_to_thread", "true|1|yes|on");
+
 /**
  * Null while the feature is off, which it is unless T3CODE_FEATURE_FLAGS has
  * `pr_comments_to_thread=true` and T3CODE_PR_ORDERS_FROM names at least one account number.
@@ -42,7 +45,7 @@ export function commentRules(
       .map(Number)
       .filter((id) => Number.isSafeInteger(id) && id > 0),
   );
-  return flagIs(env, "pr_comments_to_thread", "true|1|yes|on") && ordersFrom.size > 0
+  return isSwitchedOn(env) && ordersFrom.size > 0
     ? {
         ordersFrom,
         bots: new Set([...OUR_BOTS, ...configuredApps, ...list(env.T3CODE_PR_BOTS)].map(botName)),
@@ -50,7 +53,7 @@ export function commentRules(
     : null;
 }
 
-export const isOurBot = (
+const isOurBot = (
   author: { readonly login: string; readonly isBot?: boolean | undefined } | null,
   { bots }: CommentRules,
 ): boolean => author?.isBot === true && bots.has(botName(author.login));
@@ -118,12 +121,25 @@ export function standingOf(
 export const isTaken = ({ seenBy }: CheckedRemark, rules: CommentRules): boolean =>
   seenBy.some((who) => who === "viewer" || isOurBot(who, rules));
 
-/** What the watch still reports itself once the rules are on. */
+/** A person whose login reads like one of our bots, which GitHub shows without their `[bot]`. */
+export const isImpostor = ({ author }: ProviderRemark, { bots }: CommentRules): boolean =>
+  author?.isBot === false && bots.has(botName(author.login));
+
+/**
+ * What the watch still reports itself once the rules are on. Its own read names no account types,
+ * so a bot goes by its login unless `impostors` has the remark. Should that be unknown, a bot's
+ * review still gets through.
+ */
 export const staysWithWatch = (
   comment: PullRequestComment,
   rules: CommentRules,
   asToday: ReadonlySet<string>,
-): boolean => isOurBot(comment.author, rules) || asToday.has(comment.id);
+  impostors: ReadonlySet<string>,
+): boolean =>
+  asToday.has(comment.id) ||
+  (comment.author !== null &&
+    rules.bots.has(botName(comment.author.login)) &&
+    !impostors.has(comment.id));
 
 export interface ReceiverCandidate {
   readonly threadId: ThreadId;

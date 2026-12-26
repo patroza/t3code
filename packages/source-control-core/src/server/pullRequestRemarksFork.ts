@@ -7,6 +7,7 @@ import type * as Effect from "effect/Effect";
 import type { ProviderRepositoryRef, PullRequestProviderError } from "./PullRequestProvider.ts";
 
 export interface ProviderRemarkLine {
+  readonly id: string;
   readonly url: string;
   readonly path: string;
   /** Null once the line has left the diff and the host no longer knows it. */

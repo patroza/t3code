@@ -98,7 +98,7 @@ const editedByOther = (
   texts: ReadonlyArray<{ readonly author: Author; readonly editor: Author }>,
 ) => texts.some(({ author, editor }) => editor !== null && editor.login !== author?.login);
 
-export function toRemarks(data: Remarks): ReadonlyArray<ProviderRemark> {
+function toRemarks(data: Remarks): ReadonlyArray<ProviderRemark> {
   const { comments, reviews } = data.repository.pullRequest;
   const authorOf = (author: Author): ProviderRemark["author"] =>
     author === null
@@ -138,6 +138,7 @@ export function toRemarks(data: Remarks): ReadonlyArray<ProviderRemark> {
           url: review.url,
           body: review.body,
           lines: lines.map((line) => ({
+            id: line.id,
             url: line.url,
             path: line.path,
             line: line.line ?? line.originalLine,
@@ -151,8 +152,9 @@ export function toRemarks(data: Remarks): ReadonlyArray<ProviderRemark> {
   ];
 }
 
-export const makeReadRemarks = Effect.gen(function* () {
-  const api = yield* GitHubRest.GitHubRest;
+export const makeReadRemarks = (
+  api: Pick<GitHubRest.GitHubRest["Service"], "rest" | "withRepositoryAccount">,
+): ReadRemarks => {
   const read = Effect.fn("GitHubRemarks.read")(function* (
     ...[input, asks]: Parameters<ReadRemarks>
   ) {
@@ -204,7 +206,7 @@ export const makeReadRemarks = Effect.gen(function* () {
       }),
     );
   });
-  return ((input, asks) =>
+  return (input, asks) =>
     api.withRepositoryAccount(input, read(input, asks)).pipe(
       Effect.mapError((error) => {
         const limited =
@@ -220,11 +222,14 @@ export const makeReadRemarks = Effect.gen(function* () {
           cause: error,
         });
       }),
-    )) satisfies ReadRemarks;
-});
+    );
+};
 
 /** driver.ts's hook: the pull request reader, able to tell whose words a remark holds. */
 export const withReadRemarks = <E, R>(make: Effect.Effect<PullRequestProviderApi, E, R>) =>
-  Effect.all([make, makeReadRemarks]).pipe(
-    Effect.map(([api, readRemarks]): PullRequestProviderApi => ({ ...api, readRemarks })),
+  Effect.all([make, GitHubRest.GitHubRest]).pipe(
+    Effect.map(([api, rest]): PullRequestProviderApi => ({
+      ...api,
+      readRemarks: makeReadRemarks(rest),
+    })),
   );

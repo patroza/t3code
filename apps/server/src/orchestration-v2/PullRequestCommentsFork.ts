@@ -36,6 +36,8 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import {
   commentRules,
   type CommentRules,
+  isImpostor,
+  isSwitchedOn,
   isTaken,
   needsPermission,
   receiverOf,
@@ -83,6 +85,7 @@ export const make = Effect.fn("PullRequestCommentsFork.make")(function* (
   const done = new Set<string>();
   const ignored = new Map<string, string>();
   const asToday = new Set<string>();
+  const impostors = new Set<string>();
   const reactionTries = new Map<string, number>();
   const noticed = new Set<string>();
   const seenAt = new Map<string, string | null>();
@@ -243,6 +246,9 @@ export const make = Effect.fn("PullRequestCommentsFork.make")(function* (
       });
       due.delete(threadPullRequestKeyOf(link));
       for (const remark of remarks ?? []) {
+        if (isImpostor(remark, rules)) {
+          for (const { id } of [remark, ...remark.lines]) impostors.add(id);
+        }
         if (!isOpen(remark)) continue;
         const standing = standingOf(remark, rules);
         if (standing === "as-today") asToday.add(remark.id);
@@ -261,13 +267,11 @@ export const make = Effect.fn("PullRequestCommentsFork.make")(function* (
 
   return PullRequestCommentsFork.of({
     sift: Effect.fn("PullRequestCommentsFork.sift")(function* (reference, link, comments) {
-      const people = comments
-        .filter((comment) => !staysWithWatch(comment, rules, asToday))
-        .map((comment) => `${comment.id} ${comment.editedAt ?? ""}`);
-      if (people.some((id) => !noticed.has(id)) && (yield* read(reference, link))) {
-        for (const id of people) noticed.add(id);
+      const ids = comments.map((comment) => `${comment.id} ${comment.editedAt ?? ""}`);
+      if (ids.some((id) => !noticed.has(id)) && (yield* read(reference, link))) {
+        for (const id of ids) noticed.add(id);
       }
-      return comments.filter((comment) => staysWithWatch(comment, rules, asToday));
+      return comments.filter((comment) => staysWithWatch(comment, rules, asToday, impostors));
     }),
     sweep: Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -316,11 +320,13 @@ export const make = Effect.fn("PullRequestCommentsFork.make")(function* (
   });
 });
 
-const readSince = Effect.fn("PullRequestCommentsFork.readSince")(function* () {
+/** Forgotten while the feature is off: what was written then reached its threads the old way. */
+const readSince = Effect.fn("PullRequestCommentsFork.readSince")(function* (on: boolean) {
   const files = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig;
   const filePath = path.join(stateDir, "pr-comments-since");
+  if (!on) return yield* files.remove(filePath).pipe(Effect.ignore, Effect.as(0));
   const saved = yield* files.readFileString(filePath).pipe(
     Effect.map(Number),
     Effect.orElseSucceed(() => 0),
@@ -346,8 +352,15 @@ export const layer = Layer.unwrap(
       process.env,
       apps.filter((name) => name !== undefined),
     );
-    if (rules === null) return Layer.empty;
-    const since = yield* readSince();
+    const since = yield* readSince(rules !== null);
+    if (rules === null) {
+      if (isSwitchedOn(process.env)) {
+        yield* Effect.logWarning(
+          "pr_comments_to_thread is on but does nothing: T3CODE_PR_ORDERS_FROM names no GitHub account number",
+        );
+      }
+      return Layer.empty;
+    }
     yield* Effect.logInfo("pull request comments go to their threads", {
       bots: [...rules.bots],
     });
