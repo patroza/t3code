@@ -158,7 +158,7 @@ export const timeZoneOf = (thread: TaggedThread): string | null =>
 /** Sent with each check-in, before the task's own prompt. */
 export const leadCheckInInstructions = (since: string): string => `<check_in>
 The user switched on regular check-ins for you, and one is due. T3 Code sends this by itself: the user did not just write to you and may be busy. The last check-in was at ${since}.
-- Look up what changed after that moment: \`t3_thread_list\` shows your threads with their status, \`link\` and pull requests, \`t3_thread_read\` shows what one did. Count only your own threads.
+- Look up what changed after that moment: \`t3_thread_list\` shows your threads with their status, \`link\` and pull requests, \`t3_thread_read\` shows what one did. Count only your own threads, and look at nothing else: no commands, no code, no old results again.
 - Write to the user only if one of these is new and you have not told them yet: something they have to do or decide, a risk (work that failed, is stuck or will be late), a change to what was agreed, or a result they wait for.
 - Work that goes as planned is not news. Neither is anything you already told them, or anything on an open card, yours or a child's.
 - If there is news, send one message with \`send_to_user\`, in the language you use with this user: at most 60 words, the most important first, easy to read on a phone. Name a thread by its \`link\`, copied exactly from the tool, and a pull request by its full URL. Don't mention the check-in.

@@ -381,7 +381,7 @@ it("filters a mobile feed's turn items by the same rules", () => {
   expect(leadTurnItems([ask, delegated, answer], working)).toEqual([ask]);
   // T3 Code sends a check-in in the user's name, and one without news leaves no trace.
   const checkIn = row("check in", { scheduledTaskId: "lead-check-in:lead" });
-  expect(leadTurnItems([checkIn, answer], idle)).toEqual([]);
+  expect(leadTurnItems([checkIn, answer], { ...idle, leadSince: 0 })).toEqual([]);
   expect(leadTurnItems([ask, delegated, answer], idle)).toEqual([ask, answer]);
 });
 

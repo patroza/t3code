@@ -48,10 +48,7 @@ const ms = (at: DateTime.DateTime | null | undefined): number =>
   at == null ? 0 : DateTime.toEpochMillis(at);
 
 /** When the user's night ends, or null by day. */
-export const nightEndsAt = (
-  now: DateTime.DateTime,
-  timeZone: string | null,
-): DateTime.DateTime | null => {
+const nightEndsAt = (now: DateTime.DateTime, timeZone: string | null): DateTime.DateTime | null => {
   const zone = timeZone === null ? Option.none() : DateTime.zoneMakeNamed(timeZone);
   const local = DateTime.setZone(now, Option.getOrElse(zone, DateTime.zoneMakeLocal));
   const { hour } = DateTime.toParts(local);

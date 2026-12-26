@@ -18,7 +18,7 @@ import { PullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequ
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { withCardAnswerNote } from "../../apps/server/src/orchestration-v2/UserCardAnswerFork.ts";
 import { t3SystemAppend } from "../mcp-tool-use/run.ts";
-import { cases } from "./cases.ts";
+import { cases, minutesAgo } from "./cases.ts";
 
 interface Call {
   readonly tool: string;
@@ -265,7 +265,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
     : testCase.catchUp
       ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
       : testCase.checkIn
-        ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions("2026-12-25T06:00:00.000Z")}`
+        ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions(minutesAgo(60))}`
         : rules.LEAD_THREAD_INSTRUCTIONS;
   const prompt =
     testCase.answeredCard === undefined
