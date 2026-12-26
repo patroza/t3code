@@ -11,7 +11,12 @@
       "~/*": ["./src/*"],
       // Words' entry compiles its WebAssembly on import; these reach its parts without doing so.
       "@pierre/words/core": ["./node_modules/@pierre/words/dist/core"],
-      "@pierre/words/wasm": ["./node_modules/@pierre/words/dist/words.wasm.mjs"]
+      "@pierre/words/wasm": ["./node_modules/@pierre/words/dist/words.wasm.mjs"],
+      // Packages in pnpm's shared store cannot see the React types this app installs.
+      "react": ["./node_modules/@types/react/index"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-dom": ["./node_modules/@types/react-dom/index"],
+      "react-dom/*": ["./node_modules/@types/react-dom/*"]
     }
   },
   "include": [

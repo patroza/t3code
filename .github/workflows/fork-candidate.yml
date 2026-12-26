@@ -1,0 +1,89 @@
+name: Fork Candidate
+run-name: "Candidate (${{ inputs.reason }})"
+
+# The full suite on one fork/dev commit. A successful run approves exactly that commit (head_sha)
+# for Fork Release and for the machines that deploy T3 Code, so every run has to test everything:
+# never add a path that ends green without the suite, and never let it test another ref.
+# Fork Candidate Plan starts it; by hand: gh workflow run fork-candidate.yml --ref fork/dev
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why now: priority stops a candidate that is already running"
+        required: false
+        type: choice
+        options: [manual, schedule, upstream, priority]
+        default: manual
+
+concurrency:
+  # One at a time. GitHub keeps only the newest waiting run, so merges collapse into one candidate.
+  group: fork-candidate-${{ github.ref }}
+  cancel-in-progress: ${{ inputs.reason == 'priority' }}
+
+jobs:
+  base:
+    name: Find the last green candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.base.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Find the last green candidate
+        id: base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/fork-candidate.mjs base
+
+  suite:
+    name: Suite
+    needs: base
+    permissions:
+      contents: read
+      statuses: read
+    uses: ./.github/workflows/fork-ci.yml
+    with:
+      candidate: true
+      candidate_base: ${{ needs.base.outputs.sha }}
+
+  report:
+    name: Name the merges in a red candidate
+    needs: [base, suite]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Report
+        env:
+          CANDIDATE_BASE: ${{ needs.base.outputs.sha }}
+        run: node scripts/fork-candidate.mjs report
+
+  # Last, and never red: this run's conclusion approves the commit for the machines.
+  release:
+    name: Start Fork Release
+    needs: suite
+    if: github.ref == 'refs/heads/fork/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start Fork Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run fork-release.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f sha="$GITHUB_SHA" ||
+            echo "::warning::Fork Release did not start. Dispatch it by hand with sha=$GITHUB_SHA"
