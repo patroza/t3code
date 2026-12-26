@@ -1,5 +1,5 @@
 import { leadSyncStatus } from "@t3tools/client-runtime/state/lead-threads";
-import type { ThreadSyncPhase } from "@t3tools/client-runtime/state/threads";
+import type { ThreadSyncError, ThreadSyncPhase } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T } from "gt-react";
 
@@ -19,12 +19,15 @@ export function useLeadSyncStatus(
 export function LeadSyncStatus({
   threadRef,
   phase,
+  loadError = null,
 }: {
   threadRef: ScopedThreadRef | null;
   phase: ThreadSyncPhase;
+  loadError?: ThreadSyncError | null;
 }) {
   const isQuiet = useLeadRefreshesQuietly(threadRef);
-  if (!isQuiet || phase !== "syncing") return <ThreadSyncStatus phase={phase} />;
+  if (!isQuiet || phase !== "syncing")
+    return <ThreadSyncStatus phase={phase} loadError={loadError} />;
   return (
     <p role="status" data-testid="lead-updating" className="px-1 text-xs text-muted-foreground">
       <T>Updating…</T>
