@@ -142,6 +142,12 @@ const CHECK_IN_TASK_PREFIX = "lead-check-in:";
 export const checkInTaskId = (leadThreadId: string): string =>
   `${CHECK_IN_TASK_PREFIX}${leadThreadId}`;
 
+/** The lead a check-in task belongs to, or null for any other task. */
+export const checkInLeadId = (scheduledTaskId: string): string | null =>
+  scheduledTaskId.startsWith(CHECK_IN_TASK_PREFIX)
+    ? scheduledTaskId.slice(CHECK_IN_TASK_PREFIX.length)
+    : null;
+
 /** Whether T3 Code sent this on schedule as a check-in. It carries the user's name, not their words. */
 export const isCheckInTask = (scheduledTaskId: string | undefined): boolean =>
   scheduledTaskId?.startsWith(CHECK_IN_TASK_PREFIX) === true;
