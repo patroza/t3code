@@ -38,7 +38,7 @@ const putUnderId = ({ environmentId, threadId }: ScopedThreadRef) =>
 export const checkInMenuId = (choice: string) => `lead:check-ins:${choice}` as const;
 
 export function leadMenuEntries(
-  { toggle, leads, canTakeOut, startsFresh, checkIns }: LeadThreadActions,
+  { toggle, leads, canTakeOut, startsFresh, savesStartsFresh, checkIns }: LeadThreadActions,
   resolve: M,
 ): ReadonlyArray<LeadMenuEntry> {
   const entries: LeadMenuEntry[] = [];
@@ -57,8 +57,12 @@ export function leadMenuEntries(
     entries.push({
       id: "lead:fresh-start",
       title: startsFresh
-        ? resolve(msg("Stop starting fresh when it gets long"))
-        : resolve(msg("Start fresh when it gets long")),
+        ? savesStartsFresh
+          ? resolve(msg("Stop starting fresh when it gets long (saving…)"))
+          : resolve(msg("Stop starting fresh when it gets long"))
+        : savesStartsFresh
+          ? resolve(msg("Start fresh when it gets long (saving…)"))
+          : resolve(msg("Start fresh when it gets long")),
       image,
     });
   }

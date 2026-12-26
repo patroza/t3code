@@ -8,10 +8,13 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { LEAD_FRESH_MESSAGE_PREFIX, LEAD_NOTE_MESSAGE_PREFIX } from "@t3tools/shared/leadThreads";
 import { parseBrief, type StoredBrief, type UserStatement } from "./LeadBriefFork.ts";
 
-export const FRESH_MESSAGE_PREFIX = "lead-fresh:";
-export const NOTE_MESSAGE_PREFIX = "lead-note:";
+export {
+  LEAD_FRESH_MESSAGE_PREFIX as FRESH_MESSAGE_PREFIX,
+  LEAD_NOTE_MESSAGE_PREFIX as NOTE_MESSAGE_PREFIX,
+};
 
 /** The run reached the lead and was not taken back. */
 const reached = (sql: SqlClient.SqlClient) => sql`
@@ -32,7 +35,7 @@ export const latestBrief = Effect.fn("LeadBrief.latest")(function* (threadId: Th
     WHERE r.thread_id = ${threadId}
       AND json_valid(r.payload_json)
       AND json_extract(r.payload_json, '$.freshContext') = 1
-      AND m.message_id LIKE ${`${FRESH_MESSAGE_PREFIX}%`}
+      AND m.message_id LIKE ${`${LEAD_FRESH_MESSAGE_PREFIX}%`}
       AND ${reached(sql)}
     ORDER BY r.ordinal DESC LIMIT 1`;
   return rows[0] === undefined ? null : parseBrief(rows[0].text);
@@ -241,8 +244,8 @@ export const noticesSince = Effect.fn("LeadBrief.noticesSince")(function* (
         > ${DateTime.formatIso(since)}
       AND m.run_id IS NOT ${exceptRunId}
       AND json_extract(m.payload_json, '$.createdBy') <> 'user'
-      AND m.message_id NOT LIKE ${`${NOTE_MESSAGE_PREFIX}%`}
-      AND m.message_id NOT LIKE ${`${FRESH_MESSAGE_PREFIX}%`}
+      AND m.message_id NOT LIKE ${`${LEAD_NOTE_MESSAGE_PREFIX}%`}
+      AND m.message_id NOT LIKE ${`${LEAD_FRESH_MESSAGE_PREFIX}%`}
       AND ${reached(sql)}
     ORDER BY m.created_at, m.message_id`;
   return rows.map(({ at, text }): Said => ({ at: DateTime.makeUnsafe(at), text }));

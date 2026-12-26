@@ -144,9 +144,9 @@ To get every report as a turn of its own again, start the server with `lead_grou
 
 ## Long conversations
 
-A lead can run for weeks, and a long conversation makes every step slow and expensive. To let a lead continue with a fresh context once it reaches about 200,000 tokens, open it and choose **Start fresh when it gets long** from its thread menu or the command palette. The same entry turns it off again.
+A lead can run for weeks, and a long conversation makes every step slow and expensive. To let a lead continue with a fresh context once it reaches about 200,000 tokens, open it and choose **Start fresh when it gets long** from its thread menu or the command palette. The same entry turns it off again. The change does not happen right away: until then, the lead's thread list says that it starts fresh later.
 
-It is off until you turn it on for a lead. The thread, its link, history, threads, schedules and pull requests stay the same, and you see nothing of the change except “Working” for a moment.
+It is off until you turn it on for a lead. The thread, its link, history, threads, schedules and pull requests stay the same, and a line above the composer says when the lead writes its handover note and when it has started fresh. You can keep writing meanwhile.
 
 Before that, the lead writes a **brief**. Open **Brief** at the top of the lead's thread list to read it, once there is one:
 

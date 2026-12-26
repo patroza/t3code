@@ -13,6 +13,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import { createLeadThreadAtoms } from "./leadThreads.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import type { PendingThreadRequests, ThreadPendingUserInput } from "./threadRequests.ts";
@@ -124,7 +125,12 @@ const open = (
   const read = new Set<string>();
   type LeadInput = Parameters<typeof createLeadThreadAtoms>[1];
   const leads = createLeadThreadAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"])),
+    Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry, {} as EnvironmentRegistry["Service"]),
+        Layer.succeed(ThreadCommandQueue, {} as ThreadCommandQueue["Service"]),
+      ),
+    ),
     {
       serverConfigsAtom: Atom.make(
         new Map(

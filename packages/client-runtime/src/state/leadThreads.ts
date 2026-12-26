@@ -60,10 +60,12 @@ import type { LinkedThreadViewTarget } from "./peerLinks.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  provideAtomRuntime,
   runAtomCommand,
 } from "./runtime.ts";
 import { hasFeatureFlag } from "./server.ts";
 import { createEnvironmentSessionAtoms, sessionDeniesScope } from "./session.ts";
+import { ThreadCommandQueue, type ThreadShellUpdate } from "./threadCommandQueue.ts";
 import { groupWorkflowRuns } from "../workflows.ts";
 import { presentPendingBackgroundWork } from "./threadExecution.ts";
 import {
@@ -72,6 +74,7 @@ import {
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
 import type { LeadAsk } from "./leadAsks.ts";
+import { type LeadFreshStart, leadFreshStartAt, selectLeadFreshRuns } from "./leadFreshStart.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { createNeedsYou } from "./needsYou.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
@@ -87,6 +90,7 @@ import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSuba
 export { type LeadBriefView, leadBriefView } from "./leadBrief.ts";
 export { lastHereAgo } from "./leadCatchUp.ts";
 export { type LeadCheckInChoice, leadCheckInLabel } from "./leadCheckIn.ts";
+export { LEAD_STARTS_FRESH_LATER, leadFreshStartLabel } from "./leadFreshStart.ts";
 export { LEAD_SYNC_SHOW_DELAY_MS, leadSyncStatus } from "./leadConversation.ts";
 export {
   checkInMenuId,
@@ -133,6 +137,8 @@ export interface LeadThreadActions {
   readonly canTakeOut: boolean;
   /** Whether a lead continues with a fresh context once it is long. Null for any other thread. */
   readonly startsFresh: boolean | null;
+  /** The server has not confirmed the last switch of `startsFresh` yet. */
+  readonly savesStartsFresh: boolean;
   /** The choices for how often a lead checks in. Empty for any other thread. */
   readonly checkIns: ReadonlyArray<LeadCheckInChoice>;
 }
@@ -142,6 +148,7 @@ export const NO_LEAD_ACTIONS: LeadThreadActions = {
   leads: [],
   canTakeOut: false,
   startsFresh: null,
+  savesStartsFresh: false,
   checkIns: [],
 };
 
@@ -585,6 +592,13 @@ const leadTagCommand = (
   input: Omit<Extract<OrchestrationV2Command, { readonly type: "thread.tag.set" }>, "type">,
 ) => ({ type: "thread.tag.set", ...input }) satisfies OrchestrationV2Command;
 
+const withTag =
+  (tag: string, tagged: boolean): ThreadShellUpdate =>
+  (thread) => {
+    const others = (thread.tags ?? []).filter((other) => other !== tag);
+    return { ...thread, tags: tagged ? [...others, tag] : others };
+  };
+
 const leadCreateCommand = (
   input: Pick<
     Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
@@ -743,7 +757,7 @@ export const leadUpdatesLabel = (
       )}`;
 
 export function createLeadThreadAtoms<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | ThreadCommandQueue | R, E>,
   input: {
     readonly serverConfigsAtom: Atom.Atom<
       ReadonlyMap<EnvironmentId, Pick<ServerConfig, "featureFlags" | "environment">>
@@ -999,6 +1013,8 @@ export function createLeadThreadAtoms<R, E>(
     });
   });
 
+  const savesStartsFreshFamily = Atom.family((_key: string) => Atom.keepAlive(Atom.make(false)));
+
   /** What the menus and the command palette offer on a thread. */
   const actionsFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
@@ -1012,7 +1028,9 @@ export function createLeadThreadAtoms<R, E>(
         toggle: !listed ? null : get(isLeadFamily(key)) ? "stop" : "make",
         leads: listed ? placement.choices.filter((lead) => !lead.current) : [],
         canTakeOut: placement.tag !== null,
-        startsFresh: get(isLeadFamily(key)) ? mayStartFresh(shell) : null,
+        // A client's own shell has no tags.
+        startsFresh: get(isLeadFamily(key)) ? mayStartFresh(shell.source) : null,
+        savesStartsFresh: get(savesStartsFreshFamily(key)),
         checkIns: get(checkIns.choicesAtom(key)),
       };
     }).pipe(
@@ -1021,6 +1039,7 @@ export function createLeadThreadAtoms<R, E>(
           left.toggle === right.toggle &&
           left.canTakeOut === right.canTakeOut &&
           left.startsFresh === right.startsFresh &&
+          left.savesStartsFresh === right.savesStartsFresh &&
           left.checkIns.length === right.checkIns.length &&
           left.checkIns.every(({ current }, index) => current === right.checkIns[index]!.current) &&
           left.leads.length === right.leads.length &&
@@ -1377,6 +1396,27 @@ export function createLeadThreadAtoms<R, E>(
     }),
   );
 
+  const freshStartFamily = Atom.family((key: string) =>
+    Atom.make((get): LeadFreshStart | null => {
+      // oxlint-disable-next-line effecttsgo/global-date -- compared with a time shown to the viewer
+      const now = Date.now();
+      const runs = get(input.structureValueAtom(parseThreadKey(key), selectLeadFreshRuns));
+      const { shown, checkAt } = leadFreshStartAt(runs, now);
+      if (checkAt !== null) {
+        // oxlint-disable-next-line effecttsgo/global-timers -- a synchronous Atom refresh must be cancellable before its next deadline
+        const timer = setTimeout(() => get.refreshSelf(), checkAt - now);
+        get.addFinalizer(() => clearTimeout(timer));
+      }
+      return shown;
+    }),
+  );
+
+  const startsFreshLaterFamily = Atom.family((key: string) =>
+    Atom.make(
+      (get) => get(actionsFamily(key)).startsFresh === true && get(freshStartFamily(key)) === null,
+    ),
+  );
+
   const sinceFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get): number | null => {
@@ -1419,6 +1459,22 @@ export function createLeadThreadAtoms<R, E>(
       ),
   });
 
+  /** Shown before the server answers, and taken back when it refuses. */
+  const dispatchTag: Pick<typeof dispatch, "label" | "run"> = {
+    label: dispatch.label,
+    run: (registry, target) => {
+      const { environmentId, input: command } = target;
+      if (command.type !== "thread.tag.set") return dispatch.run(registry, target);
+      return ThreadCommandQueue.use((queue) =>
+        queue.optimistic(
+          { environmentId, threadId: command.threadId },
+          withTag(command.tag, command.tagged),
+          dispatch.run(registry, target),
+        ),
+      ).pipe(provideAtomRuntime(registry, runtime));
+    },
+  };
+
   const setTag = (
     tag: string,
     registry: AtomRegistry.AtomRegistry,
@@ -1428,7 +1484,7 @@ export function createLeadThreadAtoms<R, E>(
   ) =>
     runAtomCommand(
       registry,
-      dispatch,
+      dispatchTag,
       {
         environmentId: ref.environmentId,
         input: leadTagCommand({
@@ -1449,7 +1505,14 @@ export function createLeadThreadAtoms<R, E>(
   ) => ReturnType<typeof setTag>;
   const setLead: TagSetter = (...args) => setTag(LEAD_THREAD_TAG, ...args);
   /** Lets a lead continue with a fresh context once it is long, or stops that. */
-  const setStartsFresh: TagSetter = (...args) => setTag(FRESH_START_TAG, ...args);
+  const setStartsFresh: TagSetter = async (...args) => {
+    const [registry, ref] = args;
+    const saves = savesStartsFreshFamily(threadKey(ref));
+    registry.set(saves, true);
+    const result = await setTag(FRESH_START_TAG, ...args);
+    registry.set(saves, false);
+    return result;
+  };
 
   /** Puts a thread under a lead, or with null takes it out of the one it is under. */
   const putUnderLead = (
@@ -1548,6 +1611,10 @@ export function createLeadThreadAtoms<R, E>(
     earlierMessagesAtom: (ref: ScopedThreadRef) => conversation.earlierMessagesAtom(threadKey(ref)),
     /** Why updates the lead's view leaves out do not reach the lead. Null while nothing is wrong. */
     updatesAtom: (ref: ScopedThreadRef) => updatesFamily(threadKey(ref)),
+    /** The handover note being written, the fresh start, or that it just happened. */
+    freshStartAtom: (ref: ScopedThreadRef) => freshStartFamily(threadKey(ref)),
+    /** It may start fresh, and nothing of that is happening yet. */
+    startsFreshLaterAtom: (ref: ScopedThreadRef) => startsFreshLaterFamily(threadKey(ref)),
     /** How many queued messages a lead's view leaves out. */
     hiddenQueuedAtom: (ref: ScopedThreadRef) => hiddenQueuedFamily(threadKey(ref)),
     viewAtom: (ref: ScopedThreadRef) => viewFamily(threadKey(ref)),
