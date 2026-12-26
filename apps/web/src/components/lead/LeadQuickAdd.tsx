@@ -19,7 +19,6 @@ import {
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { leadThreads } from "../../state/leadThreads";
-import { environmentPresentations } from "../../state/presentation";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -42,7 +41,7 @@ import {
   quickAddOpener,
   removeQuickAddImage,
   sendQuickAdd,
-} from "./leadQuickAdd";
+} from "./quickAddActions";
 
 const { quickAdd } = leadThreads;
 const leadLabel = ({ title, machine }: QuickAddLead) =>
@@ -127,6 +126,7 @@ function QuickAddBox({ textRef }: { textRef: RefObject<HTMLTextAreaElement | nul
 
   const send = async () => {
     if (!canSend) return;
+    const connected = appAtomRegistry.get(quickAdd.targetConnectedAtom);
     setSending(true);
     setError(null);
     const sent = await sendQuickAdd(target).catch((cause: unknown) => {
@@ -139,11 +139,8 @@ function QuickAddBox({ textRef }: { textRef: RefObject<HTMLTextAreaElement | nul
       return;
     }
     closeLeadQuickAdd();
-    const phase = appAtomRegistry.get(
-      environmentPresentations.connectionPhaseAtom(target.ref.environmentId),
-    );
     toastManager.add(
-      phase === "connected"
+      connected
         ? { type: "success", title: gt`Sent to ${{ lead: target.title }}`, timeout: 2_500 }
         : {
             type: "info",

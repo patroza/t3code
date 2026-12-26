@@ -10,7 +10,7 @@ import {
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "../CommandPalette.logic";
-import { openLeadQuickAdd } from "./leadQuickAdd";
+import { openLeadQuickAdd } from "./quickAddActions";
 import { buildLeadMenuItems, leadThreadMenu } from "./leadThreadMenu";
 import {
   useLeadProjectRef,

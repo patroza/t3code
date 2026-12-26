@@ -38,10 +38,13 @@ const source = (
   },
 });
 
+const quickAddOver = (sourcesAtom: Atom.Atom<ReadonlyArray<QuickAddSource>>) =>
+  createLeadQuickAdd({ sourcesAtom, connectedAtom: () => Atom.make(true) });
+
 it("sends to the lead the user wrote to last, and stays there while the box is open", () => {
   const sources = Atom.make([source("shop", 10), source("infra", 12)]);
   const registry = AtomRegistry.make();
-  const quickAdd = createLeadQuickAdd({ sourcesAtom: sources });
+  const quickAdd = quickAddOver(sources);
   const target = () => registry.get(quickAdd.targetAtom)?.title ?? null;
 
   quickAdd.opened(registry, false);
@@ -67,7 +70,7 @@ it("sends to the lead the user wrote to last, and stays there while the box is o
 it("never moves a draft to another lead when its own is gone, and names machines only when needed", () => {
   const sources = Atom.make([source("shop", 10), source("infra", 12, "laptop")]);
   const registry = AtomRegistry.make();
-  const quickAdd = createLeadQuickAdd({ sourcesAtom: sources });
+  const quickAdd = quickAddOver(sources);
   const machines = () => registry.get(quickAdd.leadsAtom).map(({ machine }) => machine);
   quickAdd.opened(registry, false);
   expect(machines()).toEqual(["laptop", "here"]);
@@ -89,6 +92,23 @@ it("treats a busy lead as its own composer does", () => {
   expect(mode("running", "steer")).toBe("steer");
   expect(mode("running", "queue")).toBe("queue");
   expect(mode("starting", "steer")).toBe("queue");
+});
+
+it("waits for the thread lists when a share opens the app, but not for long", async () => {
+  const sources = Atom.make<ReadonlyArray<QuickAddSource>>([]).pipe(Atom.keepAlive);
+  const loaded = Atom.make(false).pipe(Atom.keepAlive);
+  const registry = AtomRegistry.make();
+  const { hasLeads } = quickAddOver(sources);
+  const arrives = hasLeads(registry, loaded);
+  registry.set(sources, [source("shop", 10)]);
+  await expect(arrives).resolves.toBe(true);
+
+  registry.set(sources, []);
+  const never = hasLeads(registry, loaded);
+  await settled(1_500);
+  await expect(never).resolves.toBe(false);
+  registry.set(loaded, true);
+  await expect(hasLeads(registry, loaded)).resolves.toBe(false);
 });
 
 interface Note extends WaitingMessage {

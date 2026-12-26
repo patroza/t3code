@@ -903,6 +903,8 @@ export function createLeadThreadAtoms<R, E>(
   // Machines that cannot be reached count too: a message for them waits on this device.
   const { sessionStateAtom } = createEnvironmentSessionAtoms(runtime);
   const quickAdd = createLeadQuickAdd({
+    connectedAtom: (environmentId) =>
+      Atom.map(input.connectionPhaseAtom(environmentId), (phase) => phase === "connected"),
     sourcesAtom: Atom.make((get): ReadonlyArray<QuickAddSource> =>
       [...get(input.serverConfigsAtom)].flatMap(([environmentId, { environment }]) => {
         const leads = openLeads(get, environmentId);

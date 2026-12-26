@@ -71,6 +71,9 @@ export function quickAddTurn(
   };
 }
 
+/** Long enough for the saved thread lists to load, short enough not to hold up a share. */
+const LEADS_LOAD_MS = 1_500;
+
 const sameLeads = (left: ReadonlyArray<QuickAddLead>, right: ReadonlyArray<QuickAddLead>) =>
   left.length === right.length &&
   left.every((lead, index) => {
@@ -84,6 +87,7 @@ const sameLeads = (left: ReadonlyArray<QuickAddLead>, right: ReadonlyArray<Quick
 
 export function createLeadQuickAdd(input: {
   readonly sourcesAtom: Atom.Atom<ReadonlyArray<QuickAddSource>>;
+  readonly connectedAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
 }) {
   const sentAtAtom = Atom.make<ReadonlyMap<string, number>>(new Map()).pipe(Atom.keepAlive);
   const pickedAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
@@ -104,8 +108,36 @@ export function createLeadQuickAdd(input: {
   const pick = (registry: AtomRegistry.AtomRegistry, ref: ScopedThreadRef) =>
     registry.set(pickedAtom, threadKey(ref));
 
+  /** Whether a share can go to a lead. A share that opens the app comes before the thread lists. */
+  const hasLeads = (registry: AtomRegistry.AtomRegistry, loadedAtom: Atom.Atom<boolean>) => {
+    const answerAtom = Atom.make((get) =>
+      get(leadsAtom).length > 0 ? true : get(loadedAtom) ? false : null,
+    );
+    return new Promise<boolean>((resolve) => {
+      let stop = () => {};
+      // oxlint-disable-next-line effecttsgo/global-timers -- a plain callback both mobile clients run outside an Effect runtime
+      const timer = setTimeout(() => finish(false), LEADS_LOAD_MS);
+      const finish = (answer: boolean) => {
+        clearTimeout(timer);
+        stop();
+        resolve(answer);
+      };
+      stop = registry.subscribe(answerAtom, (answer) => {
+        if (answer !== null) finish(answer);
+      });
+      const now = registry.get(answerAtom);
+      if (now !== null) finish(now);
+    });
+  };
+
   return {
     leadsAtom,
+    hasLeads,
+    /** False while a message to the target would wait on this device. */
+    targetConnectedAtom: Atom.make((get) => {
+      const target = get(targetAtom);
+      return target !== null && get(input.connectedAtom(target.ref.environmentId));
+    }),
     targetAtom,
     pick,
     /**
