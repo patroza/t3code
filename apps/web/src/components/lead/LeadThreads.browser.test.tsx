@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   workShownAtom: null as unknown,
   awaySinceAtom: null as unknown,
   updatesAtom: null as unknown,
+  freshStartAtom: null as unknown,
+  startsFreshLaterAtom: null as unknown,
   deliverUpdates: vi.fn(),
   briefAtom: null as unknown,
   needsYouAtom: null as unknown,
@@ -50,6 +52,8 @@ vi.mock("../../state/leadThreads", async (original) => ({
   useLeadRefreshesQuietly: () => true,
   leadThreads: {
     updatesAtom: () => state.updatesAtom,
+    freshStartAtom: () => state.freshStartAtom,
+    startsFreshLaterAtom: () => state.startsFreshLaterAtom,
     deliverUpdates: state.deliverUpdates,
     childrenAtom: () => state.childrenAtom,
     cardsAtom: () => state.cardsAtom,
@@ -86,6 +90,8 @@ import { NeedsYouButton, NeedsYouDialogHost } from "./NeedsYou";
 const environmentId = EnvironmentId.make("env");
 state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
+state.freshStartAtom = Atom.make(null);
+state.startsFreshLaterAtom = Atom.make(false);
 const lead = { environmentId, threadId: ThreadId.make("lead") };
 
 const card = (child: LeadChild, over: Partial<LeadCard> = {}): LeadCard => ({

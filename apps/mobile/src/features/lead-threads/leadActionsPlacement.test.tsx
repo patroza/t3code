@@ -182,6 +182,7 @@ const actions: LeadThreadActions = {
   leads: [{ ref: { environmentId, threadId: ThreadId.make("lead") }, title: "Checkout" }],
   canTakeOut: false,
   startsFresh: null,
+  savesStartsFresh: false,
   checkIns: [],
 };
 

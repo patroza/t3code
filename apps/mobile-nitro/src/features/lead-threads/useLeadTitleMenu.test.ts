@@ -26,6 +26,7 @@ vi.mock("../../state/leadThreads.ts", () => ({
       leads: [],
       canTakeOut: false,
       startsFresh: false,
+      savesStartsFresh: false,
       checkIns: [
         { id: "off", label: "Off", everyMs: null, current: true },
         { id: "hourly", label: "Every hour", everyMs: 3_600_000, current: false },
