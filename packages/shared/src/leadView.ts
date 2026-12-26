@@ -41,7 +41,7 @@ export const isLeadViewLogId = (eventLogId: string | undefined): boolean =>
 export const withoutLeadView = <Id extends string | undefined>(eventLogId: Id): Id | string =>
   eventLogId?.startsWith(VIEW_PREFIX) ? eventLogId.slice(VIEW_PREFIX.length) : eventLogId;
 
-export function leadViewItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+function leadViewItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   // Work that still runs can outlive its turn, and is then named by what it was asked.
   const active = isOrchestrationV2WorkActive(item.status);
   switch (item.type) {

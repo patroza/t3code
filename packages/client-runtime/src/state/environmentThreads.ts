@@ -447,7 +447,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const lastSequence = yield* SubscriptionRef.make(initialSequence);
   // Read and written with `lastSequence`: the server checks the two together on a resume.
   let eventLogId = retained ? retained.eventLogId : Option.getOrUndefined(cached)?.eventLogId;
-  const leadView = leadViewSync(environmentId, threadId);
+  const leadView = leadViewSync(environmentId, threadId, state);
   leadView.holds(eventLogId);
   let committed: ThreadResumeSnapshot = {
     state: initialState,
@@ -1143,10 +1143,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         item.latestLocalTurnOrdinal !== undefined;
       const projection = boundedSnapshotProjection(item);
       yield* setThread(
-        projection,
-        hasProgressiveHistory
-          ? { history: historyMetaFromSnapshot({ ...item, projection }) }
-          : { resetHistory: true },
+        ...leadView.install(
+          projection,
+          hasProgressiveHistory
+            ? { history: historyMetaFromSnapshot({ ...item, projection }) }
+            : { resetHistory: true },
+        ),
       );
       return;
     }
@@ -1179,7 +1181,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             completes = true;
             // Set before the held items apply, so a save of them carries the id they came with.
             eventLogId = item.eventLogId ?? eventLogId;
-            leadView.holds(eventLogId);
           }
         }
         if (catchUp.length === 0) return;
@@ -1225,6 +1226,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           yield* Ref.set(awaitingCompletion, true);
         }
         yield* remember(items);
+        if (!(yield* Ref.get(awaitingCompletion))) leadView.holds(eventLogId);
       }),
     );
   });
@@ -1708,6 +1710,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     });
     yield* Effect.addFinalizer(() => historyController.value.unregister(registration));
   }
+
+  yield* leadView
+    .restoreHistory((throughEntryId) => loadEarlier(throughEntryId))
+    .pipe(Effect.forkScoped);
 
   yield* SubscriptionRef.changes(supervisor.state).pipe(
     Stream.runForEach((connectionState) => {
