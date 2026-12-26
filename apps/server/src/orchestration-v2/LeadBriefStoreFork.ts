@@ -1,6 +1,7 @@
 /** Fork: what a lead's brief is made of, read from the thread's own messages. */
 import type { LeadBrief } from "@t3tools/contracts/leadThreadRpc";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -145,10 +146,14 @@ export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (t
     })),
   );
   return [
-    ...messages.map(({ attachments, ...row }) => ({
-      ...row,
-      text: attachments > 0 ? `${row.text}\n(with ${attachments} attached files)` : row.text,
-    })),
+    ...messages.map(({ attachments, ...row }) => {
+      // A comment on a quote is stored encoded in a link, but the lead reads and quotes the words.
+      const text = assistantCitationsToPlainText(row.text);
+      return {
+        ...row,
+        text: attachments > 0 ? `${text}\n(with ${attachments} attached files)` : text,
+      };
+    }),
     ...answers,
   ]
     .map((row) => ({ ...row, at: DateTime.makeUnsafe(row.at) }))

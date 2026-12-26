@@ -91,6 +91,23 @@ it.each([
   assert.isTrue("problem" in merge(note));
 });
 
+it("says how much room is left for decisions before the note is written", () => {
+  const long = (length: number): StoredBrief => ({
+    ...PREVIOUS,
+    decisions: [{ id: "3", at: at(3), quote: "x".repeat(length), about: "" }],
+  });
+  const prompt = notePrompt({
+    previous: long(19_990),
+    statements: [said(6, "Make it green")],
+    problem: null,
+  });
+  assert.include(prompt, "10 are free");
+  const note = { decisions: [{ message: 6, quote: "“green”", about: "the button" }] };
+  assert.isTrue("brief" in merge(note, long(19_000)));
+  const refused = merge(note, long(19_990));
+  assert.include("problem" in refused ? refused.problem : "", "too many");
+});
+
 it("says what became of a decision it drops", () => {
   const merged = merge({ replaced: [{ id: "3.2", by: 6 }], finished: [{ id: "3", why: "live" }] });
   assert.deepEqual("brief" in merged ? merged.brief.retired : null, [
