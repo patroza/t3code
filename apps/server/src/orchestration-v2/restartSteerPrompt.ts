@@ -91,9 +91,9 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
         (session.driver === "claudeAgent" && hasClaudeSkillMention(message.text))
       )
         break;
-      const text = promptPartText(
-        withMessageReferences(message, session, false),
-        previous.createdBy,
+      const text = withCardAnswerNote(
+        message.id,
+        promptPartText(withMessageReferences(message, session, false), previous.createdBy),
       );
       const joined = [promptText, text].filter((part) => part !== "").join("\n\n");
       const files = [...attachments, ...message.attachments];
