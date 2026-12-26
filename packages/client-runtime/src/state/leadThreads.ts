@@ -31,12 +31,7 @@ import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import {
-  homeWidgetIdFromToolItem,
-  htmlRenderFromToolItem,
-  mcpAppFromToolItem,
-  sentMessageFromToolItem,
-} from "@t3tools/shared/toolOutput";
+import { leadToolShows } from "@t3tools/shared/leadView";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -79,6 +74,7 @@ import {
 import { type LeadAsk, leadAskKind } from "./leadAsks.ts";
 import { createNeedsYou } from "./needsYou.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
+import { holdsSmallViewAtom, workShownAtom } from "./leadView.ts";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -1337,20 +1333,24 @@ export function createLeadThreadAtoms<R, E>(
     ),
   );
 
-  // Until the app reloads: whether the user asked to see this lead's own work.
-  const workShownFamily = Atom.family((_key: string) => Atom.make(false).pipe(Atom.keepAlive));
-
   // "all" leaves the timeline alone; the others hide the lead's work, by whether a turn runs.
   const viewFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get): "all" | "idle" | "working" => {
-      if (!get(isLeadFamily(key)) || get(workShownFamily(key))) return "all";
+      // The work shows once it is here: until then its rows would be empty.
+      if (!get(isLeadFamily(key)) || (get(workShownAtom(key)) && !get(holdsSmallViewAtom(key)))) {
+        return "all";
+      }
       const thread = get(input.snapshotAtom(ref.environmentId))?.threads.find(
         (candidate) => candidate.id === ref.threadId,
       );
       return thread !== undefined && thread.activeRunId !== null ? "working" : "idle";
     });
   });
+
+  const quietFamily = Atom.family((key: string) =>
+    Atom.make((get) => get(isLeadFamily(key)) && !get(workShownAtom(key))),
+  );
 
   const hiddenQueuedFamily = Atom.family((key: string) =>
     Atom.make((get): number =>
@@ -1540,7 +1540,9 @@ export function createLeadThreadAtoms<R, E>(
     placementsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
     actionsAtom: (ref: ScopedThreadRef) => actionsFamily(threadKey(ref)),
-    workShownAtom: (ref: ScopedThreadRef) => workShownFamily(threadKey(ref)),
+    workShownAtom: (ref: ScopedThreadRef) => workShownAtom(threadKey(ref)),
+    /** A lead refreshes quietly, unless the user waits for its own work. */
+    refreshesQuietlyAtom: (ref: ScopedThreadRef) => quietFamily(threadKey(ref)),
     sinceAtom: (ref: ScopedThreadRef) => sinceFamily(threadKey(ref)),
     earlierMessagesAtom: (ref: ScopedThreadRef) => conversation.earlierMessagesAtom(threadKey(ref)),
     /** Why updates the lead's view leaves out do not reach the lead. Null while nothing is wrong. */
@@ -1705,13 +1707,7 @@ export const leadTurnItems = (
       if (item.type === "assistant_message") return replyKind(item.text);
       if (item.type === "user_message") return fromUser(item);
       if (item.type !== "dynamic_tool") return itemTypeKind(item.type);
-      if (item.status !== "completed") return "hidden";
-      if (sentMessageFromToolItem(item) !== undefined) return "sent";
-      return htmlRenderFromToolItem(item) !== undefined ||
-        homeWidgetIdFromToolItem(item) !== undefined ||
-        mcpAppFromToolItem(item) !== undefined
-        ? "addressed"
-        : "hidden";
+      return leadToolShows(item) ?? "hidden";
     },
     ({ item }) => item.runId,
     ({ item }) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),

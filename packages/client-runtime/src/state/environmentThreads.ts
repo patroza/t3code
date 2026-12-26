@@ -66,6 +66,7 @@ import {
   recordProjectionArrayReplacement,
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
+import { leadViewSync } from "./leadView.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { removedEnvironmentIds } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
@@ -446,6 +447,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const lastSequence = yield* SubscriptionRef.make(initialSequence);
   // Read and written with `lastSequence`: the server checks the two together on a resume.
   let eventLogId = retained ? retained.eventLogId : Option.getOrUndefined(cached)?.eventLogId;
+  const leadView = leadViewSync(environmentId, threadId, state);
+  leadView.holds(eventLogId);
   let committed: ThreadResumeSnapshot = {
     state: initialState,
     sequence: initialSequence,
@@ -1140,10 +1143,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         item.latestLocalTurnOrdinal !== undefined;
       const projection = boundedSnapshotProjection(item);
       yield* setThread(
-        projection,
-        hasProgressiveHistory
-          ? { history: historyMetaFromSnapshot({ ...item, projection }) }
-          : { resetHistory: true },
+        ...leadView.install(
+          projection,
+          hasProgressiveHistory
+            ? { history: historyMetaFromSnapshot({ ...item, projection }) }
+            : { resetHistory: true },
+        ),
       );
       return;
     }
@@ -1221,6 +1226,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           yield* Ref.set(awaitingCompletion, true);
         }
         yield* remember(items);
+        if (!(yield* Ref.get(awaitingCompletion))) leadView.holds(eventLogId);
       }),
     );
   });
@@ -1705,6 +1711,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     yield* Effect.addFinalizer(() => historyController.value.unregister(registration));
   }
 
+  yield* leadView
+    .restoreHistory((throughEntryId) => loadEarlier(throughEntryId))
+    .pipe(Effect.forkScoped);
+
   yield* SubscriptionRef.changes(supervisor.state).pipe(
     Stream.runForEach((connectionState) => {
       switch (connectionProjectionPhase(connectionState)) {
@@ -1900,6 +1910,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               acceptDedupedBodies: true as const,
               ...(acceptTextDeltas ? { acceptTextDeltas: true as const } : {}),
               acceptCompactItemBodies: true as const,
+              ...leadView.subscribeInput(defectRetries),
             };
             attempt = input;
             return input;
@@ -1929,7 +1940,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           if (!retryOverHttp) yield* setStreamError(threadSyncError(cause));
         }),
         retryExpectedFailureAfter: THREAD_SUBSCRIPTION_RETRY_DELAY,
-        resubscribe: Stream.merge(foregroundResubscriptions, Stream.fromQueue(resubscribes)),
+        resubscribe: Stream.merge(foregroundResubscriptions, Stream.fromQueue(resubscribes)).pipe(
+          Stream.merge(leadView.resubscribe),
+        ),
       },
     ).pipe(
       Stream.runForEachArray((items) =>

@@ -4924,8 +4924,14 @@ export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
   acceptPrunedOffWindowMessages: Schema.optionalKey(Schema.Boolean),
   /** The client draws history gaps, so a bounded snapshot may carry `historyGapCursor`. */
   acceptHistoryGap: Schema.optionalKey(Schema.Boolean),
+  /** Fork: a lead may come without the content of its hidden rows (shared/src/leadView.ts). */
+  leadView: Schema.optionalKey(Schema.Boolean),
 });
-export type OrchestrationV2SubscribeThreadInput = typeof OrchestrationV2SubscribeThreadInput.Type;
+/** Without the fork's option, which upstream's wire benchmarks would have to list. */
+export type OrchestrationV2SubscribeThreadInput = Omit<
+  typeof OrchestrationV2SubscribeThreadInput.Type,
+  "leadView"
+>;
 
 export const OrchestrationV2ThreadDetailSnapshot = Schema.Struct({
   snapshotSequence: NonNegativeInt,

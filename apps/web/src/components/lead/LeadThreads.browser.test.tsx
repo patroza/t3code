@@ -47,6 +47,7 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.sen
 vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
   useIsLeadThread: () => true,
+  useLeadRefreshesQuietly: () => true,
   leadThreads: {
     updatesAtom: () => state.updatesAtom,
     deliverUpdates: state.deliverUpdates,

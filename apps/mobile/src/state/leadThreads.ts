@@ -90,7 +90,8 @@ export function useLeadSyncLabel(
   showDelayMs: number,
 ) {
   const m = useMessages();
-  const quiet = useIsLeadThread(ref) && showsMessages && label !== null;
+  const isQuiet = useAtomValue(ref === null ? NOT_LEAD : leadThreads.refreshesQuietlyAtom(ref));
+  const quiet = isQuiet && showsMessages && label !== null;
   return leadSyncStatus(quiet, key, quiet ? m(msg("Updating…")) : label, showDelayMs);
 }
 
