@@ -45,8 +45,14 @@ const NOT_LEAD = Atom.make(false);
 export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOT_LEAD : leadThreads.isLeadAtom(ref));
 
+const FULL_VIEW = Atom.make("all" as const);
+
+/** Whether the timeline shows it, which is once it has loaded. */
 export const useLeadWorkShown = (ref: ScopedThreadRef | null) =>
-  useAtomValue(ref === null ? NOT_LEAD : leadThreads.workShownAtom(ref));
+  useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref)) === "all";
+
+export const useLeadRefreshesQuietly = (ref: ScopedThreadRef | null) =>
+  useAtomValue(ref === null ? NOT_LEAD : leadThreads.refreshesQuietlyAtom(ref));
 
 const NO_ACTIONS = Atom.make(NO_LEAD_ACTIONS);
 

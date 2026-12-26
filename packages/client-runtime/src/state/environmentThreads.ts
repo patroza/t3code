@@ -66,6 +66,7 @@ import {
   recordProjectionArrayReplacement,
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
+import { leadViewSync } from "./leadView.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { removedEnvironmentIds } from "./environmentStreams.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
@@ -446,6 +447,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const lastSequence = yield* SubscriptionRef.make(initialSequence);
   // Read and written with `lastSequence`: the server checks the two together on a resume.
   let eventLogId = retained ? retained.eventLogId : Option.getOrUndefined(cached)?.eventLogId;
+  const leadView = leadViewSync(environmentId, threadId);
+  leadView.holds(eventLogId);
   let committed: ThreadResumeSnapshot = {
     state: initialState,
     sequence: initialSequence,
@@ -1176,6 +1179,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             completes = true;
             // Set before the held items apply, so a save of them carries the id they came with.
             eventLogId = item.eventLogId ?? eventLogId;
+            leadView.holds(eventLogId);
           }
         }
         if (catchUp.length === 0) return;
@@ -1900,6 +1904,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               acceptDedupedBodies: true as const,
               ...(acceptTextDeltas ? { acceptTextDeltas: true as const } : {}),
               acceptCompactItemBodies: true as const,
+              ...leadView.subscribeInput(defectRetries),
             };
             attempt = input;
             return input;
@@ -1929,7 +1934,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           if (!retryOverHttp) yield* setStreamError(threadSyncError(cause));
         }),
         retryExpectedFailureAfter: THREAD_SUBSCRIPTION_RETRY_DELAY,
-        resubscribe: Stream.merge(foregroundResubscriptions, Stream.fromQueue(resubscribes)),
+        resubscribe: Stream.merge(foregroundResubscriptions, Stream.fromQueue(resubscribes)).pipe(
+          Stream.merge(leadView.resubscribe),
+        ),
       },
     ).pipe(
       Stream.runForEachArray((items) =>

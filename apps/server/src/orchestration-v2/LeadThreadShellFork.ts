@@ -15,7 +15,7 @@ import { leadThreadsOn } from "./LeadThreadTurnFork.ts";
 const LED_BY_PREFIX = ledByTag("");
 
 /** SQL twin of isLeadThread. The text test keeps other threads off the JSON read. */
-const isLead = (sql: SqlClient.SqlClient, alias: string) => {
+export const isLead = (sql: SqlClient.SqlClient, alias: string) => {
   const thread = sql.literal(alias);
   return sql`(CASE
     WHEN instr(${thread}.payload_json, ${`"${LEAD_THREAD_TAG}"`}) = 0 THEN 0

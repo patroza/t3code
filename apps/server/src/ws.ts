@@ -144,6 +144,7 @@ import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import { makeLeadThreadWsHandlers } from "./orchestration-v2/LeadThreadMessagesFork.ts";
 import { leadThreadsEnabled } from "./orchestration-v2/LeadThreadTurnFork.ts";
+import { threadViewFor } from "./orchestration-v2/LeadViewFork.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -234,9 +235,7 @@ import {
 import {
   buildBoundedThreadStreamSnapshot,
   decideThreadResume,
-  isThreadReplayRawPayloadSafe,
   threadReplayEncodedBytes,
-  THREAD_RESUME_MAX_REPLAY_EVENTS,
   withLiveTextDeltas,
 } from "./orchestration-v2/ThreadStream.ts";
 import {
@@ -1567,10 +1566,12 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       readonly acceptCompactItemBodies?: boolean;
       readonly acceptPrunedOffWindowMessages?: boolean;
       readonly acceptHistoryGap?: boolean;
+      readonly leadView?: boolean;
     },
     preloadAdapter?: ProviderRegistry.ProviderRegistry["Service"]["preloadAdapter"],
   ) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const view = yield* threadViewFor(input);
     const dedupeBodies = input.acceptDedupedBodies === true;
     const textDeltas = input.acceptTextDeltas === true;
     const compactItemBodies = input.acceptCompactItemBodies === true;
@@ -1578,7 +1579,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       input.acceptBoundedSnapshot === true && input.acceptPrunedOffWindowMessages === true;
     // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
     // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
-    const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
+    const withLiveDedupe = <E, R>(source: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
+      const stream = view.stream(source);
       const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
       const compacted = compactItemBodies
         ? Stream.map(withDeltas, compactThreadStreamItemForWire)
@@ -1628,7 +1630,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           threadId: input.threadId,
           afterSequence,
           throughSequence,
-          limit: THREAD_RESUME_MAX_REPLAY_EVENTS + 1,
+          limit: view.maxReplayEvents + 1,
           // Downgrades can leave unknown rows; skip them and resume live from highWater so later events survive.
           skipUnknownEventTypes: true,
         })
@@ -1650,7 +1652,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
 
-    const { eventLogId } = applicationEvents;
+    const eventLogId = view.logId(applicationEvents.eventLogId);
     // The marker shares the initial chunk, so RPC sends it without waiting for an Ack.
     const initialThenLive = (
       items: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
@@ -1725,7 +1727,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       if (
         !applicationEvents.holdsCursor({
           sequence: input.afterSequence,
-          eventLogId: input.eventLogId,
+          eventLogId: view.cursorLogId(input.eventLogId),
         })
       ) {
         return yield* snapshotThenLive();
@@ -1762,7 +1764,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           threadId: input.threadId,
           afterSequence: input.afterSequence,
           throughSequence: highWater,
-          maxEvents: THREAD_RESUME_MAX_REPLAY_EVENTS,
+          maxEvents: view.maxReplayEvents,
         })
         .pipe(
           Effect.mapError(
@@ -1776,8 +1778,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         );
       // Bound stored and projected payload bytes separately; neither bounds process memory.
       if (
-        stats.eventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
-        !isThreadReplayRawPayloadSafe(stats.rawPayloadBytes)
+        stats.eventCount > view.maxReplayEvents ||
+        !view.isRawPayloadSafe(stats.rawPayloadBytes)
       ) {
         return yield* snapshotThenLive();
       }
@@ -1815,13 +1817,13 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       }
       // A deleted thread reads as gone: its replay starts at the deletion.
       const deletion = replayed.findLastIndex((item) => item.event.type === "thread.deleted");
-      const replay = coalesceLiveUpdatedEvents(
-        deletion === -1 ? replayed : replayed.slice(deletion),
+      const replay = view.items(
+        coalesceLiveUpdatedEvents(deletion === -1 ? replayed : replayed.slice(deletion)),
       );
       const plan = decideThreadResume({
         afterSequence: input.afterSequence,
         highWater,
-        replayEventCount: replay.length,
+        replayEventCount: view.countedEvents(replay.length),
         replayEncodedBytes: threadReplayEncodedBytes(replay),
       });
       if (plan.mode === "snapshot") {

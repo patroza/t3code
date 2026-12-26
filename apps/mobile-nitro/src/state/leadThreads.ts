@@ -92,13 +92,15 @@ export function useLeadTurnItems(
 
 /** ThreadScreen's hook: a lead that shows its saved messages refreshes in silence for longer. */
 export function useLeadSyncDelay(ref: ScopedThreadRef, showDelayMs: number): number {
-  return useAtomValue(leadThreads.isLeadAtom(ref)) ? LEAD_SYNC_SHOW_DELAY_MS : showDelayMs;
+  return useAtomValue(leadThreads.refreshesQuietlyAtom(ref))
+    ? LEAD_SYNC_SHOW_DELAY_MS
+    : showDelayMs;
 }
 
 /** ThreadScreen's hook: the calmer label of that refresh. */
 export function useLeadSyncLabel(ref: ScopedThreadRef, label: string): string {
   const m = useMessages();
-  return useAtomValue(leadThreads.isLeadAtom(ref)) ? m(msg("Updating…")) : label;
+  return useAtomValue(leadThreads.refreshesQuietlyAtom(ref)) ? m(msg("Updating…")) : label;
 }
 
 /** ThreadScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */
