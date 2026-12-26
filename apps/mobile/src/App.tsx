@@ -31,7 +31,6 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLinks";
 import { environmentCatalog } from "./connection/catalog";
 import { AccountSheetHost } from "./features/layout/account-presentation";
-import { LeadQuickAddHost } from "./features/lead-threads/LeadQuickAdd";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
 import { IdentityClaimGate } from "./features/identity/IdentityClaimGate";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
@@ -454,7 +453,6 @@ function AppContent() {
                   onStateChange={handleNavigationStateChange}
                 />
                 <IdentityClaimGate />
-                <LeadQuickAddHost />
                 <Dialog.Host />
                 <ThreadArrangementHost />
                 <AccountSheetHost />

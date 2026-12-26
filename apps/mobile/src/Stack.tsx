@@ -145,6 +145,7 @@ import {
 } from "./features/settings/SettingsScheduledTasksRouteScreen";
 import { SettingsTextGeneratorModelsRouteScreen } from "./features/settings/SettingsTextGeneratorModelsRouteScreen";
 import { SettingsTextGeneratorRouteScreen } from "./features/settings/SettingsTextGeneratorRouteScreen";
+import { LeadQuickAddScreen } from "./features/lead-threads/LeadQuickAdd";
 import { NeedsYouScreen } from "./features/lead-threads/NeedsYouScreen";
 import { SettingsUsageSourceRouteScreen } from "./features/settings/SettingsUsageSourceRouteScreen";
 import { SettingsToolsServerRouteScreen } from "./features/settings/SettingsToolsServerRouteScreen";
@@ -904,6 +905,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: NeedsYouScreen,
       linking: { path: "needs-you" },
       options: pageRoute(),
+    }),
+    LeadQuickAdd: createNativeStackScreen({
+      screen: LeadQuickAddScreen,
+      options: sheetRoute({ detent: 0.55, android: "fullScreen" }),
     }),
     WorkflowRun: createNativeStackScreen({
       screen: WorkflowRunRouteScreen,

@@ -7,6 +7,7 @@ import { undeclaredImports } from "../../packages/shared/src/testing/undeclaredI
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
 const reactTests = [
+  "src/features/lead-threads/LeadQuickAdd.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/settings/ReadAloudSection.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",

@@ -15,7 +15,7 @@ it.each([
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "useShowsAgents("],
   ["../threads/ThreadRouteScreen.tsx", "useLeadThreadMenuItems("],
   // Quick add: the box, its button above the thread list, and shares from other apps.
-  ["../../App.tsx", "<LeadQuickAddHost />"],
+  ["../../Stack.tsx", "screen: LeadQuickAddScreen"],
   ["../sharing/IncomingShareProvider.tsx", "offerShareToLead("],
   ["../project-shortcuts/ProjectShortcuts.tsx", "<LeadQuickAddButton />"],
   ["../../../../mobile-nitro/src/App.tsx", "startLeadQuickAdd()"],

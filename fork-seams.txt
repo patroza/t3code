@@ -38,8 +38,8 @@ apps/mobile-nitro/src/state/threads.ts  # open-requests: wraps the thread detail
 apps/mobile-nitro/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
-apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-threads: mounts LeadQuickAddHost (features/lead-threads/LeadQuickAdd.tsx); lead-push: installLeadPush keeps the servers in step with the phone's switch (state/leadPush.ts)
-apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx); lead-push: the NeedsYou screen has a link, so a notification can open it
+apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-push: installLeadPush keeps the servers in step with the phone's switch (state/leadPush.ts)
+apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx), and the LeadQuickAdd sheet (features/lead-threads/LeadQuickAdd.tsx); lead-push: the NeedsYou screen has a link, so a notification can open it
 apps/mobile/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile/src/features/agent-awareness/notificationPayload.ts  # lead-push: a tap on a notification about several leads opens the Needs you list (features/lead-threads/leadPushPath.ts)
@@ -53,6 +53,7 @@ apps/mobile/src/features/settings/SettingsRouteScreen.tsx  # lead-push: a build 
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
 apps/mobile/src/features/sharing/IncomingShareProvider.tsx  # lead-threads: offerShareToLead asks whether a share goes to a lead (features/lead-threads/quickAddActions.ts)
 apps/mobile/src/features/threads/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
+apps/mobile/src/features/threads/ComposerCamera.tsx  # lead-threads: the camera also opens over the LeadQuickAdd sheet (features/lead-threads/LeadQuickAdd.tsx)
 apps/mobile/src/features/threads/PendingUserInputCard.tsx  # lead-threads: options are drawn by CardOption (lead-threads/CardOption.tsx), so their text can be selected; exports QuestionText, which also draws descriptions
 apps/mobile/src/features/threads/ThreadDetailScreen.tsx  # identity: passes renderMessageSender (features/identity/MessageSenderCaption.tsx) to ThreadFeed; lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts) and LeadThreadDock mounts above the composer (features/lead-threads/); lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts); lead-threads: the dock's height limit comes from useLeadDockMaxHeight (features/lead-threads/cardHeight.ts), which also keeps the floating control below the header (useLiftBelowHeader); a jump to where a question came up needs no loading (isPlaced, client-runtime/src/state/leadCardFold.ts)
 apps/mobile/src/features/threads/ThreadFeed.tsx  # identity: optional renderMessageSender prop rendered above user messages; ThreadFeed imports no identity code; mobile-download: file attachments show the download button (FORK_FILE_ATTACHMENTS_DOWNLOAD) and audio cards get onDownload (threads/fileDownloadFork.tsx)
@@ -68,7 +69,7 @@ apps/mobile/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with wi
 apps/mobile/src/persistence/mobile-preferences.ts  # identity: persists the Mine/Theirs ownership choice (features/identity/ownershipFilterOptions.ts)
 apps/mobile/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts)
 apps/mobile/tsconfig.json  # shared-store: paths to types that packages in pnpm's shared store use but do not declare
-apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare
+apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare; lead-threads: reactTests lists LeadQuickAdd.test.tsx, which needs a DOM
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
 apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES; bot-browser: spreads PREVIEW_AUTOMATION_HOST_RPC_SCOPES (previewAutomationHostRpc.ts); lead-threads: spreads LEAD_THREAD_RPC_SCOPES
 apps/server/src/cli/auth.ts  # mcp-tokens: --runtime-mode-ceiling flag on auth session issue (cli/mcpClientTokenCeiling.ts)
