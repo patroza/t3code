@@ -148,6 +148,7 @@ import {
   leadWorksWhileSettled,
   waitsAsReport,
 } from "./LeadThreadShellFork.ts";
+import { openRequestRows, withOpenRequests } from "./OpenRequestsFork.ts";
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
 import {
@@ -1917,6 +1918,7 @@ type ShellThreadRow = {
   readonly blocking_run_background_wake: number;
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
+  readonly open_requests_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
@@ -13352,6 +13354,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
+              ${openRequestRows(sql)} AS open_requests_json,
               (
                 SELECT secret.payload_json
                 -- Keep runs outermost and read only live items, so a running run's settled
@@ -14205,7 +14208,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
           ),
-          pendingRuntimeRequest,
+          pendingRuntimeRequest: withOpenRequests(pendingRuntimeRequest, row.open_requests_json),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

@@ -334,8 +334,8 @@ export function usePendingThreadRequests(input: {
   const setPendingUserInputAnswersByRequestId = usePendingUserInputAnswers.setState;
   const setPendingUserInputQuestionIndexByRequestId = usePendingUserInputQuestionIndex.setState;
   const pendingRequests =
-    serverProjection !== null &&
-    serverProjection.thread.id === activeThreadId &&
+    // Before the thread has loaded, its list row can hold them (state/openRequests.ts).
+    (serverProjection === null || serverProjection.thread.id === activeThreadId) &&
     threadPendingRequests !== null
       ? threadPendingRequests
       : NO_PENDING_REQUESTS;

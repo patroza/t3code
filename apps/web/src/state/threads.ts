@@ -1,3 +1,4 @@
+import { withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -51,8 +52,9 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
 );
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
-  environmentThreads.stateAtom,
+export const environmentThreadDetails = withOpenRequests(
+  createEnvironmentThreadDetailAtoms(environmentThreads.stateAtom),
+  (environmentId) => threadEnvironment.snapshotAtom(environmentId),
 );
 
 // The host can finish a message's run before its dispatch reply arrives. An ended run proves the
