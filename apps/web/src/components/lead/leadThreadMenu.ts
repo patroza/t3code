@@ -55,12 +55,12 @@ export function leadCommandSucceeded(
   return false;
 }
 
-const menu = createLeadThreadMenu({
+const menu = createLeadThreadMenu<AtomCommandResult<unknown, unknown>>({
   leadThreads,
   registry: appAtomRegistry,
   newId: randomUUID,
   creationSource: "web",
-  onResult: (result: AtomCommandResult<unknown, unknown>, m) =>
+  onResult: (result, m) =>
     void leadCommandSucceeded(result, m(msg("Could not update the lead thread"))),
 });
 

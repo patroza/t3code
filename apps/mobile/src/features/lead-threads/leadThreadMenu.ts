@@ -24,11 +24,10 @@ export function leadCommandSucceeded(result: AtomCommandResult<unknown, unknown>
   return false;
 }
 
-export const leadThreadMenu = createLeadThreadMenu({
+export const leadThreadMenu = createLeadThreadMenu<AtomCommandResult<unknown, unknown>>({
   leadThreads,
   registry: appAtomRegistry,
   newId: uuidv4,
   creationSource: "mobile",
-  onResult: (result: Parameters<typeof leadCommandSucceeded>[0], m) =>
-    void leadCommandSucceeded(result, m),
+  onResult: (result, m) => void leadCommandSucceeded(result, m),
 });
