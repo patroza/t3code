@@ -52,6 +52,7 @@ assert_scope pnpm-lock.yaml $'deploy=true\ndiscord=true\nserver=true\nvscode=tru
 # Discord-only change never touches the server, so no web hot-swap either.
 assert_scope apps/discord-bot/src/handler.ts $'deploy=true\nserver=false\nweb_hot_swap=false'
 assert_scope docs/deployment.md $'deploy=false\ndiscord=false\nserver=false\nvscode=false\nmobile=false\ndesktop=false\nweb_hot_swap=false'
+assert_scope apps/quick-add/src/main.rs $'deploy=false\nserver=false\nmobile=false\ndesktop=false'
 # Listed CI scripts deploy nothing; any other script, and everything install runs, still does.
 assert_scope scripts/agent-pre-push.mjs $'deploy=false\nserver=false\nmobile=false\ndesktop=false'
 assert_scope scripts/lib/agent-new-helper.mjs $'deploy=true\ndiscord=true\nserver=true\nvscode=true\nmobile=true\ndesktop=true\nweb_hot_swap=false'

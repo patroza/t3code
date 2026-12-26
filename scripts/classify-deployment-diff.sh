@@ -21,6 +21,10 @@ is_non_runtime_path() {
       apps/server/scripts/acp-mock-agent.ts | scripts/release-smoke.ts)
       return 0
       ;;
+    # A desktop app of its own, built and published by fork-quick-add.yml.
+    apps/quick-add/*)
+      return 0
+      ;;
     # Fork CI and agent tooling that no build, install or server runs. Whole names only: an
     # unlisted script counts as runtime. scripts/fork-candidate.test.mjs guards this list.
     fork-seams.txt | \

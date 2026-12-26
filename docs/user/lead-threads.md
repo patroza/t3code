@@ -162,6 +162,19 @@ To correct the brief, tell the lead. The next brief has the correction.
 - It works with every agent that reports how full its context is, such as Claude, Codex and Cursor. Others go on as before.
 - In `T3CODE_FEATURE_FLAGS`, `lead_fresh_start=true` turns it on for every lead on the server, and `lead_fresh_start=false` turns it off for all of them, whatever their menu says.
 
+## Quick add
+
+Drop a thought or a screenshot into a lead without opening it. Quick add opens over what you are doing, and you are back there once you send.
+
+- **Web and desktop:** press `mod+alt+k`, click the lightning button at the top of the sidebar, or run **Quick add to a lead** from the command palette. You can change the shortcut in **Settings → Keybindings**. It works while T3 Code is in front.
+- **Mobile:** tap the lightning button above the thread list. To send a screenshot or text from another app, share it to T3 Code and choose **To a lead**.
+
+Type or paste text and images. The lead you wrote to last is already picked, on any of your devices; with one lead there is nothing to pick. Settled leads are not listed.
+
+- Closing the box keeps your text and the lead you picked for the next time.
+- The message arrives like one you type in the lead. If the lead is busy, your **follow-up** setting decides whether it joins the running turn or waits for the next.
+- If the lead's machine cannot be reached, the message waits on this device with its images and is sent once when the machine is back. See [Waiting messages](./waiting-messages.md).
+
 ## Threads on linked machines
 
 A lead can start threads on a [linked machine](./remote-access.md). They join the same list, with the machine's name.

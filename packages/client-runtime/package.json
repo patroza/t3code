@@ -315,6 +315,8 @@
     "./state/lead-wire": "./src/state/leadWire.ts",
     "./state/open-requests": "./src/state/openRequests.ts",
     "./state/lead-row": "./src/state/leadRow.ts",
+    "./state/lead-quick-add": "./src/state/leadQuickAdd.ts",
+    "./state/lead-quick-add-outbox": "./src/state/leadQuickAddOutbox.ts",
     "./state/project-shortcuts": "./src/state/projectShortcuts.ts"
   },
   "dependencies": {
