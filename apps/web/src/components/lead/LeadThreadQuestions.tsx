@@ -94,6 +94,9 @@ export function QuestionCard({
     );
   };
 
+  // An option answers by itself; typed text and several choices need sending.
+  const needsSending =
+    progress.canAdvance && (active?.multiSelect === true || progress.customAnswer.trim() !== "");
   const collapseLabel = collapsed
     ? gt`Show the question and its options`
     : gt`Hide the question and its options`;
@@ -177,13 +180,13 @@ export function QuestionCard({
               });
               return true;
             }}
-            // The panel calls this for a picked option. A slip must not send a wrong answer.
-            onAdvance={() => {
-              if (!progress.isLastQuestion) advance();
-            }}
+            onAdvance={advance}
             onDismiss={() => {}}
           />
-          {active === null ? null : (
+          {active === null ||
+          (active.allowCustomAnswer === false &&
+            !needsSending &&
+            progress.questionIndex === 0) ? null : (
             <form
               data-testid="card-answer"
               className="flex items-center gap-2 px-3 pt-1 pb-2.5"
@@ -224,9 +227,11 @@ export function QuestionCard({
                   }
                 />
               )}
-              <Button type="submit" size="sm" disabled={locked || !progress.canAdvance}>
-                {progress.isLastQuestion ? <T>Answer</T> : <T>Next</T>}
-              </Button>
+              {needsSending ? (
+                <Button type="submit" size="sm" disabled={locked}>
+                  {progress.isLastQuestion ? <T>Answer</T> : <T>Next</T>}
+                </Button>
+              ) : null}
             </form>
           )}
         </div>

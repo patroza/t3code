@@ -14,7 +14,7 @@ import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { act, fakeTimers, render } from "../../../test/render";
+import { render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 
 const state = vi.hoisted(() => ({
@@ -223,16 +223,7 @@ it("keeps the lead's own card beside its threads' questions, until it is answere
   state.cardsAtom = Atom.make([]);
   await expect.element(screen.getByRole("region", { name: "Question for you" })).toBeVisible();
   await expect.element(screen.getByText("1 of 2")).toBeVisible();
-  const answer = screen.getByRole("button", { name: "Answer", exact: true });
-  await expect.element(answer).toBeDisabled();
-  {
-    using _timers = fakeTimers();
-    await userEvent.click(screen.getByRole("button", { name: /\$75/ }));
-    // Past the panel's own move to the next question: a slip on an option sends nothing.
-    await act(() => vi.advanceTimersByTime(400));
-  }
-  expect(state.send).not.toHaveBeenCalled();
-  await answer.click();
+  await screen.getByRole("button", { name: /\$75/ }).click();
   await vi.waitFor(() =>
     expect(state.send).toHaveBeenCalledWith({
       environmentId,
@@ -423,7 +414,6 @@ it("shows a card's Markdown, and selecting its text or opening a link answers no
   expect(option.element().getAttribute("aria-pressed")).toBe("false");
 
   await screen.getByText("Rebuild").click();
-  await screen.getByRole("button", { name: "Answer", exact: true }).click();
   await vi.waitFor(() =>
     expect(state.send).toHaveBeenCalledWith({
       environmentId,
@@ -448,11 +438,11 @@ it("keeps the answer's button in view below a question too long for the card", a
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
   );
+  await screen.getByLabelText("Answer for Preview").fill("$60");
   const next = screen.getByRole("button", { name: "Next", exact: true });
   await expect.element(next).toBeInViewport({ ratio: 1 });
   expect(next.element().closest('[data-slot="scroll-area-viewport"]')).toBeNull();
-  await screen.getByRole("button", { name: /\$75/ }).click();
   await next.click();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  await expect.element(next).toBeInViewport({ ratio: 1 });
+  await expect.element(screen.getByLabelText("Answer for Preview")).toHaveValue("$60");
 });
