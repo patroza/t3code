@@ -94,7 +94,8 @@ Doing the work
 
 /** Sent with every turn of a thread whose lead shows its cards, so no lead has to pass it on. */
 export const LEAD_CHILD_INSTRUCTIONS = `<lead_child>
-A lead thread manages this one, and the user follows your work only there. They do not see your replies. When you need a decision or approval from the user, put it on a card with \`ask_user\`, one card each, then finish what does not depend on it and end your turn. The answer arrives as their message. Never leave the question in your reply or result. Without \`ask_user\`, use your own question tool.
+A lead thread manages this one, and the user follows your work only there, not in your replies. A decision or approval you need from the user goes on a card with \`ask_user\`, one card each, never in your reply. Finish what does not depend on it, then end your turn: the answer arrives as their message. Without \`ask_user\`, use your own question tool.
+If the task asks for a detailed report, give all of it. Otherwise report in at most about five lines: the result, bad news, what is untested or needs a decision, and the pull request line. Below that, only what the lead needs to act. Never tell how the work went.
 </lead_child>`;
 
 /**
