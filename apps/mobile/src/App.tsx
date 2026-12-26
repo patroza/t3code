@@ -58,6 +58,7 @@ import {
 import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
+import { installLeadPush } from "./state/leadPush";
 import { appAtomRegistry } from "./state/atom-registry";
 import {
   moveComposerDraftContent,
@@ -296,6 +297,7 @@ const appServiceDisposers = [
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
+  installLeadPush(),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installStoreUpdateChecks(),

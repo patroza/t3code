@@ -217,6 +217,7 @@
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
     "./discordProjectTopic": "./src/discordProjectTopic.ts",
     "./identityAvatar": "./src/identityAvatar.ts",
+    "./leadAskKind": "./src/leadAskKind.ts",
     "./leadThreads": "./src/leadThreads.ts",
     "./leadView": "./src/leadView.ts",
     "./pullRequestLinkPatch": "./src/pullRequestLinkPatch.ts",

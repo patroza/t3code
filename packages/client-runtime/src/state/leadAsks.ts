@@ -4,21 +4,14 @@
  */
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  isProviderNativeSubagentThread,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts/orchestrationV2";
-import { requestOutlivesRun } from "@t3tools/shared/agentAwareness";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { type LeadAskKind, leadAskKind } from "@t3tools/shared/leadAskKind";
 import { isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
-import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { threadKey } from "./entities.ts";
 import type { PendingSubagentRequest } from "./models.ts";
-
-/** "action" is a wait only the user can end that has no card, such as a sign-in in a browser. */
-export type LeadAskKind = "question" | "approval" | "action";
 
 export interface LeadAsk {
   readonly environmentId: EnvironmentId;
@@ -39,28 +32,6 @@ type ChildrenByParent = ReadonlyMap<
     readonly thread: OrchestrationV2ThreadShell;
   }>
 >;
-
-const isAtWork = ({ activityRunStatus, status }: OrchestrationV2ThreadShell) =>
-  activityRunStatus != null || status === "running" || status === "waiting";
-
-/** What a thread needs from the user, from its list row alone. */
-export function leadAskKind(thread: OrchestrationV2ThreadShell): LeadAskKind | null {
-  if (isProviderNativeSubagentThread(thread)) return null;
-  const request = thread.pendingRuntimeRequest;
-  if (
-    request !== null &&
-    request.kind !== "auth_refresh" &&
-    (isAtWork(thread) ||
-      thread.activeRunId !== null ||
-      requestOutlivesRun(thread) ||
-      thread.lineage.sideChat === true ||
-      // Asked without waiting, or left over from a restart: the turn is over, the question is not.
-      request.blocking === false)
-  ) {
-    return request.kind === "user_input" ? "question" : "approval";
-  }
-  return backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []) ? "action" : null;
-}
 
 /** A thread the user put under a lead names it by a tag, which holds no whole thread id. */
 const ledKey = (tag: string) => `led:${tag}`;

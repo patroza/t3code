@@ -71,7 +71,8 @@ import {
   type PendingThreadRequests,
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
-import { type LeadAsk, leadAskKind } from "./leadAsks.ts";
+import type { LeadAsk } from "./leadAsks.ts";
+import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { createNeedsYou } from "./needsYou.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import { holdsSmallViewAtom, workShownAtom } from "./leadView.ts";

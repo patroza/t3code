@@ -282,6 +282,7 @@ import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementSer
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as LeadFreshStartFork from "./orchestration-v2/LeadFreshStartFork.ts";
 import * as LeadReportsWorkerFork from "./orchestration-v2/LeadReportsWorkerFork.ts";
+import * as LeadPushFork from "./orchestration-v2/LeadPushFork.ts";
 import * as LeadThreadReturnFork from "./orchestration-v2/LeadThreadReturnFork.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -819,6 +820,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HostTimeZone.layer,
   layerThreadSettlementWorker,
   LeadThreadReturnFork.layer,
+  LeadPushFork.layer,
   LeadFreshStartFork.layer,
   LeadReportsWorkerFork.layer,
   layerIdleCompactionWorker,

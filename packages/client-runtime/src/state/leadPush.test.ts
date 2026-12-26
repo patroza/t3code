@@ -1,0 +1,111 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { LeadPushSetInput } from "@t3tools/contracts/leadThreadRpc";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { expect, it } from "vite-plus/test";
+
+import {
+  leadPushBehind,
+  type LeadPushServer,
+  type LeadPushSetting,
+  startLeadPush,
+} from "./leadPush.ts";
+
+const server = (id: string, connected = true): LeadPushServer => ({
+  environmentId: EnvironmentId.make(id),
+  label: id,
+  connected,
+  sends: true,
+});
+
+const makePhone = (servers: ReadonlyArray<LeadPushServer>, stored: string | null = null) => {
+  const registry = AtomRegistry.make();
+  const settingAtom = Atom.make<LeadPushSetting | null>(null).pipe(Atom.keepAlive);
+  const serversAtom = Atom.make(servers).pipe(Atom.keepAlive);
+  /** The addresses each server holds. */
+  const holds = new Map<string, Set<string>>(servers.map(({ label }) => [label, new Set()]));
+  const sent: Array<LeadPushSetInput> = [];
+  const disk = { value: stored };
+  const answers = { lost: false };
+  const push = startLeadPush({
+    registry,
+    settingAtom,
+    serversAtom,
+    load: async () => disk.value,
+    save: async (value) => void (disk.value = value),
+    send: async (environmentId, input) => {
+      sent.push(input);
+      const held = holds.get(environmentId)!;
+      if (input.on) held.add(input.token);
+      else held.delete(input.token);
+      return !answers.lost;
+    },
+  });
+  return {
+    push,
+    holds,
+    sent,
+    disk,
+    answers,
+    behind: () => leadPushBehind(registry.get(settingAtom)!, registry.get(serversAtom)),
+    connect: async (next: ReadonlyArray<LeadPushServer>) => {
+      registry.set(serversAtom, next);
+      await push.update({});
+    },
+  };
+};
+
+it("sends nothing until the user turns it on, then turns every server off at once", async () => {
+  const phone = makePhone([server("m02"), server("smart")]);
+  await phone.push.loaded;
+  expect(phone.sent).toEqual([]);
+
+  await phone.push.update({ on: true, token: "a" });
+  expect([...phone.holds.values()].map((held) => [...held])).toEqual([["a"], ["a"]]);
+  expect(phone.behind()).toEqual([]);
+
+  await phone.push.update({ on: false });
+  expect([...phone.holds.values()].map((held) => held.size)).toEqual([0, 0]);
+  expect(phone.behind()).toEqual([]);
+  phone.push.dispose();
+});
+
+it("names a server it could not turn off, also after a restart, and catches up", async () => {
+  const phone = makePhone([server("m02"), server("smart")]);
+  await phone.push.update({ on: true, token: "a" });
+  await phone.connect([server("m02"), server("smart", false)]);
+  await phone.push.update({ on: false });
+  expect(phone.behind()).toEqual(["smart"]);
+  phone.push.dispose();
+
+  const restarted = makePhone([server("m02"), server("smart", false)], phone.disk.value);
+  await restarted.push.loaded;
+  expect(restarted.behind()).toEqual(["smart"]);
+  await restarted.connect([server("m02"), server("smart")]);
+  expect(restarted.sent).toEqual([{ token: "a", on: false, includeQuestion: false }]);
+  expect(restarted.behind()).toEqual([]);
+  restarted.push.dispose();
+});
+
+it("turns off a server whose answer was lost, and takes back an old address", async () => {
+  const phone = makePhone([server("m02")]);
+  phone.answers.lost = true;
+  await phone.push.update({ on: true, token: "a" });
+  expect(phone.behind()).toEqual(["m02"]);
+  phone.answers.lost = false;
+  await phone.push.update({ token: "b" });
+  expect([...phone.holds.get("m02")!]).toEqual(["b"]);
+  await phone.push.update({ on: false });
+  expect(phone.holds.get("m02")!.size).toBe(0);
+  phone.push.dispose();
+});
+
+it("tells a server again when it comes back, since it may have forgotten the phone", async () => {
+  const phone = makePhone([server("m02")]);
+  await phone.push.update({ on: true, token: "a" });
+  phone.holds.get("m02")!.clear();
+  await phone.connect([server("m02", false)]);
+  await phone.connect([server("m02")]);
+  expect([...phone.holds.get("m02")!]).toEqual(["a"]);
+  phone.push.dispose();
+});

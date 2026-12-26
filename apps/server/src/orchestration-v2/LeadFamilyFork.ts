@@ -23,6 +23,11 @@ export const noteLinkedSender = (
   else if (header === "0") linkedLeads.delete(linkedKey(sender));
 };
 
+export const isLinkedLead = (thread: {
+  readonly environmentId: string;
+  readonly threadId: string;
+}): boolean => linkedLeads.has(linkedKey(thread));
+
 type FamilyThread = Pick<OrchestrationV2AppThread, "tags" | "lineage" | "delegatedFrom">;
 
 /** Whether a lead shows this thread's cards. A lead under another lead shows its own as well. */
@@ -38,5 +43,5 @@ export const isLeadChild = Effect.fnUntraced(function* (
       .pipe(Effect.orElseSucceed(() => null));
     return parent !== null && isLeadThread(parent);
   }
-  return thread.delegatedFrom != null && linkedLeads.has(linkedKey(thread.delegatedFrom));
+  return thread.delegatedFrom != null && isLinkedLead(thread.delegatedFrom);
 });

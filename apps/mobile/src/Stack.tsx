@@ -899,7 +899,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadQueueSheet,
       options: sheetRoute({ detent: 0.65, androidMaxDetent: 0.95 }),
     }),
-    NeedsYou: createNativeStackScreen({ screen: NeedsYouScreen, options: pageRoute() }),
+    NeedsYou: createNativeStackScreen({
+      screen: NeedsYouScreen,
+      linking: { path: "needs-you" },
+      options: pageRoute(),
+    }),
     WorkflowRun: createNativeStackScreen({
       screen: WorkflowRunRouteScreen,
       linking: { path: "workflows/:environmentId/:runId" },
