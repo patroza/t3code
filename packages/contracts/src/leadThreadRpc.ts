@@ -28,6 +28,18 @@ export const LeadBrief = Schema.Struct({
   rules: Schema.Array(Schema.String),
   doneWhen: Schema.Array(Schema.String),
   openQuestions: Schema.Array(Schema.String),
+  /** What the user said elsewhere, as another agent told the lead. Older servers send neither. */
+  passedOn: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        quote: Schema.String,
+        by: Schema.String,
+        about: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
+  promises: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Messages the lead did not sort into the parts above, so they are kept in full. */
   unsorted: Schema.Array(LeadBriefQuote),
   /** Older messages of the user the lead has not read back yet. */
