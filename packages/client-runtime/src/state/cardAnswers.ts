@@ -25,8 +25,10 @@ import {
   cardAnswersAtom,
   onForgetCardAnswers,
 } from "./cardAnswerState.ts";
+import type { CardAnswerStorage } from "./cardAnswerStorage.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import { createLeadQuickAddOutbox, type SendOutcome } from "./leadQuickAddOutbox.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import { type AtomCommand, runAtomCommand } from "./runtime.ts";
@@ -36,12 +38,8 @@ import {
 } from "./threadOutbox.ts";
 import type { ThreadPendingUserInput } from "./threadRequests.ts";
 
-export {
-  type CardAnswer,
-  cardRefusalAtom,
-  decodeCardAnswer,
-  encodeCardAnswer,
-} from "./cardAnswerState.ts";
+export { type CardAnswer, cardRefusalAtom } from "./cardAnswerState.ts";
+export { cardAnswerFiles, cardAnswerKeys } from "./cardAnswerStorage.ts";
 
 const SHOW_WAIT_AFTER_MS = 4_000;
 
@@ -62,9 +60,7 @@ type RequestInput = Pick<CardAnswer, "commandId" | "threadId" | "requestId">;
 
 export function createCardAnswers(deps: {
   readonly registry: AtomRegistry.AtomRegistry;
-  /** Rejects when the saved answers cannot be read, so they are never overwritten unread. */
-  readonly load: () => Promise<ReadonlyArray<CardAnswer>>;
-  readonly save: (answers: ReadonlyArray<CardAnswer>) => Promise<void>;
+  readonly storage: CardAnswerStorage;
   readonly shellStatusAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellStatus>;
   readonly connectionPhaseAtom: (
     environmentId: EnvironmentId,
@@ -79,7 +75,9 @@ export function createCardAnswers(deps: {
     readonly dismissUserInput: Command<RequestInput>;
   };
   readonly messages: () => Promise<M>;
-  readonly isListed: (thread: ScopedThreadRef) => boolean;
+  readonly threadShellAtom: (
+    thread: ScopedThreadRef,
+  ) => Atom.Atom<Pick<EnvironmentThreadShell, "archivedAt"> | null>;
   /** Tells the user what was not sent when no card can. Calls `closed` once they have seen it. */
   readonly notify: (title: string, text: string, closed: () => void) => void;
   /** Puts what a card held back into it, for a client whose drafts are not in `cardDraftsAtom`. */
@@ -124,15 +122,30 @@ export function createCardAnswers(deps: {
       if (Object.keys(registry.get(atom)).length === 0) registry.set(atom, drafts);
     });
   const bringBack = (answer: CardAnswer) => {
-    const { requestId, refusal } = answer;
     restore(answer);
-    reopen([requestId]);
-    update({ refused: new Map(current().refused).set(requestId, answer) });
-    if (refusal?.unlisted !== true) return;
+    reopen([answer.requestId]);
+    update({ refused: new Map(current().refused).set(answer.requestId, answer) });
+  };
+
+  /** Refused answers without a card, because their thread is not in the list, or no longer. */
+  const strandedAtom = Atom.make((get) =>
+    [...get(cardAnswersAtom).refused.values()].filter((answer) => {
+      if (answer.answers === null) return false;
+      // Until it is live, the list may only be behind.
+      if (get(deps.shellStatusAtom(answer.environmentId)) !== "live") return false;
+      const row = get(deps.threadShellAtom(answer));
+      return row === null || row.archivedAt !== null;
+    }),
+  );
+  const notified = new Set<MessageId>();
+  const tell = (answer: CardAnswer) => {
+    const { requestId, messageId, refusal } = answer;
+    if (notified.has(messageId)) return;
+    notified.add(messageId);
     void deps.messages().then((m) =>
       deps.notify(
         m(msg("Answer not sent: its thread is not in the list")),
-        [answer.questions[0]?.question, cardAnswerText(answer), refusal.reason]
+        [answer.questions[0]?.question, cardAnswerText(answer), refusal?.reason]
           .filter(Boolean)
           .join("\n\n"),
         () => {
@@ -144,17 +157,10 @@ export function createCardAnswers(deps: {
     );
   };
 
-  let readable = false;
   const outbox = createLeadQuickAddOutbox<CardAnswer>({
     registry,
     load: async () => {
-      const saved = await deps.load().then(
-        (answers) => {
-          readable = true;
-          return answers;
-        },
-        () => [],
-      );
+      const saved = await deps.storage.load().catch(() => []);
       const waiting = saved.filter(({ refusal }) => refusal === undefined);
       hide(waiting.map(({ requestId }) => requestId));
       for (const answer of saved) {
@@ -166,8 +172,7 @@ export function createCardAnswers(deps: {
     },
     // Without storage the answer still goes out while the app is open.
     save: async (waiting) => {
-      if (!readable) return;
-      await deps.save([...waiting, ...current().refused.values()]).catch(() => undefined);
+      await deps.storage.save([...waiting, ...current().refused.values()]).catch(() => undefined);
     },
     readyAtom,
     send: async (answer, signal): Promise<SendOutcome> => {
@@ -177,6 +182,12 @@ export function createCardAnswers(deps: {
       if (session === null) return { _tag: "Retry" };
       if (!sessionGrantsScope(session, AuthOrchestrationOperateScope)) {
         return { _tag: "Refused", reason: m(msg("This connection cannot submit answers.")) };
+      }
+      if (deps.storage.isGone?.(answer)) {
+        // Taken back in another window, or delivered from there: then the server lists no card.
+        restore(answer);
+        reopen([requestId]);
+        return { _tag: "Sent" };
       }
       const request = { commandId, threadId, requestId };
       const options = { reportFailure: false, signal };
@@ -211,12 +222,13 @@ export function createCardAnswers(deps: {
       };
     },
     refused: (answer, reason) => {
-      const unlisted = !deps.isListed(answer);
-      if (unlisted && answer.answers === null) return;
-      bringBack({ ...answer, refusal: { reason, unlisted } });
+      if (answer.answers === null && registry.get(deps.threadShellAtom(answer)) === null) return;
+      bringBack({ ...answer, refusal: { reason } });
     },
     discard: () => undefined,
   });
+
+  registry.subscribe(strandedAtom, (stranded) => stranded.forEach(tell));
 
   const timed = new Set<MessageId>();
   const lateIds = new Set<MessageId>();

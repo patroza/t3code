@@ -623,7 +623,7 @@ it("says on the card why its last answer did not count, with the text still ther
       [
         "request-logo",
         {
-          refusal: { reason: "This question was withdrawn.", unlisted: false },
+          refusal: { reason: "This question was withdrawn." },
         } as unknown as CardAnswer,
       ],
     ]),
