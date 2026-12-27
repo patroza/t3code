@@ -25,7 +25,10 @@ export interface AnsweringDevice {
   readonly connection: Connection;
 }
 
-export type ShownLead = Pick<Extract<LeadNotifyEvent, { type: "show" }>, "lead" | "leadCount">;
+export type ShownLead = Pick<
+  Extract<LeadNotifyEvent, { type: "show" }>,
+  "lead" | "leadCount" | "question" | "asked"
+>;
 
 /** @public */
 export const make = Effect.gen(function* () {

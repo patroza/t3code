@@ -551,3 +551,103 @@ it.effect("the first start with this feature does not bring up what waited befor
     }),
   ),
 );
+
+const asksText = (id: string, text: string, ...more: ReadonlyArray<readonly [string, string]>) => {
+  const all = [[id, text] as const, ...more];
+  return {
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(id),
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe(0),
+      open: all.map(([key, question]) => ({
+        id: key,
+        kind: "user_input",
+        questions: [{ question }],
+      })),
+    },
+  } as unknown as Partial<OrchestrationV2ThreadShell>;
+};
+
+it.effect("a computer and a phone that wants it show the same question in one line", () =>
+  run(
+    Effect.gen(function* () {
+      const code = "Did this **work**?\n\n```powershell\nGet-Service `t3`\n```";
+      const long = "Should the release wait for the new icons, ".repeat(8);
+      const cases = [
+        [{ ...lead("own"), ...asksText("q", "Ship it?") }, "Lead own", "Ship it?"],
+        [
+          thread("child", { ...under("lead"), ...asksText("q", code) }),
+          "Lead lead",
+          "Did this work? Get-Service t3",
+        ],
+        [
+          thread("child", { ...under("lead"), ...asksText("q", long) }),
+          "Lead lead",
+          "Should the release wait for the new icons, Should the release wait for the new icons, Should the release wait for the new icons, Should the release wait for…",
+        ],
+        [
+          thread("child", { ...under("lead"), ...asksText("q", "漢".repeat(300)) }),
+          "Lead lead",
+          `${"漢".repeat(159)}…`,
+        ],
+      ] as const;
+      for (const [asker, title, text] of cases) {
+        const atComputer = yield* makeServer();
+        const laptop = yield* makeComputer("laptop");
+        yield* laptop.connect(atComputer);
+        yield* atComputer.ask(asker);
+        yield* TestClock.adjust("10 seconds");
+        assert.deepEqual(
+          laptop.shown.map((notice) => [notice.lead?.title, notice.question]),
+          [[title, text]],
+        );
+        const away = yield* makeServer();
+        yield* away.turnOn(true);
+        yield* away.ask(asker);
+        yield* TestClock.adjust("10 seconds");
+        assert.deepEqual(
+          away.sent.map((batch) => batch.map((sent) => [sent.title, sent.body])),
+          [[[title, text]]],
+        );
+      }
+    }),
+  ),
+);
+
+it.effect("names the new question, and none when several come together or it is an approval", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      const texts = () => laptop.shown.map(({ question }) => question);
+      yield* server.ask(thread("child", { ...under("lead"), ...asksText("a", "First?") }));
+      yield* TestClock.adjust("10 seconds");
+      yield* server.ask(
+        thread("child", { ...under("lead"), ...asksText("a", "First?", ["b", "Second?"]) }),
+      );
+      yield* TestClock.adjust("20 seconds");
+      assert.deepEqual(texts(), ["First?", "Second?"]);
+
+      yield* server.ask(
+        thread("one", { ...under("lead"), ...asksText("c", "Third?") }),
+        thread("two", { ...under("lead"), ...asksText("d", "Fourth?") }),
+      );
+      yield* TestClock.adjust("20 seconds");
+      const approval = asksText("e", "").pendingRuntimeRequest!;
+      yield* server.ask(
+        thread("three", {
+          ...under("lead"),
+          pendingRuntimeRequest: { ...approval, kind: "command", open: undefined } as never,
+        }),
+      );
+      yield* TestClock.adjust("20 seconds");
+      assert.deepEqual(texts(), ["First?", "Second?", null, null]);
+      // What a click leads to.
+      assert.deepEqual(
+        laptop.shown.map(({ asked }) => asked && [asked.threadId, asked.requestId]),
+        [["child", "a"], ["child", "b"], null, ["three", "e"]] as never,
+      );
+    }),
+  ),
+);

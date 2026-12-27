@@ -15,6 +15,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { threadKey } from "./entities.ts";
 import type { LeadAsk } from "./leadAsks.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
+import type { LeadNotice } from "./leadNotify.ts";
 import type { LeadCard, LeadChoice } from "./leadThreads.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { PlaceRequest } from "./questionPlace.ts";
@@ -181,18 +182,26 @@ export function createNeedsYou(input: {
   );
 
   return {
-    /** Where the one thing a lead waits for came up. Null when it waits for several, or nothing. */
-    onlyPlaceAtom: (lead: ScopedThreadRef) =>
+    /**
+     * Where the one thing a lead waits for came up, or the one that is named. Null when it waits
+     * for several and none is named, or when that is over.
+     */
+    onlyPlaceAtom: (lead: ScopedThreadRef | null, asked: LeadNotice["asked"] = null) =>
       Atom.make((get): Omit<PlaceRequest, "at"> | null => {
-        const asks = get(asksAtom).filter(
-          (entry) => entry.lead !== null && threadKey(entry.lead.ref) === threadKey(lead),
+        const asks = get(asksAtom).filter((entry) =>
+          asked !== null
+            ? entry.ask.thread.id === asked.threadId
+            : lead !== null && entry.lead !== null && threadKey(entry.lead.ref) === threadKey(lead),
         );
         if (asks.length !== 1) return null;
         const { ask } = asks[0]!;
         const since = askedSince(ask);
         return {
           thread: { environmentId: ask.environmentId, threadId: ask.thread.id },
-          requestId: ask.kind === "action" ? null : (ask.thread.pendingRuntimeRequest?.id ?? null),
+          requestId:
+            ask.kind === "action"
+              ? null
+              : (asked?.requestId ?? ask.thread.pendingRuntimeRequest?.id ?? null),
           askedAt: since === null ? null : Date.parse(since),
         };
       }),

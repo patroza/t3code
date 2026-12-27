@@ -5,7 +5,7 @@
  * Off unless T3CODE_FEATURE_FLAGS lists `lead_push`.
  */
 import type { ClientActivityLease } from "@t3tools/contracts/background";
-import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   LEAD_THREAD_WS_METHODS,
   type LeadNotifyReply,
@@ -124,7 +124,8 @@ interface PushMessage {
 interface WaitingAsk {
   readonly threadId: ThreadId;
   readonly keys: ReadonlyArray<string>;
-  readonly question: string | null;
+  /** The text of each question by its key. An approval has none. */
+  readonly questions: ReadonlyMap<string, string>;
   readonly lead: WaitingLead;
 }
 
@@ -176,7 +177,21 @@ function whereTo(input: {
   return hasPhone ? inUse.filter(({ idleMs }) => now - idleMs >= input.phoneUsedAt) : devices;
 }
 
-/** Expo, Apple and the lock screen see this, so it holds the lead's name and no more. */
+/** The one thing it is about. Several have no room, and get the wording for no text. */
+function onlyAsk(asks: ReadonlyArray<WaitingAsk>) {
+  const [ask, ...others] = asks;
+  const [key, ...otherKeys] = ask?.keys ?? [];
+  if (ask === undefined || key === undefined || others.length > 0 || otherKeys.length > 0) {
+    return null;
+  }
+  return {
+    question: ask.questions.get(key) ?? null,
+    threadId: ask.threadId,
+    requestId: isActionKey(ask.threadId, key) ? null : RuntimeRequestId.make(key),
+  };
+}
+
+/** Expo, Apple and the lock screen see this: the lead's name, and the question if the user wants. */
 function pushMessage(asks: ReadonlyArray<WaitingAsk>, includeQuestion: boolean): PushMessage {
   const leads = new Map(asks.map(({ lead }) => [lead.id, lead]));
   const [first] = asks;
@@ -184,8 +199,7 @@ function pushMessage(asks: ReadonlyArray<WaitingAsk>, includeQuestion: boolean):
     return { title: "T3 Code", body: `${leads.size} leads need you`, path: NEEDS_YOU_PATH };
   }
   const { title, path } = first.lead;
-  const question =
-    includeQuestion && asks.length === 1 && first.keys.length === 1 ? first.question : null;
+  const question = includeQuestion ? (onlyAsk(asks)?.question ?? null) : null;
   return title === null
     ? { title: "T3 Code", body: question ?? "A lead needs you", path }
     : { title, body: question ?? "Needs you", path };
@@ -194,15 +208,21 @@ function pushMessage(asks: ReadonlyArray<WaitingAsk>, includeQuestion: boolean):
 const threadPath = (environmentId: string, threadId: string) =>
   `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
 
-/** The same for a computer, which words it in its own language. */
+/**
+ * The same for a computer, which words it in its own language. It comes over the app's own
+ * connection and passes no outside server, so the question is always in it.
+ */
 function shownLead(
   environmentId: EnvironmentId,
   asks: ReadonlyArray<WaitingAsk>,
 ): LeadNotifyDevices.ShownLead {
   const leads = new Map(asks.map(({ lead }) => [lead.id, lead]));
   const [only] = leads.values();
+  const ask = onlyAsk(asks);
   return {
     leadCount: leads.size,
+    question: ask?.question ?? null,
+    asked: ask === null ? null : { threadId: ask.threadId, requestId: ask.requestId },
     lead:
       only === undefined || leads.size > 1 || only.path === NEEDS_YOU_PATH
         ? null
@@ -214,6 +234,10 @@ function shownLead(
   };
 }
 
+/** A wait without a card, such as a sign-in, has no request to name it. */
+const actionKey = (threadId: ThreadId, since = "") => `${threadId}:action:${since}`;
+const isActionKey = (threadId: ThreadId, key: string) => key.startsWith(actionKey(threadId));
+
 const askKeys = (thread: OrchestrationV2ThreadShell): ReadonlyArray<string> => {
   const request = thread.pendingRuntimeRequest;
   if (leadAskKind(thread) !== "action" && request !== null) {
@@ -223,16 +247,28 @@ const askKeys = (thread: OrchestrationV2ThreadShell): ReadonlyArray<string> => {
   const since = (thread.pendingBackgroundTasks ?? []).find(
     ({ needsUserAction }) => needsUserAction === true,
   )?.needsUserActionAt;
-  return [`${thread.id}:action:${since ?? ""}`];
+  return [actionKey(thread.id, since)];
 };
 
-const questionOf = (thread: OrchestrationV2ThreadShell): string | null => {
-  const text = questionPreview(
-    thread.pendingRuntimeRequest?.open?.[0]?.questions?.[0]?.question ?? "",
-  );
-  if (!text) return null;
-  return text.length <= MAX_QUESTION_LENGTH ? text : `${text.slice(0, MAX_QUESTION_LENGTH - 1)}…`;
+const shortened = (text: string): string => {
+  if (text.length <= MAX_QUESTION_LENGTH) return text;
+  const cut = text.slice(0, MAX_QUESTION_LENGTH);
+  const lastSpace = cut.lastIndexOf(" ");
+  // One long word, or a language without spaces, is cut where the room ends.
+  const end = lastSpace > MAX_QUESTION_LENGTH / 2 ? lastSpace : MAX_QUESTION_LENGTH - 1;
+  return `${cut
+    .slice(0, end)
+    .toWellFormed()
+    .replace(/[\s,;:.\uFFFD]+$/, "")}…`;
 };
+
+const questionsOf = (thread: OrchestrationV2ThreadShell): ReadonlyMap<string, string> =>
+  new Map(
+    (thread.pendingRuntimeRequest?.open ?? []).flatMap(({ id, questions }) => {
+      const text = questionPreview(questions?.[0]?.question ?? "");
+      return text === "" ? [] : [[id, shortened(text)] as const];
+    }),
+  );
 
 const problemOf = (ticket: ExpoTicket): LeadPushProblem | null => {
   if (ticket.status === "ok") return null;
@@ -347,7 +383,7 @@ export const make = Effect.gen(function* () {
     return {
       threadId: thread.id,
       keys: askKeys(thread),
-      question: questionOf(thread),
+      questions: questionsOf(thread),
       lead,
     } satisfies WaitingAsk;
   });
