@@ -639,6 +639,7 @@ it("says on the card why its last answer did not count, with the text still ther
       ],
     ]),
     late: [],
+    undecided: new Map(),
   });
   registry.set(cardDraftsAtom("request-logo"), { q: { customAnswer: "Dark is an option" } });
   state.cardsAtom = Atom.make([card(child)]);

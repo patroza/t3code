@@ -22,6 +22,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useEnvironmentScope } from "../../state/session";
+import { ApprovalReason } from "../lead-threads/ApprovalReason";
 
 export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
@@ -129,6 +130,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       {warning ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
       ) : null}
+      <ApprovalReason requestId={props.approval.requestId} />
       <View className="gap-2">
         {options
           .filter((option) => option.scope !== "project" || canRememberApproval)

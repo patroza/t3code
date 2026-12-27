@@ -11,7 +11,11 @@ import {
 } from "@t3tools/contracts/auth";
 import { CommandId, type EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -20,7 +24,7 @@ import { type M, msg } from "gt-i18n";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { thrownErrorMessage } from "../errors/translatable.ts";
 import {
-  type CardAnswer,
+  CardAnswer,
   type CardAnswerState,
   cardAnswersAtom,
   onForgetCardAnswers,
@@ -28,28 +32,62 @@ import {
 import type { CardAnswerStorage } from "./cardAnswerStorage.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import { createLeadQuickAddOutbox, type SendOutcome } from "./leadQuickAddOutbox.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
+import type { RespondToThreadUserInputInput } from "../operations/commands.ts";
+import { type AnswerTaker, takeAnswers, withoutInstantAnswers } from "./instantAnswers.ts";
+import type { EnvironmentThreadShell, ThreadStructure } from "./models.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
-import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
+import {
+  normalizeSelectedOptionValues,
+  type PendingUserInputDraftAnswer,
+} from "./pendingUserInput.ts";
 import { type AtomCommand, runAtomCommand } from "./runtime.ts";
 import {
   resolveThreadOutboxDeliveryAction,
   shouldRetryThreadOutboxDelivery,
 } from "./threadOutbox.ts";
-import type { ThreadPendingUserInput } from "./threadRequests.ts";
+import type { PendingThreadRequests, ThreadPendingUserInput } from "./threadRequests.ts";
 
-export { type CardAnswer, cardRefusalAtom } from "./cardAnswerState.ts";
+export { approvalReasonAtom, type CardAnswer, cardRefusalAtom } from "./cardAnswerState.ts";
 export { cardAnswerFiles, cardAnswerKeys } from "./cardAnswerStorage.ts";
 
 const SHOW_WAIT_AFTER_MS = 4_000;
+/** Longer than a busy server takes. After it, the user decides again. */
+const APPROVAL_TIMEOUT_MS = 30_000;
+/** How long the thread may lag behind the server's word that a request is over. */
+const DECISION_LAG_MS = 2_000;
 
 /** The server names the request by its id, which tells the user nothing. */
 const isOver = (message: string) =>
   /^Runtime request .+ (?:is \w+|was not found)\.$|already been answered/.test(message);
 
+const attachmentNames = ({ attachmentsByQuestionId = {} }: CardAnswer) =>
+  Object.values(attachmentsByQuestionId).flatMap((files) => files.map(({ name }) => name));
+
 /** What the user said, in one line. */
-export const cardAnswerText = ({ answers }: CardAnswer): string =>
-  answers === null ? "" : Object.values(answers).flat().join(", ");
+export const cardAnswerText = (answer: CardAnswer): string =>
+  [...Object.values(answer.answers ?? {}).flat(), ...attachmentNames(answer)]
+    .filter(Boolean)
+    .join(", ");
+
+/** What a card or a message field held to give these answers. */
+const draftsOf = (
+  questions: ThreadPendingUserInput["questions"],
+  answers: NonNullable<CardAnswer["answers"]>,
+): CardAnswer["drafts"] =>
+  Object.fromEntries(
+    questions.flatMap((question): Array<[string, CardAnswer["drafts"][string]]> => {
+      const answer = answers[question.id];
+      if (answer === undefined) return [];
+      const picked = normalizeSelectedOptionValues(
+        question,
+        typeof answer === "string" ? [answer] : answer,
+      );
+      return typeof answer === "string" && picked.length === 0
+        ? [[question.id, { customAnswer: answer }]]
+        : [[question.id, { selectedOptionValues: picked }]];
+    }),
+  );
+const isAnswers = Schema.is(CardAnswer.fields.answers);
 
 type Command<Input> = AtomCommand<
   { readonly environmentId: EnvironmentId; readonly input: Input },
@@ -57,6 +95,19 @@ type Command<Input> = AtomCommand<
   unknown
 >;
 type RequestInput = Pick<CardAnswer, "commandId" | "threadId" | "requestId">;
+
+/** Puts back what a card held, unless something new was typed there. */
+export function putBackCardDrafts(
+  registry: AtomRegistry.AtomRegistry,
+  requestId: string,
+  drafts: CardAnswer["drafts"],
+): void {
+  const atom = cardDraftsAtom(requestId);
+  if (Object.keys(registry.get(atom)).length === 0) registry.set(atom, drafts);
+}
+
+const selectRuntimeRequests = (structure: ThreadStructure | null) =>
+  structure?.runtimeRequests ?? null;
 
 export function createCardAnswers(deps: {
   readonly registry: AtomRegistry.AtomRegistry;
@@ -70,21 +121,40 @@ export function createCardAnswers(deps: {
   ) => Atom.Atom<AsyncResult.AsyncResult<AuthSessionState, unknown>>;
   readonly commands: {
     readonly respondToUserInput: Command<
-      RequestInput & { readonly answers: NonNullable<CardAnswer["answers"]> }
+      RequestInput &
+        Pick<RespondToThreadUserInputInput, "attachmentsByQuestionId" | "modelSelection"> & {
+          readonly answers: NonNullable<CardAnswer["answers"]>;
+        }
     >;
     readonly dismissUserInput: Command<RequestInput>;
   };
+  /** What a thread asks, as its own view shows it. */
+  readonly pendingRequestsAtom: (
+    thread: ScopedThreadRef,
+  ) => Atom.Atom<PendingThreadRequests | null>;
+  /** The thread's requests with how they ended. */
+  readonly structureValueAtom: (
+    thread: ScopedThreadRef,
+    select: typeof selectRuntimeRequests,
+  ) => Atom.Atom<ReturnType<typeof selectRuntimeRequests>>;
   readonly messages: () => Promise<M>;
   readonly threadShellAtom: (
     thread: ScopedThreadRef,
   ) => Atom.Atom<Pick<EnvironmentThreadShell, "archivedAt"> | null>;
   /** Tells the user what was not sent when no card can. Calls `closed` once they have seen it. */
   readonly notify: (title: string, text: string, closed: () => void) => void;
-  /** Puts what a card held back into it, for a client whose drafts are not in `cardDraftsAtom`. */
+  /** Puts what the user had said back where the client shows it. By default into the card. */
   readonly restore?: (answer: CardAnswer) => void;
   readonly randomId: () => string;
 }) {
   const { registry } = deps;
+  const commands = withoutInstantAnswers(deps.commands);
+  // Whoever answered in a thread hears how it went. An interrupt says that this place tells the user.
+  const waiting = new Map<MessageId, (outcome: Effect.Effect<unknown>) => void>();
+  const tellCaller = (messageId: MessageId, outcome: Effect.Effect<unknown>) => {
+    waiting.get(messageId)?.(outcome);
+    waiting.delete(messageId);
+  };
   const current = () => registry.get(cardAnswersAtom);
   const update = (change: Partial<CardAnswerState>) =>
     registry.set(cardAnswersAtom, { ...current(), ...change });
@@ -117,10 +187,7 @@ export function createCardAnswers(deps: {
 
   const restore =
     deps.restore ??
-    (({ requestId, drafts }: CardAnswer) => {
-      const atom = cardDraftsAtom(requestId);
-      if (Object.keys(registry.get(atom)).length === 0) registry.set(atom, drafts);
-    });
+    (({ requestId, drafts }: CardAnswer) => putBackCardDrafts(registry, requestId, drafts));
   const bringBack = (answer: CardAnswer) => {
     restore(answer);
     reopen([answer.requestId]);
@@ -187,6 +254,7 @@ export function createCardAnswers(deps: {
         // Taken back in another window, or delivered from there: then the server lists no card.
         restore(answer);
         reopen([requestId]);
+        tellCaller(answer.messageId, Effect.interrupt);
         return { _tag: "Sent" };
       }
       const request = { commandId, threadId, requestId };
@@ -194,17 +262,32 @@ export function createCardAnswers(deps: {
       const result = await (answers === null
         ? runAtomCommand(
             registry,
-            deps.commands.dismissUserInput,
+            commands.dismissUserInput,
             { environmentId, input: request },
             options,
           )
         : runAtomCommand(
             registry,
-            deps.commands.respondToUserInput,
-            { environmentId, input: { ...request, answers } },
+            commands.respondToUserInput,
+            {
+              environmentId,
+              input: {
+                ...request,
+                answers,
+                ...(answer.attachmentsByQuestionId === undefined
+                  ? {}
+                  : { attachmentsByQuestionId: answer.attachmentsByQuestionId }),
+                ...(answer.modelSelection === undefined
+                  ? {}
+                  : { modelSelection: answer.modelSelection }),
+              },
+            },
             options,
           ));
-      if (result._tag !== "Failure") return { _tag: "Sent" };
+      if (result._tag !== "Failure") {
+        tellCaller(answer.messageId, Effect.succeed(AsyncResult.getOrThrow(result)));
+        return { _tag: "Sent" };
+      }
       const error = Cause.squash(result.cause);
       if (Cause.hasInterrupts(result.cause) || shouldRetryThreadOutboxDelivery(error)) {
         return { _tag: "Retry" };
@@ -221,11 +304,16 @@ export function createCardAnswers(deps: {
         reason: m(msg("Not sent: this question was already answered or taken back.")),
       };
     },
-    refused: (answer, reason) => {
+    refused: async (answer, said) => {
+      const m = await deps.messages();
+      tellCaller(answer.messageId, Effect.interrupt);
+      const names = attachmentNames(answer).join(", ");
+      const reason =
+        names === "" ? said : `${said} ${m(msg`No longer attached: ${{ files: names }}`)}`;
       if (answer.answers === null && registry.get(deps.threadShellAtom(answer)) === null) return;
       bringBack({ ...answer, refusal: { reason } });
     },
-    discard: () => undefined,
+    discard: ({ messageId }) => tellCaller(messageId, Effect.interrupt),
   });
 
   registry.subscribe(strandedAtom, (stranded) => stranded.forEach(tell));
@@ -272,6 +360,172 @@ export function createCardAnswers(deps: {
       () => undefined,
     );
   });
+
+  const add = (
+    thread: ScopedThreadRef,
+    request: Pick<ThreadPendingUserInput, "requestId" | "createdAt" | "questions">,
+    said: Pick<CardAnswer, "answers" | "drafts" | "attachmentsByQuestionId" | "modelSelection">,
+  ): MessageId => {
+    const { requestId } = request;
+    const id = deps.randomId();
+    const messageId = MessageId.make(id);
+    // A refused answer's files and model are not taken over: they may be why it was refused, and a
+    // card can neither show nor remove them.
+    const { attachmentsByQuestionId, modelSelection } = said;
+    hide([requestId]);
+    void outbox.add({
+      environmentId: thread.environmentId,
+      threadId: thread.threadId,
+      messageId,
+      commandId: CommandId.make(id),
+      requestId,
+      answers: said.answers,
+      ...(attachmentsByQuestionId === undefined ? {} : { attachmentsByQuestionId }),
+      ...(modelSelection === undefined ? {} : { modelSelection }),
+      drafts: said.drafts,
+      createdAt: request.createdAt,
+      questions: request.questions as CardAnswer["questions"],
+    });
+    return messageId;
+  };
+
+  const undecided = (requestId: string, reason: string | null) => {
+    const next = new Map(current().undecided);
+    if (reason === null) next.delete(requestId);
+    else next.set(requestId, reason);
+    update({ undecided: next });
+  };
+  /** How a request ended that the server says is over. Null while this device does not know. */
+  const decisionOn = (thread: ScopedThreadRef, requestId: string) =>
+    Effect.callback<ProviderApprovalDecision | null>((resume) => {
+      const stop = registry.subscribe(
+        deps.structureValueAtom(thread, selectRuntimeRequests),
+        (requests) => {
+          const request = requests?.find(({ id }) => id === requestId);
+          if (request === undefined || request.status === "pending") return;
+          resume(Effect.succeed(request.decision ?? null));
+        },
+        { immediate: true },
+      );
+      return Effect.sync(stop);
+    }).pipe(Effect.timeoutOption(DECISION_LAG_MS), Effect.map(Option.getOrElse(() => null)));
+  /**
+   * An approval lets an agent act, so it never waits here: it goes out on the connection it was
+   * given on, or the user decides again.
+   */
+  const approval = Effect.fn("CardAnswers.approval")(function* <A, E>(
+    { environmentId, input }: Parameters<AnswerTaker["approval"]>[0],
+    plain: Effect.Effect<A, E>,
+  ) {
+    const { threadId, requestId } = input;
+    if (current().answered.has(requestId)) return yield* Effect.interrupt;
+    const thread = { environmentId, threadId };
+    const asked = registry
+      .get(deps.pendingRequestsAtom(thread))
+      ?.approvals.find((open) => open.requestId === requestId);
+    const phaseAtom = deps.connectionPhaseAtom(environmentId);
+    const connected = registry.get(phaseAtom) === "connected";
+    // Before anything that takes time, or a second press in that moment is sent as well.
+    if (connected) hide([requestId]);
+    undecided(requestId, null);
+    let over = false;
+    let reason: string | null = null;
+    return yield* Effect.gen(function* () {
+      const m = yield* Effect.promise(deps.messages);
+      if (!connected) {
+        reason = m(msg("Not sent: there is no connection. Decide again later."));
+        return yield* Effect.interrupt;
+      }
+      const lostReason = m(msg("The connection was lost before this was confirmed. Decide again."));
+      reason = lostReason;
+      const lost = Effect.callback<never>((resume) => {
+        const stop = registry.subscribe(
+          phaseAtom,
+          (phase) => {
+            if (phase !== "connected") resume(Effect.interrupt);
+          },
+          { immediate: true },
+        );
+        return Effect.sync(stop);
+      });
+      const late = Effect.sleep(APPROVAL_TIMEOUT_MS).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            reason = m(msg("The server has not confirmed this. Decide again if it is still open."));
+            return Effect.interrupt;
+          }),
+        ),
+      );
+      const sent = yield* Effect.exit(Effect.raceFirst(plain, Effect.raceFirst(lost, late)));
+      if (sent._tag === "Success") {
+        over = true;
+        return sent.value;
+      }
+      const error = Cause.squash(sent.cause);
+      // The request can end a moment before the connection says so.
+      if (Cause.hasInterrupts(sent.cause) || shouldRetryThreadOutboxDelivery(error)) {
+        return yield* Effect.interrupt;
+      }
+      const message = thrownErrorMessage(error, m) ?? m(msg("The answer could not be sent."));
+      if (!isOver(message)) {
+        reason = message;
+        return yield* Effect.interrupt;
+      }
+      // Its panel is gone for good, and an earlier decision may have been the opposite one.
+      over = true;
+      const decision = yield* decisionOn(thread, requestId);
+      if (decision === input.decision) return yield* Effect.interrupt;
+      const how =
+        decision === null
+          ? m(msg("It was already decided or taken back."))
+          : decision === "decline" || decision === "cancel"
+            ? m(msg("It was already declined."))
+            : m(msg("It was already approved."));
+      deps.notify(
+        m(msg("Your decision did not count")),
+        [how, asked?.detail?.slice(0, 300)].filter(Boolean).join("\n\n"),
+        () => undefined,
+      );
+      return yield* Effect.interrupt;
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (over) return;
+          reopen([requestId]);
+          undecided(requestId, reason);
+        }),
+      ),
+    );
+  });
+  takeAnswers({
+    question: <A, E>(
+      { environmentId, input }: Parameters<AnswerTaker["question"]>[0],
+      plain: Effect.Effect<A, E>,
+    ) =>
+      Effect.suspend((): Effect.Effect<A, E> => {
+        const { threadId, requestId, answers = null } = input;
+        if (current().answered.has(requestId)) return Effect.interrupt;
+        const thread = { environmentId, threadId };
+        const asked = registry.get(deps.pendingRequestsAtom(thread));
+        const request = [...(asked?.userInputs ?? []), ...(asked?.userCards ?? [])].find(
+          (open) => open.requestId === requestId,
+        );
+        if (request === undefined || !isAnswers(answers)) return plain;
+        const { attachmentsByQuestionId, modelSelection } = input;
+        return Effect.callback<A, E>((resume) => {
+          const messageId = add(thread, request, {
+            answers,
+            drafts: answers === null ? {} : draftsOf(request.questions, answers),
+            attachmentsByQuestionId,
+            modelSelection,
+          });
+          waiting.set(messageId, (outcome) => resume(outcome as Effect.Effect<A>));
+          return Effect.sync(() => void waiting.delete(messageId));
+        });
+      }),
+    approval,
+  });
+
   return {
     /** Sends what still waited when the app was closed. */
     start: () => void outbox.start(),
@@ -280,6 +534,7 @@ export function createCardAnswers(deps: {
       if (!(await outbox.takeBack(answer.messageId))) return;
       restore(answer);
       reopen([answer.requestId]);
+      tellCaller(answer.messageId, Effect.interrupt);
     },
     /** Closes the card at once. A second press finds it closed and sends nothing. */
     answer: (
@@ -290,14 +545,7 @@ export function createCardAnswers(deps: {
     ): void => {
       const { requestId } = request;
       if (current().answered.has(requestId)) return;
-      hide([requestId]);
-      const id = deps.randomId();
-      void outbox.add({
-        environmentId: thread.environmentId,
-        threadId: thread.threadId,
-        messageId: MessageId.make(id),
-        commandId: CommandId.make(id),
-        requestId,
+      add(thread, request, {
         answers,
         drafts: Object.fromEntries(
           Object.entries(drafts).map(([key, { selectedOptionValues, customAnswer }]) => [
@@ -308,8 +556,6 @@ export function createCardAnswers(deps: {
             },
           ]),
         ),
-        createdAt: request.createdAt,
-        questions: request.questions as CardAnswer["questions"],
       });
     },
   };

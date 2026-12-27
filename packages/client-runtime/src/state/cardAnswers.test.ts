@@ -5,6 +5,11 @@ import {
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { type OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  ProviderApprovalDecision,
+  UserInputAttachments,
+} from "@t3tools/contracts/providerPolicy";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,14 +29,18 @@ import {
   withCardAnswers,
 } from "./cardAnswerState.ts";
 import {
+  approvalReasonAtom,
   cardAnswerFiles,
   cardAnswerKeys,
   cardRefusalAtom,
   createCardAnswers,
 } from "./cardAnswers.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
+import { withInstantAnswers } from "./instantAnswers.ts";
 import { requestsFromRow } from "./openRequests.ts";
 import { v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { runAtomCommand } from "./runtime.ts";
+import type { PendingThreadRequests } from "./threadRequests.ts";
 
 const environmentId = EnvironmentId.make("env");
 const thread = { environmentId, threadId: v2ThreadId };
@@ -56,9 +65,10 @@ const OVER = "Not sent: this question was already answered or taken back.";
 const answers = { answer: "Dark is an option" };
 
 type Deps = Parameters<typeof createCardAnswers>[0];
+type Ended = Atom.Type<ReturnType<Deps["structureValueAtom"]>>;
 type Sent = { readonly input: { readonly commandId: string } };
-type Run = (sent: Sent) => Effect.Effect<unknown, Error>;
-const accepted: Run = () => Effect.void;
+type Run = (sent: Sent) => Effect.Effect<{ readonly sequence: number }, Error>;
+const accepted: Run = () => Effect.succeed({ sequence: 7 });
 const refusingWith =
   (message: string): Run =>
   () =>
@@ -86,6 +96,18 @@ function setup(
     session(AuthOrchestrationOperateScope),
   ).pipe(Atom.keepAlive);
   const sent = vi.fn(run);
+  const own = Atom.make<PendingThreadRequests>({ approvals: [], userInputs: [] }).pipe(
+    Atom.keepAlive,
+  );
+  const commands = withInstantAnswers({
+    respondToUserInput: { label: "answer", run: (_registry, input) => sent(input as Sent) },
+    dismissUserInput: { label: "dismiss", run: (_registry, input) => sent(input as Sent) },
+    respondToApproval: { label: "approve", run: (_registry, input) => sent(input as Sent) },
+  } satisfies Parameters<typeof withInstantAnswers>[0]);
+  const ended = Atom.make<Ended>(null).pipe(Atom.keepAlive);
+  const ownShown = Atom.make((get) =>
+    openCardRequests(thread, get(own), get(cardAnswersAtom), requestsFromRow),
+  );
   const cards = createCardAnswers({
     registry,
     storage: over.storage ?? {
@@ -97,10 +119,9 @@ function setup(
     shellStatusAtom: () => Atom.make("live" as const),
     connectionPhaseAtom: () => phase,
     sessionStateAtom: () => mayAnswer,
-    commands: {
-      respondToUserInput: { label: "answer", run: (_registry, input) => sent(input) },
-      dismissUserInput: { label: "dismiss", run: (_registry, input) => sent(input) },
-    },
+    commands,
+    pendingRequestsAtom: () => ownShown,
+    structureValueAtom: () => ended,
     messages: async () => mSource,
     threadShellAtom: () => listing,
     notify,
@@ -144,6 +165,10 @@ function setup(
     phase,
     listed,
     listing,
+    own,
+    ownShown,
+    ended,
+    commands,
     notify,
     mayAnswer,
     sent,
@@ -160,7 +185,7 @@ const inRow = (row: ReturnType<ReturnType<typeof setup>["row"]>) =>
 it("closes the card at the press, everywhere, long before the server answers", async () => {
   let finish: () => unknown = () => {};
   const { cards, card, row, shown, sent, saved, listed, registry } = setup(() =>
-    Effect.promise(() => new Promise((resolve) => (finish = () => resolve(undefined)))),
+    Effect.promise(() => new Promise((resolve) => (finish = () => resolve({ sequence: 7 })))),
   );
   cards.answer(thread, card("one"), answers, drafts);
   expect(shown()).toEqual(["two"]);
@@ -285,7 +310,12 @@ it("moves an agent's own question to a card once its answer was refused", () => 
     createdAt,
     questions: own.questions,
   } as unknown as CardAnswer;
-  const state = { answered: new Set<string>(), refused: new Map([["own", refused]]), late: [] };
+  const state = {
+    answered: new Set<string>(),
+    refused: new Map([["own", refused]]),
+    late: [],
+    undecided: new Map(),
+  };
   for (const listed of [requests, requestsFromRow([])]) {
     const shown = openCardRequests(thread, listed, state, requestsFromRow);
     expect(shown.userInputs).toEqual([]);
@@ -299,7 +329,12 @@ it("does not call a thread done whose row leaves its open questions out", () => 
   const snapshot = {
     threads: [{ ...v2ThreadShell, pendingRuntimeRequest: pending }],
   } as unknown as OrchestrationV2ShellSnapshot;
-  const state = { answered: new Set<string>([id]), refused: new Map(), late: [] };
+  const state = {
+    answered: new Set<string>([id]),
+    refused: new Map(),
+    late: [],
+    undecided: new Map(),
+  };
   expect(withCardAnswers(environmentId, snapshot, state)).toBe(snapshot);
 });
 
@@ -455,6 +490,195 @@ it("repeats the same command when the connection drops on the way", async () => 
     // The server answers a repeated command with its first outcome, so nothing counts twice.
     expect(sent.mock.calls[1]![0].input.commandId).toBe(sent.mock.calls[0]![0].input.commandId);
     await vi.waitFor(() => expect(saved).toEqual([]));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const ownQuestions = (...ids: Array<string>) =>
+  requestsFromRow(ids.map((id) => ({ ...open(id), id: RuntimeRequestId.make(id) })));
+
+it("closes a question at the press in its own thread too, and shows the next one", async () => {
+  let finish: () => unknown = () => {};
+  const { registry, own, ownShown, commands, sent } = setup(() =>
+    Effect.promise(() => new Promise((resolve) => (finish = () => resolve({ sequence: 7 })))),
+  );
+  registry.set(own, ownQuestions("first", "next"));
+  const input = { threadId: thread.threadId, requestId: RuntimeRequestId.make("first"), answers };
+  const press = () =>
+    runAtomCommand(registry, commands.respondToUserInput, { environmentId, input });
+  const pressed = press();
+  expect(registry.get(ownShown).userInputs.map(({ requestId }) => requestId)).toEqual(["next"]);
+  expect((await press())._tag).toBe("Failure");
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  expect(sent.mock.calls[0]![0].input).toMatchObject({ requestId: "first", answers });
+  finish();
+  // The view that asked still gets the server's own reply.
+  expect(await pressed).toMatchObject({ _tag: "Success", value: { sequence: 7 } });
+  expect(sent).toHaveBeenCalledTimes(1);
+});
+
+it("names the files of a refused answer, and does not send them again from its card", async () => {
+  const { registry, own, ownShown, commands, sent, cards } = setup(refusingWith("Not now."));
+  registry.set(own, ownQuestions("first"));
+  const file = {
+    type: "file",
+    id: "file-1",
+    name: "plan.txt",
+    mimeType: "text/plain",
+    sizeBytes: 3,
+  };
+  const attachmentsByQuestionId = { answer: [file] } as unknown as UserInputAttachments;
+  const modelSelection = { instanceId: ProviderInstanceId.make("off"), model: "gone" };
+  const requestId = RuntimeRequestId.make("first");
+  const result = await runAtomCommand(registry, commands.respondToUserInput, {
+    environmentId,
+    input: {
+      threadId: thread.threadId,
+      requestId,
+      answers,
+      attachmentsByQuestionId,
+      modelSelection,
+    },
+  });
+  expect(result._tag).toBe("Failure");
+  expect(registry.get(ownShown).userInputs).toEqual([]);
+  const [card] = registry.get(ownShown).userCards!;
+  expect(registry.get(cardRefusalAtom("first"))).toBe("Not now. No longer attached: plan.txt");
+  expect(registry.get(cardDraftsAtom("first"))).toEqual(drafts);
+
+  sent.mockImplementation(accepted);
+  cards.answer(thread, card!, { answer: "Keep both" }, {});
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+  expect(sent.mock.calls[0]![0].input).toMatchObject({ attachmentsByQuestionId, modelSelection });
+  const again = sent.mock.calls[1]![0].input;
+  expect(again).toMatchObject({ answers: { answer: "Keep both" } });
+  expect(again).not.toHaveProperty("attachmentsByQuestionId");
+  expect(again).not.toHaveProperty("modelSelection");
+});
+
+const approvalOf = (test: ReturnType<typeof setup>) => {
+  const requestId = RuntimeRequestId.make("run-it");
+  test.registry.set(test.own, {
+    approvals: [
+      {
+        requestId,
+        requestKind: "command",
+        createdAt,
+        responseCapability: "live",
+        detail: "rm -r build",
+      },
+    ],
+    userInputs: [],
+  });
+  const end = (decision?: ProviderApprovalDecision) =>
+    test.registry.set(test.ended, [
+      { id: requestId, status: "resolved", ...(decision === undefined ? {} : { decision }) },
+    ] as unknown as Ended);
+  const decide = (decision: ProviderApprovalDecision) =>
+    runAtomCommand(test.registry, test.commands.respondToApproval, {
+      environmentId,
+      input: { threadId: thread.threadId, requestId, decision },
+    });
+  return { requestId, end, decide };
+};
+const overAlready = refusingWith("Runtime request run-it is resolved.");
+
+it("sends one command for two presses on an approval in the same instant", async () => {
+  const test = setup(accepted);
+  const { decide } = approvalOf(test);
+  const results = await Promise.all([decide("accept"), decide("decline")]);
+  expect(results.map(({ _tag }) => _tag)).toEqual(["Success", "Failure"]);
+  expect(test.sent).toHaveBeenCalledTimes(1);
+  expect(test.sent.mock.calls[0]![0].input).toMatchObject({ decision: "accept" });
+});
+
+it.each([
+  ["approved before", "accept", "It was already approved.\n\nrm -r build"],
+  ["declined elsewhere", "cancel", "It was already declined.\n\nrm -r build"],
+  ["ended without a decision", undefined, "It was already decided or taken back.\n\nrm -r build"],
+] as const)("says that a decision did not count when it was %s", async (_name, earlier, text) => {
+  const test = setup(overAlready);
+  const { end, decide, requestId } = approvalOf(test);
+  const pressed = decide("decline");
+  // The server's refusal can be here before the thread knows how the request ended.
+  await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+  end(earlier);
+  await pressed;
+  expect(test.notify).toHaveBeenCalledExactlyOnceWith(
+    "Your decision did not count",
+    text,
+    expect.any(Function),
+  );
+  expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+  expect(test.registry.get(approvalReasonAtom(requestId))).toBeNull();
+});
+
+it("says nothing when the same decision had already got through", async () => {
+  const test = setup(overAlready);
+  const { end, decide } = approvalOf(test);
+  end("accept");
+  await decide("accept");
+  expect(test.notify).not.toHaveBeenCalled();
+  expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+});
+
+it("never sends an approval later than on the connection it was given on", async () => {
+  vi.useFakeTimers();
+  try {
+    let interrupted = 0;
+    const { registry, own, ownShown, commands, sent, phase, saved } = setup(() =>
+      Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => (interrupted += 1)))),
+    );
+    const requestId = RuntimeRequestId.make("run-it");
+    registry.set(own, {
+      approvals: [{ requestId, requestKind: "command", createdAt, responseCapability: "live" }],
+      userInputs: [],
+    });
+    const approve = () =>
+      runAtomCommand(registry, commands.respondToApproval, {
+        environmentId,
+        input: { threadId: thread.threadId, requestId, decision: "accept" },
+      });
+    const isOpen = () => registry.get(ownShown).approvals.length === 1;
+    const reason = () => registry.get(approvalReasonAtom(requestId));
+
+    // Lost on the way: open again, and quiet once the connection is back.
+    void approve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isOpen()).toBe(false);
+    registry.set(phase, "reconnecting");
+    await vi.advanceTimersByTimeAsync(0);
+    expect([isOpen(), interrupted]).toEqual([true, 1]);
+    expect(reason()).toContain("connection was lost");
+
+    void approve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isOpen()).toBe(true);
+    expect(reason()).toContain("no connection");
+    registry.set(phase, "connected");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent).toHaveBeenCalledTimes(1);
+
+    sent.mockImplementationOnce(() => Effect.interrupt);
+    await approve();
+    expect(isOpen()).toBe(true);
+    expect(reason()).toContain("connection was lost");
+
+    // The server takes too long.
+    void approve();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(isOpen()).toBe(false);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect([isOpen(), interrupted]).toEqual([true, 2]);
+
+    sent.mockImplementation(accepted);
+    const taken = approve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await taken)._tag).toBe("Success");
+    expect([isOpen(), reason()]).toEqual([false, null]);
+    // Nothing for a restart to send.
+    expect(saved).toEqual([]);
   } finally {
     vi.useRealTimers();
   }
