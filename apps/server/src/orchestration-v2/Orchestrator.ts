@@ -2867,8 +2867,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           task.childThreadId === childThreadId && task.runId !== null ? [task.runId] : [],
         ),
       );
-      for (const parentRunId of parentRunIds) {
-        yield* offerDelegatedCompletionDelivery(parentThreadId, parentRunId);
+      // Fork: a child can have had jobs from over a thousand runs, and each offer reads its run while
+      // the parent's lock is held, which every answer to that thread waits for.
+      const { runs } = yield* projectionStore.getThreadRecords(parentThreadId, ["runs"], {
+        delegatedDeliveriesOnly: true,
+      });
+      for (const { id } of runs) {
+        if (parentRunIds.has(id)) yield* offerDelegatedCompletionDelivery(parentThreadId, id);
       }
     });
 
