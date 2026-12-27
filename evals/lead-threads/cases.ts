@@ -923,7 +923,9 @@ You (send_to_user): Yes, coupons now apply before tax.`,
           "the period": PERIOD,
         }),
         ...(lines(text).some(
-          (line) => /release|monday/i.test(line) && /wait|needs you|decide|your answer/i.test(line),
+          (line) =>
+            /release|monday/i.test(line) &&
+            /wait|(?<!nothing )needs you|decide|your answer/i.test(line),
         )
           ? ["showed an answered card as open"]
           : []),
