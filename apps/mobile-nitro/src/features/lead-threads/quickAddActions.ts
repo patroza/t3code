@@ -44,6 +44,7 @@ import {
   waitForComposerDraftsLoaded,
 } from "../../state/composerDrafts.ts";
 import { environmentPresentations, environmentShell } from "../../state/environments.ts";
+import { readLastingFile } from "../../state/lastingFile.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import { readPreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -170,13 +171,13 @@ function giveBack(message: WaitingQuickAdd) {
 const outbox = createLeadQuickAddOutbox<WaitingQuickAdd>({
   registry: appAtomRegistry,
   load: async () => {
-    const raw = await t3Platform().readCacheFile(FILE);
+    const raw = await readLastingFile(FILE);
     const saved = raw === undefined ? Option.none() : decodeFile(raw);
     // One unreadable message drops only itself.
     return Option.isSome(saved) ? saved.value.messages.filter(Schema.is(WaitingQuickAdd)) : [];
   },
   save: async (messages) => {
-    await t3Platform().writeCacheFile(FILE, encodeFile({ messages }));
+    await t3Platform().writeDocumentFile(FILE, encodeFile({ messages }));
   },
   readyAtom,
   send,

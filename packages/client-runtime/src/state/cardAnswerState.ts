@@ -49,13 +49,7 @@ export const CardAnswer = Schema.Struct({
   createdAt: Schema.String,
   questions: Schema.Array(OrchestrationV2UserInputQuestion),
   /** The server did not take it, and the user has not dealt with that yet. */
-  refusal: Schema.optional(
-    Schema.Struct({
-      reason: Schema.String,
-      /** Its thread was not listed, so a notice stands in for the card until it is closed. */
-      unlisted: Schema.Boolean,
-    }),
-  ),
+  refusal: Schema.optional(Schema.Struct({ reason: Schema.String })),
 });
 export type CardAnswer = typeof CardAnswer.Type;
 const isCardAnswer = Schema.is(CardAnswer);

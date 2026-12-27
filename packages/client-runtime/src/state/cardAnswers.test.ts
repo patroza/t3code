@@ -17,15 +17,17 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   type CardAnswer,
   cardAnswersAtom,
+  decodeCardAnswer,
+  encodeCardAnswer,
   forgetCardAnswers,
   openCardRequests,
   withCardAnswers,
 } from "./cardAnswerState.ts";
 import {
+  cardAnswerFiles,
+  cardAnswerKeys,
   cardRefusalAtom,
   createCardAnswers,
-  decodeCardAnswer,
-  encodeCardAnswer,
 } from "./cardAnswers.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
 import { requestsFromRow } from "./openRequests.ts";
@@ -65,9 +67,10 @@ const refusing = refusingWith("Runtime request ask-user:one is resolved.");
 const session = (...scopes: Array<AuthEnvironmentScope>) =>
   AsyncResult.success({ authenticated: true, scopes } as unknown as AuthSessionState);
 
+let presses = 0;
 function setup(
   run: Run,
-  over: { saved?: Array<string>; connected?: boolean; load?: Deps["load"] } = {},
+  over: { saved?: Array<string>; connected?: boolean; storage?: Deps["storage"] } = {},
 ) {
   const registry = AtomRegistry.make();
   const saved = over.saved ?? [];
@@ -75,7 +78,9 @@ function setup(
     over.connected === false ? "reconnecting" : "connected",
   ).pipe(Atom.keepAlive);
   const listed = Atom.make(["one", "two"]).pipe(Atom.keepAlive);
-  const threadThere = { value: true };
+  const listing = Atom.make<{ readonly archivedAt: string | null } | null>({
+    archivedAt: null,
+  }).pipe(Atom.keepAlive);
   const notify = vi.fn<Deps["notify"]>();
   const mayAnswer = Atom.make<ReturnType<typeof session>>(
     session(AuthOrchestrationOperateScope),
@@ -83,9 +88,11 @@ function setup(
   const sent = vi.fn(run);
   const cards = createCardAnswers({
     registry,
-    load: over.load ?? (async () => saved.flatMap((json) => decodeCardAnswer(json) ?? [])),
-    save: async (waiting) => {
-      saved.splice(0, saved.length, ...waiting.map((answer) => encodeCardAnswer(answer)));
+    storage: over.storage ?? {
+      load: async () => saved.flatMap((json) => decodeCardAnswer(json) ?? []),
+      save: async (waiting) => {
+        saved.splice(0, saved.length, ...waiting.map((answer) => encodeCardAnswer(answer)));
+      },
     },
     shellStatusAtom: () => Atom.make("live" as const),
     connectionPhaseAtom: () => phase,
@@ -95,12 +102,9 @@ function setup(
       dismissUserInput: { label: "dismiss", run: (_registry, input) => sent(input) },
     },
     messages: async () => mSource,
-    isListed: () => threadThere.value,
+    threadShellAtom: () => listing,
     notify,
-    randomId: (() => {
-      let next = 0;
-      return () => `press-${(next += 1)}`;
-    })(),
+    randomId: () => `press-${(presses += 1)}`,
   });
   // What the thread's row and its details still list; both lag behind the server.
   const row = () => {
@@ -139,7 +143,7 @@ function setup(
     saved,
     phase,
     listed,
-    threadThere,
+    listing,
     notify,
     mayAnswer,
     sent,
@@ -215,17 +219,19 @@ it("keeps a refused answer on a card even when its question is gone", async () =
   expect(row().pendingRuntimeRequest).toBeNull();
 });
 
-it("keeps a refused answer until its notice is closed when the thread is not listed", async () => {
-  const { cards, card, threadThere, notify, saved } = setup(refusing);
-  threadThere.value = false;
+it("tells of a refused answer once its thread leaves the list, until the notice is closed", async () => {
+  const { cards, card, registry, listing, notify, saved } = setup(refusing);
   cards.answer(thread, card("one"), answers, drafts);
+  await vi.waitFor(() => expect(saved.join()).toContain("refusal"));
+  expect(notify).not.toHaveBeenCalled();
+  registry.set(listing, { archivedAt: createdAt });
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   const [title, text] = notify.mock.calls[0]!;
   expect(title).toBe("Answer not sent: its thread is not in the list");
   expect(text).toBe(`Keep both?\n\nDark is an option\n\n${OVER}`);
-  await vi.waitFor(() => expect(saved.join()).toContain("refusal"));
 
   const reopened = setup(refusing, { saved });
+  reopened.registry.set(reopened.listing, null);
   reopened.cards.start();
   await vi.waitFor(() => expect(reopened.notify).toHaveBeenCalledTimes(1));
   reopened.notify.mock.calls[0]![2]();
@@ -334,15 +340,87 @@ it("shows an answer that waits long, and takes it back", async () => {
   }
 });
 
-it("sends an answer but overwrites nothing when the saved ones cannot be read", async () => {
-  const saved = ["kept"];
-  const { cards, card, sent } = setup(accepted, {
-    saved,
-    load: () => Promise.reject(new Error("unreadable")),
-  });
-  cards.answer(thread, card("one"), answers, drafts);
-  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-  expect(saved).toEqual(["kept"]);
+it("keeps new answers apart while the saved ones cannot be read, and joins them later", async () => {
+  const files = new Map<string, string>();
+  let broken = false;
+  const storage = () =>
+    cardAnswerFiles({
+      read: async (name) => {
+        if (broken && name === "card-answers.json") throw new Error("unreadable");
+        return files.get(name);
+      },
+      write: async (name, text) => void files.set(name, text),
+    });
+  const offline = () => setup(accepted, { connected: false, storage: storage() });
+  const first = offline();
+  first.cards.answer(thread, first.card("one"), answers, drafts);
+  await vi.waitFor(() => expect(files.size).toBe(1));
+  const old = files.get("card-answers.json");
+
+  broken = true;
+  const second = offline();
+  second.cards.answer(thread, second.card("two"), { answer: "Keep both" }, {});
+  await vi.waitFor(() => expect(files.size).toBe(2));
+  expect(files.get("card-answers.json")).toBe(old);
+
+  broken = false;
+  const third = offline();
+  third.cards.start();
+  await vi.waitFor(() => expect(third.shown()).toEqual([]));
+  third.registry.set(third.phase, "connected");
+  await vi.waitFor(() => expect(third.sent).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect([...files.values()]).toEqual(["", ""]));
+});
+
+it("does not send an answer that was taken back in another window", async () => {
+  vi.useFakeTimers();
+  try {
+    const keys = new Map<string, string>();
+    let blocked = false;
+    const shared = () => {
+      if (blocked) throw new Error("storage is blocked");
+      return {
+        get length() {
+          return keys.size;
+        },
+        key: (index: number) => [...keys.keys()][index] ?? null,
+        getItem: (key: string) => keys.get(key) ?? null,
+        setItem: (key: string, value: string) => void keys.set(key, value),
+        removeItem: (key: string) => void keys.delete(key),
+      };
+    };
+    const opened = () => setup(accepted, { connected: false, storage: cardAnswerKeys(shared) });
+    const first = opened();
+    first.cards.answer(thread, first.card("one"), answers, drafts);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const second = opened();
+    second.cards.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.shown()).toEqual(["two"]);
+
+    await first.cards.takeBack(first.registry.get(cardAnswersAtom).late[0]!);
+    second.registry.set(second.phase, "connected");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(second.sent).not.toHaveBeenCalled();
+    expect(second.shown()).toEqual(["one", "two"]);
+    expect(keys.size).toBe(0);
+
+    first.cards.answer(thread, first.card("one"), { answer: "Keep both" }, {});
+    first.registry.set(first.phase, "connected");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.sent).toHaveBeenCalledTimes(1);
+
+    // Neither one that was never saved nor one that cannot be looked up counts as taken back.
+    second.cards.answer(thread, second.card("two"), answers, drafts);
+    blocked = true;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.sent).toHaveBeenCalledTimes(1);
+    second.cards.answer(thread, second.card("one"), answers, drafts);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.sent).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("sends an answer by itself once the server is back, also after the app was closed", async () => {
