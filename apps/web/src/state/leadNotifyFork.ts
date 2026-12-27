@@ -5,10 +5,12 @@ import {
   type LeadNotifyScreen,
 } from "@t3tools/client-runtime/state/lead-notify";
 import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { isLeadThread, ledByTagOf } from "@t3tools/shared/leadThreads";
 import type { AnyRouter } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import { getMessages, msg } from "gt-react";
 
@@ -29,6 +31,8 @@ import { environmentPresentations } from "./presentation";
 
 const SETTING_KEY = "t3code.lead-notify.v1";
 const DEVICE_KEY = "t3code.lead-notify.device";
+const SEEN_KEY = "t3code.lead-notify.seen";
+const MAX_SEEN = 50;
 /** Shorter than the server waits for the answer. */
 const SHOWS_WITHIN_MS = 3_000;
 
@@ -86,11 +90,27 @@ const noteUse = () => {
   usedAt = Date.now();
 };
 
-const open = new Map<string, Notification>();
+/** On this computer's screen or in its notification centre. */
+const open = new Map<
+  string,
+  { readonly notification: Notification; readonly from: EnvironmentId }
+>();
 const forget = (id: string) => {
-  open.get(id)?.close();
+  const shown = open.get(id);
   open.delete(id);
+  shown?.notification.close();
 };
+
+/** Clicked, dismissed, or replaced by the card. Kept, so that a new page does not bring it up. */
+const SeenIds = Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, EnvironmentId])));
+const decodeSeen = Schema.decodeUnknownOption(SeenIds);
+const encodeSeen = Schema.encodeSync(SeenIds);
+const readSeen = () => Option.getOrElse(decodeSeen(read(SEEN_KEY)), () => []);
+const noteSeen = (id: string, from: EnvironmentId) => {
+  const others = readSeen().filter(([one]) => one !== id);
+  write(SEEN_KEY, encodeSeen([...others, [id, from] as const].slice(-MAX_SEEN)));
+};
+let shownCount = 0;
 
 function openLead({ lead, asked }: Pick<LeadNotice, "lead" | "asked">): void {
   const place = appAtomRegistry.get(leadThreads.onlyPlaceAtom(lead, asked));
@@ -112,25 +132,44 @@ function openLead({ lead, asked }: Pick<LeadNotice, "lead" | "asked">): void {
   }
 }
 
-function display(id: string, title: string, body: string, onClick: () => void): Promise<boolean> {
+function display(input: {
+  readonly id: string;
+  readonly from: EnvironmentId | null;
+  readonly title: string;
+  readonly body: string;
+  readonly quiet?: boolean | undefined;
+  readonly onClick: () => void;
+}): Promise<boolean> {
+  const { id, from, title, body, quiet = false, onClick } = input;
   return new Promise((resolve) => {
+    forget(id);
     const notification = new Notification(title, {
       body,
-      tag: id,
+      // Closing the one before must not take this one along, so each has a tag of its own.
+      tag: `${id}-${(shownCount += 1)}`,
+      silent: quiet,
       // Windows drops clicks after a toast moves into Notification Center.
       requireInteraction: isWindowsPlatform(navigator.platform),
     });
-    open.set(id, notification);
+    if (from !== null) open.set(id, { notification, from });
     const settle = (shown: boolean) => {
       clearTimeout(timer);
       // Shown any later, it would be on the phone as well.
-      if (!shown) forget(id);
+      if (!shown) {
+        notification.close();
+        if (open.get(id)?.notification === notification) open.delete(id);
+      }
       resolve(shown);
     };
     const timer = setTimeout(() => settle(false), SHOWS_WITHIN_MS);
     notification.addEventListener("show", () => settle(true));
     notification.addEventListener("error", () => settle(false));
+    // Some systems say this when it only moves to their notification centre, so it stays in `open`.
+    notification.addEventListener("close", () => {
+      if (open.get(id)?.notification === notification && from !== null) noteSeen(id, from);
+    });
     notification.addEventListener("click", () => {
+      if (from !== null) noteSeen(id, from);
       forget(id);
       onClick();
     });
@@ -150,7 +189,12 @@ const screen: LeadNotifyScreen = {
       params.threadId === lead.threadId
     );
   },
-  show: async ({ id, lead, leadCount, question, asked }) => {
+  show: async ({ id, lead, leadCount, question, asked, quiet }, from) => {
+    // The user put it away, so a correction only takes along what may be left of it.
+    if (quiet && readSeen().some(([seen]) => seen === id)) {
+      forget(id);
+      return true;
+    }
     const m = await getMessages();
     const body =
       question ??
@@ -159,9 +203,21 @@ const screen: LeadNotifyScreen = {
         : lead?.title
           ? m(msg("Needs you"))
           : m(msg("A lead needs you")));
-    return display(id, lead?.title ?? "T3 Code", body, () => openLead({ lead, asked }));
+    return display({
+      id,
+      from,
+      title: lead?.title ?? "T3 Code",
+      body,
+      quiet,
+      onClick: () => openLead({ lead, asked }),
+    });
   },
   close: forget,
+  showing: (server) => [
+    ...[...open].flatMap(([id, { from }]) => (from === server ? [id] : [])),
+    ...readSeen().flatMap(([id, from]) => (from === server ? [id] : [])),
+  ],
+  seen: noteSeen,
 };
 
 export const leadNotify = createLeadNotify(connectionAtomRuntime, {
@@ -175,9 +231,13 @@ export const leadNotify = createLeadNotify(connectionAtomRuntime, {
 /** Whether the system displayed it. */
 export async function testLeadNotify(): Promise<boolean> {
   const m = await getMessages();
-  return display(randomUUID(), "T3 Code", m(msg("This is a test notification.")), () =>
-    window.focus(),
-  ).catch(() => false);
+  return display({
+    id: randomUUID(),
+    from: null,
+    title: "T3 Code",
+    body: m(msg("This is a test notification.")),
+    onClick: () => window.focus(),
+  }).catch(() => false);
 }
 
 /**
@@ -218,6 +278,10 @@ export function startLeadNotify(appRouter: AnyRouter): void {
       followed.add(popout);
       followInput(popout);
     }
+  });
+  // The next page cannot close them. What still waits comes back quietly once it is connected.
+  window.addEventListener("pagehide", () => {
+    for (const id of open.keys()) forget(id);
   });
   // The user may change it in the browser at any time.
   window.addEventListener("focus", () => appAtomRegistry.set(permissionAtom, readPermission()));

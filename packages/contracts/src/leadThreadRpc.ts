@@ -60,6 +60,7 @@ export const LEAD_THREAD_WS_METHODS = {
   leadPushTest: "leadPush.test",
   leadNotifyConnect: "leadNotify.connect",
   leadNotifyReply: "leadNotify.reply",
+  leadNotifyOver: "leadNotify.over",
 } as const;
 
 export class LeadThreadMessagesError extends Schema.TaggedError<LeadThreadMessagesError>()(
@@ -115,6 +116,8 @@ export const LeadNotifyEvent = Schema.Union([
       }),
     ),
     leadCount: NonNegativeInt,
+    /** Takes the place of what this app shows under the id. The user heard of it already. */
+    quiet: Schema.optional(Schema.Boolean),
     /** One line to show. Null for an approval or several questions, absent from older servers. */
     question: Schema.optional(Schema.NullOr(Schema.String)),
     /** What a click leads to. Null when it is about several things, absent from older servers. */
@@ -164,10 +167,20 @@ export const LeadThreadRpcGroup = RpcGroup.make(
   /** Open for as long as this app may show notifications. An app without it never gets one. */
   Rpc.make(LEAD_THREAD_WS_METHODS.leadNotifyConnect, {
     /** Names the installed app, so that it is known again after a restart of the server. */
-    payload: Schema.Struct({ deviceId: Schema.String.check(Schema.isMaxLength(128)) }),
+    payload: Schema.Struct({
+      deviceId: Schema.String.check(Schema.isMaxLength(128)),
+      /** The ids the user got to see here. What is over by now is closed. Absent from older apps. */
+      showing: Schema.optional(Schema.Array(Schema.String)),
+    }),
     success: LeadNotifyEvent,
     error: Schema.Union([LeadPushError, EnvironmentAuthorizationError]),
     stream: true,
+  }),
+  /** Which of the notifications a phone still shows are over. */
+  Rpc.make(LEAD_THREAD_WS_METHODS.leadNotifyOver, {
+    payload: Schema.Struct({ ids: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
+    success: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+    error: Schema.Union([LeadPushError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(LEAD_THREAD_WS_METHODS.leadNotifyReply, {
     payload: LeadNotifyReply,
@@ -189,4 +202,5 @@ export const LEAD_THREAD_GUARDED_RPC_SCOPES = {
   [LEAD_THREAD_WS_METHODS.leadPushSet]: AuthOrchestrationOperateScope,
   [LEAD_THREAD_WS_METHODS.leadPushTest]: AuthOrchestrationOperateScope,
   [LEAD_THREAD_WS_METHODS.leadNotifyReply]: AuthOrchestrationOperateScope,
+  [LEAD_THREAD_WS_METHODS.leadNotifyOver]: AuthOrchestrationOperateScope,
 } as const;

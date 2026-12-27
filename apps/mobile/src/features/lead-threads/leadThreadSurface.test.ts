@@ -49,6 +49,7 @@ it.each([
   // Phone notifications: the switch, what keeps the servers in step, the tap and the sender.
   ["../../Stack.tsx", 'path: "needs-you"'],
   ["../../App.tsx", "installLeadPush()"],
+  ["../../../modules/t3-lead-push/expo-module.config.json", "T3LeadPushSubscriber"],
   ["../settings/SettingsNotificationsRouteScreen.tsx", "<LeadPushSettings />"],
   ["../agent-awareness/notificationPayload.ts", "leadPushPath("],
   ["../../../../server/src/server.ts", "LeadPushFork.layer"],

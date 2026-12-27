@@ -27,22 +27,32 @@ export interface LeadNotifyScreen {
   /** Whether the user has the lead in front of them, so that its card is enough. */
   readonly isLookingAt: (lead: NonNullable<LeadNotice["lead"]>) => boolean;
   /** Whether the system displayed it. When in doubt false, and the phone gets it. */
-  readonly show: (notice: LeadNotice) => Promise<boolean>;
+  readonly show: (notice: LeadNotice, from: EnvironmentId) => Promise<boolean>;
+  /** What the user got to see here from this server, on screen or not. */
+  readonly showing: (from: EnvironmentId) => ReadonlyArray<string>;
+  /** The card did instead of a notification. */
+  readonly seen: (id: string, from: EnvironmentId) => void;
   readonly close: (id: string) => void;
 }
 
 export async function answerLeadNotify(
   screen: LeadNotifyScreen,
   event: LeadNotifyEvent,
+  from: EnvironmentId,
 ): Promise<LeadNotifyReply | null> {
   if (event.type === "close") {
     screen.close(event.id);
     return null;
   }
-  const shown =
-    event.type === "show" &&
-    ((event.lead !== null && screen.isLookingAt(event.lead)) ||
-      (await screen.show(event).catch(() => false)));
+  let shown = false;
+  if (event.type === "show") {
+    if (event.lead !== null && screen.isLookingAt(event.lead)) {
+      // What a correction takes the place of would stay otherwise.
+      screen.close(event.id);
+      screen.seen(event.id, from);
+      shown = true;
+    } else shown = await screen.show(event, from).catch(() => false);
+  }
   return { id: event.id, idleMs: Math.max(0, Math.round(screen.idleMs())), shown };
 }
 
@@ -81,12 +91,18 @@ export function createLeadNotify<R, E>(
           return yield* environments
             .runStream(
               environmentId,
-              runStream(LEAD_THREAD_WS_METHODS.leadNotifyConnect, { deviceId: input.deviceId() }),
+              // Read anew for each connection.
+              Stream.suspend(() =>
+                runStream(LEAD_THREAD_WS_METHODS.leadNotifyConnect, {
+                  deviceId: input.deviceId(),
+                  showing: input.screen.showing(environmentId),
+                }),
+              ),
             )
             .pipe(
               Stream.runForEach((event) =>
                 // Not in line: a slow system must not hold up the next question.
-                Effect.promise(() => answerLeadNotify(input.screen, event)).pipe(
+                Effect.promise(() => answerLeadNotify(input.screen, event, environmentId)).pipe(
                   Effect.flatMap((answer) =>
                     answer === null
                       ? Effect.void

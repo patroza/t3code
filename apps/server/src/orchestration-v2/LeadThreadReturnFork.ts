@@ -66,6 +66,25 @@ function returnsLead(event: OrchestrationV2DomainEvent): "own" | "family" | null
 export const mayAskUser = (event: OrchestrationV2DomainEvent): boolean =>
   returnsLead(event) === "family";
 
+/** Whether what a thread asked may be over, or no longer a lead's. Its list row has the last word. */
+export const mayEndAsk = (event: OrchestrationV2DomainEvent): boolean => {
+  switch (event.type) {
+    case "turn-item.updated":
+      return ASKING_ITEMS.has(event.payload.type) && event.payload.status !== "waiting";
+    case "runtime-request.updated":
+    case "provider-thread.updated":
+    case "run.updated":
+    case "run.background-work-cancelled":
+    case "thread.settled":
+    case "thread.archived":
+    case "thread.deleted":
+    case "thread.tags-updated":
+      return true;
+    default:
+      return false;
+  }
+};
+
 /** The same rule on a stored row, for what happened just before the server stopped. */
 const missedReturn = (shell: OrchestrationV2ThreadShell): boolean => {
   const { settledAt } = shell;

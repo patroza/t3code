@@ -18,6 +18,19 @@ const replaceStrings = <T>(value: T, replace: (text: string) => string): T => {
   return value;
 };
 
+/** Lets a silent push reach modules/t3-lead-push while the app is not on screen. */
+const withSilentPush = (ios: ExpoConfig["ios"]): ExpoConfig["ios"] => {
+  const modes: unknown = ios?.infoPlist?.UIBackgroundModes;
+  const others = Array.isArray(modes) ? modes : [];
+  return {
+    ...ios,
+    infoPlist: {
+      ...ios?.infoPlist,
+      UIBackgroundModes: [...new Set([...others, "remote-notification"])],
+    },
+  };
+};
+
 export function applyForkMobileConfig(
   config: ExpoConfig,
   env: ForkMobileEnv = process.env,
@@ -37,7 +50,7 @@ export function applyForkMobileConfig(
       text.replace(UPSTREAM_IOS_BUNDLE_IDENTIFIER, bundleIdentifier);
     next = {
       ...next,
-      ios: replaceStrings(next.ios, rebrand),
+      ios: withSilentPush(replaceStrings(next.ios, rebrand)),
       plugins: replaceStrings(next.plugins, rebrand),
     };
   }

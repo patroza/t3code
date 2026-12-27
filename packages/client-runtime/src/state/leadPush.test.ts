@@ -5,9 +5,11 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
+  clearHandledNotices,
   leadPushBehind,
   type LeadPushServer,
   type LeadPushSetting,
+  type PresentedNotice,
   startLeadPush,
 } from "./leadPush.ts";
 
@@ -108,4 +110,39 @@ it("tells a server again when it comes back, since it may have forgotten the pho
   await phone.connect([server("m02")]);
   expect([...phone.holds.get("m02")!]).toEqual(["a"]);
   phone.push.dispose();
+});
+
+it("clears what is over by its server's word, and asks only for what is on the phone", async () => {
+  const asked: Array<readonly [string, ReadonlyArray<string>]> = [];
+  const dismissed: Array<string> = [];
+  const notice = (id: string, environmentId: string) => ({
+    identifier: `apple-${id}`,
+    data: { deepLink: "/needs-you", leadNotify: { id, environmentId } },
+  });
+  const clear = (presented: ReadonlyArray<PresentedNotice>) =>
+    clearHandledNotices({
+      presented: async () => presented,
+      dismiss: async (identifier) => void dismissed.push(identifier),
+      isConnected: (id) => id !== "offline",
+      over: async (id, ids) => {
+        asked.push([id, ids]);
+        return id === "silent" ? null : ids.filter((one) => one.startsWith("over"));
+      },
+    });
+  await clear([{ identifier: "other", data: { deepLink: "/threads/a/b" } }]);
+  expect(asked).toEqual([]);
+  await clear([
+    notice("over-1", "m02"),
+    notice("waits", "m02"),
+    notice("over-2", "smart"),
+    notice("over-3", "offline"),
+    notice("over-4", "silent"),
+    { identifier: "other", data: null },
+  ]);
+  expect(asked).toEqual([
+    ["m02", ["over-1", "waits"]],
+    ["smart", ["over-2"]],
+    ["silent", ["over-4"]],
+  ]);
+  expect(dismissed.toSorted()).toEqual(["apple-over-1", "apple-over-2"]);
 });
