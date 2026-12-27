@@ -21,6 +21,7 @@ import { isLeadChild } from "../orchestration-v2/LeadFamilyFork.ts";
 import { leadThreadsOn } from "../orchestration-v2/LeadThreadTurnFork.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { LEAD_FRESH_LIMIT } from "./LeadFreshLimitTool.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import { dispatchFailure, newCommandId } from "./threadAccess.ts";
@@ -317,20 +318,23 @@ export const layer = McpToolAccess.toLayer(AskUserToolkit, {
   ask_user: McpToolAccess.actsAsCaller(askUser),
 });
 
-/** Listed only to leads and their threads. Every other thread's tool list stays as it was. */
+/** `ask_user` is listed only to leads and their threads, the limit only to leads. Every other thread's tool list stays as it was. */
 export const listedToLeads = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   return Effect.fnUntraced(function* (request: {
     readonly method: string;
     readonly target: string;
   }) {
-    if (request.method !== "tools/list" || request.target !== ASK_USER) return true;
+    const forLeads = request.target === LEAD_FRESH_LIMIT;
+    if (request.method !== "tools/list" || !(forLeads || request.target === ASK_USER)) return true;
     const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
     const threadId = Option.getOrUndefined(scope)?.thread?.threadId;
     if (threadId === undefined || !leadThreadsOn()) return false;
     return yield* getThreadWithoutLinks(projections, threadId).pipe(
       Effect.flatMap((thread) =>
-        isLeadThread(thread) ? Effect.succeed(true) : isLeadChild(projections, thread),
+        isLeadThread(thread) || forLeads
+          ? Effect.succeed(isLeadThread(thread))
+          : isLeadChild(projections, thread),
       ),
       Effect.orElseSucceed(() => false),
     );

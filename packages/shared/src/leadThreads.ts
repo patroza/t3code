@@ -59,6 +59,21 @@ export const LEAD_FRESH_MESSAGE_PREFIX = "lead-fresh:";
 export const mayStartFresh = (thread: TaggedThread): boolean =>
   isLeadThread(thread) && ownTags(thread).includes(FRESH_START_TAG);
 
+/** On a lead with a limit of its own: the context size in tokens at which it starts fresh. */
+const FRESH_START_AT_TAG_PREFIX = "fork:fresh-start-at:";
+
+export const isFreshStartAtTag = (tag: string): boolean =>
+  tag.startsWith(FRESH_START_AT_TAG_PREFIX);
+
+export const freshStartAtTag = (tokens: number): string => `${FRESH_START_AT_TAG_PREFIX}${tokens}`;
+
+/** Null without one, or with one that is no usable number. */
+export const freshStartAtOf = (thread: TaggedThread): number | null => {
+  const tag = ownTags(thread).findLast(isFreshStartAtTag);
+  const tokens = Number(tag?.slice(FRESH_START_AT_TAG_PREFIX.length));
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : null;
+};
+
 /** On a thread the user put under a lead. Its delegates need no tag: their own record names it. */
 const LED_BY_TAG_PREFIX = "fork:led-by:";
 

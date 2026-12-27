@@ -42,6 +42,7 @@ it.effect("registers the fork's MCP tools", () =>
       "ask_user",
       "discord_post_to_linked_channel",
       "discord_rename_thread",
+      "lead_fresh_limit",
     ]);
   }).pipe(Effect.provide(layerForkTools)),
 );

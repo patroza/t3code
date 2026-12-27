@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer";
 import * as AskUserTool from "./AskUserTool.ts";
 import * as DiscordLinkedChannelTool from "./DiscordLinkedChannelTool.ts";
 import * as DiscordRenameThreadTool from "./DiscordRenameThreadTool.ts";
+import * as LeadFreshLimitTool from "./LeadFreshLimitTool.ts";
 import type { toolkitRegistration, toolVisibility } from "./McpHttpServer.ts";
 
 /**
@@ -16,9 +17,10 @@ export const forkMcpTools = (
   visibility: typeof toolVisibility,
 ) =>
   Layer.mergeAll(
-    register(AskUserTool.AskUserToolkit, AskUserTool.layer).pipe(
-      Layer.provide(visibility(AskUserTool.listedToLeads).layer),
-    ),
+    Layer.mergeAll(
+      register(AskUserTool.AskUserToolkit, AskUserTool.layer),
+      register(LeadFreshLimitTool.LeadFreshLimitToolkit, LeadFreshLimitTool.layer),
+    ).pipe(Layer.provide(visibility(AskUserTool.listedToLeads).layer)),
     register(DiscordRenameThreadTool.DiscordRenameThreadToolkit, DiscordRenameThreadTool.layer),
     register(DiscordLinkedChannelTool.DiscordLinkedChannelToolkit, DiscordLinkedChannelTool.layer),
   );

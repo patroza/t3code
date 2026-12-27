@@ -3,6 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   type CatchUpPeriod,
   catchUpPeriod,
+  freshStartAtOf,
   isCatchUpMessage,
   isLeadThread,
   LEAD_CHILD_INSTRUCTIONS,
@@ -95,16 +96,18 @@ const FRESH_START_TOKENS = 200_000;
 /**
  * Which leads start fresh, and at what context size. Only those tagged for it, unless the server
  * says `lead_fresh_start=true` (every lead) or `=false` (none, whatever their tags say). The tag is
- * read each time, so switching one lead needs no restart.
+ * read each time, so switching one lead needs no restart. A lead can have a limit of its own.
  */
 export const leadFreshStart = Effect.map(HostProcess.Environment, (env) => {
   const never = !isOn(env) || isOff(env, "lead_fresh_start");
   const always = flagIs(env, "lead_fresh_start", "true|1|yes|on");
   // For trying it out without filling a real context.
   const custom = Number(env.T3CODE_LEAD_FRESH_START_TOKENS);
+  const limit = Number.isSafeInteger(custom) && custom > 0 ? custom : FRESH_START_TOKENS;
   return {
     never,
-    limit: Number.isSafeInteger(custom) && custom > 0 ? custom : FRESH_START_TOKENS,
+    limitOf: (thread: Parameters<typeof freshStartAtOf>[0]): number =>
+      freshStartAtOf(thread) ?? limit,
     allows: (thread: Parameters<typeof isLeadThread>[0]): boolean =>
       !never && (always ? isLeadThread(thread) : mayStartFresh(thread)),
   };
