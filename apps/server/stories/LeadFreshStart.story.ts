@@ -42,6 +42,9 @@ const NOTE: LeadNote = {
   decisions: [],
   replaced: [],
   finished: [],
+  repeated: [],
+  passedOn: [],
+  promises: [],
   noDecision: [],
   rules: [],
   doneWhen: ["Free shipping is merged"],
@@ -265,7 +268,7 @@ describe("lead fresh start", () => {
       // Only what is new has to be sorted; the kept decision is shown as kept.
       Story.turnStarts(
         lead,
-        /already keeps:\n- \[1\][^\n]*never touch production[^\n]*\n\n[^\n]*to sort, by number:\n\[2\]/,
+        /already keeps:\n- \[1\][^\n]*never touch production[^\n]*\n\n[\s\S]*to sort, by number:\n\[2\]/,
       ),
       // It sorts neither message and does not mention the old decision.
       Story.when(submitNote(lead, { noDecision: [3] })),

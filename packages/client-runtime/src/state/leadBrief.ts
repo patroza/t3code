@@ -9,7 +9,7 @@ import { type Msg, msg } from "gt-i18n";
 export interface LeadBriefItem {
   readonly key: string;
   readonly text: string;
-  /** What a quote of the user is about. */
+  /** What a quote of the user is about, and who passed it on. */
   readonly about: string | null;
 }
 
@@ -48,6 +48,15 @@ export function leadBriefView(
   const sections: ReadonlyArray<LeadBriefSection> = [
     { label: msg("Goal"), items: lines([brief.goal]) },
     { label: msg("Your decisions"), items: quotes(brief.decisions) },
+    {
+      label: msg("Passed on by others, not said here"),
+      items: (brief.passedOn ?? []).map(({ id, quote, by, about }) => ({
+        key: id,
+        text: `“${quote}”`,
+        about: about === null ? by : `${by} · ${about}`,
+      })),
+    },
+    { label: msg("Promised to you"), items: lines(brief.promises ?? []) },
     { label: msg("Rules and limits"), items: lines(brief.rules) },
     { label: msg("Done when"), items: lines(brief.doneWhen) },
     { label: msg("Open questions"), items: lines(brief.openQuestions) },
