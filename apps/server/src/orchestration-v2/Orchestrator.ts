@@ -1,6 +1,5 @@
 import { makeLeadAwayTags } from "./LeadThreadCatchUpFork.ts";
 import {
-  isAcceptedUnread,
   deliveredChildResults,
   groupsReports,
   ignoringOpenCards,
@@ -4642,10 +4641,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         isActiveRun(run) ||
         (yield* awaitsCheckpointCapture(run))
       ) {
-        continue;
-      }
-      if (isAcceptedUnread(message, projection.runs)) {
-        yield* reopenUnreadDelegatedSteers(threadId, run.id);
         continue;
       }
       const firstSteer = firstSteers.get(message.id);
