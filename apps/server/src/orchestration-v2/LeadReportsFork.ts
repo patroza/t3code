@@ -27,6 +27,7 @@ import { unattendedSteerAllowed } from "./CommandPolicy.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
+import { withoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 type Lead = Parameters<typeof isLeadThread>[0];
 type Dispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
@@ -380,12 +381,14 @@ export const joinedReports = Effect.fn("LeadReports.joined")(function* (
   runId: RunId,
 ) {
   const { turnItems } = yield* store.getThreadRecords(threadId, ["turnItems"], {
+    ...withoutLinks,
     turnItemRunIds: [runId],
     turnItemTypes: ["user_message", "notification"],
     turnItemStatuses: ["pending"],
   });
   if (turnItems.length === 0) return [];
   const { messages } = yield* store.getThreadRecords(threadId, ["messages"], {
+    ...withoutLinks,
     messageRunIds: [runId],
     messageRoles: ["user"],
   });
@@ -470,6 +473,7 @@ export const deliveredChildResults = Effect.fn("LeadReports.deliveredChildResult
   run: Pick<OrchestrationV2Run, "id" | "userMessageId" | "activeAttemptId">,
 ) {
   const { thread, messages } = yield* store.getThreadRecords(threadId, ["messages"], {
+    ...withoutLinks,
     messageRunIds: [run.id],
     messageRoles: ["user"],
   });
@@ -481,6 +485,7 @@ export const deliveredChildResults = Effect.fn("LeadReports.deliveredChildResult
     threadId,
     ["turnItems", "providerTurns"],
     {
+      ...withoutLinks,
       turnItemRunIds: [run.id],
       turnItemTypes: ["notification"],
       turnItemStatuses: ["completed"],

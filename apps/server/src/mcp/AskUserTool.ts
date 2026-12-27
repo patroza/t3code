@@ -24,6 +24,7 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import { dispatchFailure, newCommandId } from "./threadAccess.ts";
+import { getThreadWithoutLinks, withoutLinks } from "../orchestration-v2/ThreadWithoutLinksFork.ts";
 
 const ASK_USER = "ask_user";
 
@@ -148,6 +149,7 @@ const loadPendingCards = (
   Effect.flatMap(ProjectionStore.ProjectionStoreV2, (projections) =>
     projections
       .getThreadRecords(threadId, ["runtimeRequests", "turnItems"], {
+        ...withoutLinks,
         runtimeRequestStatuses: ["pending"],
         turnItemTypes: ["user_input_request"],
       })
@@ -326,7 +328,7 @@ export const listedToLeads = Effect.gen(function* () {
     const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
     const threadId = Option.getOrUndefined(scope)?.thread?.threadId;
     if (threadId === undefined || !leadThreadsOn()) return false;
-    return yield* projections.getThread(threadId).pipe(
+    return yield* getThreadWithoutLinks(projections, threadId).pipe(
       Effect.flatMap((thread) =>
         isLeadThread(thread) ? Effect.succeed(true) : isLeadChild(projections, thread),
       ),

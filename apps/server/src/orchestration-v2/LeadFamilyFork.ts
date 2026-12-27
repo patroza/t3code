@@ -4,6 +4,7 @@ import { isLeadThread, ledByTagOf } from "@t3tools/shared/leadThreads";
 import * as Effect from "effect/Effect";
 
 import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
+import { getThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 /** Whether a linked environment calls for one of its leads. Peers without the feature ignore it. */
 export const SENDER_LEAD_HEADER = "t3-sender-lead";
@@ -32,15 +33,15 @@ type FamilyThread = Pick<OrchestrationV2AppThread, "tags" | "lineage" | "delegat
 
 /** Whether a lead shows this thread's cards. A lead under another lead shows its own as well. */
 export const isLeadChild = Effect.fnUntraced(function* (
-  projections: Pick<ProjectionStoreV2["Service"], "getThread">,
+  projections: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   thread: FamilyThread,
 ) {
   if (ledByTagOf(thread) !== null) return true;
   const { parentThreadId, relationshipToParent } = thread.lineage;
   if (relationshipToParent === "subagent" && parentThreadId !== null) {
-    const parent = yield* projections
-      .getThread(parentThreadId)
-      .pipe(Effect.orElseSucceed(() => null));
+    const parent = yield* getThreadWithoutLinks(projections, parentThreadId).pipe(
+      Effect.orElseSucceed(() => null),
+    );
     return parent !== null && isLeadThread(parent);
   }
   return thread.delegatedFrom != null && isLinkedLead(thread.delegatedFrom);

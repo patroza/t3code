@@ -96,8 +96,10 @@ it.effect("counts every thread whose cards a lead shows, and no other", () =>
     const child = (thread: Record<string, unknown>, parentTags: ReadonlyArray<string> = []) =>
       isLeadChild(
         {
-          getThread: () =>
-            Effect.succeed({ tags: parentTags, lineage: { relationshipToParent: null } }),
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: { tags: parentTags, lineage: { relationshipToParent: null } },
+            }),
         } as unknown as Parameters<typeof isLeadChild>[0],
         {
           tags: [],

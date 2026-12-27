@@ -345,6 +345,7 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import { getThreadWithoutLinks, withoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -18463,7 +18464,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    */
   const appOwnedSubagentParentThreadId = Effect.fn("Orchestrator.appOwnedSubagentParentThreadId")(
     function* (childThreadId: ThreadId) {
-      const childThread = yield* projectionStore.getThread(childThreadId);
+      const childThread = yield* getThreadWithoutLinks(projectionStore, childThreadId);
       const lineage = childThread.lineage;
       return lineage.relationshipToParent === "subagent" &&
         lineage.parentThreadId !== null &&
@@ -19243,7 +19244,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     childThreadId: ThreadId,
     options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
   ) {
-    const child = yield* projectionStore.getThreadRecords(childThreadId, ["contextTransfers"]);
+    const child = yield* projectionStore.getThreadRecords(
+      childThreadId,
+      ["contextTransfers"],
+      withoutLinks,
+    );
     const parentThreadId = child.thread.lineage.parentThreadId;
     const forkedFrom = child.thread.forkedFrom;
     if (
@@ -19254,6 +19259,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     // Each task of this child names it, so the parent's other tasks stay unread.
     const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+      ...withoutLinks,
       subagentChildThreadIds: [childThreadId],
     });
     const resultSent = child.contextTransfers.some(
@@ -21889,6 +21895,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (sourceRunId !== undefined) {
         // A continuation that made no run leaves no retry to take over its source's restart load.
         const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+          ...withoutLinks,
           runIds: [sourceRunId],
           includeRestartContinuations: true,
         });

@@ -1,4 +1,5 @@
 import { threadAttributionFields, withStoredThreadAttribution } from "./sourceAttribution.ts";
+import { threadPayload } from "./ThreadWithoutLinksFork.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   type PlanId,
@@ -684,6 +685,8 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
 ] as const satisfies ReadonlyArray<keyof ProjectionRecordFilter>;
 
 export interface ProjectionRecordFilter {
+  /** Fork: leaves `thread.pullRequests` out. Never for a thread that goes back into an event. */
+  readonly withoutPullRequestLinks?: true;
   readonly providerThreadIds?: ReadonlyArray<ProviderThreadId>;
   /** Only provider threads visible to this thread with pending background tasks. */
   readonly providerThreadsWithPendingBackgroundTasksOnly?: true;
@@ -5898,7 +5901,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         const threadRows = yield* sql<
           ThreadPayloadRow & { readonly fork_source_run_id?: RunId | null }
         >`
-          SELECT payload_json, updated_at${
+          SELECT ${threadPayload(sql, filter)}, updated_at${
             filter?.forkSource === undefined
               ? sql``
               : sql`, (${forkSourceRunId(threadId, filter.forkSource.point)}) AS fork_source_run_id`
