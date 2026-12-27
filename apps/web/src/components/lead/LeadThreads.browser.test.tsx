@@ -5,6 +5,7 @@ import type {
   LeadChild,
   NeedsYouEntry,
 } from "@t3tools/client-runtime/state/lead-threads";
+import { placeRequestAtom } from "@t3tools/client-runtime/state/question-place";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { RegistryContext } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
@@ -39,7 +40,6 @@ const state = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useNavigate: () => state.navigate,
-  useLocation: () => "/",
 }));
 vi.mock("../../state/session", async (original) => ({
   ...(await original<typeof import("../../state/session")>()),
@@ -360,10 +360,69 @@ it("lists what needs the user, keeps a draft and answers", async () => {
   expect(state.send).toHaveBeenCalledTimes(1);
 
   await screen.getByRole("button", { name: "Billing" }).click();
-  expect(state.navigate).toHaveBeenCalledWith({
-    to: "/$environmentId/$threadId",
-    params: { environmentId, threadId: "lead-second" },
+  await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/lead-second"));
+  await expect.element(screen.getByTestId("needs-you-list")).not.toBeInTheDocument();
+});
+
+it("goes from the list to the thread that asks, at its question, and back to the list", async () => {
+  const child = asking("tone", "Rewrite checkout messages", "Which tone?");
+  const entry = (over: Partial<NeedsYouEntry> = {}): NeedsYouEntry => ({
+    key: "tone",
+    lead: { ref: lead, title: "Checkout" },
+    card: card(child),
+    approval: null,
+    since: "2026-12-25T12:00:00.000Z",
+    ...over,
   });
+  const count = Atom.make(3);
+  state.needsYouCountAtom = count;
+  state.needsYouAtom = Atom.make({
+    entries: [
+      entry(),
+      entry({ key: "own", card: card(asking("lead", "Checkout", "When?"), { own: true }) }),
+      entry({
+        key: "wait",
+        lead: null,
+        card: card({ ...child, title: "Sign in", question: null }),
+      }),
+    ],
+    loading: false,
+  });
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <SidebarProvider>
+        <NeedsYouDialogHost />
+        <NeedsYouButton />
+      </SidebarProvider>
+    </RegistryContext>,
+  );
+  await screen.getByTestId("needs-you").click();
+  const list = screen.getByTestId("needs-you-list");
+  const show = list.getByRole("button", { name: /^Show in conversation/ });
+  await expect.element(show.first()).toBeVisible();
+  expect(show.elements()).toHaveLength(3);
+
+  // Selecting a card's text goes nowhere.
+  await userEvent.dblClick(screen.getByText("Which tone?"));
+  expect(screen.router?.latestLocation.pathname).toBe("/");
+
+  await list
+    .getByRole("button", { name: "Show in conversation, Rewrite checkout messages" })
+    .click();
+  await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/tone"));
+  await expect.element(list).not.toBeInTheDocument();
+  expect(appAtomRegistry.get(placeRequestAtom)).toMatchObject({
+    thread: child.thread,
+    requestId: "request-tone",
+    askedAt: Date.parse("2026-12-25T12:00:00.000Z"),
+  });
+
+  screen.router?.history.back();
+  await expect.element(list).toBeVisible();
+  await screen.getByRole("button", { name: "Close" }).click();
+  await expect.element(list).not.toBeInTheDocument();
+  expect(screen.router?.latestLocation.pathname).toBe("/");
+  appAtomRegistry.set(placeRequestAtom, null);
 });
 
 it("says when updates are stuck, and offers to send or show them", async () => {

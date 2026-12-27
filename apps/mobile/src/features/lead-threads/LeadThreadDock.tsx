@@ -24,7 +24,14 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
-import { FoldedCard, OnTyping, PlaceJump, ShowPlaceButton, useCardFold } from "./CardFold";
+import {
+  askPlace,
+  FoldedCard,
+  OnTyping,
+  PlaceJump,
+  ShowPlaceButton,
+  useCardFold,
+} from "./CardFold";
 import { LeadBrief } from "./LeadBrief";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadCheckIns } from "./LeadCheckIns";
@@ -177,12 +184,20 @@ export function LeadCardView(props: {
   readonly pager?: ReactNode;
   /** Goes to where the question came up. */
   readonly onShowPlace: () => void;
+  /** Opens the thread that asks. By default as any link in this thread does. */
+  readonly onOpenThread?: () => void;
   readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   const openThread = useOpenLinkedThread();
   const navigation = useNavigation();
   const { card } = props;
+  const onOpenThread =
+    props.onOpenThread ??
+    (() => {
+      askPlace(card);
+      openThread(card.thread);
+    });
   const [drafts, setDrafts] = useAtom(cardDraftsAtom(card.id));
   const { own, question, workflows } = card;
   const label = own
@@ -197,7 +212,7 @@ export function LeadCardView(props: {
           accessibilityRole={own ? "header" : "button"}
           className="min-h-11 min-w-0 flex-1 justify-center active:opacity-70"
           disabled={own}
-          onPress={() => openThread(card.thread)}
+          onPress={onOpenThread}
         >
           <Text className="font-t3-bold text-sm" numberOfLines={1}>
             {own ? label : card.title}
@@ -208,7 +223,7 @@ export function LeadCardView(props: {
             </Text>
           )}
         </Pressable>
-        <ShowPlaceButton onPress={props.onShowPlace} />
+        <ShowPlaceButton title={card.title} onPress={props.onShowPlace} />
         {props.pager}
       </View>
       {question === null ? (
@@ -239,7 +254,7 @@ export function LeadCardView(props: {
           <Button
             label={gt`Open thread`}
             tone={workflows.length === 0 ? "primary" : "secondary"}
-            onPress={() => openThread(card.thread)}
+            onPress={onOpenThread}
           />
         </View>
       ) : (

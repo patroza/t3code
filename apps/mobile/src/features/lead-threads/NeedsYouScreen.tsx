@@ -14,8 +14,7 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { leadThreads } from "../../state/leadThreads";
 import { ChildApproval } from "../threads/ChildThreadApprovals";
 import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
-import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
-import { useShowEntryPlace } from "./CardFold";
+import { ShowPlaceButton, useOpenFromList } from "./CardFold";
 import { useListCardMaxHeight } from "./cardHeight";
 import { LeadCardView } from "./LeadThreadDock";
 
@@ -35,9 +34,9 @@ function WaitingSince({ since }: { readonly since: string }) {
 
 function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
   const gt = useGT();
-  const openThread = useOpenLinkedThread();
+  const { openThread, openQuestion } = useOpenFromList();
   const maxHeight = useListCardMaxHeight();
-  const showPlace = useShowEntryPlace(entry);
+  const showPlace = () => openQuestion(entry);
   const { lead, card, approval, since } = entry;
   // An approval's card names its thread without a way there, so without a lead this row is it.
   const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
@@ -49,7 +48,7 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
             accessibilityRole="button"
             accessibilityLabel={gt`Open ${{ title: target.title }}`}
             className="min-h-11 min-w-0 shrink flex-row items-center gap-2 active:opacity-70"
-            onPress={() => openThread(target.ref)}
+            onPress={lead === null ? showPlace : () => openThread(lead.ref)}
           >
             <SymbolView
               name="point.3.connected.trianglepath.dotted"
@@ -71,10 +70,15 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
       <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
         {approval === null ? (
           <View className="px-3 pb-3" style={{ maxHeight }}>
-            <LeadCardView card={card} onShowPlace={showPlace} />
+            <LeadCardView card={card} onShowPlace={showPlace} onOpenThread={showPlace} />
           </View>
         ) : (
-          <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
+          <>
+            <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
+            <View className="flex-row justify-end px-3.5 pb-1">
+              <ShowPlaceButton title={card.title} onPress={showPlace} />
+            </View>
+          </>
         )}
       </View>
     </View>

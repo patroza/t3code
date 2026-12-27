@@ -39,6 +39,7 @@ import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadUpdates } from "./LeadUpdates";
+import { askPlace, QuestionPlaceJump } from "./QuestionPlace";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 
@@ -263,6 +264,10 @@ function Questions({
   const page = leadCardPage(cards, selectedId);
   if (composerAsks || page === null) return null;
   const { card } = page;
+  const openAsker: OpenThread = (threadId, environmentId) => {
+    askPlace(card);
+    onOpenThread(threadId, environmentId);
+  };
   const pager =
     page.count > 1 ? (
       <span className="flex shrink-0 items-center text-xs font-normal text-muted-foreground tabular-nums">
@@ -286,14 +291,14 @@ function Questions({
       </span>
     ) : null;
   if (card.question === null) {
-    return <WaitCard key={card.id} card={card} onOpenThread={onOpenThread} pager={pager} />;
+    return <WaitCard key={card.id} card={card} onOpenThread={openAsker} pager={pager} />;
   }
   return (
     <QuestionCard
       key={card.id}
       child={card}
       request={card.question}
-      onOpenThread={onOpenThread}
+      onOpenThread={openAsker}
       pager={pager}
     />
   );
@@ -376,6 +381,7 @@ export function LeadThreadQuestions({
   if (threadRef === null) return null;
   return (
     <>
+      <QuestionPlaceJump threadRef={threadRef} />
       {isLead ? (
         <>
           <LeadCatchUp threadRef={threadRef} />

@@ -2,12 +2,8 @@
  * Fork: a question card gives the conversation its room back. It folds to one line while the user
  * types a message or looks up where the question came from.
  */
-import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
-import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
-import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
 
-import { requestThreadMessageJump } from "../threadMessageJump.ts";
 import { type LeadCard, leadCardPage } from "./leadThreads.ts";
 
 export interface CardFold {
@@ -43,57 +39,3 @@ export const questionLine = (card: LeadCard): string =>
     .replace(/\*\*|__|`/g, "")
     .replace(/\s+/g, " ")
     .trim();
-
-type Rows = ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "item">>;
-
-/**
- * Where a question came up: the agent's last message to the user before it, which holds the
- * details. Without one among the loaded rows, the closest message after it.
- */
-export function questionPlace(rows: Rows, askedAt: number): string | null {
-  let first: string | null = null;
-  let place: string | null = null;
-  for (const { item } of rows) {
-    const id =
-      item.type === "assistant_message"
-        ? item.messageId
-        : item.type === "dynamic_tool" && sentMessageFromToolItem(item) !== undefined
-          ? item.id
-          : null;
-    if (id === null) continue;
-    first ??= id;
-    if (DateTime.toEpochMillis(item.startedAt ?? item.updatedAt) <= askedAt) place = id;
-  }
-  return place ?? first;
-}
-
-// A list opens a lead at a question before the lead has loaded. A request nobody took lapses.
-const PENDING_MS = 30_000;
-interface PlaceRequest {
-  readonly threadKey: string;
-  readonly askedAt: number;
-  readonly at: number;
-}
-export const placeRequestAtom = Atom.make<PlaceRequest | null>(null).pipe(Atom.keepAlive);
-
-export const placeRequest = (threadKey: string, card: LeadCard, now: number): PlaceRequest => ({
-  threadKey,
-  askedAt: card.question === null ? now : Date.parse(card.question.createdAt),
-  at: now,
-});
-
-let placed: string | null = null;
-
-/** Sends the thread's timeline to the place. False while there are no rows to look at. */
-export function jumpToPlace(request: PlaceRequest, rows: Rows, now: number): boolean {
-  if (now - request.at > PENDING_MS) return true;
-  if (rows.length === 0) return false;
-  placed = questionPlace(rows, request.askedAt);
-  // The clients' jump takes the id of a tool item where a tool sent the message.
-  if (placed !== null) requestThreadMessageJump(request.threadKey, placed as never);
-  return true;
-}
-
-/** ThreadDetailScreen's hook: a place comes from the rows on screen, so nothing has to load for it. */
-export const isPlaced = (messageId: string | null): boolean =>
-  messageId !== null && messageId === placed;

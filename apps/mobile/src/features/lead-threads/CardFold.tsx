@@ -3,28 +3,40 @@ import {
   cardFoldAtom,
   foldCards,
   foldedCardPage,
-  jumpToPlace,
   openCard,
-  placeRequest,
-  placeRequestAtom,
   questionLine,
 } from "@t3tools/client-runtime/state/lead-card-fold";
 import type { LeadCard, NeedsYouEntry } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  cardPlace,
+  entryPlace,
+  jumpToPlace,
+  PLACE_MARK_MS,
+  type PlaceRequest,
+  placeMarkAtom,
+  placeRequestAtom,
+} from "@t3tools/client-runtime/state/question-place";
+import { threadFeedEntryMatchesSource } from "@t3tools/client-runtime/work-log/thread-feed";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react-native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { useEffect, useRef } from "react";
-import { Keyboard, Pressable } from "react-native";
+import { Keyboard, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { leadThreads, useLeadTurnItems } from "../../state/leadThreads";
-import { useTimelineVisibleTurnItems } from "../../state/use-thread-detail";
+import { findQuestionPlace, leadThreads } from "../../state/leadThreads";
 import { composerDraftsLoadedAtom, useComposerDraft } from "../../state/use-composer-drafts";
-import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
 
 const keyOf = (ref: ScopedThreadRef) => scopedThreadKey(ref.environmentId, ref.threadId);
+
+/** The thread that asks opens at the question, with the card open. */
+export function askPlace(card: LeadCard) {
+  appAtomRegistry.set(cardFoldAtom(keyOf(card.thread)), openCard(card.id));
+  appAtomRegistry.set(placeRequestAtom, cardPlace(card.thread, card, Date.now()));
+}
 
 /** Which of a thread's cards shows, and whether it is folded to a line. */
 export function useCardFold(threadRef: ScopedThreadRef) {
@@ -43,31 +55,35 @@ export function useCardFold(threadRef: ScopedThreadRef) {
       if (page === null) return;
       Keyboard.dismiss();
       fold();
-      appAtomRegistry.set(placeRequestAtom, placeRequest(key, page.card, Date.now()));
+      appAtomRegistry.set(placeRequestAtom, cardPlace(threadRef, page.card, Date.now()));
     },
   };
 }
 
-/** From the list of everything that waits: opens the lead where the question came up. */
-export function useShowEntryPlace({ lead, card }: NeedsYouEntry) {
-  const openThread = useOpenLinkedThread();
-  return () => {
-    const ref = lead?.ref ?? card.thread;
-    const cards = appAtomRegistry.get(leadThreads.cardsAtom(ref));
-    appAtomRegistry.set(
-      cardFoldAtom(keyOf(ref)),
-      foldCards(cards.length === 0 ? [card] : cards, card.id),
-    );
-    appAtomRegistry.set(placeRequestAtom, placeRequest(keyOf(ref), card, Date.now()));
-    openThread(ref);
+/** What the list of everything that waits opens. Always on top of it, so that Back returns there. */
+export function useOpenFromList() {
+  const navigation = useNavigation();
+  const openThread = ({ environmentId, threadId }: ScopedThreadRef) =>
+    navigation.dispatch(StackActions.push("Thread", { environmentId, threadId }));
+  return {
+    openThread,
+    /** The thread that asks, where it asked, with the card open. */
+    openQuestion: (entry: NeedsYouEntry) => {
+      const { card } = entry;
+      appAtomRegistry.set(cardFoldAtom(keyOf(card.thread)), openCard(card.id));
+      appAtomRegistry.set(placeRequestAtom, entryPlace(entry, Date.now()));
+      openThread(card.thread);
+    },
   };
 }
 
-export function ShowPlaceButton(props: { readonly onPress: () => void }) {
+export function ShowPlaceButton(props: { readonly title: string; readonly onPress: () => void }) {
   const gt = useGT();
   return (
     <Pressable
+      testID="show-place"
       accessibilityRole="button"
+      accessibilityLabel={[gt`Show in conversation`, props.title].join(", ")}
       className="min-h-11 max-w-28 shrink-0 justify-center pl-2 active:opacity-70"
       onPress={props.onPress}
     >
@@ -132,20 +148,51 @@ export function OnTyping(props: {
   return loaded ? <DraftWatch draftKey={keyOf(props.threadRef)} onType={props.onType} /> : null;
 }
 
-function PlaceSearch({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const request = useAtomValue(placeRequestAtom);
-  const rows = useLeadTurnItems(threadRef, useTimelineVisibleTurnItems(threadRef));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native timeline once the thread's rows have arrived
-  useEffect(() => {
-    if (request !== null && jumpToPlace(request, rows, Date.now())) {
-      appAtomRegistry.set(placeRequestAtom, null);
-    }
-  }, [request, rows]);
+function PlaceSearch({ request }: { readonly request: PlaceRequest }) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the thread's history up to the question, then scrolls the native timeline there
+  useEffect(
+    () =>
+      findQuestionPlace(appAtomRegistry, request, (place) => {
+        appAtomRegistry.set(placeRequestAtom, null);
+        if (place !== null) jumpToPlace(appAtomRegistry, request.thread, place);
+      }),
+    [request],
+  );
   return null;
 }
 
 /** Reads the timeline only while a place is asked for. */
 export function PlaceJump({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const asked = useAtomValue(placeRequestAtom)?.threadKey === keyOf(threadRef);
-  return asked ? <PlaceSearch threadRef={threadRef} /> : null;
+  const request = useAtomValue(placeRequestAtom);
+  return request !== null && keyOf(request.thread) === keyOf(threadRef) ? (
+    <PlaceSearch request={request} />
+  ) : null;
+}
+
+function Mark() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes the mark off again a moment after its row is on screen
+  useEffect(() => {
+    const timer = setTimeout(() => appAtomRegistry.set(placeMarkAtom, null), PLACE_MARK_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <View
+      testID="place-mark"
+      pointerEvents="none"
+      className="absolute inset-0 rounded-xl bg-primary opacity-10"
+    />
+  );
+}
+
+/** ThreadFeed's hook in every row: tints the message a question's place was found at, for a moment. */
+export function PlaceMark({
+  row,
+}: {
+  readonly row: Parameters<typeof threadFeedEntryMatchesSource>[0];
+}) {
+  const marked = useAtomValue(
+    placeMarkAtom,
+    (id) => id !== null && threadFeedEntryMatchesSource(row, id),
+  );
+  return marked ? <Mark /> : null;
 }

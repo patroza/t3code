@@ -26,7 +26,14 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { PendingUserInputCard } from "../thread/RequestCards.tsx";
 import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
-import { FoldedCard, OnTyping, PlaceJump, ShowPlaceButton, useCardFold } from "./CardFold.tsx";
+import {
+  askPlace,
+  FoldedCard,
+  OnTyping,
+  PlaceJump,
+  ShowPlaceButton,
+  useCardFold,
+} from "./CardFold.tsx";
 import { LeadBrief } from "./LeadBrief.tsx";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
 import { LeadCheckIns } from "./LeadCheckIns.tsx";
@@ -207,6 +214,8 @@ export function LeadCardView(props: {
   readonly pager?: ReactNode;
   /** Goes to where the question came up. */
   readonly onShowPlace: () => void;
+  /** Opens the thread that asks. By default as any link in this thread does. */
+  readonly onOpenThread?: () => void;
   readonly reserve?: number;
 }) {
   const theme = useTheme();
@@ -214,6 +223,12 @@ export function LeadCardView(props: {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const openThread = useOpenThread();
   const { card } = props;
+  const onOpenThread =
+    props.onOpenThread ??
+    (() => {
+      askPlace(card);
+      openThread(card.thread, card.title);
+    });
   const canOperate = useEnvironmentScope(card.thread.environmentId, AuthOrchestrationOperateScope);
   const { own, question, workflows } = card;
   const label = own
@@ -227,7 +242,7 @@ export function LeadCardView(props: {
         <Pressable
           accessibilityTitle={label}
           disabled={own}
-          onPress={() => openThread(card.thread, card.title)}
+          onPress={onOpenThread}
           layout={{ flex: 1, minHeight: 44, justifyContent: "center" }}
         >
           <Text fontSize={13} fontWeight="bold" color={theme.foreground} numberOfLines={1}>
@@ -274,7 +289,7 @@ export function LeadCardView(props: {
           <Button
             label={m(msg("Open thread"))}
             tone={workflows.length === 0 ? "primary" : "secondary"}
-            onPress={() => openThread(card.thread, card.title)}
+            onPress={onOpenThread}
           />
         </View>
       ) : (

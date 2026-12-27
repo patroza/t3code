@@ -14,7 +14,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ChildApproval } from "../thread/ChildThreadApprovals.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
-import { useShowEntryPlace } from "./CardFold.tsx";
+import { ShowPlaceButton, useOpenQuestion } from "./CardFold.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
 
 function WaitingSince(props: { readonly since: string }) {
@@ -32,7 +32,7 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
   const theme = useTheme();
   const m = useMessages();
   const openThread = useOpenThread();
-  const showPlace = useShowEntryPlace(props.entry, openThread);
+  const showPlace = useOpenQuestion(props.entry, openThread);
   const { lead, card, approval, since } = props.entry;
   // An approval's card names its thread without a way there, so without a lead this row is it.
   const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
@@ -55,7 +55,7 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
               m(msg`Open ${{ title: target.title }}`),
               ...(since === null ? [] : [m(waitingSinceLabel(formatMessageTimestamp(since)))]),
             ].join(", ")}
-            onPress={() => openThread(target.ref, target.title)}
+            onPress={lead === null ? showPlace : () => openThread(lead.ref, lead.title)}
             layout={{
               flex: 1,
               minHeight: 44,
@@ -74,9 +74,14 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
         {since === null ? null : <WaitingSince since={since} />}
       </View>
       {approval === null ? (
-        <LeadCardView card={card} onShowPlace={showPlace} />
+        <LeadCardView card={card} onShowPlace={showPlace} onOpenThread={showPlace} />
       ) : (
-        <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
+        <>
+          <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
+          <View layout={{ flexDirection: "row", justifyContent: "flex-end", paddingRight: 4 }}>
+            <ShowPlaceButton onPress={showPlace} />
+          </View>
+        </>
       )}
     </View>
   );
