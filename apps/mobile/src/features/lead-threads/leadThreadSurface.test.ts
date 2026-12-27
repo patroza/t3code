@@ -49,6 +49,14 @@ it.each([
   // Phone notifications: the switch, what keeps the servers in step, the tap and the sender.
   ["../../Stack.tsx", 'path: "needs-you"'],
   ["../../App.tsx", "installLeadPush()"],
+  // Answers inside a thread close at the press, and an approval that comes back says why.
+  ["../../state/threads.ts", "withInstantAnswers("],
+  ["../../../../mobile-nitro/src/state/threads.ts", "withInstantAnswers("],
+  ["../../../../web/src/state/threads.ts", "withInstantAnswers("],
+  ["../../../../web/src/components/chat/ChatComposer.tsx", "sendNeedsConnection"],
+  ["../threads/PendingApprovalCard.tsx", "<ApprovalReason"],
+  ["../../../../mobile-nitro/src/features/thread/RequestCards.tsx", "approvalReasonAtom("],
+  ["../../../../web/src/components/chat/ComposerPendingApprovalActions.tsx", "<ApprovalReason"],
   // Card answers: sent after a restart, and dropped with their server.
   ["../../App.tsx", "installCardAnswers()"],
   ["../../../../mobile-nitro/src/App.tsx", "startCardAnswers()"],

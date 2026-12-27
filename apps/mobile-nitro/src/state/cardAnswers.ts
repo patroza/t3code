@@ -12,7 +12,7 @@ import { environmentPresentations, environmentShell } from "./environments.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentSession } from "./server.ts";
 import { userInputDraftsAtom } from "./threadRequests.ts";
-import { environmentThreadShells, threadEnvironment } from "./threads.ts";
+import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads.ts";
 
 export const cardAnswers = createCardAnswers({
   registry: appAtomRegistry,
@@ -26,6 +26,7 @@ export const cardAnswers = createCardAnswers({
   commands: threadEnvironment,
   messages: async () => m,
   threadShellAtom: environmentThreadShells.threadShellAtom,
+  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
   notify: (title, text, closed) => void showAlert(title, text).then(closed),
   restore: ({ environmentId, threadId, requestId, drafts }) =>
     appAtomRegistry.set(userInputDraftsAtom, {

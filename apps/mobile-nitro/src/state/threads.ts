@@ -1,3 +1,4 @@
+import { withInstantAnswers } from "@t3tools/client-runtime/state/instant-answers";
 import { withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import {
   type ActiveTurnComposerAction,
@@ -111,10 +112,12 @@ export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
-export const threadEnvironment = createThreadEnvironmentAtoms(
-  connectionAtomRuntime,
-  threadFamilies.snapshotAtom,
-  environmentShell.commandHistoryAtom,
+export const threadEnvironment = withInstantAnswers(
+  createThreadEnvironmentAtoms(
+    connectionAtomRuntime,
+    threadFamilies.snapshotAtom,
+    environmentShell.commandHistoryAtom,
+  ),
 );
 
 // The trial has no thread-tag filter setting, so no tag hides a thread.

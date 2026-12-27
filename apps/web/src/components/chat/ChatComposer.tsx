@@ -2521,12 +2521,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         : null;
   });
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
+  // Fork: an answer waits on the device until the server can be reached (state/cardAnswersFork.ts).
+  const sendNeedsConnection = environmentUnavailable !== null && !activePendingProgress;
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
     noProviderAvailable,
     sendDisabledReason,
     attachmentBlockReason,
-    environmentUnavailable: environmentUnavailable !== null,
+    environmentUnavailable: sendNeedsConnection,
   });
   const submitAfterPreparingImages = useSubmitAfterPreparingImages(
     attachmentTargetKey,
@@ -2542,7 +2544,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
-    environmentUnavailable !== null ||
+    sendNeedsConnection ||
     (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
   const outboxOpen = useOutboxOpen(
     environmentId,

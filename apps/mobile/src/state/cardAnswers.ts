@@ -1,5 +1,10 @@
 /** Fork: answers to question cards on the phone, see client-runtime's cardAnswers.ts. */
-import { cardAnswerFiles, createCardAnswers } from "@t3tools/client-runtime/state/card-answers";
+import {
+  cardAnswerFiles,
+  createCardAnswers,
+  putBackCardDrafts,
+} from "@t3tools/client-runtime/state/card-answers";
+import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 import { getMessages, msg } from "gt-react-native";
 
 import * as Dialog from "../components/ui/Dialog";
@@ -9,7 +14,8 @@ import { appAtomRegistry } from "./atom-registry";
 import { environmentPresentations } from "./presentation";
 import { environmentSession } from "./session";
 import { environmentShell } from "./shell";
-import { environmentThreadShells, threadEnvironment } from "./threads";
+import { userInputDraftsByRequestKeyAtom } from "./use-selected-thread-requests";
+import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
 
 async function savedFile(name: string) {
   const { File, Paths } = await import("expo-file-system");
@@ -31,10 +37,19 @@ export const cardAnswers = createCardAnswers({
   commands: threadEnvironment,
   messages: getMessages,
   threadShellAtom: environmentThreadShells.threadShellAtom,
+  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
   notify: (title, text, onPress) =>
     void getMessages().then((m) =>
       Dialog.alert(title, text, [{ text: m(msg("OK")), onPress }], { cancelable: false }),
     ),
+  // The question is on a card or in its thread's own panel, and each has its own drafts.
+  restore: ({ environmentId, threadId, requestId, drafts }) => {
+    putBackCardDrafts(appAtomRegistry, requestId, drafts);
+    appAtomRegistry.update(userInputDraftsByRequestKeyAtom, (all) => ({
+      [userInputDraftKey(environmentId, threadId, requestId)]: drafts,
+      ...all,
+    }));
+  },
   randomId: uuidv4,
 });
 

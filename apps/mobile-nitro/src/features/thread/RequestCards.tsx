@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { approvalReasonAtom } from "@t3tools/client-runtime/state/card-answers";
 import { isPendingUserInputOptionSelected } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   approvalTextParts,
@@ -278,6 +279,7 @@ export function PendingApprovalCard(props: {
           {warning}
         </Text>
       ) : null}
+      <RequestError message={useAtomValue(approvalReasonAtom(approval.requestId))} />
       <View layout={{ gap: 8 }}>
         {options
           .filter((option) => option.scope !== "project" || canRememberApproval)

@@ -16,12 +16,14 @@ import {
   type OrchestrationV2ThreadShell,
   OrchestrationV2UserInputQuestion,
 } from "@t3tools/contracts/orchestrationV2";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
 import { isUserCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
-import type { ThreadPendingUserInput } from "./threadRequests.ts";
+import type { ThreadPendingApproval, ThreadPendingUserInput } from "./threadRequests.ts";
 
 type OpenRequest = NonNullable<OrchestrationV2PendingRuntimeRequestSummary["open"]>[number];
 
@@ -37,6 +39,9 @@ export const CardAnswer = Schema.Struct({
   answers: Schema.NullOr(
     Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)])),
   ),
+  /** What only the thread's own message field can add. It goes along when sent again from a card. */
+  attachmentsByQuestionId: Schema.optional(UserInputAttachments),
+  modelSelection: Schema.optional(ModelSelection),
   /** What the card held, to put back. */
   drafts: Schema.Record(
     Schema.String,
@@ -68,9 +73,16 @@ export interface CardAnswerState {
   readonly refused: ReadonlyMap<string, CardAnswer>;
   /** Not delivered within a few seconds, so the user should know. */
   readonly late: ReadonlyArray<CardAnswer>;
+  /** Why an approval that was decided here is open again. */
+  readonly undecided: ReadonlyMap<string, string>;
 }
 
-const NOTHING: CardAnswerState = { answered: new Set(), refused: new Map(), late: [] };
+const NOTHING: CardAnswerState = {
+  answered: new Set(),
+  refused: new Map(),
+  late: [],
+  undecided: new Map(),
+};
 export const cardAnswersAtom = Atom.make(NOTHING).pipe(Atom.keepAlive);
 export const lateOf = ({ late }: CardAnswerState) => late;
 
@@ -89,6 +101,11 @@ export const cardRefusalAtom = Atom.family((requestId: string) =>
   Atom.make(
     (get): string | null => get(cardAnswersAtom).refused.get(requestId)?.refusal?.reason ?? null,
   ),
+);
+
+/** Why the last decision on this approval did not count. */
+export const approvalReasonAtom = Atom.family((requestId: string) =>
+  Atom.make((get): string | null => get(cardAnswersAtom).undecided.get(requestId) ?? null),
 );
 
 /** Refused answers of a thread whose question the server no longer has among `listed`. */
@@ -190,6 +207,7 @@ export function withCardAnswers(
  */
 export function openCardRequests<
   Requests extends {
+    readonly approvals: ReadonlyArray<ThreadPendingApproval>;
     readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
     readonly userCards?: ReadonlyArray<ThreadPendingUserInput>;
   },
@@ -206,9 +224,11 @@ export function openCardRequests<
     id: requestId,
   }));
   const extra = leftOver(state, thread, listed);
+  const approvals = requests.approvals.filter(({ requestId }) => !state.answered.has(requestId));
   const isRefused = ({ requestId }: ThreadPendingUserInput) => state.refused.has(requestId);
   if (
     extra.length === 0 &&
+    approvals.length === requests.approvals.length &&
     !listed.some(({ id }) => state.answered.has(id)) &&
     !requests.userInputs.some(isRefused)
   ) {
@@ -218,6 +238,7 @@ export function openCardRequests<
   const back = fromRow(extra);
   return {
     ...requests,
+    approvals,
     userInputs: requests.userInputs.filter((request) => isOpen(request) && !isRefused(request)),
     userCards: [
       ...(requests.userCards ?? []).filter(isOpen),
