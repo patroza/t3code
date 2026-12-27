@@ -47,10 +47,22 @@ const command = (name: string, status: "in_progress" | "completed") =>
     status,
     ...(status === "completed" ? { rawOutput: { output: "done", exit_code: 0 } } : {}),
   }) as EffectAcpSchema.SessionUpdate;
+const LAUNCHED_SUBAGENT = {
+  sessionUpdate: "tool_call",
+  toolCallId: "call_research",
+  title: "Run invoke_subagent",
+  kind: "other",
+  status: "completed",
+  rawInput: { TypeName: "research", Role: "Researcher", Prompt: "Read it" },
+} as EffectAcpSchema.SessionUpdate;
 
 /** An Antigravity thread whose first turn started `commands` and then hit the account's quota. */
 const openAfterQuotaError = Effect.fn("openAfterQuotaError")(function* (
   commands: ReadonlyArray<string>,
+  options: {
+    readonly duringSecondTurn?: EffectAcpSchema.SessionUpdate;
+    readonly secondTurn?: "completed" | "failed";
+  } = {},
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -61,7 +73,7 @@ const openAfterQuotaError = Effect.fn("openAfterQuotaError")(function* (
     const db = new NodeSqlite.DatabaseSync(path.join(conversations, `${SESSION_ID}.db`));
     try {
       db.exec(
-        "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)",
+        "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)",
       );
       db.prepare("INSERT INTO steps (step_type, status, step_payload) VALUES (17, 3, ?)").run(
         Buffer.from(QUOTA_ERROR),
@@ -82,7 +94,7 @@ const openAfterQuotaError = Effect.fn("openAfterQuotaError")(function* (
         normalizeAntigravitySessionUpdate({ sessionId: SESSION_ID, update }).update,
       ),
     );
-  const options: AntigravityAdapterOptions = {
+  const adapterOptions: AntigravityAdapterOptions = {
     instanceId,
     selfInvocation,
     withProcess: (_stop, task) => task,
@@ -98,8 +110,10 @@ const openAfterQuotaError = Effect.fn("openAfterQuotaError")(function* (
           }),
           onPrompt: Effect.fn("quotaError.onPrompt")(function* () {
             if (++prompts > 1) {
+              if (options.duringSecondTurn !== undefined) yield* send(options.duringSecondTurn);
               yield* send(message("Answer to the user."));
               yield* send(USAGE);
+              if (options.secondTurn === "failed") yield* writeQuotaError;
               return END_TURN;
             }
             for (const name of commands) yield* send(command(name, "in_progress"));
@@ -118,7 +132,7 @@ const openAfterQuotaError = Effect.fn("openAfterQuotaError")(function* (
     instanceId,
     selfInvocation,
     flavor: makeAntigravityAcpAdapterFlavor({
-      ...options,
+      ...adapterOptions,
       random: yield* SecureRandom.SecureRandom,
       fileSystem,
       path,
@@ -174,13 +188,15 @@ describe("Antigravity follow-up interrupted before it starts", () => {
       assert.lengthOf(agy.offers, 1);
       yield* agy.queueFollowUp;
       yield* agy.interruptFollowUp;
+      yield* TestClock.adjust("3 hours");
       assert.isTrue(yield* agy.isBusy, "the build still runs");
 
       yield* agy.send(command("build", "completed"));
       yield* agy.send(message("The build finished."));
       assert.lengthOf(agy.offers, 2);
-      assert.isTrue(yield* agy.isBusy, "the second follow-up is on its way");
       yield* agy.queueFollowUp;
+      yield* TestClock.adjust("3 hours");
+      assert.isTrue(yield* agy.isBusy, "the second follow-up is on its way");
       yield* agy.interruptFollowUp;
       yield* agy.send(USAGE);
       assert.isFalse(yield* agy.isBusy, "nothing runs any more");
@@ -197,42 +213,59 @@ describe("Antigravity follow-up interrupted before it starts", () => {
     }).pipe(Effect.provide(AdapterHarness.testLayer())),
   );
 
-  it.effect("shows the held output after the turn of a message sent meanwhile", () =>
+  it.effect.each([
+    {
+      work: "a reply that never closes",
+      updates: [message("The fetch fin")],
+      busyFor: "119 seconds",
+      freeAfter: "1 second",
+    },
+    {
+      work: "a subagent whose launch completed",
+      updates: [LAUNCHED_SUBAGENT, message("A subagent looks into it."), USAGE],
+      busyFor: "29 minutes",
+      freeAfter: "1 minute",
+    },
+    {
+      work: "a tool the agent started by itself",
+      updates: [command("render", "in_progress"), message("Rendering now."), USAGE],
+      busyFor: "29 minutes",
+      freeAfter: "1 minute",
+    },
+  ] as const)("counts $work as running, but not forever", ({ updates, busyFor, freeAfter }) =>
     Effect.gen(function* () {
       const agy = yield* openAfterQuotaError(["fetch"]);
       yield* agy.send(command("fetch", "completed"));
-      yield* agy.send(message("The fetch finished."));
-      yield* agy.send(USAGE);
+      for (const update of updates) yield* agy.send(update);
       yield* agy.queueFollowUp;
       yield* agy.interruptFollowUp;
-
-      const turn = yield* agy.thread.startTurn("What did it say?");
-      yield* TestClock.adjust("15 seconds");
-      assert.equal((yield* turn.awaitTerminal()).status, "completed");
-      assert.equal(agy.harness.assistantText(turn), "Answer to the user.");
-      assert.lengthOf(agy.offers, 2);
-      yield* agy.queueFollowUp;
-      assert.equal(yield* agy.runFollowUp, "The fetch finished.");
-      assert.lengthOf(agy.offers, 2);
+      yield* TestClock.adjust(busyFor);
+      assert.isTrue(yield* agy.isBusy);
+      yield* TestClock.adjust(freeAfter);
       assert.isFalse(yield* agy.isBusy);
     }).pipe(Effect.provide(AdapterHarness.testLayer())),
   );
 
-  it.effect("still counts a tool the agent started by itself as running", () =>
-    Effect.gen(function* () {
-      const agy = yield* openAfterQuotaError(["fetch"]);
-      yield* agy.send(command("fetch", "completed"));
-      yield* agy.send(command("render", "in_progress"));
-      yield* agy.send(message("Rendering now."));
-      yield* agy.queueFollowUp;
-      yield* agy.interruptFollowUp;
-      assert.isTrue(yield* agy.isBusy, "the render still runs");
+  it.effect.each([{ secondTurn: "completed" }, { secondTurn: "failed" }] as const)(
+    "a $secondTurn user turn that takes a tool's end leaves nothing running or replayed",
+    ({ secondTurn }) =>
+      Effect.gen(function* () {
+        const agy = yield* openAfterQuotaError(["fetch"], {
+          duringSecondTurn: command("render", "completed"),
+          secondTurn,
+        });
+        yield* agy.send(command("fetch", "completed"));
+        yield* agy.send(command("render", "in_progress"));
+        yield* agy.send(message("Rendering now."));
+        yield* agy.queueFollowUp;
+        yield* agy.interruptFollowUp;
 
-      yield* agy.send(command("render", "completed"));
-      assert.lengthOf(agy.offers, 2);
-      yield* agy.queueFollowUp;
-      yield* agy.interruptFollowUp;
-      assert.isFalse(yield* agy.isBusy);
-    }).pipe(Effect.provide(AdapterHarness.testLayer())),
+        const turn = yield* agy.thread.startTurn("What did it say?");
+        yield* TestClock.adjust("15 seconds");
+        assert.equal((yield* turn.awaitTerminal()).status, secondTurn);
+        assert.equal(agy.harness.assistantText(turn), "Answer to the user.");
+        assert.lengthOf(agy.offers, 1);
+        assert.isFalse(yield* agy.isBusy);
+      }).pipe(Effect.provide(AdapterHarness.testLayer())),
   );
 });

@@ -1,37 +1,42 @@
+import * as Duration from "effect/Duration";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
-type Notification = EffectAcpSchema.SessionNotification;
+import {
+  type AcpToolCallState,
+  mergeToolCallState,
+  parseSessionUpdateEvent,
+} from "./runtimeModel.ts";
 
 /**
- * Wake output whose follow-up run ended before it started. It stays buffered for the next
- * follow-up, but it is output waiting to be shown, not work, so it must not hold the session.
+ * Whether wake output that no follow-up run is coming for shows work that may still run. The agent
+ * may never report the end of that work (its quota ran out, or a turn took the report), so each
+ * kind counts only until the agent has been silent for its limit.
  */
-export function makeHeldWake(reportsEnd: (notification: Notification) => boolean) {
-  const held = new WeakSet<Notification>();
-  return {
-    hold: (buffer: ReadonlyArray<Notification>) => {
-      for (const notification of buffer) held.add(notification);
-    },
-    /** Whether an unshown wake is in the buffer; the turn that completes next offers it again. */
-    isWaiting: (buffer: ReadonlyArray<Notification>) =>
-      buffer.some((notification) => held.has(notification) && reportsEnd(notification)),
-    /** Whether the buffer shows work that may still run: newer output, or a held tool with no end. */
-    hasWork: (buffer: ReadonlyArray<Notification>) => {
-      const openTools = new Set<string>();
-      for (const notification of buffer) {
-        const { update } = notification;
-        if (!held.has(notification)) {
-          // A reply's closing usage report can arrive after its follow-up run was interrupted.
-          if (update.sessionUpdate === "usage_update") continue;
-          return true;
-        }
-        if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")
-          continue;
-        if (reportsEnd(notification)) openTools.delete(update.toolCallId);
-        else if (update.sessionUpdate === "tool_call" || update.status != null)
-          openTools.add(update.toolCallId);
-      }
-      return openTools.size > 0;
-    },
-  };
+export function heldWakeHasWork(input: {
+  readonly buffer: ReadonlyArray<EffectAcpSchema.SessionNotification>;
+  readonly quietMillis: number;
+  readonly replyQuietLimit: Duration.Input;
+  readonly toolQuietLimit: Duration.Input;
+  /** Takes the tool's merged state: a completed launch can mean that its subagent now runs. */
+  readonly isToolOpen: (tool: AcpToolCallState) => boolean;
+}): boolean {
+  const last = input.buffer.at(-1);
+  if (last === undefined) return false;
+  // A closing usage report ends a reply; agents that send none wait out the limit.
+  if (
+    last.update.sessionUpdate !== "usage_update" &&
+    input.quietMillis < Duration.toMillis(input.replyQuietLimit)
+  ) {
+    return true;
+  }
+  if (input.quietMillis >= Duration.toMillis(input.toolQuietLimit)) return false;
+  const tools = new Map<string, AcpToolCallState>();
+  for (const notification of input.buffer) {
+    for (const event of parseSessionUpdateEvent(notification).events) {
+      if (event._tag !== "ToolCallUpdated") continue;
+      const { toolCall } = event;
+      tools.set(toolCall.toolCallId, mergeToolCallState(tools.get(toolCall.toolCallId), toolCall));
+    }
+  }
+  return [...tools.values()].some(input.isToolOpen);
 }
