@@ -345,7 +345,7 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
-import { getThreadWithoutLinks, withoutLinks } from "./ThreadWithoutLinksFork.ts";
+import { getRecordsWithoutLinks, getThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -19244,11 +19244,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     childThreadId: ThreadId,
     options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
   ) {
-    const child = yield* projectionStore.getThreadRecords(
-      childThreadId,
-      ["contextTransfers"],
-      withoutLinks,
-    );
+    const child = yield* getRecordsWithoutLinks(projectionStore, childThreadId, [
+      "contextTransfers",
+    ]);
     const parentThreadId = child.thread.lineage.parentThreadId;
     const forkedFrom = child.thread.forkedFrom;
     if (
@@ -19258,8 +19256,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     )
       return;
     // Each task of this child names it, so the parent's other tasks stay unread.
-    const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
-      ...withoutLinks,
+    const parent = yield* getRecordsWithoutLinks(projectionStore, parentThreadId, ["subagents"], {
       subagentChildThreadIds: [childThreadId],
     });
     const resultSent = child.contextTransfers.some(
@@ -21894,8 +21891,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const sourceRunId = options?.sourceRunId;
       if (sourceRunId !== undefined) {
         // A continuation that made no run leaves no retry to take over its source's restart load.
-        const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
-          ...withoutLinks,
+        const { runs } = yield* getRecordsWithoutLinks(projectionStore, threadId, ["runs"], {
           runIds: [sourceRunId],
           includeRestartContinuations: true,
         });
