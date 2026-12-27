@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { lastHereAgo } from "@t3tools/client-runtime/state/lead-threads";
+import { catchUpOfferLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -15,14 +15,14 @@ import { useLeadCatchUp } from "./useLeadCatchUp";
 export function LeadCatchUp({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
-  const since = useAtomValue(leadThreads.awaySinceAtom(threadRef));
+  const offer = useAtomValue(leadThreads.catchUpOfferAtom(threadRef));
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const { catchUp, dismissCatchUp } = useLeadCatchUp();
-  if (since === null || !canOperate) return null;
+  if (offer === null || !canOperate) return null;
   return (
     <View className="min-h-11 flex-row items-center border-b border-border pl-4">
       <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-        {m(lastHereAgo(since))}
+        {m(catchUpOfferLabel(offer))}
       </Text>
       <Pressable
         testID="lead-catch-up"

@@ -165,12 +165,12 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     { ...asking("docs", "Docs"), state: "settled", mark: "done", receded: true, question: null },
   ]);
   const cards = Atom.make([card(asking("shipping", "Free shipping"))]);
-  const awaySince = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
+  const catchUpOffer = Atom.make({ sinceMs: 1, awayMs: 9 * 3_600_000 });
   const updates = Atom.make({ kind: "stuck", count: 5, since: 0, canDeliver: true });
   const workShown = Atom.make(false);
   state.atoms = {
     childrenAtom: () => children,
-    awaySinceAtom: () => awaySince,
+    catchUpOfferAtom: () => catchUpOffer,
     updatesAtom: () => updates,
     freshStartAtom: () => freshStart,
     workShownAtom: () => workShown,

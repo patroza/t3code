@@ -41,11 +41,16 @@ export interface Case {
     readonly statements: ReadonlyArray<UserStatement>;
     readonly previous: StoredBrief | null;
   };
-  readonly catchUp?: boolean;
+  /** The user pressed Catch me up. In minutes ago: their night, and what they wrote last. */
+  readonly catchUp?: { readonly left: number; readonly back: number; readonly wrote: number };
   /** T3 Code sent the prompt as a check-in. */
   readonly checkIn?: boolean;
   /** What the fake `t3_thread_list` and `t3_thread_read` answer, instead of the usual. */
-  readonly threads?: { readonly list: unknown; readonly read: unknown };
+  readonly threads?: {
+    readonly list: unknown;
+    /** One answer for every thread, or one by thread id. */
+    readonly read: unknown | ((threadId: string) => unknown);
+  };
   /** The model is a thread under the lead, not the lead. */
   readonly child?: boolean;
   /** The prompt is the user's answer to this card, so the card is closed. */
@@ -184,7 +189,9 @@ const answer = (
 ): unknown => {
   if (threads !== undefined && tool === "t3_thread_list") return threads.list;
   if (threads !== undefined && tool === "t3_thread_read") {
-    return { threadId: input.threadId, messages: [threads.read] };
+    const { read } = threads;
+    const message = typeof read === "function" ? read(String(input.threadId)) : read;
+    return { threadId: input.threadId, messages: [message] };
   }
   switch (tool) {
     case "send_to_user":
@@ -293,6 +300,27 @@ const env = {
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 };
 
+/** Older rules got the time of the user's last message once they had written after their break. */
+const catchUpText = ({ left, back, wrote }: NonNullable<Case["catchUp"]>): string => {
+  const ms = (minutes: number) => Date.parse(minutesAgo(minutes));
+  if (rules.catchUpPeriod === undefined) {
+    const old = rules.leadCatchUpInstructions as unknown as (since: string) => string;
+    return old(minutesAgo(wrote));
+  }
+  const absence = rules.breakTag({ startMs: ms(left), leftMs: ms(left), backMs: ms(back) });
+  const lead = { tags: [rules.LEAD_THREAD_TAG, absence], lineage: { relationshipToParent: null } };
+  return rules.leadCatchUpInstructions(
+    rules.catchUpPeriod({
+      thread: lead,
+      leadThreadId: "thread-lead",
+      messageId: rules.catchUpMessageId("thread-lead", lead, ms(left), "Europe/Berlin"),
+      ledSinceMs: ms(left),
+      nowMs: ms(0),
+      serverTimeZone: "UTC",
+    }),
+  );
+};
+
 const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
   const run = `${model}.${testCase.id}.${index}`;
   const calls: Array<Call> = [];
@@ -316,7 +344,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
     ? // Rules from before `ask_user` told a child nothing.
       ((rules as { LEAD_CHILD_INSTRUCTIONS?: string }).LEAD_CHILD_INSTRUCTIONS ?? "")
     : testCase.catchUp
-      ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCatchUpInstructions("2026-12-25T06:00:00.000Z")}`
+      ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${catchUpText(testCase.catchUp)}`
       : testCase.checkIn
         ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions(minutesAgo(60))}`
         : rules.LEAD_THREAD_INSTRUCTIONS;

@@ -12,6 +12,8 @@
   "c5c1bceea2ab8bc2": "Twoje pozostałe wiadomości",
   "2b94a27eac058d2c": ["Twoje starsze wiadomości, których jeszcze brakuje: ", ["count"]],
   "2c263f1a5d684292": "Aby je poprawić, powiedz liderowi.",
+  "08fc96b31db27031": ["Nieobecność: ", ["count"], " godz."],
+  "378d2800c4358e80": ["Nieobecność: ", ["count"], " dn."],
   "013b7a823698fe85": ["Ostatnia wizyta: ", ["count"], " godz. temu"],
   "3e8f6c6a074c87d9": ["Ostatnia wizyta: ", ["count"], " dn. temu"],
   "8ef52dfb6285131a": "Co 30 minut",

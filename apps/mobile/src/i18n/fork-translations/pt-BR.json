@@ -60,6 +60,8 @@
   "c5c1bceea2ab8bc2": "Suas outras mensagens",
   "2b94a27eac058d2c": ["Suas mensagens mais antigas que ainda faltam: ", ["count"]],
   "2c263f1a5d684292": "Para corrigir, avise o líder.",
+  "08fc96b31db27031": ["Você ficou fora por ", ["count"], " h"],
+  "378d2800c4358e80": ["Você ficou fora por ", ["count"], " d"],
   "013b7a823698fe85": ["Sua última visita foi há ", ["count"], " h"],
   "3e8f6c6a074c87d9": ["Sua última visita foi há ", ["count"], " d"],
   "8ef52dfb6285131a": "A cada 30 minutos",
