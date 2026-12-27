@@ -55,6 +55,7 @@ describe("fork message outbox", () => {
     ["components/ChatView.tsx", "footer={footerWithOutbox}"],
     ["components/chat/ChatComposer.tsx", "isSendBusy={isSendBusy && !outboxAccepts}"],
     ["connection/platform.ts", "discardWebThreadOutboxEnvironment(environmentId)"],
+    ["state/threadOutboxNoticesFork.ts", "forgetCardAnswers(environmentId)"],
     ["routes/__root.tsx", "<ThreadOutboxDeliveryCoordinator />"],
     ["components/chat/ThreadOutboxMessagesFork.tsx", 'data-testid="thread-outbox"'],
   ])("%s keeps %s", (file, hook) => {

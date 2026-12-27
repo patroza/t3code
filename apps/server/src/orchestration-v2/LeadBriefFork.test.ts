@@ -1,7 +1,10 @@
 import { assert, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
+import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import {
   freshPrompt,
   type LeadNote,
@@ -11,6 +14,13 @@ import {
   renderBrief,
   type StoredBrief,
 } from "./LeadBriefFork.ts";
+import {
+  contextIsStillEmpty,
+  latestBrief,
+  noticesSince,
+  saidToUser,
+  userStatements,
+} from "./LeadBriefStoreFork.ts";
 
 const at = (minute: number) =>
   DateTime.toUtc(DateTime.makeUnsafe(`2026-12-24T18:${String(minute).padStart(2, "0")}:00.000Z`));
@@ -273,3 +283,21 @@ it("reads a long history back over several notes and drops none of it silently",
     statements.filter(({ number }) => decided(number)).length,
   );
 });
+
+it.effect("reads a lead's messages without holding up the server's writes", () =>
+  Effect.gen(function* () {
+    const { queries, trace } = traceSqlRouting();
+    const lead = ThreadId.make("lead");
+    yield* trace(
+      Effect.all([
+        latestBrief(lead),
+        contextIsStillEmpty(lead, "run"),
+        userStatements(lead),
+        saidToUser(lead, ["run"], 5),
+        noticesSince(lead, at(1), "run"),
+      ]),
+    );
+    assert.isAbove(queries.length, 5);
+    assert.deepEqual([...new Set(queries.map(({ connection }) => connection))], ["reader"]);
+  }).pipe(Effect.provide(layerReaderDatabase)),
+);

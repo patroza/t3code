@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { msg } from "gt-i18n";
@@ -16,6 +17,7 @@ import { ChildApproval } from "../thread/ChildThreadApprovals.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { ApprovalHeading } from "./ApprovalHeading.tsx";
 import { useOpenQuestion } from "./CardFold.tsx";
+import { LateAnswer } from "./LateAnswers.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
 
 function WaitingSince(props: { readonly since: string }) {
@@ -89,11 +91,15 @@ export function NeedsYouScreen() {
   const theme = useTheme();
   const m = useMessages();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
+  const late = useAtomValue(cardAnswersAtom, lateOf);
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar title={{ text: m(msg("Needs you")) }} />
       {/* Lazy, because the cards have text fields. */}
       <ScrollPage lazy gap={16} paddingHorizontal={16} paddingTop={8} paddingBottom={24}>
+        {late.map((answer) => (
+          <LateAnswer key={answer.messageId} answer={answer} />
+        ))}
         {entries.length === 0 ? (
           <Text
             key="empty"

@@ -25,6 +25,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
 import { askPlace, FoldedCard, OnTyping, PlaceHeading, PlaceJump, useCardFold } from "./CardFold";
+import { LateAnswers } from "./LateAnswers";
 import { LeadBrief } from "./LeadBrief";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadCheckIns } from "./LeadCheckIns";
@@ -409,6 +410,15 @@ function OwnCards(props: {
   );
 }
 
+function ThreadLateAnswers(props: { readonly threadRef: ScopedThreadRef }) {
+  const answers = useAtomValue(leadThreads.lateAnswersAtom(props.threadRef));
+  return answers.length === 0 ? null : (
+    <View className="mx-4 mb-2 gap-1">
+      <LateAnswers answers={answers} />
+    </View>
+  );
+}
+
 /** ThreadDetailScreen's hook above the composer: `ask_user` cards, a lead's threads and what they ask. */
 export function LeadThreadDock(props: {
   readonly threadRef: ScopedThreadRef | null;
@@ -422,6 +432,7 @@ export function LeadThreadDock(props: {
   return (
     <>
       <PlaceJump threadRef={threadRef} />
+      <ThreadLateAnswers threadRef={threadRef} />
       <Content
         key={scopedThreadKey(threadRef.environmentId, threadRef.threadId)}
         {...props}

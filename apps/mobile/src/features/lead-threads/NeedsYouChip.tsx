@@ -19,11 +19,11 @@ export function NeedsYouChip({ count }: { readonly count: number }) {
       onPress={() => navigation.navigate("NeedsYou")}
     >
       <SymbolView
-        name="questionmark.circle.fill"
+        name={count === 0 ? "clock" : "questionmark.circle.fill"}
         size={20}
-        tintColorClassName="accent-warning-foreground"
+        tintColorClassName={count === 0 ? "accent-foreground-muted" : "accent-warning-foreground"}
       />
-      <Text className="font-t3-bold text-base text-foreground">{count}</Text>
+      {count === 0 ? null : <Text className="font-t3-bold text-base text-foreground">{count}</Text>}
     </Pressable>
   );
 }

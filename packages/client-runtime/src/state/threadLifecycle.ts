@@ -22,6 +22,7 @@ import {
   ThreadCommandQueue,
   type ThreadShellUpdate,
 } from "./threadCommandQueue.ts";
+import { cardAnswersAtom, withCardAnswers } from "./cardAnswerState.ts";
 import { applyQueuedTriages, queuedThreadIds } from "./threadTriageOutbox.ts";
 
 type Target<Input> = { readonly environmentId: EnvironmentId; readonly input: Input };
@@ -127,9 +128,13 @@ export function createOptimisticThreadLifecycle<R, E>(
         previous = undefined;
         return snapshot;
       }
-      const shown = applyPendingThreadUpdates(
-        applyQueuedTriages(snapshot, get(queuedAtom(environmentId))),
-        get(pendingAtom(environmentId)),
+      const shown = withCardAnswers(
+        environmentId,
+        applyPendingThreadUpdates(
+          applyQueuedTriages(snapshot, get(queuedAtom(environmentId))),
+          get(pendingAtom(environmentId)),
+        ),
+        get(cardAnswersAtom),
       );
       const threads = withoutBranchPullRequestsLinkedElsewhere(shown.threads, previous);
       previous = { source: shown.threads, threads };

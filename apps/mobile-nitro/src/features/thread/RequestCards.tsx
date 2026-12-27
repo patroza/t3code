@@ -350,10 +350,15 @@ export function PendingUserInputCard(props: {
   readonly composerShowsStop: boolean;
   /** Fork: the height of what is docked above this card. */
   readonly reserve?: number;
+  /** Fork: takes the answer, or null to dismiss, instead of waiting for the server with it. */
+  readonly onAnswer?: (
+    answers: ReturnType<typeof buildPendingUserInputAnswers>,
+    drafts: ReturnType<typeof userInputDrafts>,
+  ) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { request } = props;
+  const { request, onAnswer } = props;
   const [collapsed, setCollapsed] = useState(false);
   const drafts = userInputDrafts(useAtomValue(userInputDraftsAtom), props.threadRef, request);
   const responding = useAtomValue(respondingRequestsAtom)[request.requestId] === true;
@@ -569,7 +574,9 @@ export function PendingUserInputCard(props: {
             fullWidth
             tone={answers ? "primary" : "secondary"}
             disabled={!props.canOperate || disabled || answers === null}
-            onPress={() => void submitUserInput(props.threadRef, request)}
+            onPress={() =>
+              onAnswer ? onAnswer(answers, drafts) : void submitUserInput(props.threadRef, request)
+            }
           />
         </View>
         {stop}
@@ -580,7 +587,9 @@ export function PendingUserInputCard(props: {
           tone="text"
           fullWidth
           disabled={responding}
-          onPress={() => void dismissUserInput(props.threadRef, request)}
+          onPress={() =>
+            onAnswer ? onAnswer(null, drafts) : void dismissUserInput(props.threadRef, request)
+          }
         />
       ) : null}
       {props.canOperate ? null : (

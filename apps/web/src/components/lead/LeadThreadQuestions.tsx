@@ -1,4 +1,5 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   cardDraftsAtom,
@@ -10,12 +11,8 @@ import {
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
 } from "@t3tools/client-runtime/state/pending-user-input";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadPendingUserInput } from "@t3tools/client-runtime/state/thread-requests";
 import { useNavigate } from "@tanstack/react-router";
@@ -30,18 +27,20 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
+import { cardAnswers } from "../../state/cardAnswersFork";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
-import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { LateAnswers } from "./LateAnswers";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadUpdates } from "./LeadUpdates";
 import { askPlace, PlaceHeading, QuestionPlaceJump } from "./QuestionPlace";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+
+const NONE_RESPONDING: Array<RuntimeRequestId> = [];
 
 export function QuestionCard({
   child,
@@ -61,28 +60,15 @@ export function QuestionCard({
   const gt = useGT();
   const { thread } = child;
   const canRespond = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
-  const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
-  const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
   const [drafts, onDraftsChange] = useAtom(cardDraftsAtom(child.id));
   const [questionIndex, setQuestionIndex] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
-  const [responding, setResponding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Also why the card is back: it closes at the press, before the server has the answer.
+  const error = useAtomValue(cardRefusalAtom(request.requestId));
   const progress = derivePendingUserInputProgress(request.questions, drafts, questionIndex);
   const active = progress.activeQuestion;
-  const locked = !canRespond || responding || request.responseCapability === "not_resumable";
+  const locked = !canRespond || request.responseCapability === "not_resumable";
 
-  const settle = async (send: () => ReturnType<typeof respond> | ReturnType<typeof dismiss>) => {
-    setResponding(true);
-    setError(null);
-    const result = await send();
-    // The card leaves with the request, so only a failure needs the controls back.
-    if (result._tag !== "Failure") return;
-    setResponding(false);
-    if (isAtomCommandInterrupted(result)) return;
-    const failure = squashAtomCommandFailure(result);
-    setError(failure instanceof Error ? failure.message : gt`Failed to submit the answer.`);
-  };
   const advance = () => {
     if (locked || !progress.canAdvance) return;
     if (!progress.isLastQuestion) {
@@ -91,12 +77,7 @@ export function QuestionCard({
     }
     const answers = buildPendingUserInputAnswers(request.questions, drafts);
     if (answers === null) return;
-    void settle(() =>
-      respond({
-        environmentId: thread.environmentId,
-        input: { threadId: thread.threadId, requestId: request.requestId, answers },
-      }),
-    );
+    cardAnswers.answer(thread, request, answers, drafts);
   };
 
   // An option answers by itself; typed text and several choices need sending.
@@ -150,15 +131,8 @@ export function QuestionCard({
             size="icon-xs"
             variant="ghost"
             aria-label={gt`Dismiss question without answering`}
-            disabled={!canRespond || responding}
-            onClick={() =>
-              void settle(() =>
-                dismiss({
-                  environmentId: thread.environmentId,
-                  input: { threadId: thread.threadId, requestId: request.requestId },
-                }),
-              )
-            }
+            disabled={!canRespond}
+            onClick={() => cardAnswers.answer(thread, request, null, drafts)}
           >
             <XIcon className="size-3.5" />
           </Button>
@@ -172,7 +146,7 @@ export function QuestionCard({
             cwd={undefined}
             threadRef={thread}
             disabled={!canRespond}
-            respondingRequestIds={responding ? [request.requestId] : []}
+            respondingRequestIds={NONE_RESPONDING}
             answers={drafts}
             questionIndex={progress.questionIndex}
             onToggleOption={(questionId, optionValue) => {
@@ -371,6 +345,10 @@ export function WaitCard({
   );
 }
 
+function ThreadLateAnswers({ threadRef }: { threadRef: ScopedThreadRef }) {
+  return <LateAnswers answers={useAtomValue(leadThreads.lateAnswersAtom(threadRef))} />;
+}
+
 /** ChatView's hook above the composer: the catch-up offer, `ask_user` cards and what threads ask. */
 export function LeadThreadQuestions({
   threadRef,
@@ -390,6 +368,7 @@ export function LeadThreadQuestions({
           <LeadUpdates threadRef={threadRef} />
         </>
       ) : null}
+      <ThreadLateAnswers threadRef={threadRef} />
       <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
     </>
   );

@@ -49,6 +49,16 @@ it.each([
   // Phone notifications: the switch, what keeps the servers in step, the tap and the sender.
   ["../../Stack.tsx", 'path: "needs-you"'],
   ["../../App.tsx", "installLeadPush()"],
+  // Card answers: sent after a restart, and dropped with their server.
+  ["../../App.tsx", "installCardAnswers()"],
+  ["../../../../mobile-nitro/src/App.tsx", "startCardAnswers()"],
+  ["../../../../web/src/routes/__root.tsx", "<NeedsYouDialogHost />"],
+  ["../../connection/environment-owned-data-cleanup.ts", "forgetCardAnswers)"],
+  [
+    "../../../../mobile-nitro/src/state/cardAnswers.ts",
+    "clearWhenEnvironmentRemoved(forgetCardAnswers)",
+  ],
+  ["../../../../mobile-nitro/src/features/thread/RequestCards.tsx", "onAnswer(answers, drafts)"],
   ["../../../modules/t3-lead-push/expo-module.config.json", "T3LeadPushSubscriber"],
   ["../settings/SettingsNotificationsRouteScreen.tsx", "<LeadPushSettings />"],
   ["../agent-awareness/notificationPayload.ts", "leadPushPath("],

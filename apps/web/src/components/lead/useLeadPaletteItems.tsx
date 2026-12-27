@@ -35,9 +35,9 @@ export function useLeadPaletteItems(): ReadonlyArray<
     openThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
-  const waiting = useAtomValue(leadThreads.needsYouCountAtom);
+  const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
   const needsYou =
-    waiting === 0
+    waiting === null
       ? []
       : [
           {

@@ -2,6 +2,7 @@
 import type { LeadBrief } from "@t3tools/contracts/leadThreadRpc";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -15,6 +16,9 @@ export {
   LEAD_FRESH_MESSAGE_PREFIX as FRESH_MESSAGE_PREFIX,
   LEAD_NOTE_MESSAGE_PREFIX as NOTE_MESSAGE_PREFIX,
 };
+
+// These reads go through every message of a lead. Read from disk that took up to 34 s, and on the
+// writer, the default, every write of the server waited for it: hence `readOnly` on each.
 
 /** The run reached the lead and was not taken back. */
 const reached = (sql: SqlClient.SqlClient) => sql`
@@ -39,7 +43,7 @@ export const latestBrief = Effect.fn("LeadBrief.latest")(function* (threadId: Th
       AND ${reached(sql)}
     ORDER BY r.ordinal DESC LIMIT 1`;
   return rows[0] === undefined ? null : parseBrief(rows[0].text);
-});
+}, readOnly);
 
 /** Whether the turn that began this run's fresh context never reached the provider, so it is empty. */
 export const contextIsStillEmpty = Effect.fn("LeadBrief.contextIsStillEmpty")(function* (
@@ -66,7 +70,7 @@ export const contextIsStillEmpty = Effect.fn("LeadBrief.contextIsStillEmpty")(fu
       )
     LIMIT 1`;
   return rows.length > 0;
-});
+}, readOnly);
 
 export type StatementRow = UserStatement & { readonly runId: string | null };
 
@@ -164,7 +168,7 @@ export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (t
     .map((row, index) => ({ ...row, number: index + 1 }))
     .filter((row) => row.reached === 1)
     .map(({ number, at, text, runId }): StatementRow => ({ number, at, text, runId }));
-});
+}, readOnly);
 
 interface Said {
   readonly at: DateTime.Utc;
@@ -223,7 +227,7 @@ export const saidToUser = Effect.fn("LeadBrief.saidToUser")(function* (
       .filter(({ text }) => /[\p{L}\p{N}]/u.test(text))
       .map(({ at, text }): Said => ({ at: DateTime.makeUnsafe(at), text })),
   ];
-});
+}, readOnly);
 
 /**
  * What other agents and T3 Code told the lead after `since`, oldest first. One that came while the
@@ -249,7 +253,7 @@ export const noticesSince = Effect.fn("LeadBrief.noticesSince")(function* (
       AND ${reached(sql)}
     ORDER BY m.created_at, m.message_id`;
   return rows.map(({ at, text }): Said => ({ at: DateTime.makeUnsafe(at), text }));
-});
+}, readOnly);
 
 /** The brief as the user reads it. */
 export const readLeadBrief = Effect.fn("LeadBrief.read")(function* (threadId: ThreadId) {

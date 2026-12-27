@@ -29,7 +29,7 @@ export function useProjectShortcutChips(input: {
 } {
   const { scopes, threads, selectedKey, onSelect, chips, chipsKey } = input;
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
-  const waiting = useAtomValue(leadThreads.needsYouCountAtom);
+  const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
   const m = useMessages();
   const quickAdd = useLeadQuickAddChip();
   return useMemo(() => {
@@ -45,7 +45,7 @@ export function useProjectShortcutChips(input: {
       active,
       needsYou,
     ]);
-    const needsYou = waiting === 0 ? null : m(needsYouLabel(waiting));
+    const needsYou = waiting === null ? null : m(needsYouLabel(waiting));
     return {
       listChips: [
         ...(needsYou === null
@@ -54,7 +54,7 @@ export function useProjectShortcutChips(input: {
               {
                 id: "needs-you",
                 label: needsYou,
-                icon: "questionmark.circle.fill",
+                icon: waiting === 0 ? "clock" : "questionmark.circle.fill",
                 onPress: () => openTabDetail("Chats", "NeedsYou"),
               },
             ]),
