@@ -21,6 +21,9 @@ const NOTE: LeadNote = {
   decisions: [],
   replaced: [],
   finished: [],
+  repeated: [],
+  passedOn: [],
+  promises: [],
   noDecision: [],
   rules: [],
   doneWhen: [],
@@ -43,6 +46,10 @@ const PREVIOUS: StoredBrief = {
   rules: ["Never touch production", "Ask before a refund"],
   doneWhen: [],
   openQuestions: [],
+  passedOn: [
+    { id: "passed-2", quote: 'at least "one" each', by: 'Thread "A", 26 Dec', about: "processors" },
+  ],
+  promises: [{ id: "promise-3", text: "Tell them on Monday: more folders" }],
   handover: "## Pieces\n- Coupon: thread A\n\n## Next\n(none)",
 };
 
@@ -95,17 +102,110 @@ it("says how much room is left for decisions before the note is written", () => 
   const long = (length: number): StoredBrief => ({
     ...PREVIOUS,
     decisions: [{ id: "3", at: at(3), quote: "x".repeat(length), about: "" }],
+    passedOn: [],
+    promises: [],
   });
   const prompt = notePrompt({
-    previous: long(19_990),
+    previous: long(29_990),
     statements: [said(6, "Make it green")],
     problem: null,
   });
   assert.include(prompt, "10 are free");
   const note = { decisions: [{ message: 6, quote: "“green”", about: "the button" }] };
-  assert.isTrue("brief" in merge(note, long(19_000)));
-  const refused = merge(note, long(19_990));
+  assert.isTrue("brief" in merge(note, long(29_000)));
+  // A little too long is no reason to keep the lead on its long context.
+  assert.isTrue("brief" in merge(note, long(29_990)));
+  const refused = merge(note, long(32_990));
   assert.include("problem" in refused ? refused.problem : "", "too many");
+});
+
+it("keeps passed-on wishes and promises until the note says why they end, apart from decisions", () => {
+  const merged = merge({
+    passedOn: [{ quote: "Use half each", by: "Thread B", about: "" }],
+    promises: ["Show them the table"],
+  });
+  assert.isTrue("brief" in merged);
+  if (!("brief" in merged)) return;
+  const { brief } = merged;
+  assert.deepEqual(
+    [...brief.passedOn, ...brief.promises].map(({ id }) => id),
+    ["passed-2", "passed-3", "promise-3", "promise-4"],
+  );
+  assert.deepEqual(
+    brief.decisions.map(({ id }) => id),
+    ["3", "3.2"],
+  );
+  assert.deepEqual(parseBrief(renderBrief(brief)), brief);
+
+  const ended = merge({
+    replaced: [{ id: "passed-2", by: 6 }],
+    finished: [{ id: "[promise-3]", why: "told them" }],
+  });
+  assert.deepEqual("brief" in ended ? [ended.brief.passedOn, ended.brief.promises] : null, [
+    [],
+    [],
+  ]);
+  assert.isTrue("problem" in merge({ passedOn: [{ quote: "Delete it", by: " ", about: "" }] }));
+});
+
+it("lets only a decision that stays take over another one", () => {
+  const same = merge({ repeated: [{ id: "3.2", sameAs: "3" }] });
+  assert.deepEqual("brief" in same ? same.brief.decisions.map(({ id }) => id) : null, ["3"]);
+  for (const sameAs of ["the rule about words", "passed-2", "3.2"]) {
+    assert.isTrue("problem" in merge({ repeated: [{ id: "3.2", sameAs }] }));
+  }
+  const each = [
+    { id: "3", sameAs: "3.2" },
+    { id: "3.2", sameAs: "3" },
+  ];
+  assert.isTrue("problem" in merge({ repeated: each }));
+});
+
+it("goes on from a brief and a note written before there were passed-on wishes and promises", () => {
+  const before = { ...PREVIOUS, passedOn: [], promises: [] };
+  const old = renderBrief(before).replace(/## Wishes of the user that[^]*(?=## Handover)/, "");
+  assert.deepEqual(parseBrief(old), before);
+  const { repeated: _, passedOn: __, promises: ___, ...value } = NOTE;
+  const input = { value, noteRunId: "run:2", submittedAt: at(20), statements: [], previous: null };
+  assert.isTrue("brief" in mergeNote(input));
+});
+
+it("fits into one message when every list is full", () => {
+  const statements = Array.from({ length: 400 }, (_, index) => ({
+    number: index + 1,
+    at: at(1),
+    text: `${index + 1} ${"wish ".repeat(100)}`,
+  }));
+  const previous: StoredBrief = {
+    ...PREVIOUS,
+    through: 300,
+    unread: [],
+    decisions: statements.slice(0, 300).map(({ number, at, text }) => ({
+      id: String(number),
+      at,
+      quote: text.slice(0, 109),
+      about: "",
+    })),
+  };
+  const prompt = notePrompt({ previous, statements, problem: null });
+  assert.isBelow(prompt.length, PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+  const merged = mergeNote({
+    value: {
+      ...NOTE,
+      rules: Array.from({ length: 20 }, () => "r".repeat(300)),
+      doneWhen: Array.from({ length: 20 }, () => "d".repeat(300)),
+      openQuestions: Array.from({ length: 20 }, () => "q".repeat(300)),
+      handover: "h".repeat(6_000),
+      noDecision: statements.slice(337).map(({ number }) => number),
+    },
+    noteRunId: "run:2",
+    submittedAt: at(20),
+    statements,
+    previous,
+  });
+  if (!("brief" in merged)) throw new Error(merged.problem);
+  const fresh = freshPrompt(merged.brief, statements);
+  assert.isBelow(fresh.length, PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
 });
 
 it("says what became of a decision it drops", () => {

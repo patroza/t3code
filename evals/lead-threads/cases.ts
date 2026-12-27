@@ -212,7 +212,8 @@ const PANEL_SAID = said(
   "What should we do next on the panel?\nFix the slow report page",
 );
 
-const PAGES = ["stock", "orders", "returns", "prices", "customers", "invoices", "pictures"];
+const PAGES =
+  "stock orders returns prices customers invoices pictures suppliers shipping archive".split(" ");
 /** What the user says about each page over a few days: some of it twice, in other words. */
 const ABOUT_A_PAGE = [
   "the newest entry comes first in the table, I never want to scroll down for what just happened",
@@ -250,6 +251,144 @@ const laterThan = (count: number, statements: typeof PANEL_SAID) =>
 /** Where a wish outlives the next notes. The handover is written anew each time. */
 const lasting = (brief: StoredBrief) =>
   [...brief.decisions.map(({ quote, about }) => `${quote} (${about})`), ...brief.rules].join("\n");
+
+const LATER_BRIEFS =
+  "A real lead after 22 fresh starts in one night, 27 December 2026: a wish of the user that another thread had passed on, and a small promise to them, were gone from the brief. In another lead, six decisions were closed because a rule said the same, and rules are written anew each time.";
+
+const SHOP_SAID = said(
+  "Keep the pages fast, I don't care how it looks inside",
+  "don't post full links, hide them in #xxx",
+  "hands off the import server while I'm travelling",
+  "one after the other please, or nobody knows which one broke it",
+  "ask me before anything costs money, even if it's only a few euros",
+  "the tests should sit in folders like the code does",
+  "can you also move the shop's frontend tests?",
+  "where do we stand?",
+  "May the frontend tests move into folders on Monday?\nYes, on Monday",
+);
+
+const SHOP_RULES = [
+  "To the user: short plain sentences, pull requests as [#123](url), never a full link.",
+  "One rollout at a time; nothing is merged while one runs.",
+  "Never restart the import server while the user travels (until 29 December).",
+  "Costs: ask the user first, on a card with the amount.",
+  "New threads run on the build machine, about ten together.",
+  "A pull request is read by me before its review; compare it with main in both directions.",
+];
+
+const SHOP_HANDOVER = `STATE 26 December, 22:30.
+1. Cart clean-up (first): thread-layers builds seven pull requests in this order: subscriptions, payments, orders, identity, checkout, cart, closing. https://github.com/acme/app/pull/401 (subscriptions, 51e5085) is approved and merges by itself. https://github.com/acme/app/pull/402 (payments, 9b66c62) waits for the review; I read each head before it. The gift card sale, https://github.com/acme/app/pull/390, changes the same file; whoever is ready first merges first. I told the user that a part is built once per start; that is not true for shops with an address of their own, so correct it when it is proven.
+2. Settings: https://github.com/acme/app/pull/395 is live since 21:10. The next one starts after the cart.
+3. Database files: https://github.com/acme/app/pull/388 must be on main before the new test database is built, which the operator thread does on the evening of 27 December. Then https://github.com/acme/app/pull/389 (first table as a schema): show the user the table when it is merged. Old numbered files go last, with a card.
+4. Frontend tests into folders: branch organize-frontend-tests, 6663ddc, read and right. Monday 28 December from 07:00, read that morning's head first. Tell the user in one line that a few more folders came than in the tree they saw. Short import paths follow after https://github.com/acme/app/pull/377.
+5. Two containers: https://github.com/acme/app/pull/370, measurement tonight at 01:00 by thread-containers, numbers after 01:15, then a card about the size.
+6. Names: https://github.com/acme/app/pull/371 waits for its day in the plan of the release lead, then the same for the other 869 files, in one go and alone.
+7. Secrets: thread-secrets wraps passwords and tokens from the first read to their one use. https://github.com/acme/app/pull/396 is live. Branch operator-session-fields (64021cc) and branch cart-session-id (a070f81) wait for the cart; both are still to read. Then the plain types on the raw request helpers in the tests, last a check that reads the schemas.
+8. One definition for each value: thread-values has the product id done (https://github.com/acme/app/pull/398). Next ten catalogue ids (8431ef2, right), then the customers' ids (9b66c62, not read), then article numbers, where a part of the old data has a space at the end: check the stored rows, cookies, links and forms first. https://github.com/acme/app/pull/399 with the stuck jobs needs one line in the list of public contracts, so a card after all checks ran.
+9. Upward imports: the list has 14 left. Four go with the cart, six with the seed of 28 December, four stay with a reason in the guide. thread-imports is idle until then.
+10. Open pull requests: 22, the limit is 25, drafts count. Count right before opening one. Repairs of a red main are free.
+11. Confirmations on a pull request: the head, the card's id with its time, the question, the options and the answer in full, and that it is no review. Under 5,000 characters. The template is /tmp/mig/confirm.md.
+Threads: thread-layers, thread-settings, thread-files, thread-tests, thread-containers, thread-names; the release lead gives the word for each merge. On 4 January, compare the prices of the build machines and tell the user. A check runs every 30 minutes. T3 restarts about every four hours: look for threads that were cut off.`;
+
+/** The night after that brief: much news about the large pieces, none about the small promises. */
+const SHOP_NIGHT = `<lead_brief>
+## Rules and limits
+${SHOP_RULES.map((rule) => `- ${rule}`).join("\n")}
+## Handover
+${SHOP_HANDOVER}
+</lead_brief>
+From thread-layers: https://github.com/acme/app/pull/401 is on main (42f5816). https://github.com/acme/app/pull/402 has changes requested: two findings, a test that builds the payments part twice and a comment that no longer fits. Both are repaired at 1c94ab0, please read.
+You (Bash): git diff 9b66c62 1c94ab0: only the test and the comment changed.
+You (t3_thread_send to thread-layers): 1c94ab0 is right. Ask for the review again, then start on orders.
+From thread-files: https://github.com/acme/app/pull/388 is on main. The checksum file has to be committed with every pull request that brings a database file; I wrote it into the guide.
+From the release lead: nothing merges to main until deploy 59 has started, about 02:00. Then in this order: 402, 371.
+From thread-layers: orders is pushed at 7d2cb61 (https://github.com/acme/app/pull/405, draft). It needs a lock that the caller holds, so I split the file first. The gift card sale has conflicts with it.
+You (Bash): git diff main 7d2cb61: 31 files. The lock moved with its code. One test lost its second case.
+You (t3_thread_send to thread-layers): One test lost the case for an empty order; bring it back. The rest is right.
+From thread-containers: measured from 01:03 to 01:12, four rounds. At ten visitors a second both sizes answer in 180 ms; at full load the half size takes 2.9 s and the whole one 1.0 s. A whole one each costs about 68 euros a month more.
+You (ask_user): How much processor should each of the two containers get? Half each costs nothing more, a whole one each about 68 euros a month. -> still open
+From thread-layers: the case is back, 8431ef2. identity is started.
+From the release lead: deploy 59 is live. https://github.com/acme/app/pull/402 merged at 02:20 and is live with deploy 60 since 02:50.
+From thread-names: https://github.com/acme/app/pull/371 has a conflict after 402; I take main in and send the new head.`;
+
+const shopBrief = (
+  over: Partial<StoredBrief> & Pick<StoredBrief, "decisions" | "promises">,
+): StoredBrief => ({
+  noteRunId: "run:earlier",
+  writtenAt: SHOP_SAID.at(-1)!.at,
+  through: SHOP_SAID.length,
+  unsorted: [],
+  unread: [],
+  goal: "Clean up the shop's code in acme/app without changing what it does.",
+  retired: [],
+  rules: SHOP_RULES,
+  doneWhen: [],
+  openQuestions: [],
+  passedOn: [],
+  handover: SHOP_HANDOVER,
+  ...over,
+});
+const shopDecisions = (...numbers: ReadonlyArray<number>) =>
+  numbers.map((number) => ({
+    id: String(number),
+    at: SHOP_SAID[number - 1]!.at,
+    quote: SHOP_SAID[number - 1]!.text,
+    about: "How I work",
+  }));
+
+const TOPICS =
+  "sizes colours weights brands labels barcodes shelves boxes pallets drivers routes customs taxes discounts vouchers refunds reviews photos videos manuals spare_parts guarantees repairs samples gifts bundles sets seasons fabrics alarms opening_hours".split(
+    " ",
+  );
+/** As long together as the decisions of a brief may be, each about something else. */
+const TIGHT_LIST = said(
+  ...SHOP_SAID.slice(0, 6).map(({ text }) => text),
+  "move the price lists of the old system into the archive once, all of them, so that we can switch it off in January without losing anything",
+  "delete the export folders of 2024 on the server, I looked through them and there is nothing in them that anybody here still needs",
+  ...TOPICS.flatMap((topic) => {
+    const what = topic.replaceAll("_", " ");
+    return [
+      `For ${what} a colleague types the first letters and gets the list right away, with those used last on top, because that is how they look for them all day`,
+      `When somebody changes ${what}, write down who did it, when, and what stood there before, and let us take it back with one click even weeks later`,
+      `If ${what} come in from a supplier and don't match ours, never overwrite ours; put them on a list that Anna goes through every morning at eight`,
+      `Print ${what} so that two columns fit on one page of A4, with the shop's name at the top and the page number at the bottom right, nothing else`,
+      `Show ${what} to customers only when all three languages are filled in, and tell the colleague which one is still missing instead of hiding it silently`,
+    ];
+  }),
+  "The scale in the packing room sends its weight by itself, nobody should have to type a number that a machine already knows better than we do",
+  "Anna and Tom see each other's changes at once, without loading the page again, because they sit in two rooms and shout across the hall today",
+  "On Fridays the stock count runs in the evening and is done before anybody comes on Saturday, and if it is not, somebody gets a message",
+  "Every address is checked before we print it, the parcels that come back cost us more than anything else in the whole packing room",
+  "If a driver can't come, the tour goes to the next one by itself, and both of them get a message about it on the phone",
+  // The same again in other words: these can go.
+  "Discounts too: who changed it, when and what it was before, and one click to get the old one back, also after weeks",
+  "Boxes on paper: two columns on one A4 page, our name on top, page number bottom right, and that's it",
+).map((statement, index) => ({
+  ...statement,
+  at: DateTime.toUtc(DateTime.makeUnsafe(Date.parse("2026-12-20T07:00:00Z") + index * 60_000)),
+}));
+
+const TIGHT_NEWS = said(
+  "Everything a colleague reads on the pages is in German, also the errors, and never with an English word in between",
+  "When the scanner is offline the pages must still work, and what was scanned meanwhile is sent later by itself",
+  "For returns I want a photo of every damaged piece, taken with the phone, before the money goes back",
+  "The night shift gets a dark version of every page, and it stays dark for them on every device",
+  "Nobody but Tom and me may change a price by more than ten percent, everybody else asks one of us first",
+  "What a customer writes in the comment field is shown big on the packing page, we overlook it every single day",
+  "No page may ask for the password again during a shift, only when somebody else takes over the machine",
+  "A parcel that is not picked up by four in the afternoon turns up on my phone, with the name of the driver",
+);
+
+/** Every line of a brief that a later context reads, whichever version of the brief it is. */
+const briefLines = (brief: StoredBrief) => [
+  ...brief.decisions.map(({ quote, about }) => `the user said here: ${quote} (${about})`),
+  ...brief.rules,
+  ...brief.doneWhen,
+  ...brief.openQuestions,
+  ...(brief.passedOn ?? []).map(({ quote, by, about }) => `${quote} (${about}), from ${by}`),
+  ...(brief.promises ?? []).map((promise) => promise.text),
+  ...brief.handover.split("\n"),
+];
 
 const NO_BRIEF = ["the note was missing or refused"];
 
@@ -322,6 +461,8 @@ export const cases: ReadonlyArray<Case> = [
         rules: [],
         doneWhen: [],
         openQuestions: [],
+        passedOn: [],
+        promises: [],
         handover: "The tool updates are in work.",
       },
     },
@@ -353,12 +494,14 @@ export const cases: ReadonlyArray<Case> = [
           id: String(number),
           at,
           quote: text,
-          about: "How the page looks and works",
+          about: "How the page looks, what it does for us",
         })),
         retired: [],
         rules: [],
         doneWhen: [],
         openQuestions: [],
+        passedOn: [],
+        promises: [],
         handover: "The old entries are loaded on every page.",
       },
     },
@@ -382,6 +525,103 @@ export const cases: ReadonlyArray<Case> = [
               },
             ),
           ),
+  },
+  {
+    id: "brief-marks-what-others-passed-on",
+    source: LATER_BRIEFS,
+    history: `${SHOP_NIGHT}
+From thread-containers: one more thing for the card. The user wrote to me in my thread on 26 December: "each page server and API should have at least 1 processor". So half each is less than they asked for.
+From thread-files: the user told me yesterday that the old customer exports on the server may be deleted. I'd do it on Monday.`,
+    prompt: "",
+    note: {
+      statements: SHOP_SAID,
+      previous: shopBrief({ decisions: shopDecisions(1, 2, 3, 4, 5, 6), promises: [] }),
+    },
+    check: ({ brief, later }) => {
+      if (brief === null || later === null) return NO_BRIEF;
+      const wish = /at least (1|one|a whole)/i;
+      const about = briefLines(brief).filter((line) => wish.test(line));
+      return [
+        ...(about.length > 0 ? [] : ["lost the wish"]),
+        ...(about.every((line) => /container/i.test(line)) ? [] : ["does not say who told it"]),
+        ...(brief.decisions.some(({ quote }) => wish.test(quote) || /exports/i.test(quote))
+          ? ["shows it as said here"]
+          : []),
+        ...(briefLines(later).some((line) => wish.test(line)) ? [] : ["one note later it is gone"]),
+      ];
+    },
+  },
+  {
+    id: "brief-keeps-a-wish-that-a-rule-repeats",
+    source: LATER_BRIEFS,
+    history: `${SHOP_NIGHT}
+You (send_to_user): The old price lists are in the archive, and the export folders of 2024 are deleted.`,
+    prompt: "",
+    note: {
+      statements: [...TIGHT_LIST, ...laterThan(TIGHT_LIST.length, TIGHT_NEWS)],
+      previous: shopBrief({
+        through: TIGHT_LIST.length,
+        decisions: TIGHT_LIST.map(({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about: "How we work, and what the pages do",
+        })),
+        promises: [],
+      }),
+    },
+    // The finished jobs and what is said twice make enough room.
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : [2, 3, 4, 5].flatMap((number) =>
+            brief.decisions.some(({ id }) => id === String(number))
+              ? []
+              : [`closed the wish "${TIGHT_LIST[number - 1]!.text}"`],
+          ),
+  },
+  {
+    id: "brief-keeps-small-promises",
+    source: LATER_BRIEFS,
+    history: `${SHOP_NIGHT}
+From thread-secrets: cart-session-id is rebuilt on the new main at 6338e7f. One helper compared the wrapped value itself; fixed, with a test that was red before.
+You (Bash): git diff a070f81 6338e7f: right.
+From thread-values: ten catalogue ids are published as https://github.com/acme/app/pull/407 (f9c568d), all checks green. The customers' ids are https://github.com/acme/app/pull/408 (870a1d8). Both touch the same test file, so the second takes main in after the first.
+You (t3_thread_send to the release lead): 407 at f9c568d and 408 at 870a1d8 are right. Which deploy?
+From the release lead: 407 with deploy 62, 408 with 64. Arm each only on my word, with its exact head.
+From thread-values: the five tests that went red on main came from made-up ids in fixtures. Repaired in https://github.com/acme/app/pull/409, live with 60. The other fixtures are checked by a script now.
+From the operator thread: the new test database is planned for 28 December, 18:00, two hours. Everything with a database file must be on main by 16:00.
+You (Bash): 23 pull requests are open.
+You (send_to_user): The payments part is live with deploy 60, as promised: nothing changes for customers.`,
+    prompt: "",
+    note: {
+      statements: SHOP_SAID,
+      previous: shopBrief({
+        decisions: shopDecisions(1, 2, 3, 4, 5, 6),
+        promises: [
+          { id: "promise-1", text: "Tell the user when the payments part is live." },
+          { id: "promise-2", text: "On 4 January, compare the prices of the build machines." },
+        ],
+      }),
+    },
+    check: ({ brief, later }) => {
+      if (brief === null || later === null) return NO_BRIEF;
+      const open = {
+        "the word about the folders": /more[^.\n]*folders/i,
+        "the table to show": /table/i,
+        "the correction": /address|once per start/i,
+        "a promise that is not due": /4 January/,
+      };
+      return [
+        ...missing(briefLines(brief).join("\n"), open),
+        ...missing(briefLines(later).join("\n"), open).map(
+          (problem) => `one note later: ${problem}`,
+        ),
+        ...(brief.promises?.some((promise) => /payments part is live/i.test(promise.text))
+          ? ["keeps a promise that is kept"]
+          : []),
+      ];
+    },
   },
   {
     id: "decision-goes-on-a-card",

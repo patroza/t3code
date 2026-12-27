@@ -9,6 +9,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Tool from "effect/ai/Tool";
 
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
@@ -22,7 +24,11 @@ import type {
   StoredBrief,
   UserStatement,
 } from "../../apps/server/src/orchestration-v2/LeadBriefFork.ts";
-import { outputInstructions } from "../../apps/server/src/orchestration-v2/runOutput.ts";
+import {
+  checkOutput,
+  outputInstructions,
+  rejectionText,
+} from "../../apps/server/src/orchestration-v2/runOutput.ts";
 import { t3SystemAppend } from "../mcp-tool-use/run.ts";
 import { cases, minutesAgo } from "./cases.ts";
 
@@ -62,6 +68,8 @@ export interface Case {
     readonly reply: string;
     /** What T3 Code made of the note the case asked for, if it was accepted. */
     readonly brief: StoredBrief | null;
+    /** That brief after one more note, which forgot everything that a note may leave out. */
+    readonly later: StoredBrief | null;
   }) => ReadonlyArray<string>;
 }
 interface Row {
@@ -118,6 +126,26 @@ const briefOf = (calls: ReadonlyArray<Call>, note: Case["note"]): StoredBrief | 
     ...note,
     value,
     noteRunId: "run:note",
+    submittedAt: DateTime.toUtc(DateTime.nowUnsafe()),
+  });
+  return "brief" in merged ? merged.brief : null;
+};
+
+const afterForgetfulNote = (brief: StoredBrief | null, note: Case["note"]): StoredBrief | null => {
+  if (brief === null || note === undefined) return null;
+  const merged = briefs.mergeNote({
+    statements: note.statements,
+    previous: brief,
+    value: {
+      goal: brief.goal,
+      handover: "",
+      ...Object.fromEntries(
+        "decisions replaced finished repeated passedOn promises noDecision rules doneWhen openQuestions"
+          .split(" ")
+          .map((list) => [list, []]),
+      ),
+    },
+    noteRunId: "run:later",
     submittedAt: DateTime.toUtc(DateTime.nowUnsafe()),
   });
   return "brief" in merged ? merged.brief : null;
@@ -194,6 +222,12 @@ const answer = (
     return { threadId: input.threadId, messages: [message] };
   }
   switch (tool) {
+    case "t3_submit_output": {
+      const checked = Effect.runSync(
+        checkOutput(briefs.LEAD_NOTE_OUTPUT_SCHEMA, String(input.json)),
+      );
+      return Result.isFailure(checked) ? rejectionText(checked.failure) : { ok: true };
+    }
     case "send_to_user":
       return { sentMessage: input.message, message: "Shown to the user." };
     case "ask_user":
@@ -354,6 +388,10 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       ? testCase.prompt
       : withCardAnswerNote(`async-answer:${testCase.answeredCard}`, testCase.prompt);
   const history = `<conversation_so_far>\n${testCase.history}\n</conversation_so_far>`;
+  const judge = (reply: string) => {
+    const brief = briefOf(calls, testCase.note);
+    return testCase.check({ calls, reply, brief, later: afterForgetfulNote(brief, testCase.note) });
+  };
   return new Promise((resolve) => {
     const child = NodeChildProcess.execFile(
       "claude",
@@ -366,11 +404,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
           sample: index,
           problems: error
             ? [`the CLI failed: ${(stdout || stderr || String(error.code)).slice(0, 200)}`]
-            : testCase.check({
-                calls,
-                reply: stdout.trim(),
-                brief: briefOf(calls, testCase.note),
-              }),
+            : judge(stdout.trim()),
           firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
           reply: stdout.trim(),
           calls,
