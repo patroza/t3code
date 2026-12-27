@@ -71,6 +71,7 @@
       }
     ]
   ],
+  "e95cd5ecc849799f": ["Czeka od: ", ["time"]],
   "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
   "a579cd1f44bbc670": ["Wątki prowadzące, które Cię potrzebują: ", ["count"]],
   "6626ccc2b62a7fcd": "Wątek prowadzący Cię potrzebuje",

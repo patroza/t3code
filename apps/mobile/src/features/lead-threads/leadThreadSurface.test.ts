@@ -58,6 +58,11 @@ it.each([
   ["../../../../web/src/components/ThreadNotificationCoordinator.tsx", "isLeadNotified("],
   ["../project-shortcuts/ProjectShortcuts.tsx", "<NeedsYouChip"],
   ["./NeedsYouChip.tsx", 'testID="needs-you"'],
+  ["./NeedsYouScreen.tsx", "<WaitingSince since={since} />"],
+  [
+    "../../../../mobile-nitro/src/features/lead-threads/NeedsYouScreen.tsx",
+    "<WaitingSince since={since} />",
+  ],
   ["../../../../mobile-nitro/src/navigation/detailScreens.tsx", "component={NeedsYouScreen}"],
   [
     "../../../../mobile-nitro/src/features/project-shortcuts/useProjectShortcutChips.ts",

@@ -1,18 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type NeedsYouEntry, needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  type NeedsYouEntry,
+  needsYouLabel,
+  waitingSinceLabel,
+} from "@t3tools/client-runtime/state/lead-threads";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { CircleHelpIcon, WaypointsIcon } from "lucide-react";
 import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
+import { usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { leadThreads } from "../../state/leadThreads";
 import { textDirection } from "../../textDirection";
+import { formatChatTimestampTooltip } from "../../timestampFormat";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { ChildApproval } from "../chat/ChildThreadApprovals";
 import { DialogWindow } from "../DialogWindow";
+import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { Button, InlineButton } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -56,21 +63,44 @@ export function NeedsYouButton() {
 
 type OpenThread = Parameters<typeof QuestionCard>[0]["onOpenThread"];
 
+function WaitingSince({ since }: { since: string }) {
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const exact = m(waitingSinceLabel(formatChatTimestampTooltip(since, timestampFormat, m)));
+  return (
+    <SharedTooltipTrigger
+      label={exact}
+      render={<time dateTime={since} className="ms-auto shrink-0 ps-2 tabular-nums" />}
+    >
+      <span aria-hidden>
+        <RelativeTimeLabel timestamp={since} />
+      </span>
+      <span className="sr-only">{exact}</span>
+    </SharedTooltipTrigger>
+  );
+}
+
 function Entry({ entry, onOpenThread }: { entry: NeedsYouEntry; onOpenThread: OpenThread }) {
-  const { lead, card, approval } = entry;
+  const { lead, card, approval, since } = entry;
   return (
     <li>
-      {lead === null ? null : (
+      {lead === null && since === null ? null : (
         <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate" dir={textDirection(lead.title)}>
-            <InlineButton
-              touchTarget="padded"
-              onClick={() => onOpenThread(lead.ref.threadId, lead.ref.environmentId)}
-            >
-              {lead.title}
-            </InlineButton>
-          </span>
+          {lead === null ? null : (
+            <>
+              <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="flex min-w-0" dir={textDirection(lead.title)}>
+                <InlineButton
+                  className="max-w-full"
+                  touchTarget="padded"
+                  onClick={() => onOpenThread(lead.ref.threadId, lead.ref.environmentId)}
+                >
+                  <span className="truncate">{lead.title}</span>
+                </InlineButton>
+              </span>
+            </>
+          )}
+          {since === null ? null : <WaitingSince since={since} />}
         </div>
       )}
       {approval !== null ? (

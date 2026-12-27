@@ -67,7 +67,8 @@ The same goes for scheduled tasks. Once an agent changes the prompt of a task yo
 With several leads you do not have to open each one. While something waits for you, a question mark with a number shows above the thread list. Select it for one list of every open question and approval, the oldest first, from all your leads and all machines this app is connected to.
 
 - **Answer there.** It is the same card as in the lead, so your answer counts the same and the card leaves both places, on all your devices.
-- **Open the lead.** Its name is above each card.
+- **Open the lead.** Its name is above each card. The card itself names the thread that asks, unless the lead asks.
+- **How long it waits.** At the right above each card, such as 5m or 3h. On the web and desktop, point at it for the exact time.
 - **Leave and come back.** An answer you typed but did not send is still there, in the list and in the lead, until you reload or close the app. Selecting an option replaces what you typed.
 - Questions from threads without a lead are in the list too. When an agent started such a thread, that agent gets its questions first, as before.
 - The number counts threads. A thread with two open cards counts once, and the list shows both.

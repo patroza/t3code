@@ -280,3 +280,34 @@ it("is empty with the feature off, and leaves out machines it cannot reach", () 
     .map(([, title]) => title);
   expect(titles).toEqual(["Rates", "Invoices", "On its own", "Checkout"]);
 });
+
+it("says since when each entry waits, never when its thread last changed", () => {
+  const signIn = (needsUserActionAt?: string) =>
+    thread("Sign in", {
+      updatedAt: minute(50),
+      pendingBackgroundTasks: [
+        {
+          taskId: "login",
+          kind: "command",
+          awaited: true,
+          needsUserAction: true,
+          ...(needsUserActionAt === undefined ? {} : { needsUserActionAt }),
+        },
+      ],
+    });
+  const since = (...here: ReadonlyArray<Shell>) =>
+    open({ here })
+      .list()
+      .entries.map((entry) => entry.since);
+  const iso = (at: number) => DateTime.formatIso(minute(at));
+  const late = { updatedAt: minute(50) };
+  expect(
+    since(
+      lead("Lead", { ...asks(1), ...late }),
+      thread("Child", { ...under("Lead"), ...blockedOn("command", 2), ...late }),
+      signIn(iso(3)),
+    ),
+  ).toEqual([iso(1), iso(2), iso(3)]);
+  // An older server does not say, and the thread's last update would be a wrong answer.
+  expect(since(signIn())).toEqual([null]);
+});

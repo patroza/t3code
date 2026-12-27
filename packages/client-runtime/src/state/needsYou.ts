@@ -39,6 +39,8 @@ export interface NeedsYouEntry {
   readonly card: LeadCard;
   /** Set when it waits for an approval, which `card` then only names. */
   readonly approval: ThreadPendingApproval | null;
+  /** Since when it waits for the user. Null when an older server does not say for an "action". */
+  readonly since: string | null;
 }
 
 export interface NeedsYou {
@@ -50,19 +52,28 @@ export interface NeedsYou {
 export const needsYouLabel = (count: number): Msg | string =>
   count === 1 ? msg("1 thread needs you") : msg`${{ count }} threads need you`;
 
+/** The exact time, beside a row that shows only how long ago. */
+export const waitingSinceLabel = (time: string): Msg | string => msg`Waiting since ${{ time }}`;
+
 /** Shared by every place that shows a card, so leaving one keeps what was typed there. */
 export const cardDraftsAtom = Atom.family((_cardId: string) =>
   Atom.make<Record<string, PendingUserInputDraftAnswer>>({}).pipe(Atom.keepAlive),
 );
 
-const askedAt = ({ thread, kind }: Ask): number => {
+const askedSince = ({ thread, kind }: Ask): string | null => {
   if (kind !== "action" && thread.pendingRuntimeRequest !== null) {
-    return DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt);
+    return DateTime.formatIso(thread.pendingRuntimeRequest.createdAt);
   }
-  const since = (thread.pendingBackgroundTasks ?? []).find(
+  const waits = (thread.pendingBackgroundTasks ?? []).find(
     ({ needsUserAction }) => needsUserAction === true,
-  )?.needsUserActionAt;
-  return since === undefined ? DateTime.toEpochMillis(thread.updatedAt) : Date.parse(since);
+  );
+  return waits?.needsUserActionAt ?? null;
+};
+
+/** Its place in the list. Without a time of its own, the thread's last update has to do. */
+const askedAt = (ask: Ask): number => {
+  const since = askedSince(ask);
+  return since === null ? DateTime.toEpochMillis(ask.thread.updatedAt) : Date.parse(since);
 };
 
 const parentOf = (
@@ -192,6 +203,7 @@ export function createNeedsYou(input: {
             lead,
             card,
             approval,
+            since: request?.createdAt || askedSince(ask),
             at: (request && Date.parse(request.createdAt)) || at,
           });
         };

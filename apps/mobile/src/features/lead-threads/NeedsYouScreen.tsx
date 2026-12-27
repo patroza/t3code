@@ -1,10 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { NeedsYouEntry } from "@t3tools/client-runtime/state/lead-threads";
+import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { useNavigation } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RelativeTime } from "../../components/RelativeTime";
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -12,39 +13,61 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { leadThreads } from "../../state/leadThreads";
 import { ChildApproval } from "../threads/ChildThreadApprovals";
+import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
 import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
 import { useShowEntryPlace } from "./CardFold";
 import { useListCardMaxHeight } from "./cardHeight";
 import { LeadCardView } from "./LeadThreadDock";
+
+function WaitingSince({ since }: { readonly since: string }) {
+  const m = useMessages();
+  const formatTime = useMessageTimeFormatter();
+  return (
+    <Text
+      testID="needs-you-since"
+      accessibilityLabel={m(waitingSinceLabel(formatTime(since)))}
+      className="ml-auto shrink-0 py-1 pl-2 text-xs text-foreground-muted"
+    >
+      <RelativeTime timestamp={since} />
+    </Text>
+  );
+}
 
 function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
   const gt = useGT();
   const openThread = useOpenLinkedThread();
   const maxHeight = useListCardMaxHeight();
   const showPlace = useShowEntryPlace(entry);
-  const { lead, card, approval } = entry;
+  const { lead, card, approval, since } = entry;
   // An approval's card names its thread without a way there, so without a lead this row is it.
   const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
   return (
     <View>
-      {target === null ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Open ${{ title: target.title }}`}
-          className="min-h-11 flex-row items-center gap-2 px-1 active:opacity-70"
-          onPress={() => openThread(target.ref)}
-        >
-          <SymbolView
-            name="point.3.connected.trianglepath.dotted"
-            size={13}
-            tintColorClassName="accent-foreground-muted"
-          />
-          <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
-            {target.title}
-          </Text>
-          <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
-        </Pressable>
-      )}
+      <View className="flex-row items-center px-1">
+        {target === null ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Open ${{ title: target.title }}`}
+            className="min-h-11 min-w-0 shrink flex-row items-center gap-2 active:opacity-70"
+            onPress={() => openThread(target.ref)}
+          >
+            <SymbolView
+              name="point.3.connected.trianglepath.dotted"
+              size={13}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
+              {target.title}
+            </Text>
+            <SymbolView
+              name="chevron.right"
+              size={11}
+              tintColorClassName="accent-foreground-muted"
+            />
+          </Pressable>
+        )}
+        {since === null ? null : <WaitingSince since={since} />}
+      </View>
       <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
         {approval === null ? (
           <View className="px-3 pb-3" style={{ maxHeight }}>
