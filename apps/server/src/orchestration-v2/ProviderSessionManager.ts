@@ -84,8 +84,10 @@ import * as ServerSettings from "../serverSettings.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
+import { noteRelease } from "./BackgroundCompactionReleaseFork.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
+import { withOpenThreads } from "./IdleAgentServerFork.ts";
 import { makeLeadTurn } from "./LeadThreadTurnFork.ts";
 import {
   awaitingProviderThreadId,
@@ -617,9 +619,10 @@ export const layerWithOptions = (
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
           ? Effect.succeed(false)
-          : portDiscovery.value
-              .hasAgentServerForThreads(threadIds)
-              .pipe(Effect.catchCause(() => Effect.succeed(false)));
+          : withOpenThreads(projectionStore, threadIds).pipe(
+              Effect.flatMap(portDiscovery.value.hasAgentServerForThreads),
+              Effect.catchCause(() => Effect.succeed(false)),
+            );
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.
@@ -2089,6 +2092,7 @@ export const layerWithOptions = (
                   if (input.retireProcess === true) {
                     yield* entry.runtime.retireProcess ?? Effect.void;
                   }
+                  yield* noteRelease(entry.runtime, input.reason);
                   const detachedThread =
                     input.detachedThreadId === undefined
                       ? {}
@@ -3400,7 +3404,9 @@ export const layerWithOptions = (
                       prepareCompaction(input).pipe(
                         // Only an applied or discarded copy says it is done. Pi's extension takes its copy unseen.
                         Effect.tap((prepared) =>
-                          prepared === null || applyPreparedCompaction === undefined
+                          prepared === null ||
+                          applyPreparedCompaction === undefined ||
+                          runtime.keepPreparedCompaction !== undefined
                             ? Effect.void
                             : Ref.update(readyCompactions, (ready) =>
                                 new Set(ready).add(prepared.nativeThreadId),
