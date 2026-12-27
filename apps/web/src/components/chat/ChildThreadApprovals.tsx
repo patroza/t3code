@@ -12,7 +12,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -24,9 +24,11 @@ import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 export function ChildApproval({
   entry,
   onOpenThread,
+  heading,
 }: {
   entry: ChildThreadApproval;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  heading?: ReactNode;
 }) {
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
@@ -46,9 +48,11 @@ export function ChildApproval({
       className="rounded-lg border border-border bg-background p-3 text-xs"
     >
       <p className="mb-2 font-medium">
-        <T>
-          Approval needed from <Var>{childLink}</Var>
-        </T>
+        {heading ?? (
+          <T>
+            Approval needed from <Var>{childLink}</Var>
+          </T>
+        )}
       </p>
       {approval.pushHooks ? (
         <>
@@ -111,9 +115,11 @@ export function ChildApproval({
 export function ChildThreadApprovals({
   threadRef,
   onOpenThread,
+  headingOf,
 }: {
   threadRef: ScopedThreadRef | null;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  headingOf?: (entry: ChildThreadApproval) => ReactNode;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
   if (approvals.length === 0) return null;
@@ -128,6 +134,7 @@ export function ChildThreadApprovals({
           ])}
           entry={entry}
           onOpenThread={onOpenThread}
+          heading={headingOf?.(entry)}
         />
       ))}
     </div>

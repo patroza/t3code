@@ -229,6 +229,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
+import { PlaceMark } from "../lead-threads/CardFold.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
@@ -295,7 +296,9 @@ type Rows = { [Type in EntryCellType]: TimelineRow } & {
 };
 
 const renderEntry = ({ item }: { readonly item: { readonly data: TimelineRow } }) => (
-  <TimelineEntry row={item.data} />
+  <PlaceMark entry={item.data.entry}>
+    <TimelineEntry row={item.data} />
+  </PlaceMark>
 );
 
 const sameEntryRow = (

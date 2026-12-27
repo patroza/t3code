@@ -13,6 +13,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { getMessages, msg } from "gt-react";
 
 import { openNeedsYou } from "../components/lead/NeedsYou";
+import { openAtQuestion } from "../components/lead/QuestionPlace";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { isElectron } from "../env";
 import { isWindowsPlatform, randomUUID } from "../lib/utils";
@@ -23,6 +24,7 @@ import {
   useThreadPopoutStore,
 } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { leadThreads } from "./leadThreads";
 import { environmentPresentations } from "./presentation";
 
 const SETTING_KEY = "t3code.lead-notify.v1";
@@ -91,6 +93,13 @@ const forget = (id: string) => {
 };
 
 function openLead(lead: LeadNotice["lead"]): void {
+  const place = lead === null ? null : appAtomRegistry.get(leadThreads.onlyPlaceAtom(lead));
+  if (place !== null && router !== null) {
+    window.focus();
+    void window.desktopBridge?.revealWindow().catch(() => undefined);
+    openAtQuestion(router, { ...place, at: Date.now() });
+    return;
+  }
   if (lead !== null && revealThreadPopout(lead)) return;
   window.focus();
   void window.desktopBridge?.revealWindow().catch(() => undefined);

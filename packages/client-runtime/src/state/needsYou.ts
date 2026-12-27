@@ -17,6 +17,7 @@ import type { LeadAsk } from "./leadAsks.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import type { LeadCard, LeadChoice } from "./leadThreads.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
+import type { PlaceRequest } from "./questionPlace.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import type {
   PendingThreadRequests,
@@ -180,6 +181,21 @@ export function createNeedsYou(input: {
   );
 
   return {
+    /** Where the one thing a lead waits for came up. Null when it waits for several, or nothing. */
+    onlyPlaceAtom: (lead: ScopedThreadRef) =>
+      Atom.make((get): Omit<PlaceRequest, "at"> | null => {
+        const asks = get(asksAtom).filter(
+          (entry) => entry.lead !== null && threadKey(entry.lead.ref) === threadKey(lead),
+        );
+        if (asks.length !== 1) return null;
+        const { ask } = asks[0]!;
+        const since = askedSince(ask);
+        return {
+          thread: { environmentId: ask.environmentId, threadId: ask.thread.id },
+          requestId: ask.kind === "action" ? null : (ask.thread.pendingRuntimeRequest?.id ?? null),
+          askedAt: since === null ? null : Date.parse(since),
+        };
+      }),
     /** How many threads wait for the user. */
     needsYouCountAtom: Atom.make((get) => get(asksAtom).length),
     /** Reads the details of the threads that ask, so only for a list on screen. */

@@ -32,7 +32,7 @@ type InputProps = { accessibilityLabel?: string; value: string };
 vi.mock("react-native", () => ({
   Pressable: ({ children, ...props }: OptionProps) => {
     if (props.accessibilityRole === "radio") state.option = props;
-    return <div>{children}</div>;
+    return <div aria-label={props.accessibilityLabel}>{children}</div>;
   },
   Platform: { OS: "ios" },
   ScrollView: ({ children }: BoxProps) => <section>{children}</section>,
@@ -277,7 +277,7 @@ it("folds a card to a line that says how its question starts", () => {
   expect(draw()).not.toContain("Submit answer");
   registry.set(cardFoldAtom("env:own"), openCard("Launch"));
   expect(draw()).toContain("Submit answer");
-  expect(draw()).toContain("Show in conversation");
+  expect(draw()).toContain("Show in conversation: Launch");
 });
 
 it("shows a wait without a question, with the workflow that asks", () => {
@@ -302,5 +302,5 @@ it("shows a wait without a question, with the workflow that asks", () => {
   );
   expect(markup).toContain("Install on Smart");
   expect(markup).toContain("DRY RUN of T3 release");
-  expect(markup).toContain("Open thread");
+  expect(markup).toContain("Show in conversation: Install on Smart");
 });

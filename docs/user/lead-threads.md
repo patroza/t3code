@@ -30,11 +30,11 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
   - **Waiting since a time:** the oldest one waits for more than 10 minutes, or the lead does nothing and has not started it for 3 minutes. **Show** brings up the lead's own work. When the lead is idle, **Send now** starts the next one.
 - **Questions.** When the lead or one of its threads needs a decision from you, a card appears above the lead's composer. Pick an option or type an answer. On web and desktop, picking one sends it. On mobile, and for typed answers or several choices, use the button below, which stays in view however long the question is. Use the arrows when there are several. On mobile, the open list of threads takes the card's place. The answer goes straight to the thread that asked.
   - You can select and copy a card's text. On a phone, hold it; a tap on an option picks it.
-  - On mobile, **Show in conversation** on a card folds it to one line and takes you to the lead's last message before the question, or to the closest one that is loaded. In the list of everything that needs you, it opens the lead there.
+  - Select a card's heading, the one with the small arrow, to see where the question came up. For a thread below the lead, it opens that thread at the agent's last message before the question. For the lead's own card, it folds the card and takes you to the lead's last message before the question.
   - On mobile, a card also folds while you write a message to the lead. The line shows how the question starts. Tap it to open the card again, with what you had picked or typed. A new question opens by itself.
   - A card stays until you answer it, dismiss it with ✕, or the agent takes it down, whatever is written after it. It also survives a restart of the server.
   - Cards also come from threads further down, such as one that a lead's thread started on another machine. The lead's row in the thread list says **Input** exactly when the lead has a card or an approval for you.
-  - Some waits have no question, such as a sign-in or a [workflow](./workflows.md) that waits for you. Their card says what they wait for and opens the thread. When a workflow on that machine waits for your answer, the card opens that run too.
+  - Some waits have no question, such as a sign-in or a [workflow](./workflows.md) that waits for you. Their card says what they wait for, and its heading opens the thread. When a workflow on that machine waits for your answer, the card opens that run too.
   - Asking does not hold the lead up, and the composer stays free: you can write to the lead while its cards are open.
   - Stopping a turn takes down the cards asked in that turn. Settling, archiving or deleting a thread takes down its cards too. Only a lead keeps its own when you settle it.
 - **Threads.** The list takes the place of the thread details card and has up to five groups.
@@ -67,6 +67,7 @@ The same goes for scheduled tasks. Once an agent changes the prompt of a task yo
 With several leads you do not have to open each one. While something waits for you, a question mark with a number shows above the thread list. Select it for one list of every open question and approval, the oldest first, from all your leads and all machines this app is connected to.
 
 - **Answer there.** It is the same card as in the lead, so your answer counts the same and the card leaves both places, on all your devices.
+- **Go to the question.** Select the card's heading, the one with the small arrow. It opens the thread that asks, at the agent's last message before the question, with the card open below. The message is marked for a moment. If it is far back, the conversation loads up to it. Back returns to the list where you left it.
 - **Open the lead.** Its name is above each card. The card itself names the thread that asks, unless the lead asks.
 - **How long it waits.** At the right above each card, such as 5m or 3h. On the web and desktop, point at it for the exact time.
 - **Leave and come back.** An answer you typed but did not send is still there, in the list and in the lead, until you reload or close the app. Selecting an option replaces what you typed.
@@ -80,7 +81,7 @@ On the web and desktop, it is also in the command palette. When nothing waits, t
 
 T3 Code can tell you when something under a lead waits for you: on the computer you use, or on your iPhone when you are not at one. It does not need T3 Connect.
 
-**On your computer,** the desktop app does this from the start. The switch is **Notify me when a lead needs me** in **Settings → Notifications**, and applies to that computer only. In a browser it starts switched off, and the browser asks for your permission. It needs an HTTPS address.
+**On your computer,** the desktop app does this from the start. The switch is **Notify me when a lead needs me** in **Settings → Notifications**, and applies to that computer only. In a browser it starts switched off, and the browser asks for your permission. It needs an HTTPS address. Selecting a notification opens the thread that asks, at its question. When several things wait, it opens the lead or the list.
 
 **On your iPhone,** it also works while the app is closed:
 
@@ -219,7 +220,7 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreads,leadQuickAdd,leadQuickAddOutbox}.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,leadBrief,leadCardFold,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreads,leadQuickAdd,leadQuickAddOutbox}.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,leadBrief,leadCardFold,questionPlace,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool}.ts`, `evals/lead-threads/`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file. In `apps/mobile` and `apps/mobile-nitro`, also take the button for what needs you out of `features/project-shortcuts/`.
 3. Delete the scheduled tasks named “Check-in”, or they go on as normal tasks.
 4. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.

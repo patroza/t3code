@@ -14,7 +14,8 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ChildApproval } from "../thread/ChildThreadApprovals.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
-import { useShowEntryPlace } from "./CardFold.tsx";
+import { ApprovalHeading } from "./ApprovalHeading.tsx";
+import { useOpenQuestion } from "./CardFold.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
 
 function WaitingSince(props: { readonly since: string }) {
@@ -32,10 +33,8 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
   const theme = useTheme();
   const m = useMessages();
   const openThread = useOpenThread();
-  const showPlace = useShowEntryPlace(props.entry, openThread);
+  const showPlace = useOpenQuestion(props.entry, openThread);
   const { lead, card, approval, since } = props.entry;
-  // An approval's card names its thread without a way there, so without a lead this row is it.
-  const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
   return (
     <View>
       <View
@@ -47,15 +46,15 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
           paddingRight: 4,
         }}
       >
-        {target === null ? (
+        {lead === null ? (
           <View layout={{ flex: 1 }} />
         ) : (
           <Pressable
             accessibilityTitle={[
-              m(msg`Open ${{ title: target.title }}`),
+              m(msg`Open ${{ title: lead.title }}`),
               ...(since === null ? [] : [m(waitingSinceLabel(formatMessageTimestamp(since)))]),
             ].join(", ")}
-            onPress={() => openThread(target.ref, target.title)}
+            onPress={() => openThread(lead.ref, lead.title)}
             layout={{
               flex: 1,
               minHeight: 44,
@@ -66,7 +65,7 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
           >
             <Icon name="point.3.connected.trianglepath.dotted" size={13} color={theme.muted} />
             <Text fontSize={12} color={theme.muted} numberOfLines={1} layout={{ flexShrink: 1 }}>
-              {target.title}
+              {lead.title}
             </Text>
             <Icon name="chevron.right" size={11} color={theme.iconMuted} />
           </Pressable>
@@ -76,7 +75,10 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
       {approval === null ? (
         <LeadCardView card={card} onShowPlace={showPlace} />
       ) : (
-        <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
+        <ChildApproval
+          entry={{ thread: card.thread, title: card.title, approval }}
+          heading={<ApprovalHeading title={card.title} onPress={showPlace} />}
+        />
       )}
     </View>
   );

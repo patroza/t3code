@@ -4,11 +4,13 @@ import {
   needsYouLabel,
   waitingSinceLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { entryPlace } from "@t3tools/client-runtime/state/question-place";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { CircleHelpIcon, WaypointsIcon } from "lucide-react";
 import * as Atom from "effect/reactivity/Atom";
-import { useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -25,6 +27,14 @@ import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { QuestionCard, WaitCard } from "./LeadThreadQuestions";
+import { ApprovalHeading, openAtQuestion } from "./QuestionPlace";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** The list was open here, scrolled this far, and left by this entry: Back opens it again. */
+    needsYouLeft?: { readonly scroll: number; readonly key: string } | undefined;
+  }
+}
 
 /** Counts the openings, so that the dialog can tell a new one from the one it closed. */
 const openingAtom = Atom.make(0).pipe(Atom.keepAlive);
@@ -61,8 +71,6 @@ export function NeedsYouButton() {
   );
 }
 
-type OpenThread = Parameters<typeof QuestionCard>[0]["onOpenThread"];
-
 function WaitingSince({ since }: { since: string }) {
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
@@ -80,52 +88,86 @@ function WaitingSince({ since }: { since: string }) {
   );
 }
 
-function Entry({ entry, onOpenThread }: { entry: NeedsYouEntry; onOpenThread: OpenThread }) {
+function Entry({
+  entry,
+  onOpenLead,
+  onOpenQuestion,
+}: {
+  entry: NeedsYouEntry;
+  onOpenLead: (lead: ScopedThreadRef) => void;
+  /** Goes to the thread that asks, where it asked. */
+  onOpenQuestion: () => void;
+}) {
   const { lead, card, approval, since } = entry;
   return (
-    <li>
-      {lead === null && since === null ? null : (
-        <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          {lead === null ? null : (
-            <>
-              <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
-              <span className="flex min-w-0" dir={textDirection(lead.title)}>
-                <InlineButton
-                  className="max-w-full"
-                  touchTarget="padded"
-                  onClick={() => onOpenThread(lead.ref.threadId, lead.ref.environmentId)}
-                >
-                  <span className="truncate">{lead.title}</span>
-                </InlineButton>
-              </span>
-            </>
-          )}
-          {since === null ? null : <WaitingSince since={since} />}
-        </div>
-      )}
+    <li data-entry={entry.key}>
+      <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground empty:hidden">
+        {lead === null ? null : (
+          <>
+            <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="flex min-w-0" dir={textDirection(lead.title)}>
+              <InlineButton
+                className="max-w-full"
+                touchTarget="padded"
+                onClick={() => onOpenLead(lead.ref)}
+              >
+                <span className="truncate">{lead.title}</span>
+              </InlineButton>
+            </span>
+          </>
+        )}
+        {since === null ? null : <WaitingSince since={since} />}
+      </div>
       {approval !== null ? (
         <ChildApproval
           entry={{ thread: card.thread, title: card.title, approval }}
-          onOpenThread={onOpenThread}
+          onOpenThread={onOpenQuestion}
+          heading={
+            <ApprovalHeading
+              entry={{ thread: card.thread, title: card.title, approval }}
+              onShow={onOpenQuestion}
+            />
+          }
         />
       ) : card.question !== null ? (
-        <QuestionCard child={card} request={card.question} onOpenThread={onOpenThread} />
+        <QuestionCard child={card} request={card.question} onShowPlace={onOpenQuestion} />
       ) : (
-        <WaitCard card={card} onOpenThread={onOpenThread} />
+        <WaitCard card={card} onShowPlace={onOpenQuestion} />
       )}
     </li>
   );
 }
 
-function Entries() {
-  const navigate = useNavigate();
+const viewportOf = (list: HTMLElement | null) =>
+  list?.closest('[data-slot="scroll-area-viewport"]') ?? null;
+
+function Entries({
+  left,
+  listRef,
+  onLeave,
+}: {
+  left: HistoryState["needsYouLeft"];
+  listRef: RefObject<HTMLUListElement | null>;
+  onLeave: () => void;
+}) {
+  const router = useRouter();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
-  const openThread: OpenThread = (threadId, environmentId) => {
-    if (environmentId === undefined) return;
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams({ environmentId, threadId }),
-    });
+  const restoreRef = useRef(left?.scroll ?? null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to where it was left, once its cards are there
+  useEffect(() => {
+    if (loading || restoreRef.current === null) return;
+    viewportOf(listRef.current)?.scrollTo({ top: restoreRef.current });
+    restoreRef.current = null;
+  }, [loading, listRef]);
+  const leave = (key: string, go: () => void) => {
+    const { history } = router;
+    const { href, state } = history.location;
+    const scroll = viewportOf(listRef.current)?.scrollTop ?? 0;
+    history.replace(href, { ...state, needsYouLeft: { scroll, key } });
+    // The browser history would otherwise merge this with the visit that follows.
+    history.flush();
+    onLeave();
+    go();
   };
   if (entries.length === 0) {
     return (
@@ -137,9 +179,25 @@ function Entries() {
   return (
     // Several questions are open at once, so a number key could not tell which one it answers.
     <BackgroundThreadContext value>
-      <ul className="flex flex-col gap-4 [&_kbd]:hidden">
+      <ul ref={listRef} className="flex flex-col gap-4 [&_kbd]:hidden">
         {entries.map((entry) => (
-          <Entry key={entry.key} entry={entry} onOpenThread={openThread} />
+          <Entry
+            key={entry.key}
+            entry={entry}
+            onOpenLead={(lead) =>
+              leave(
+                entry.key,
+                () =>
+                  void router.navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(lead),
+                  }),
+              )
+            }
+            onOpenQuestion={() =>
+              leave(entry.key, () => openAtQuestion(router, entryPlace(entry, Date.now())))
+            }
+          />
         ))}
       </ul>
     </BackgroundThreadContext>
@@ -153,19 +211,40 @@ export function NeedsYouDialogHost() {
   const [closed, setClosed] = useState({ opening, pathname });
   // Whatever was opened from the list, a thread, a workflow or a link in a question, is on top now.
   if (closed.pathname !== pathname) setClosed({ opening, pathname });
-  const open = opening !== closed.opening;
-  const close = () => setClosed({ opening, pathname });
+  const left = useLocation({ select: ({ state }) => state.needsYouLeft });
+  const listRef = useRef<HTMLUListElement>(null);
+  const { history } = useRouter();
+  const open = opening !== closed.opening || left !== undefined;
+  const leave = () => setClosed({ opening, pathname });
+  const close = () => {
+    leave();
+    if (left === undefined) return;
+    const { href, state } = history.location;
+    history.replace(href, { ...state, needsYouLeft: undefined });
+  };
   return (
     <DialogWindow open={open} onWindowClosed={close}>
       <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
-        <DialogPopup className="max-w-xl" data-testid="needs-you-list">
+        <DialogPopup
+          className="max-w-xl"
+          data-testid="needs-you-list"
+          {...(left === undefined
+            ? {}
+            : {
+                // The dialog's own choice is the first entry, which would scroll back up to it.
+                initialFocus: () =>
+                  [...(listRef.current?.children ?? [])]
+                    .find((item) => item.getAttribute("data-entry") === left.key)
+                    ?.querySelector<HTMLElement>("[data-testid=show-place]") ?? true,
+              })}
+        >
           <DialogHeader>
             <DialogTitle>
               <T>Needs you</T>
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
-            <Entries />
+            <Entries left={left} listRef={listRef} onLeave={leave} />
           </DialogPanel>
         </DialogPopup>
       </Dialog>

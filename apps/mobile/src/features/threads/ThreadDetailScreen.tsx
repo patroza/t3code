@@ -1,6 +1,6 @@
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
-import { isPlaced } from "@t3tools/client-runtime/state/lead-card-fold";
+import { isPlaced } from "@t3tools/client-runtime/state/question-place";
 import { useLeadDockMaxHeight, useLiftBelowHeader } from "../lead-threads/cardHeight";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
 import { useLeadTurnItems, usePillInputs, useShowsAgents } from "../../state/leadThreads";

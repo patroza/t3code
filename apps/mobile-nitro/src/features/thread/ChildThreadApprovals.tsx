@@ -4,23 +4,30 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import type { ReactNode } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { childThreadApprovalsAtom } from "../../state/threads.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { useApprovalHeading } from "../lead-threads/ApprovalHeading.tsx";
 import { PendingApprovalCard } from "./RequestCards.tsx";
 
-export function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
+export function ChildApproval(props: {
+  readonly entry: ChildThreadApproval;
+  readonly heading?: ReactNode;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const { entry } = props;
   const canOperate = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   return (
     <View layout={{ gap: 6 }}>
-      <Text fontSize={13} fontWeight="bold" color={theme.foreground} layout={{ paddingLeft: 4 }}>
-        {m(msg`Approval from ${{ title: entry.title }}`)}
-      </Text>
+      {props.heading ?? (
+        <Text fontSize={13} fontWeight="bold" color={theme.foreground} layout={{ paddingLeft: 4 }}>
+          {m(msg`Approval from ${{ title: entry.title }}`)}
+        </Text>
+      )}
       <PendingApprovalCard
         threadRef={entry.thread}
         approval={entry.approval}
@@ -36,10 +43,11 @@ export function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
  */
 export function ChildThreadApprovals(props: { readonly threadRef: ScopedThreadRef }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(props.threadRef));
+  const leadHeading = useApprovalHeading(props.threadRef);
   if (approvals.length === 0) return null;
   if (approvals.length === 1) {
     const only = approvals[0]!;
-    return <ChildApproval entry={only} />;
+    return <ChildApproval entry={only} heading={leadHeading(only)} />;
   }
   return (
     <ScrollView
@@ -52,6 +60,7 @@ export function ChildThreadApprovals(props: { readonly threadRef: ScopedThreadRe
           <ChildApproval
             key={`${entry.thread.environmentId}:${entry.thread.threadId}:${entry.approval.requestId}`}
             entry={entry}
+            heading={leadHeading(entry)}
           />
         ))}
       </ScrollViewContent>

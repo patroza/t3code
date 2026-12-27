@@ -10,6 +10,8 @@ import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runti
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import { openRequestsOf } from "@t3tools/client-runtime/state/open-requests";
+import { createPlaceFinder } from "@t3tools/client-runtime/state/question-place";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
@@ -43,6 +45,27 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   structureValueAtom: environmentThreadDetails.structureValueAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
   scheduledTasksLive: serverEnvironment.scheduledTasksLive,
+});
+
+/** Finds where a question came up in its thread, loading history up to it if needed. */
+export const findQuestionPlace = createPlaceFinder({
+  stateAtom: environmentThreadDetails.stateAtom,
+  viewAtom: leadThreads.viewAtom,
+  sinceAtom: leadThreads.sinceAtom,
+  earlierMessagesAtom: leadThreads.earlierMessagesAtom,
+  loadEarlier: async (registry, { environmentId, threadId }, throughEntryId) => {
+    const input = {
+      threadId,
+      ...(throughEntryId === undefined ? {} : { throughEntryId }),
+    };
+    const result = await runAtomCommand(
+      registry,
+      threadEnvironment.loadEarlierHistory,
+      { environmentId, input },
+      { reportFailure: false },
+    );
+    return result._tag === "Success" ? result.value._tag : "error";
+  },
 });
 
 const NOT_LEAD = Atom.make(false);
