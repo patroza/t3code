@@ -184,6 +184,10 @@ it("keeps a wish while its replacement leaves something open or was never said",
     replacedBy("3", 6, "make it", "Whether it is free"),
     replacedBy("3", 6, "make it", "夜間は送らない"),
     replacedBy("3", 6, "make it", "No mails at night"),
+    replacedBy("3", 6, "make it", "?"),
+    replacedBy("3", 6, "make it", "Nothing?"),
+    replacedBy("3", 6, "make it", "…"),
+    replacedBy("3", 6, "make it", "none..."),
     replacedBy("3", 6, "make it red"),
     replacedBy("3", 6, ""),
   ]) {
@@ -207,7 +211,37 @@ it("refuses a replacement whose old words belong to another decision", () => {
   for (const oldWords of ["yes", ""]) {
     const merged = merge({ replaced: [{ ...mixedUp!, oldWords }] });
     assert.include("problem" in merged ? merged.problem : "", "Check the id");
+    // The wish stays anyway while something is open, so its words don't matter.
+    const open = merge({ replaced: [{ ...mixedUp!, oldWords, stillOpen: "the price" }] });
+    assert.isTrue("brief" in open);
   }
+});
+
+it("shows a wish in full when its old words were wrong, so that they can be copied", () => {
+  const quote = `${"Never send mails at night, ".repeat(12)}not even one`;
+  const long: StoredBrief = {
+    ...PREVIOUS,
+    decisions: [{ id: "3", at: at(3), quote, about: "" }],
+  };
+  const refused = merge(replacedBy("3", 6), long);
+  assert.include("problem" in refused ? refused.problem : "", JSON.stringify(quote));
+  const [copied] = replacedBy("3", 6).replaced;
+  assert.isTrue("brief" in merge({ replaced: [{ ...copied!, oldWords: quote }] }, long));
+});
+
+it("says which short answer left, and what it was about", () => {
+  const two: StoredBrief = {
+    ...PREVIOUS,
+    decisions: [
+      { id: "3", at: at(3), quote: "Yes", about: "Card: delete the old pictures" },
+      { id: "3.2", at: at(3), quote: "Yes", about: "Card: may open the archive" },
+    ],
+  };
+  const [mixedUp] = replacedBy("3.2", 6).replaced;
+  const merged = merge({ replaced: [{ ...mixedUp!, oldWords: "Yes" }] }, two);
+  assert.deepEqual("brief" in merged ? merged.brief.retired : null, [
+    '[3.2] "Yes" (replaced by message 6: "make it") about: "Card: may open the archive"',
+  ]);
 });
 
 const AGREED = "may open the archive, read only, only on Mondays, never the invoices";
@@ -231,10 +265,25 @@ it("never lets go of what a short answer agreed to without a trace", () => {
   assert.deepEqual("brief" in same ? same.brief.retired : null, []);
 });
 
+it("keeps a trace of every changed note beside up to 45 characters, also of an emptied one", () => {
+  const correct = (length: number, about: string) => {
+    const quote = "y".repeat(length);
+    const decisions = [{ id: "3.2", at: at(3), quote, about: AGREED }];
+    const merged = merge({ corrected: [{ id: "3.2", about }] }, { ...YES, decisions });
+    return "brief" in merged
+      ? [merged.brief.decisions[0]!.about, merged.brief.retired.length]
+      : null;
+  };
+  assert.deepEqual(
+    [correct(30, ""), correct(31, ""), correct(45, ""), correct(45, "Archive"), correct(46, "")],
+    [null, ["", 1], ["", 1], ["Archive", 1], ["", 0]],
+  );
+});
+
 it("names the promises that end together with the one they went into", () => {
   const merged = merge({ finished: [{ id: "promise-3", why: "told them" }] });
   assert.deepEqual("brief" in merged ? merged.brief.retired : null, [
-    '"Tell them on Monday: more folders" (finished: told them; with it: "Say \\"done\\" for [a]", "Show it")',
+    '[promise-3] "Tell them on Monday: more folders" (finished: told them; with it: "Say \\"done\\" for [a]", "Show it")',
   ]);
 });
 
@@ -260,10 +309,22 @@ it("reads a promise back whole when its text holds a copied list of parts", () =
     promises('Tell them on Monday: more folders merged: ["Show it"]'),
     PREVIOUS.promises,
   );
+  // What the lead added to it by hand stays, also in a list that can't be read.
+  for (const [list, added] of [
+    ['["Show it", "Send the times"]', "Send the times"],
+    ["[Send the times]", "[Send the times]"],
+  ] as const) {
+    assert.deepEqual(promises(`Tell them on Monday: more folders merged: ${list}`), [
+      {
+        ...PREVIOUS.promises[0]!,
+        merged: [...PREVIOUS.promises[0]!.merged!, added],
+      },
+    ]);
+  }
 });
 
 it("corrects many short answers in a nearly full brief without refusing it or making it too long", () => {
-  const answers = (count: number, about: string): StoredBrief => ({
+  const answers = (count: number, quote: string, about: string): StoredBrief => ({
     ...PREVIOUS,
     unsorted: [],
     unread: [],
@@ -271,7 +332,7 @@ it("corrects many short answers in a nearly full brief without refusing it or ma
     decisions: Array.from({ length: count }, (_, index) => ({
       id: String(index + 1),
       at: at(1),
-      quote: "yes",
+      quote,
       about,
     })),
   });
@@ -287,18 +348,20 @@ it("corrects many short answers in a nearly full brief without refusing it or ma
     at: at(1),
     text: index < 400 ? "yes" : "w".repeat(4_900),
   }));
-  for (const [count, corrected] of [
-    [160, 60],
-    [300, 300],
+  for (const [count, corrected, quote] of [
+    [160, 60, "yes"],
+    [160, 60, "y".repeat(45)],
+    [300, 300, "yes"],
+    [300, 300, "y".repeat(45)],
   ] as const) {
-    const previous = answers(count, "a".repeat(Math.floor(32_000 / count) - 3));
+    const previous = answers(count, quote, "a".repeat(Math.floor(32_000 / count) - quote.length));
     const merged = mergeNote({
       value: {
         ...NOTE,
         ...full,
         corrected: Array.from({ length: corrected }, (_, index) => ({
           id: String(index + 1),
-          about: "b".repeat(80),
+          about: "b".repeat(Math.min(80, previous.decisions[0]!.about.length)),
         })),
       },
       noteRunId: "run:2",
@@ -314,6 +377,29 @@ it("corrects many short answers in a nearly full brief without refusing it or ma
     assert.equal(changed, traced);
     if (corrected === 60) assert.equal(changed, 60);
     else assert.include(brief.retired.at(-1), `${300 - changed} notes beside short answers`);
+
+    // The same answers leave. What they were about is told as far as there is room.
+    const ended = mergeNote({
+      value: {
+        ...NOTE,
+        ...full,
+        finished: Array.from({ length: corrected }, (_, index) => ({
+          id: String(index + 1),
+          why: "live",
+        })),
+      },
+      noteRunId: "run:2",
+      submittedAt: at(20),
+      statements,
+      previous,
+    });
+    if (!("brief" in ended)) throw new Error(ended.problem);
+    assert.isBelow(freshPrompt(ended.brief, statements).length, PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+    const told = ended.brief.retired.filter((line) => line.includes(' about: "a')).length;
+    if (told < corrected) {
+      assert.include(ended.brief.retired.at(-1), `What ${corrected - told} of these`);
+    }
+    if (corrected === 60) assert.equal(told, 60);
   }
 });
 
@@ -514,7 +600,28 @@ it("fits into one message when every list is full", () => {
       merged: ["m".repeat(100), "n".repeat(45)],
     })),
   };
-  const prompt = notePrompt({ previous, statements, problem: null });
+  const wrong = mergeNote({
+    value: {
+      ...NOTE,
+      replaced: Array.from({ length: 200 }, (_, index) => ({
+        ...replacedBy(String(index + 1), 400, "wish").replaced[0]!,
+        oldWords: "something else",
+      })),
+    },
+    noteRunId: "run:2",
+    submittedAt: at(20),
+    statements: [...statements.slice(0, 399), { number: 400, at: at(9), text: "wish" }],
+    previous: {
+      ...previous,
+      decisions: previous.decisions.map((decision) => ({ ...decision, about: "" })),
+    },
+  });
+  assert.include("problem" in wrong ? wrong.problem : "", "more)");
+  const prompt = notePrompt({
+    previous,
+    statements,
+    problem: "problem" in wrong ? wrong.problem : null,
+  });
   assert.isBelow(prompt.length, PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
   const merged = mergeNote({
     value: {
@@ -538,8 +645,8 @@ it("fits into one message when every list is full", () => {
 it("says what became of a decision it drops", () => {
   const merged = merge({ ...replacedBy("3.2", 6), finished: [{ id: "3", why: "live" }] });
   assert.deepEqual("brief" in merged ? merged.brief.retired : null, [
-    '"yes" (replaced by message 6: "make it")',
-    '"say \\"free\\", not\\\\ \\"gratis\\"" (finished: live)',
+    '[3.2] "yes" (replaced by message 6: "make it")',
+    '[3] "say \\"free\\", not\\\\ \\"gratis\\"" (finished: live) about: "the wording"',
   ]);
 });
 

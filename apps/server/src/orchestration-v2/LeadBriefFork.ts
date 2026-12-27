@@ -81,8 +81,12 @@ const MAX_MERGED_PROMISE_CHARS = 100;
 const MAX_MERGED_CHARS = 6_000;
 const MAX_UNSORTED_CHARS = 20_000;
 const MAX_RETIRED_QUOTE_CHARS = 160;
-/** Words as short as "Yes, the first one" say nothing alone: the note beside them holds what was agreed. */
-const SHORT_ANSWER_CHARS = 30;
+/** Beside words this short the note may hold what was agreed, so a change to it leaves a trace. */
+const SHORT_ANSWER_CHARS = 45;
+/** Words as short as "Yes, the first one" say nothing alone. Longer ones are often whole wishes. */
+const BARE_ANSWER_CHARS = 30;
+/** The message that asks again has to fit too. */
+const MAX_PROBLEM_CHARS = 3_000;
 /** A longer message is refused, and the lead would never start fresh again. Leaves room for the rules around the lists. */
 const MAX_LISTS_CHARS = PROVIDER_SEND_TURN_MAX_INPUT_CHARS - 12_000;
 
@@ -314,7 +318,9 @@ const wordsOnly = (value: string): string =>
     .replace(/[\\"']/g, "")
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 
+/** A question mark or dots are doubt, not an answer. */
 const saysNothing = (value: string): boolean =>
+  !/[?？…]|\.\.\./.test(value) &&
   /^(?:(?:none|nothing|no|n\/a|empty)(?: (?:is|else|more|left|open|remains?|missing|lost))*)?$/i.test(
     wordsOnly(value),
   );
@@ -340,7 +346,7 @@ function mergePromises(
         short(from.text, MAX_MERGED_PROMISE_CHARS),
       ],
     });
-    retired.push(`${JSON.stringify(short(from.text))} (goes on in ${into})`);
+    retired.push(`[${id}] ${JSON.stringify(short(from.text))} (goes on in ${into})`);
   }
   let room = MAX_MERGED_CHARS;
   const promises = [...byId.values()].map((promise): UserPromise => {
@@ -352,19 +358,35 @@ function mergePromises(
 }
 
 /**
- * Gives short answers their new notes and writes the old ones down, because those say what the user
- * agreed to. A note whose old wording has no room stays as it was: the message must not get too long.
+ * Gives short answers their new notes and writes the old ones down, also for those that left,
+ * because they say what the user agreed to. A note whose old wording has no room stays as it was: the message must not get too long.
  */
-function correctShortAnswers(
+function traceShortAnswers(
   brief: StoredBrief,
+  /** What the ones that left were about, by their line under `retired`. */
+  left: ReadonlyMap<number, string>,
   notes: ReadonlyMap<string, string>,
   unsortedChars: number,
 ): StoredBrief {
-  if (notes.size === 0) return brief;
+  if (notes.size + left.size === 0) return brief;
   const retired = [...brief.retired];
   const waiting: Array<string> = [];
-  // Leaves room for the line about those that wait.
+  // Leaves room for the lines about those that found none.
   let room = MAX_LISTS_CHARS - renderBrief(brief).length - unsortedChars - 2_000;
+  let untold = 0;
+  for (const [index, about] of left) {
+    const note = ` about: ${JSON.stringify(about)}`;
+    if (note.length > room) untold += 1;
+    else {
+      retired[index] += note;
+      room -= note.length;
+    }
+  }
+  if (untold > 0) {
+    retired.push(
+      `What ${untold} of these short answers were about has no room here. The brief before this one says it.`,
+    );
+  }
   const correct = <
     Entry extends { readonly id: string; readonly quote: string; readonly about: string },
   >(
@@ -391,6 +413,18 @@ function correctShortAnswers(
   }
   return { ...brief, decisions, passedOn, retired };
 }
+
+/** The first problems in full. The others show up once these are solved. */
+const problemText = ([first = "", ...others]: ReadonlyArray<string>): string => {
+  let text = first;
+  for (const [index, problem] of others.entries()) {
+    if (text.length + problem.length > MAX_PROBLEM_CHARS) {
+      return `${text}\n(and ${others.length - index} more)`;
+    }
+    text += `\n${problem}`;
+  }
+  return text;
+};
 
 /** The lists show ids in brackets, and some notes copy those. */
 const bareId = (id: string): string => id.replace(/^\[|\]$/g, "");
@@ -419,8 +453,11 @@ export function mergeNote(input: {
   const passed = new Map((previous?.passedOn ?? []).map((words) => [words.id, words]));
   const promised = new Map((previous?.promises ?? []).map((promise) => [promise.id, promise]));
   const retired: Array<string> = [];
+  /** What the short answers among them were about, by their line. */
+  const retiredNotes = new Map<number, string>();
   const retire = (id: string, reason: string) => {
-    const words = known.get(id)?.quote ?? passed.get(id)?.quote ?? promised.get(id)?.text;
+    const wish = known.get(id) ?? passed.get(id);
+    const words = wish?.quote ?? promised.get(id)?.text;
     if (words === undefined) {
       problems.push(`There is no decision, passed-on wish or promise ${id}.`);
       return;
@@ -431,7 +468,10 @@ export function mergeNote(input: {
       parts.length === 0
         ? ""
         : `; with it: ${parts.map((part) => JSON.stringify(part)).join(", ")}`;
-    retired.push(`${JSON.stringify(short(words))} (${oneLine(reason)}${along})`);
+    if (wish !== undefined && wish.about !== "" && isShortAnswer(wish.quote)) {
+      retiredNotes.set(retired.length, wish.about);
+    }
+    retired.push(`[${id}] ${JSON.stringify(short(words))} (${oneLine(reason)}${along})`);
   };
   for (const { id: listed, by, oldWords, newWords, stillOpen } of note.replaced) {
     const id = bareId(listed);
@@ -444,21 +484,16 @@ export function mergeNote(input: {
       problems.push(`Decision ${id} can only be replaced by a newer message of the user.`);
       continue;
     }
-    const words = decision?.quote ?? passed.get(id)?.quote;
-    // Both are empty in a note that an older server asked for.
-    if (
-      words !== undefined &&
-      oldWords + newWords !== "" &&
-      wordsOnly(oldWords) !== wordsOnly(words)
-    ) {
-      problems.push(
-        `Decision ${id} says ${JSON.stringify(short(words))}, not ${JSON.stringify(short(oldWords))}. Check the id under replaced, and copy its words into oldWords.`,
-      );
-      continue;
-    }
     // In doubt the old wish stays. Refusing the note would only make the lead look for a way around.
     const proof = comparable(newWords);
     if (!saysNothing(stillOpen) || proof === "" || !comparable(newer.text).includes(proof)) {
+      continue;
+    }
+    const words = decision?.quote ?? passed.get(id)?.quote;
+    if (words !== undefined && wordsOnly(oldWords) !== wordsOnly(words)) {
+      problems.push(
+        `Decision ${id} says ${JSON.stringify(words)}, not ${JSON.stringify(short(oldWords))}. Check the id under replaced, and copy its words into oldWords.`,
+      );
       continue;
     }
     retire(id, `replaced by message ${by}: ${JSON.stringify(short(newWords))}`);
@@ -547,8 +582,9 @@ export function mergeNote(input: {
     const words = passed.get(id);
     const kept = decision ?? words;
     if (kept !== undefined && isShortAnswer(kept.quote)) {
-      if (oneLine(about) !== "") shortAnswers.set(id, oneLine(about));
-      else if (kept.about !== "") {
+      if (oneLine(about) !== "" || oneLine(kept.quote).length > BARE_ANSWER_CHARS) {
+        shortAnswers.set(id, oneLine(about));
+      } else if (kept.about !== "") {
         problems.push(
           `The note beside ${JSON.stringify(kept.quote)} (${id}) says what the user agreed to, so it can't be empty.`,
         );
@@ -582,9 +618,21 @@ export function mergeNote(input: {
   for (const [index, promise] of note.promises.map(oneLine).entries()) {
     if (promise === "") continue;
     // A copied list of merged promises would be read back as the parts of this one.
-    const [copied = promise] = promise.split(MERGED_MARK);
-    let kept = openPromises.find((open) => open.text === promise || open.text === copied);
-    if (kept === undefined) {
+    const markAt = promise.indexOf(MERGED_MARK);
+    const copied = markAt === -1 ? promise : promise.slice(0, markAt);
+    const at = openPromises.findIndex((open) => open.text === promise || open.text === copied);
+    let kept = openPromises[at];
+    if (kept !== undefined && markAt !== -1) {
+      const list = promise.slice(markAt + MERGED_MARK.length - 1);
+      const had = new Set(kept.merged);
+      const written = Option.getOrElse(decodeStrings(list), () => [list])
+        .map((part) => short(part, MAX_MERGED_PROMISE_CHARS))
+        .filter((part) => part !== "" && !had.has(part));
+      if (written.length > 0) {
+        kept = { ...kept, merged: [...had, ...written] };
+        openPromises[at] = kept;
+      }
+    } else if (kept === undefined) {
       const said = promise.replaceAll(MERGED_MARK, " merged [");
       kept = { id: `${PROMISE_ID}${nextPromise++}`, text: said };
       openPromises.push(kept);
@@ -617,7 +665,7 @@ export function mergeNote(input: {
     );
   }
   const items = (values: ReadonlyArray<string>) => values.map(oneLine).filter(Boolean);
-  const brief = correctShortAnswers(
+  const brief = traceShortAnswers(
     {
       noteRunId: input.noteRunId,
       writtenAt: input.submittedAt,
@@ -635,6 +683,7 @@ export function mergeNote(input: {
       ...(checks.size === 0 ? {} : { checks: [...checks.values()] }),
       handover: note.handover.trim(),
     },
+    retiredNotes,
     shortAnswers,
     total(unsorted.map(renderStatement)),
   );
@@ -651,7 +700,7 @@ export function mergeNote(input: {
     );
   }
   if (oneLine(note.goal) === "") problems.push("The goal is empty.");
-  return problems.length > 0 ? { problem: problems.slice(0, 20).join("\n") } : { brief };
+  return problems.length > 0 ? { problem: problemText(problems) } : { brief };
 }
 
 const OPEN = "<lead_brief>";
