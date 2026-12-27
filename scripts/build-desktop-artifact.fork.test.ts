@@ -81,7 +81,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact (fork)", (it) => {
 
       const feed = { T3CODE_DESKTOP_UPDATE_FEED_URL: "https://updates.example/t3/feed" };
       assert.deepEqual(yield* publish({ ...feed, GITHUB_REPOSITORY: "example/repo" }), [
-        { provider: "generic", url: "https://updates.example/t3/feed", channel: "latest" },
+        {
+          provider: "generic",
+          url: "https://updates.example/t3/feed",
+          channel: "latest",
+          useMultipleRangeRequest: false,
+        },
       ]);
       assert.isNull(yield* publish({}));
     }),

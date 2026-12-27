@@ -13,5 +13,7 @@ export const resolveForkUpdateFeed = Effect.fn("resolveForkUpdateFeed")(function
   if (url.trim() === "") return undefined;
   const feed = yield* Config.URL("T3CODE_DESKTOP_UPDATE_FEED_URL");
   // Without a channel, electron-builder names the manifest after the version: "-dir.7" → dir.yml.
-  return { provider: "generic" as const, url: feed.href, channel };
+  // One range per request: electron-updater 6.8.9 never finishes an answer with several ranges when the
+  // blank line after a part's header is split between two chunks, and then downloads the whole file.
+  return { provider: "generic" as const, url: feed.href, channel, useMultipleRangeRequest: false };
 });
