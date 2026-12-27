@@ -3,12 +3,14 @@ import * as NodeModule from "node:module";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import {
+  createBuildConfig,
   packWindowsServerAsar,
   validateWindowsPackagedPayload,
   WINDOWS_SERVER_ASAR_RESOURCE,
@@ -61,6 +63,30 @@ function loadAppBuilderModules() {
 const APP_EXECUTABLE_NAME = "T3 Code (Beta).exe";
 
 it.layer(NodeServices.layer)("build-desktop-artifact (fork)", (it) => {
+  it.effect("bakes in a feed of our own only when the build names one", () =>
+    Effect.gen(function* () {
+      const publish = (env: Record<string, string>) =>
+        createBuildConfig(
+          "win",
+          "nsis",
+          "1.2.3-dir.7+abc",
+          false,
+          false,
+          undefined,
+          undefined,
+        ).pipe(
+          Effect.map((config) => config.publish),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+        );
+
+      const feed = { T3CODE_DESKTOP_UPDATE_FEED_URL: "https://updates.example/t3/feed" };
+      assert.deepEqual(yield* publish({ ...feed, GITHUB_REPOSITORY: "example/repo" }), [
+        { provider: "generic", url: "https://updates.example/t3/feed", channel: "latest" },
+      ]);
+      assert.isNull(yield* publish({}));
+    }),
+  );
+
   it.effect(
     "validateWindowsPackagedPayload excludes resources/server-compile-cache from file count",
     () =>
