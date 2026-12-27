@@ -179,6 +179,8 @@ const open = (
     read,
     list,
     count: () => registry.get(leads.needsYouCountAtom),
+    place: (...about: Parameters<typeof leads.onlyPlaceAtom>) =>
+      registry.get(leads.onlyPlaceAtom(...about)),
     onlyPlace: (id: string) =>
       registry.get(leads.onlyPlaceAtom({ environmentId: here, threadId: ThreadId.make(id) })),
     rows: () =>
@@ -323,5 +325,14 @@ it("knows the one place a notification about a lead can open", () => {
   });
   // Several things wait there, so the lead itself has to do.
   expect(app.onlyPlace("Checkout")).toBeNull();
+  // Unless the notification says which one it is about, also for a lead this app does not know.
+  const asked = { threadId: ThreadId.make("Rates"), requestId: RuntimeRequestId.make("second") };
+  for (const about of [{ environmentId: here, threadId: ThreadId.make("Checkout") }, null]) {
+    expect(app.place(about, asked)).toMatchObject({
+      thread: { environmentId: here, threadId: "Rates" },
+      requestId: "second",
+    });
+  }
+  expect(app.place(null, { ...asked, threadId: ThreadId.make("Quiet") })).toBeNull();
   expect([...app.read]).toEqual([]);
 });

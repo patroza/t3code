@@ -92,8 +92,8 @@ const forget = (id: string) => {
   open.delete(id);
 };
 
-function openLead(lead: LeadNotice["lead"]): void {
-  const place = lead === null ? null : appAtomRegistry.get(leadThreads.onlyPlaceAtom(lead));
+function openLead({ lead, asked }: Pick<LeadNotice, "lead" | "asked">): void {
+  const place = appAtomRegistry.get(leadThreads.onlyPlaceAtom(lead, asked));
   if (place !== null && router !== null) {
     window.focus();
     void window.desktopBridge?.revealWindow().catch(() => undefined);
@@ -150,15 +150,16 @@ const screen: LeadNotifyScreen = {
       params.threadId === lead.threadId
     );
   },
-  show: async ({ id, lead, leadCount }) => {
+  show: async ({ id, lead, leadCount, question, asked }) => {
     const m = await getMessages();
     const body =
-      leadCount > 1
+      question ??
+      (leadCount > 1
         ? m(msg`${{ count: leadCount }} leads need you`)
         : lead?.title
           ? m(msg("Needs you"))
-          : m(msg("A lead needs you"));
-    return display(id, lead?.title ?? "T3 Code", body, () => openLead(lead));
+          : m(msg("A lead needs you")));
+    return display(id, lead?.title ?? "T3 Code", body, () => openLead({ lead, asked }));
   },
   close: forget,
 };

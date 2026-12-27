@@ -103,8 +103,8 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 
 - **When:** once for each new question, approval or sign-in in a lead or below it. What you answer within a few seconds sends nothing, and several at about the same time become one notification. Finished work and threads without a lead send nothing. What waits already when you turn it on sends nothing either.
 - **Not while you look at it:** with that lead open and in front of you, only its card shows.
-- **Select it** to open the lead. When several leads wait, the list of everything that waits opens.
-- **What it says:** the lead's name and “Needs you”. On the iPhone, the notification passes through Expo and Apple, so the question's text stays out of it unless you turn on **Show the question**.
+- **Select it** to open the lead. On a computer it goes to the exact place where the question was asked, unless it is about several. When several leads wait, the list of everything that waits opens.
+- **What it says:** the lead's name and the question, shortened if it is long. For an approval, or when several questions come together, it says “Needs you”. On the iPhone, the notification passes through Expo and Apple, so the question's text stays out of it unless you turn on **Show the question**. On a computer it does not leave the connection to your server.
 - **Turning the iPhone switch off** works at once on every server the app reaches. A server it cannot reach may still notify you. The switch names it, and turns it off when the app next connects to it.
 - After a server restarts, it waits up to a minute for your computers to reconnect before it uses the iPhone.
 - Each server notifies you about its own threads. When a lead's thread runs on another machine, that machine sends the notification, provided the lead's own server has contacted it since it last started.

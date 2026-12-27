@@ -8,7 +8,13 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
-import { EnvironmentId, NonNegativeInt, ThreadId, TurnItemId } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "./baseSchemas.ts";
 import { OrchestrationV2ProjectedTurnItem } from "./orchestrationV2.ts";
 
 /** Something the user said, kept word for word. `about` is what it answers, in the lead's words. */
@@ -109,6 +115,14 @@ export const LeadNotifyEvent = Schema.Union([
       }),
     ),
     leadCount: NonNegativeInt,
+    /** One line to show. Null for an approval or several questions, absent from older servers. */
+    question: Schema.optional(Schema.NullOr(Schema.String)),
+    /** What a click leads to. Null when it is about several things, absent from older servers. */
+    asked: Schema.optional(
+      Schema.NullOr(
+        Schema.Struct({ threadId: ThreadId, requestId: Schema.NullOr(RuntimeRequestId) }),
+      ),
+    ),
   }),
   /** Answered, or shown elsewhere by now. */
   Schema.Struct({ type: Schema.Literal("close"), id: Schema.String }),
