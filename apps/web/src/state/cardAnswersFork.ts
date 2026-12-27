@@ -26,6 +26,7 @@ export const cardAnswers = createCardAnswers({
   messages: getMessages,
   threadShellAtom: environmentThreadShells.threadShellAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  structureValueAtom: environmentThreadDetails.structureValueAtom,
   notify: (title, description, onClose) => {
     toastManager.add({
       ...stackedThreadToast({ type: "warning", title, description, timeout: 0 }),

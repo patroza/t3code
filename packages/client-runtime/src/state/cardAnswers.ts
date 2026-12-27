@@ -11,8 +11,10 @@ import {
 } from "@t3tools/contracts/auth";
 import { CommandId, type EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -32,7 +34,7 @@ import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import { createLeadQuickAddOutbox, type SendOutcome } from "./leadQuickAddOutbox.ts";
 import type { RespondToThreadUserInputInput } from "../operations/commands.ts";
 import { type AnswerTaker, takeAnswers, withoutInstantAnswers } from "./instantAnswers.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
+import type { EnvironmentThreadShell, ThreadStructure } from "./models.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
 import {
   normalizeSelectedOptionValues,
@@ -51,6 +53,8 @@ export { cardAnswerFiles, cardAnswerKeys } from "./cardAnswerStorage.ts";
 const SHOW_WAIT_AFTER_MS = 4_000;
 /** Longer than a busy server takes. After it, the user decides again. */
 const APPROVAL_TIMEOUT_MS = 30_000;
+/** How long the thread may lag behind the server's word that a request is over. */
+const DECISION_LAG_MS = 2_000;
 
 /** The server names the request by its id, which tells the user nothing. */
 const isOver = (message: string) =>
@@ -102,6 +106,9 @@ export function putBackCardDrafts(
   if (Object.keys(registry.get(atom)).length === 0) registry.set(atom, drafts);
 }
 
+const selectRuntimeRequests = (structure: ThreadStructure | null) =>
+  structure?.runtimeRequests ?? null;
+
 export function createCardAnswers(deps: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly storage: CardAnswerStorage;
@@ -125,6 +132,11 @@ export function createCardAnswers(deps: {
   readonly pendingRequestsAtom: (
     thread: ScopedThreadRef,
   ) => Atom.Atom<PendingThreadRequests | null>;
+  /** The thread's requests with how they ended. */
+  readonly structureValueAtom: (
+    thread: ScopedThreadRef,
+    select: typeof selectRuntimeRequests,
+  ) => Atom.Atom<ReturnType<typeof selectRuntimeRequests>>;
   readonly messages: () => Promise<M>;
   readonly threadShellAtom: (
     thread: ScopedThreadRef,
@@ -292,10 +304,12 @@ export function createCardAnswers(deps: {
         reason: m(msg("Not sent: this question was already answered or taken back.")),
       };
     },
-    refused: (answer, said) => {
+    refused: async (answer, said) => {
+      const m = await deps.messages();
       tellCaller(answer.messageId, Effect.interrupt);
       const names = attachmentNames(answer).join(", ");
-      const reason = names === "" ? said : `${said} (${names})`;
+      const reason =
+        names === "" ? said : `${said} ${m(msg`No longer attached: ${{ files: names }}`)}`;
       if (answer.answers === null && registry.get(deps.threadShellAtom(answer)) === null) return;
       bringBack({ ...answer, refusal: { reason } });
     },
@@ -355,10 +369,9 @@ export function createCardAnswers(deps: {
     const { requestId } = request;
     const id = deps.randomId();
     const messageId = MessageId.make(id);
-    // A card has no place for these, so what the refused answer had stays with the question.
-    const before = current().refused.get(requestId);
-    const { attachmentsByQuestionId = before?.attachmentsByQuestionId } = said;
-    const { modelSelection = before?.modelSelection } = said;
+    // A refused answer's files and model are not taken over: they may be why it was refused, and a
+    // card can neither show nor remove them.
+    const { attachmentsByQuestionId, modelSelection } = said;
     hide([requestId]);
     void outbox.add({
       environmentId: thread.environmentId,
@@ -382,6 +395,20 @@ export function createCardAnswers(deps: {
     else next.set(requestId, reason);
     update({ undecided: next });
   };
+  /** How a request ended that the server says is over. Null while this device does not know. */
+  const decisionOn = (thread: ScopedThreadRef, requestId: string) =>
+    Effect.callback<ProviderApprovalDecision | null>((resume) => {
+      const stop = registry.subscribe(
+        deps.structureValueAtom(thread, selectRuntimeRequests),
+        (requests) => {
+          const request = requests?.find(({ id }) => id === requestId);
+          if (request === undefined || request.status === "pending") return;
+          resume(Effect.succeed(request.decision ?? null));
+        },
+        { immediate: true },
+      );
+      return Effect.sync(stop);
+    }).pipe(Effect.timeoutOption(DECISION_LAG_MS), Effect.map(Option.getOrElse(() => null)));
   /**
    * An approval lets an agent act, so it never waits here: it goes out on the connection it was
    * given on, or the user decides again.
@@ -390,58 +417,80 @@ export function createCardAnswers(deps: {
     { environmentId, input }: Parameters<AnswerTaker["approval"]>[0],
     plain: Effect.Effect<A, E>,
   ) {
-    const { requestId } = input;
+    const { threadId, requestId } = input;
     if (current().answered.has(requestId)) return yield* Effect.interrupt;
-    const m = yield* Effect.promise(deps.messages);
+    const thread = { environmentId, threadId };
+    const asked = registry
+      .get(deps.pendingRequestsAtom(thread))
+      ?.approvals.find((open) => open.requestId === requestId);
     const phaseAtom = deps.connectionPhaseAtom(environmentId);
-    if (registry.get(phaseAtom) !== "connected") {
-      undecided(requestId, m(msg("Not sent: there is no connection. Decide again later.")));
-      return yield* Effect.interrupt;
-    }
+    const connected = registry.get(phaseAtom) === "connected";
+    // Before anything that takes time, or a second press in that moment is sent as well.
+    if (connected) hide([requestId]);
     undecided(requestId, null);
-    hide([requestId]);
-    const lostReason = m(msg("The connection was lost before this was confirmed. Decide again."));
-    const lost = Effect.callback<string>((resume) => {
-      const stop = registry.subscribe(phaseAtom, (phase) => {
-        if (phase !== "connected") resume(Effect.succeed(lostReason));
-      });
-      return Effect.sync(stop);
-    });
-    const late = Effect.as(
-      Effect.sleep(APPROVAL_TIMEOUT_MS),
-      m(msg("The server has not confirmed this. Decide again if it is still open.")),
-    );
-    let reason: string | null = m(msg("The answer could not be sent."));
-    return yield* Effect.raceFirst(
-      Effect.map(plain, (value) => ({ value })),
-      Effect.raceFirst(lost, late),
-    ).pipe(
-      Effect.catchCause((cause) => {
-        const error = Cause.squash(cause);
-        // The request can end a moment before the connection says so.
-        if (Cause.hasInterrupts(cause) || shouldRetryThreadOutboxDelivery(error)) {
-          return Effect.succeed(lostReason);
-        }
-        const message = thrownErrorMessage(error, m);
-        return Effect.succeed(
-          message === null
-            ? m(msg("The answer could not be sent."))
-            : isOver(message)
-              ? m(msg("Not sent: this was already decided or taken back."))
-              : message,
+    let over = false;
+    let reason: string | null = null;
+    return yield* Effect.gen(function* () {
+      const m = yield* Effect.promise(deps.messages);
+      if (!connected) {
+        reason = m(msg("Not sent: there is no connection. Decide again later."));
+        return yield* Effect.interrupt;
+      }
+      const lostReason = m(msg("The connection was lost before this was confirmed. Decide again."));
+      reason = lostReason;
+      const lost = Effect.callback<never>((resume) => {
+        const stop = registry.subscribe(
+          phaseAtom,
+          (phase) => {
+            if (phase !== "connected") resume(Effect.interrupt);
+          },
+          { immediate: true },
         );
-      }),
-      Effect.flatMap((outcome) => {
-        if (typeof outcome === "string") {
-          reason = outcome;
-          return Effect.interrupt;
-        }
-        reason = null;
-        return Effect.succeed(outcome.value);
-      }),
+        return Effect.sync(stop);
+      });
+      const late = Effect.sleep(APPROVAL_TIMEOUT_MS).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            reason = m(msg("The server has not confirmed this. Decide again if it is still open."));
+            return Effect.interrupt;
+          }),
+        ),
+      );
+      const sent = yield* Effect.exit(Effect.raceFirst(plain, Effect.raceFirst(lost, late)));
+      if (sent._tag === "Success") {
+        over = true;
+        return sent.value;
+      }
+      const error = Cause.squash(sent.cause);
+      // The request can end a moment before the connection says so.
+      if (Cause.hasInterrupts(sent.cause) || shouldRetryThreadOutboxDelivery(error)) {
+        return yield* Effect.interrupt;
+      }
+      const message = thrownErrorMessage(error, m) ?? m(msg("The answer could not be sent."));
+      if (!isOver(message)) {
+        reason = message;
+        return yield* Effect.interrupt;
+      }
+      // Its panel is gone for good, and an earlier decision may have been the opposite one.
+      over = true;
+      const decision = yield* decisionOn(thread, requestId);
+      if (decision === input.decision) return yield* Effect.interrupt;
+      const how =
+        decision === null
+          ? m(msg("It was already decided or taken back."))
+          : decision === "decline" || decision === "cancel"
+            ? m(msg("It was already declined."))
+            : m(msg("It was already approved."));
+      deps.notify(
+        m(msg("Your decision did not count")),
+        [how, asked?.detail?.slice(0, 300)].filter(Boolean).join("\n\n"),
+        () => undefined,
+      );
+      return yield* Effect.interrupt;
+    }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
-          if (reason === null) return;
+          if (over) return;
           reopen([requestId]);
           undecided(requestId, reason);
         }),

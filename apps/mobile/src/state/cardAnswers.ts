@@ -38,6 +38,7 @@ export const cardAnswers = createCardAnswers({
   messages: getMessages,
   threadShellAtom: environmentThreadShells.threadShellAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  structureValueAtom: environmentThreadDetails.structureValueAtom,
   notify: (title, text, onPress) =>
     void getMessages().then((m) =>
       Dialog.alert(title, text, [{ text: m(msg("OK")), onPress }], { cancelable: false }),

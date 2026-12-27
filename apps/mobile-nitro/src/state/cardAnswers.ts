@@ -27,6 +27,7 @@ export const cardAnswers = createCardAnswers({
   messages: async () => m,
   threadShellAtom: environmentThreadShells.threadShellAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  structureValueAtom: environmentThreadDetails.structureValueAtom,
   notify: (title, text, closed) => void showAlert(title, text).then(closed),
   restore: ({ environmentId, threadId, requestId, drafts }) =>
     appAtomRegistry.set(userInputDraftsAtom, {

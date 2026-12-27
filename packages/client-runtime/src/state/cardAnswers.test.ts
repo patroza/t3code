@@ -5,7 +5,11 @@ import {
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { type OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
-import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  ProviderApprovalDecision,
+  UserInputAttachments,
+} from "@t3tools/contracts/providerPolicy";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -61,6 +65,7 @@ const OVER = "Not sent: this question was already answered or taken back.";
 const answers = { answer: "Dark is an option" };
 
 type Deps = Parameters<typeof createCardAnswers>[0];
+type Ended = Atom.Type<ReturnType<Deps["structureValueAtom"]>>;
 type Sent = { readonly input: { readonly commandId: string } };
 type Run = (sent: Sent) => Effect.Effect<{ readonly sequence: number }, Error>;
 const accepted: Run = () => Effect.succeed({ sequence: 7 });
@@ -99,6 +104,7 @@ function setup(
     dismissUserInput: { label: "dismiss", run: (_registry, input) => sent(input as Sent) },
     respondToApproval: { label: "approve", run: (_registry, input) => sent(input as Sent) },
   } satisfies Parameters<typeof withInstantAnswers>[0]);
+  const ended = Atom.make<Ended>(null).pipe(Atom.keepAlive);
   const ownShown = Atom.make((get) =>
     openCardRequests(thread, get(own), get(cardAnswersAtom), requestsFromRow),
   );
@@ -115,6 +121,7 @@ function setup(
     sessionStateAtom: () => mayAnswer,
     commands,
     pendingRequestsAtom: () => ownShown,
+    structureValueAtom: () => ended,
     messages: async () => mSource,
     threadShellAtom: () => listing,
     notify,
@@ -160,6 +167,7 @@ function setup(
     listing,
     own,
     ownShown,
+    ended,
     commands,
     notify,
     mayAnswer,
@@ -510,7 +518,7 @@ it("closes a question at the press in its own thread too, and shows the next one
   expect(sent).toHaveBeenCalledTimes(1);
 });
 
-it("brings a refused answer of a thread back on a card, with its files", async () => {
+it("names the files of a refused answer, and does not send them again from its card", async () => {
   const { registry, own, ownShown, commands, sent, cards } = setup(refusingWith("Not now."));
   registry.set(own, ownQuestions("first"));
   const file = {
@@ -521,24 +529,98 @@ it("brings a refused answer of a thread back on a card, with its files", async (
     sizeBytes: 3,
   };
   const attachmentsByQuestionId = { answer: [file] } as unknown as UserInputAttachments;
+  const modelSelection = { instanceId: ProviderInstanceId.make("off"), model: "gone" };
   const requestId = RuntimeRequestId.make("first");
   const result = await runAtomCommand(registry, commands.respondToUserInput, {
     environmentId,
-    input: { threadId: thread.threadId, requestId, answers, attachmentsByQuestionId },
+    input: {
+      threadId: thread.threadId,
+      requestId,
+      answers,
+      attachmentsByQuestionId,
+      modelSelection,
+    },
   });
   expect(result._tag).toBe("Failure");
   expect(registry.get(ownShown).userInputs).toEqual([]);
   const [card] = registry.get(ownShown).userCards!;
-  expect(registry.get(cardRefusalAtom("first"))).toBe("Not now. (plan.txt)");
+  expect(registry.get(cardRefusalAtom("first"))).toBe("Not now. No longer attached: plan.txt");
   expect(registry.get(cardDraftsAtom("first"))).toEqual(drafts);
 
   sent.mockImplementation(accepted);
   cards.answer(thread, card!, { answer: "Keep both" }, {});
   await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
-  expect(sent.mock.calls[1]![0].input).toMatchObject({
-    answers: { answer: "Keep both" },
-    attachmentsByQuestionId,
+  expect(sent.mock.calls[0]![0].input).toMatchObject({ attachmentsByQuestionId, modelSelection });
+  const again = sent.mock.calls[1]![0].input;
+  expect(again).toMatchObject({ answers: { answer: "Keep both" } });
+  expect(again).not.toHaveProperty("attachmentsByQuestionId");
+  expect(again).not.toHaveProperty("modelSelection");
+});
+
+const approvalOf = (test: ReturnType<typeof setup>) => {
+  const requestId = RuntimeRequestId.make("run-it");
+  test.registry.set(test.own, {
+    approvals: [
+      {
+        requestId,
+        requestKind: "command",
+        createdAt,
+        responseCapability: "live",
+        detail: "rm -r build",
+      },
+    ],
+    userInputs: [],
   });
+  const end = (decision?: ProviderApprovalDecision) =>
+    test.registry.set(test.ended, [
+      { id: requestId, status: "resolved", ...(decision === undefined ? {} : { decision }) },
+    ] as unknown as Ended);
+  const decide = (decision: ProviderApprovalDecision) =>
+    runAtomCommand(test.registry, test.commands.respondToApproval, {
+      environmentId,
+      input: { threadId: thread.threadId, requestId, decision },
+    });
+  return { requestId, end, decide };
+};
+const overAlready = refusingWith("Runtime request run-it is resolved.");
+
+it("sends one command for two presses on an approval in the same instant", async () => {
+  const test = setup(accepted);
+  const { decide } = approvalOf(test);
+  const results = await Promise.all([decide("accept"), decide("decline")]);
+  expect(results.map(({ _tag }) => _tag)).toEqual(["Success", "Failure"]);
+  expect(test.sent).toHaveBeenCalledTimes(1);
+  expect(test.sent.mock.calls[0]![0].input).toMatchObject({ decision: "accept" });
+});
+
+it.each([
+  ["approved before", "accept", "It was already approved.\n\nrm -r build"],
+  ["declined elsewhere", "cancel", "It was already declined.\n\nrm -r build"],
+  ["ended without a decision", undefined, "It was already decided or taken back.\n\nrm -r build"],
+] as const)("says that a decision did not count when it was %s", async (_name, earlier, text) => {
+  const test = setup(overAlready);
+  const { end, decide, requestId } = approvalOf(test);
+  const pressed = decide("decline");
+  // The server's refusal can be here before the thread knows how the request ended.
+  await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+  end(earlier);
+  await pressed;
+  expect(test.notify).toHaveBeenCalledExactlyOnceWith(
+    "Your decision did not count",
+    text,
+    expect.any(Function),
+  );
+  expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+  expect(test.registry.get(approvalReasonAtom(requestId))).toBeNull();
+});
+
+it("says nothing when the same decision had already got through", async () => {
+  const test = setup(overAlready);
+  const { end, decide } = approvalOf(test);
+  end("accept");
+  await decide("accept");
+  expect(test.notify).not.toHaveBeenCalled();
+  expect(test.registry.get(test.ownShown).approvals).toEqual([]);
 });
 
 it("never sends an approval later than on the connection it was given on", async () => {

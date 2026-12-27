@@ -32,7 +32,7 @@ export function createLeadQuickAddOutbox<Message extends WaitingMessage>(deps: {
   readonly readyAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
   readonly send: (message: Message, signal: AbortSignal) => Promise<SendOutcome>;
   /** Gives a message the server refused back to the user. */
-  readonly refused: (message: Message, reason: string) => void;
+  readonly refused: (message: Message, reason: string) => unknown;
   /** Frees what a message that is gone for good kept on this device. */
   readonly discard: (message: Message) => void;
 }) {
@@ -105,7 +105,7 @@ export function createLeadQuickAddOutbox<Message extends WaitingMessage>(deps: {
     if (!controller.signal.aborted) {
       if (outcome._tag === "Retry") rest(messageId);
       else {
-        if (outcome._tag === "Refused") deps.refused(message, outcome.reason);
+        if (outcome._tag === "Refused") await deps.refused(message, outcome.reason);
         else deps.discard(message);
         await settle(messageId);
       }
