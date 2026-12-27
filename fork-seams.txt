@@ -207,7 +207,7 @@ packages/contracts/src/rpc.ts  # identity: merges IdentityRpcGroup (identityRpc.
 packages/contracts/src/server.ts  # lead-threads: optional featureFlags.leadThreads; the flag must live inside the upstream struct; lead-push: optional featureFlags.leadPush and leadNotify beside it
 packages/contracts/src/t3ProjectFile.ts  # jira: spreads the jiraProjects key (t3ProjectFileJira.ts); a t3.json key must live inside the upstream struct
 packages/contracts/src/threadPullRequest.ts  # lead-threads: spreads MergeVerdictFields (mergeVerdictFork.ts) into the snapshot; an optional field must live inside the upstream struct
-packages/provider-acp/src/server/adapter.ts  # direnv: wrap the flavor with withDirenvRuntime (direnvRuntime.ts) so every ACP runtime starts with the direnv environment
+packages/provider-acp/src/server/adapter.ts  # direnv: wrap the flavor with withDirenvRuntime (direnvRuntime.ts) so every ACP runtime starts with the direnv environment; held-wake: heldWakeFork.ts decides how long wake output without a coming follow-up run counts as background work
 packages/provider-core/package.json  # direnv: export ./server/DirenvEnvironment; identity: export ./server/ThreadGitAuthor (agent commits are authored by the thread's person)
 packages/provider-core/src/server/ProviderAdapter.ts  # sqlite-write-volume: backport of upstream pingdotgg/t3code#63048 (paired tool node + turn-item in one SQLite transaction), drop on upstream merge; idle-release: optional keepPreparedCompaction, which only the adapter can answer
 packages/provider-cursor/src/server/adapter.test.ts  # sqlite-write-volume: backport of upstream pingdotgg/t3code#63048 (paired tool node + turn-item in one SQLite transaction), drop on upstream merge
