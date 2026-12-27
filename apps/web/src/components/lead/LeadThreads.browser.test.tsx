@@ -458,7 +458,7 @@ it("folds the thread's own card and goes to where it asked", async () => {
     card(asking("lead", "Checkout", "When?"), { own: true, title: "" }),
   ]);
   state.composerAsksAtom = Atom.make(false);
-  state.awaySinceAtom = Atom.make(null);
+  state.catchUpOfferAtom = Atom.make(null);
   const onOpenThread = vi.fn();
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />,
@@ -480,7 +480,7 @@ it("copies a command on a card without jumping, folding or answering", async () 
   const question = `Did it work?\n\n\`\`\`powershell\n${command}\n\`\`\``;
   state.cardsAtom = Atom.make([card(asking("child", "Disk check", question))]);
   state.composerAsksAtom = Atom.make(false);
-  state.awaySinceAtom = Atom.make(null);
+  state.catchUpOfferAtom = Atom.make(null);
   const onOpenThread = vi.fn();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await using screen = await render(
