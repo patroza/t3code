@@ -157,10 +157,13 @@ const isDirInstall = Effect.gen(function* () {
         Option.isNone(config.appImagePath) &&
         !(yield* exists(environment.path.join(environment.resourcesPath, "package-type")))
       );
-    // An NSIS install keeps electron-updater unless the directory deploy took it over.
+    // An NSIS install keeps electron-updater unless the directory deploy took it over. A build with
+    // its own feed never belongs to that deploy, even if an outside installer left the marker.
     case "win32":
-      return yield* exists(
-        environment.path.join(environment.path.dirname(executablePath), DIR_DEPLOY_MARKER_FILE),
+      return (
+        (yield* exists(
+          environment.path.join(environment.path.dirname(executablePath), DIR_DEPLOY_MARKER_FILE),
+        )) && !(yield* exists(environment.path.join(environment.resourcesPath, "app-update.yml")))
       );
     default:
       return false;
