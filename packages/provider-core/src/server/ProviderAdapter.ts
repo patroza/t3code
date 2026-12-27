@@ -1087,6 +1087,16 @@ export interface ProviderAdapterSessionRuntime {
     prepared: ProviderAdapterPreparedCompaction,
   ) => Effect.Effect<void>;
   /**
+   * Fork: set when a later session of the thread can apply the copy, so an idle session is released
+   * with one ready. Returns what discards it without this session, or undefined when unknown.
+   */
+  readonly keepPreparedCompaction?: (
+    prepared: ProviderAdapterPreparedCompaction,
+  ) => Effect.Effect<
+    | Pick<ProviderAdapterSessionRuntime, "applyPreparedCompaction" | "discardPreparedCompaction">
+    | undefined
+  >;
+  /**
    * Compaction retains user input verbatim, so delegated results and other threads' messages
    * arrive as references the agent reads with a tool.
    */
