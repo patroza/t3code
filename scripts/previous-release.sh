@@ -22,6 +22,7 @@ fi
 
 refuse() {
   echo "error: ${released} is already released and ${release} does not contain it" >&2
+  echo "If fork/dev was rebuilt, link its old history: scripts/link-rebuilt-history.sh" >&2
   exit 1
 }
 
