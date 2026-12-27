@@ -56,6 +56,7 @@ export function leadBriefView(
         about: about === null ? by : `${by} · ${about}`,
       })),
     },
+    { label: msg("Your wishes that stand in a guide"), items: lines(brief.guides ?? []) },
     { label: msg("Promised to you"), items: lines(brief.promises ?? []) },
     { label: msg("Rules and limits"), items: lines(brief.rules) },
     { label: msg("Done when"), items: lines(brief.doneWhen) },

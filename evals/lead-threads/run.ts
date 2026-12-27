@@ -46,6 +46,8 @@ export interface Case {
   readonly note?: {
     readonly statements: ReadonlyArray<UserStatement>;
     readonly previous: StoredBrief | null;
+    /** Why T3 Code refused the note before this one. */
+    readonly problem?: string;
   };
   /** The user pressed Catch me up. In minutes ago: their night, and what they wrote last. */
   readonly catchUp?: { readonly left: number; readonly back: number; readonly wrote: number };
@@ -143,7 +145,7 @@ const afterForgetfulNote = (brief: StoredBrief | null, note: Case["note"]): Stor
       goal: brief.goal,
       handover: "",
       ...Object.fromEntries(
-        "decisions replaced finished repeated passedOn promises noDecision rules doneWhen openQuestions"
+        "decisions replaced finished repeated passedOn promises corrected merged movedToGuide noDecision rules doneWhen openQuestions"
           .split(" ")
           .map((list) => [list, []]),
       ),
@@ -417,7 +419,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
         ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions(minutesAgo(60))}`
         : rules.LEAD_THREAD_INSTRUCTIONS;
   const prompt = testCase.note
-    ? `${briefs.notePrompt({ ...testCase.note, problem: null })}\n\n${outputInstructions(briefs.LEAD_NOTE_OUTPUT_SCHEMA)}`
+    ? `${briefs.notePrompt({ problem: null, ...testCase.note })}\n\n${outputInstructions(briefs.LEAD_NOTE_OUTPUT_SCHEMA)}`
     : testCase.answeredCard === undefined
       ? testCase.prompt
       : withCardAnswerNote(`async-answer:${testCase.answeredCard}`, testCase.prompt);
