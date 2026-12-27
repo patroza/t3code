@@ -16,6 +16,7 @@ import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestratio
 import type { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { FRESH_START_TAG, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
 import { userCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -49,6 +50,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AskUserTool from "./AskUserTool.ts";
+import * as LeadFreshLimitTool from "./LeadFreshLimitTool.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
@@ -110,6 +112,10 @@ const makeTestLayer = () => {
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerThreadToolkit,
     McpHttpServer.toolkitRegistration(AskUserTool.AskUserToolkit, AskUserTool.layer),
+    McpHttpServer.toolkitRegistration(
+      LeadFreshLimitTool.LeadFreshLimitToolkit,
+      LeadFreshLimitTool.layer,
+    ),
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -547,6 +553,75 @@ it.layer(makeTestLayer())("whose words a scheduled run speaks", (it) => {
       yield* agentEdits({ schedule: { type: "webhook" } });
       const task = (yield* schedules.list()).tasks.find((entry) => entry.id === id);
       assert.equal(task?.createdBy, "agent");
+    }),
+  );
+});
+
+it.layer(makeTestLayer())("a lead's own limit for a fresh start", (it) => {
+  it.effect("is set, read, changed and taken back by a lead, for that lead alone", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const [caller, other, normal] = [
+        yield* startedThread("limit-caller"),
+        yield* startedThread("limit-other"),
+        yield* startedThread("limit-normal"),
+      ];
+      for (const [threadId, tag] of [
+        [caller, LEAD_THREAD_TAG],
+        [other, LEAD_THREAD_TAG],
+        [other, FRESH_START_TAG],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(`${threadId}:${tag}`),
+          threadId,
+          tag,
+          tagged: true,
+        });
+      }
+      const limit = (from: ThreadId, args: Record<string, unknown>) =>
+        call(
+          {
+            environmentId: here,
+            requestNamespace: `thread:${from}`,
+            thread: {
+              threadId: from,
+              providerSessionId: "session",
+              providerInstanceId: instanceId,
+            } as McpInvocationContext.McpInvocationScope["thread"],
+            client: undefined,
+            capabilities: new Set(["orchestration"]),
+            issuedAt: 0,
+          },
+          "lead_fresh_limit",
+          args,
+        );
+      const answers = Effect.fnUntraced(function* (
+        args: Record<string, unknown>,
+        expected: Record<string, unknown>,
+      ) {
+        const { structuredContent } = yield* limit(caller, args);
+        assert.deepEqual(structuredContent, expected);
+      });
+      const usual = { threadId: other, tokens: 200_000, own: false, startsFresh: true };
+      yield* answers({ threadId: other }, usual);
+      for (const tokens of [350_000, 400_000, 350_000]) {
+        const own = { ...usual, tokens, own: true };
+        yield* answers({ threadId: other, tokens }, own);
+        yield* answers({ threadId: other }, own);
+      }
+      yield* answers({}, { ...usual, threadId: caller, startsFresh: false });
+      yield* answers({ threadId: other, reset: true }, usual);
+
+      for (const [from, args] of [
+        [caller, { threadId: other, tokens: 350 }],
+        [caller, { threadId: other, tokens: 350_000, reset: true }],
+        [caller, { threadId: normal, tokens: 350_000 }],
+        [normal, { threadId: other, tokens: 350_000 }],
+      ] as const) {
+        assert.equal((yield* limit(from, args)).isError, true);
+      }
+      yield* answers({ threadId: other }, usual);
     }),
   );
 });

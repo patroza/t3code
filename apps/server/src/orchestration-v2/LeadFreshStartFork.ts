@@ -110,7 +110,7 @@ export const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-  const { never, limit, allows } = yield* leadFreshStart;
+  const { never, limitOf, allows } = yield* leadFreshStart;
 
   /** The lead's recent runs and context size, or null while anything runs, waits or is owed. */
   const quietLead = Effect.fn("LeadFreshStart.quietLead")(function* (threadId: ThreadId) {
@@ -210,7 +210,7 @@ export const make = Effect.gen(function* () {
       providerTurns.find((turn) => turn.providerThreadId === providerThread.id)?.tokenUsage ??
       providerThread.contextUsage ??
       undefined;
-    return { runs, usage };
+    return { runs, usage, limit: limitOf(thread) };
   });
 
   const send = (
@@ -286,7 +286,7 @@ export const make = Effect.gen(function* () {
       const quiet = yield* quietLead(threadId);
       if (quiet === null) return;
       const unread = (yield* latestBrief(threadId))?.unread.length ?? 0;
-      const step = nextStep(quiet.runs, quiet.usage, limit, unread > 0);
+      const step = nextStep(quiet.runs, quiet.usage, quiet.limit, unread > 0);
       if (step.type === "use-note") yield* useNote(threadId, step.note, quiet.runs);
       if (step.type === "note") {
         const problem =

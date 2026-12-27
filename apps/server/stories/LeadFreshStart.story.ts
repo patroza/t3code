@@ -3,7 +3,7 @@ import { EnvironmentId, MessageId, type ThreadId } from "@t3tools/contracts/base
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
-import { FRESH_START_TAG, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import { FRESH_START_TAG, freshStartAtTag, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -622,6 +622,51 @@ describe("lead fresh start", () => {
       }),
     );
   });
+
+  it.effect(
+    "starts fresh at the lead's own limit, also after a restart, until that is gone",
+    () => {
+      const { story, worker } = makeFixture("lead-fresh-own-limit");
+      const lead = Thread.ref("own-limit-lead");
+      return story(
+        ...fullLead(lead),
+        Story.when(setTag(lead, freshStartAtTag(350_000))),
+        ...turnEnds(lead),
+        Story.when(worker(lead)),
+        Story.when(worker(lead, "restarted")),
+        // 250,000 tokens are above the usual limit, and below this lead's own.
+        Story.runs(lead, ["completed"]),
+
+        Story.when(Thread.send(lead, "go on")),
+        Story.turnStarts(lead, /go on$/),
+        Story.emit(Provider.contextUsage(lead, { ...FULL, usedTokens: 350_000 })),
+        ...turnEnds(lead),
+        Story.when(worker(lead, "restarted")),
+        Story.turnStarts(lead, /lead_note_request/),
+        Story.when(submitNote(lead, { noDecision: [1, 2] })),
+        ...turnEnds(lead),
+        Story.when(worker(lead)),
+        Story.turnStarts(lead, /lead_fresh_start/),
+        ...turnEnds(lead),
+
+        // The new context has the same limit, and the usual one once it is taken back.
+        ...["and on", "and on", "and on"].flatMap((text) => [
+          Story.when(Thread.send(lead, text)),
+          Story.turnStarts(lead, new RegExp(`${text}$`)),
+          Story.emit(Provider.contextUsage(lead, FULL)),
+          ...turnEnds(lead),
+        ]),
+        Story.when(worker(lead)),
+        Story.runs(
+          lead,
+          Array.from({ length: 7 }, () => "completed" as const),
+        ),
+        Story.when(setTag(lead, freshStartAtTag(350_000), false)),
+        Story.when(worker(lead)),
+        Story.turnStarts(lead, /lead_note_request/),
+      );
+    },
+  );
 
   it.effect("starts fresh only where it is switched on, which one tag changes at once", () => {
     const { story, worker } = makeFixture("lead-fresh-switch");
