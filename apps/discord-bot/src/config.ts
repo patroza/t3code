@@ -279,7 +279,7 @@ export const DiscordBotConfig: Effect.Effect<DiscordBotConfig, Config.ConfigErro
 );
 
 /** Explicit mention wins; aliases normalize, model-only picks a cataloging provider, and unknown models error.
- * Then use environment defaults, available project defaults, and the first enabled provider; sticky wins if it catalogs.
+ * For equally good matches, prefer the native provider, then the thread, project, or bot default.
  * Default to Codex because Grok previously failed to decode large Discord bootstrap prompts.
  */
 export function preferredModelSelection(input: {
