@@ -34,6 +34,7 @@ import {
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { getThreadWithoutLinks, withoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 const LIVE_OR_QUEUED = ["queued", "preparing", "starting", "running", "waiting"] as const;
 /** After each failed turn in a row the queue is tried once more, then it is the user's. */
@@ -256,6 +257,7 @@ export const make = Effect.gen(function* () {
   const read = Effect.fn("LeadReports.read")(function* (threadId: ThreadId) {
     const readRuns = (latestRunLimit: number) =>
       projections.getThreadRecords(threadId, ["runs"], {
+        ...withoutLinks,
         runStatuses: LIVE_OR_QUEUED,
         latestRunLimit,
       });
@@ -296,6 +298,7 @@ export const make = Effect.gen(function* () {
         "turnItems",
       ],
       {
+        ...withoutLinks,
         messageRunIds: runs.map((run) => run.id),
         messageRoles: ["user"],
         subagentStatuses: ["failed"],
@@ -325,7 +328,7 @@ export const make = Effect.gen(function* () {
     const { runs, subagents } = yield* projections.getThreadRecords(
       threadId,
       ["runs", "subagents"],
-      { runIds: [result.parentRunId], subagentRunIds: [result.parentRunId] },
+      { ...withoutLinks, runIds: [result.parentRunId], subagentRunIds: [result.parentRunId] },
     );
     const cohort = runs.find(({ id }) => id === result.parentRunId)?.delegatedCompletion;
     // A person who took the result out of the queue themselves disposed of it.
@@ -492,7 +495,7 @@ export const make = Effect.gen(function* () {
       Stream.runForEach(engine.streamReactorEvents("lifecycle"), (event) =>
         !matters(event)
           ? Effect.void
-          : Effect.flatMap(projections.getThread(event.threadId), (thread) =>
+          : Effect.flatMap(getThreadWithoutLinks(projections, event.threadId), (thread) =>
               groupsReports(thread) ? look(event.threadId) : Effect.void,
             ).pipe(Effect.ignore),
       ).pipe(

@@ -1,7 +1,6 @@
 /** Fork: brings a settled lead back to the user's list when it is the user's turn. */
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
@@ -21,6 +20,7 @@ import { showsUser } from "./LeadThreadShellFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { dropRepeatedQuestion } from "./RepeatedQuestionFork.ts";
+import { getThreadWithoutLinks, type ThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 const LED_BY_PREFIX = ledByTag("");
 
@@ -153,7 +153,7 @@ export const make = Effect.gen(function* () {
       let next: ThreadId | null = event.threadId;
       while (next !== null && !seen.has(next)) {
         seen.add(next);
-        const thread: OrchestrationV2AppThread = yield* projections.getThread(next);
+        const thread: ThreadWithoutLinks = yield* getThreadWithoutLinks(projections, next);
         if (
           worksWhileSettled(thread) &&
           thread.settledOverride === "settled" &&

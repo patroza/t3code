@@ -36,6 +36,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { runOutcome } from "./RestartBackgroundNote.ts";
+import { getThreadWithoutLinks, withoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 /** How far back a note counts. After two failed notes the lead goes on for as many turns. */
 const RECENT_RUNS = 40;
@@ -113,7 +114,7 @@ export const make = Effect.gen(function* () {
 
   /** The lead's recent runs and context size, or null while anything runs, waits or is owed. */
   const quietLead = Effect.fn("LeadFreshStart.quietLead")(function* (threadId: ThreadId) {
-    const thread = yield* projections.getThread(threadId);
+    const thread = yield* getThreadWithoutLinks(projections, threadId);
     const now = yield* DateTime.now;
     if (
       !allows(thread) ||
@@ -131,6 +132,7 @@ export const make = Effect.gen(function* () {
       threadId,
       ["runs", "providerThreads", "providerTurns", "runtimeRequests", "contextTransfers"],
       {
+        ...withoutLinks,
         latestRunLimit: RECENT_RUNS,
         runStatuses: LIVE_RUNS,
         providerThreadIds: active,
@@ -162,6 +164,7 @@ export const make = Effect.gen(function* () {
       return null;
     }
     const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      ...withoutLinks,
       turnItemTypes: [...WAITING_ITEMS, "command_execution", "dynamic_tool", "subagent"],
       turnItemStatuses: ["pending", "running", "waiting"],
     });
