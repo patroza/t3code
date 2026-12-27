@@ -17,7 +17,6 @@ import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
-import { useApprovalHeading } from "../lead/QuestionPlace";
 import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
@@ -116,12 +115,13 @@ export function ChildApproval({
 export function ChildThreadApprovals({
   threadRef,
   onOpenThread,
+  headingOf,
 }: {
   threadRef: ScopedThreadRef | null;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  headingOf?: (entry: ChildThreadApproval) => ReactNode;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
-  const leadHeading = useApprovalHeading(threadRef, onOpenThread);
   if (approvals.length === 0) return null;
   return (
     <div className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto">
@@ -134,7 +134,7 @@ export function ChildThreadApprovals({
           ])}
           entry={entry}
           onOpenThread={onOpenThread}
-          heading={leadHeading(entry)}
+          heading={headingOf?.(entry)}
         />
       ))}
     </div>

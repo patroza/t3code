@@ -72,7 +72,7 @@ export function ApprovalHeading({
   return <PlaceHeading title={title} text={gt`Approval from ${{ title }}`} onShow={onShow} />;
 }
 
-/** ChildThreadApprovals' hook: in a lead, an approval's heading leads to where it came up. */
+/** ChatView's hook for ChildThreadApprovals: in a lead, an approval's heading leads to where it came up. */
 export function useApprovalHeading(threadRef: ScopedThreadRef | null, onOpenThread: OpenThread) {
   const isLead = useIsLeadThread(threadRef);
   return (entry: ChildThreadApproval): ReactNode =>
