@@ -458,7 +458,7 @@ it("folds the thread's own card and goes to where it asked", async () => {
     card(asking("lead", "Checkout", "When?"), { own: true, title: "" }),
   ]);
   state.composerAsksAtom = Atom.make(false);
-  state.awaySinceAtom = Atom.make(null);
+  state.catchUpOfferAtom = Atom.make(null);
   const onOpenThread = vi.fn();
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />,
