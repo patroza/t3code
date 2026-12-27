@@ -53,8 +53,21 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const showOn = (connection: Connection, id: string, shown: ShownLead, quiet: boolean) =>
+    ask(
+      connection,
+      id,
+      { type: "show", id, ...shown, ...(quiet ? { quiet } : {}) },
+      SHOW_WITHIN,
+    ).pipe(Effect.map((reply) => reply?.shown === true));
+
   return {
-    connect: (deviceId: string) =>
+    connect: (
+      deviceId: string,
+      onConnected: (
+        closeHere: (id: string) => Effect.Effect<unknown>,
+      ) => Effect.Effect<unknown> = () => Effect.void,
+    ) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const connection = { deviceId, events: yield* Queue.unbounded<LeadNotifyEvent>() };
@@ -62,6 +75,7 @@ export const make = Effect.gen(function* () {
             Effect.sync(() => connections.add(connection)),
             () => Effect.sync(() => connections.delete(connection)),
           );
+          yield* onConnected((id) => Queue.offer(connection.events, { type: "close", id }));
           return Stream.fromQueue(connection.events);
         }),
       ),
@@ -91,9 +105,18 @@ export const make = Effect.gen(function* () {
     ),
     /** Whether the user got to see it there. */
     show: (device: AnsweringDevice, id: string, shown: ShownLead) =>
-      ask(device.connection, id, { type: "show", id, ...shown }, SHOW_WITHIN).pipe(
-        Effect.map((reply) => reply?.shown === true),
-      ),
+      showOn(device.connection, id, shown, false),
+    /** Puts it in place of what is shown there under this id. Null when the app is not connected. */
+    correct: (deviceId: string, id: string, shown: ShownLead) =>
+      Effect.suspend((): Effect.Effect<boolean | null> => {
+        const connection = [...connections].findLast((one) => one.deviceId === deviceId);
+        return connection === undefined
+          ? Effect.succeed(null)
+          : showOn(connection, id, shown, true);
+      }),
+    /** One browser may have the app open more than once, and each page knows only its own. */
+    isOpenTwice: (deviceId: string) =>
+      [...connections].filter((one) => one.deviceId === deviceId).length > 1,
     close: (id: string) =>
       Effect.forEach(connections, ({ events }) => Queue.offer(events, { type: "close", id }), {
         discard: true,

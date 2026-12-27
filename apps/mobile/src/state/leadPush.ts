@@ -1,15 +1,20 @@
 /** Fork: this phone's switch for being notified when a lead needs the user. */
-import { createLeadPush, startLeadPush } from "@t3tools/client-runtime/state/lead-push";
+import {
+  clearHandledNotices,
+  createLeadPush,
+  startLeadPush,
+} from "@t3tools/client-runtime/state/lead-push";
 import { settleAsyncResult } from "@t3tools/client-runtime/state/runtime";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import * as Effect from "effect/Effect";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { whenProtectedDataAvailable } from "../lib/protectedData";
 import { appAtomRegistry } from "./atom-registry";
+import { leadThreads } from "./leadThreads";
 import { environmentPresentations } from "./presentation";
 
 const STORAGE_KEY = "t3code.lead-push.v1";
@@ -33,6 +38,55 @@ export async function readLeadPushToken(): Promise<string> {
   const id = projectId();
   if (id === null) throw new Error("This build has no Expo project.");
   return (await Notifications.getExpoPushTokenAsync({ projectId: id })).data;
+}
+
+/** The safety net for silent messages Apple did not deliver, and for builds that cannot take them. */
+async function clearHandled(): Promise<void> {
+  await clearHandledNotices({
+    presented: async () =>
+      (await Notifications.getPresentedNotificationsAsync()).map(({ request }) => ({
+        identifier: request.identifier,
+        data: request.content.data,
+      })),
+    dismiss: (identifier) => Notifications.dismissNotificationAsync(identifier),
+    isConnected: (environmentId) =>
+      appAtomRegistry
+        .get(leadPush.serversAtom)
+        .some((server) => server.environmentId === environmentId && server.connected),
+    over: async (environmentId, ids) => {
+      const result = await settleAsyncResult(() =>
+        Effect.runPromiseExit(
+          leadPush.over.run(appAtomRegistry, { environmentId, input: { ids: ids.slice(0, 100) } }),
+        ),
+      );
+      return result._tag === "Success" ? result.value.ids : null;
+    },
+  });
+}
+
+/** While the app is on screen: when it comes up, a server connects, or something was answered. */
+function keepNoticesCurrent(): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = () => {
+    if (AppState.currentState !== "active") return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      void clearHandled().catch((error: unknown) =>
+        console.warn("[lead-push] could not clear old notifications", error),
+      );
+    }, 1_000);
+  };
+  const stops = [
+    appAtomRegistry.subscribe(leadPush.serversAtom, soon),
+    appAtomRegistry.subscribe(leadThreads.needsYouCountAtom, soon),
+  ];
+  const appState = AppState.addEventListener("change", soon);
+  soon();
+  return () => {
+    clearTimeout(timer);
+    for (const stop of stops) stop();
+    appState.remove();
+  };
 }
 
 let push: ReturnType<typeof startLeadPush> | null = null;
@@ -59,6 +113,7 @@ export function installLeadPush(): () => void {
     },
   });
   push = started;
+  const stopClearing = keepNoticesCurrent();
   void started.loaded.then(async () => {
     if (appAtomRegistry.get(leadPush.settingAtom)?.on !== true) return;
     // Restoring a backup or reinstalling gives the phone a new address.
@@ -69,6 +124,7 @@ export function installLeadPush(): () => void {
     }
   });
   return () => {
+    stopClearing();
     started.dispose();
     push = null;
   };

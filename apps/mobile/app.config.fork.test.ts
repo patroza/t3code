@@ -43,6 +43,11 @@ it.each(["development", "production"])(
     expect(config.android?.package).toBe(upstream.android?.package);
     expect(config.ios?.appleTeamId).toBe("TEAM123456");
     expect(config.owner).toBe("example");
+    // A handled notification goes off the phone while the app is not on screen.
+    expect(config.ios?.infoPlist?.UIBackgroundModes).toEqual([
+      ...(upstream.ios?.infoPlist?.UIBackgroundModes ?? []),
+      "remote-notification",
+    ]);
     expect(config.extra?.eas?.projectId).toBe(forkIdentity.T3CODE_MOBILE_EAS_PROJECT_ID);
     expect(config.updates?.url).toBe(
       `https://u.expo.dev/${forkIdentity.T3CODE_MOBILE_EAS_PROJECT_ID}`,

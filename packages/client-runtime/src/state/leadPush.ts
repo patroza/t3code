@@ -3,7 +3,7 @@
  * the phone's address itself, so the phone remembers which ones have it: a server it cannot reach
  * when the user turns this off stays on that list until it was told.
  */
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { LEAD_THREAD_WS_METHODS, type LeadPushSetInput } from "@t3tools/contracts/leadThreadRpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
@@ -108,6 +108,10 @@ export function createLeadPush<R, E>(
       tag: LEAD_THREAD_WS_METHODS.leadPushTest,
     }),
     send: setCommand,
+    over: createEnvironmentRpcCommand(runtime, {
+      label: "lead-notify-over",
+      tag: LEAD_THREAD_WS_METHODS.leadNotifyOver,
+    }),
   };
 }
 
@@ -239,4 +243,45 @@ export function startLeadPush(input: {
       unsubscribe();
     },
   };
+}
+
+/** A notification the phone still shows. `data` is what the server sent along. */
+export interface PresentedNotice {
+  readonly identifier: string;
+  readonly data: unknown;
+}
+
+const NoticeData = Schema.Struct({
+  leadNotify: Schema.Struct({ id: Schema.String, environmentId: EnvironmentId }),
+});
+const decodeNoticeData = Schema.decodeUnknownOption(NoticeData);
+
+/**
+ * Takes off the phone what its server says is over. Asks nobody while no notification of a lead is
+ * on the phone, and leaves one whose server cannot be reached.
+ */
+export async function clearHandledNotices(input: {
+  readonly presented: () => Promise<ReadonlyArray<PresentedNotice>>;
+  readonly dismiss: (identifier: string) => Promise<void>;
+  readonly isConnected: (environmentId: EnvironmentId) => boolean;
+  /** Null when the server did not answer. */
+  readonly over: (
+    environmentId: EnvironmentId,
+    ids: ReadonlyArray<string>,
+  ) => Promise<ReadonlyArray<string> | null>;
+}): Promise<void> {
+  const notices = (await input.presented()).flatMap(({ identifier, data }) => {
+    const decoded = Option.getOrNull(decodeNoticeData(data));
+    return decoded === null ? [] : [{ identifier, ...decoded.leadNotify }];
+  });
+  const byServer = Map.groupBy(notices, ({ environmentId }) => environmentId);
+  await Promise.all(
+    [...byServer].map(async ([environmentId, theirs]) => {
+      if (!input.isConnected(environmentId)) return;
+      const over = await input.over(environmentId, [...new Set(theirs.map(({ id }) => id))]);
+      for (const { id, identifier } of theirs) {
+        if (over?.includes(id) === true) await input.dismiss(identifier);
+      }
+    }),
+  );
 }

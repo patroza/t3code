@@ -99,6 +99,14 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 - When the computer does not show it, for example because its system blocks notifications, the iPhone gets it at once.
 - Without an iPhone set up, it appears on a connected computer even if you are away from it.
 
+### When it is handled
+
+Once what a notification asks for no longer waits, it disappears from every device that shows it, without a sound. It does not matter where or how it ended: answered on another device or by an agent, taken back, or its thread settled, deleted or taken out of the lead. Opening a lead alone does not end it.
+
+- **On a computer** it goes away at once while T3 Code runs there. After sleep or a lost connection, it goes away when the app is connected again. When you close the app, its notifications close too. What still waits comes back without a sound the next time you start it.
+- **On your iPhone** T3 Code sends a silent message that takes it away. Apple may delay such messages or drop them, above all when you closed the app by swiping it away, in Low Power Mode, or after many in an hour. So the app also clears old ones each time you open it and it reaches the server.
+- **“2 leads need you”** changes to the one that is left.
+
 ### What to expect
 
 - **When:** once for each new question, approval or sign-in in a lead or below it. What you answer within a few seconds sends nothing, and several at about the same time become one notification. Finished work and threads without a lead send nothing. What waits already when you turn it on sends nothing either.
