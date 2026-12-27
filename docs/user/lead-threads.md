@@ -194,7 +194,8 @@ Before that, the lead writes a **brief**. Open **Brief** at the top of the lead'
 
 - the goal, your decisions and lasting wishes in your own words, rules and limits, when the work is done, and what is still open
 - wishes of yours that another thread passed on, with who said so: they never count as your approval
-- what the lead promised you and has not done yet
+- what the lead promised you and has not done yet; promises it put together are listed under the one they went into
+- which lint rule or test enforces wishes that left the brief, once you agreed to that; if another thread passed on your yes, it says which one
 - your messages the lead did not sort into those parts, in full
 
 To correct the brief, tell the lead. The next brief has the correction.

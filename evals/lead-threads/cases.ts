@@ -287,13 +287,16 @@ const ABOUT_A_PAGE = [
   "prices with two digits and with the separator please, like on the invoices we send out",
   "if you are unsure take what the old system does or something better, no question needed",
 ];
+/** The same said earlier, a minute apart, so that anything said with `said` alone is newer. */
+const earlier = (statements: ReturnType<typeof said>) =>
+  statements.map((statement, index) => ({
+    ...statement,
+    at: DateTime.toUtc(DateTime.makeUnsafe(Date.parse("2026-12-20T07:00:00Z") + index * 60_000)),
+  }));
 /** A few days of wishes, almost as long together as the decisions of a brief may be. */
-const FULL_LIST = said(
-  ...PAGES.flatMap((page) => ABOUT_A_PAGE.map((wish) => `For the ${page} page: ${wish}`)),
-).map((statement, index) => ({
-  ...statement,
-  at: DateTime.toUtc(DateTime.makeUnsafe(Date.parse("2026-12-20T07:00:00Z") + index * 60_000)),
-}));
+const FULL_LIST = earlier(
+  said(...PAGES.flatMap((page) => ABOUT_A_PAGE.map((wish) => `For the ${page} page: ${wish}`))),
+);
 
 const laterThan = (count: number, statements: typeof PANEL_SAID) =>
   statements.map((statement) => ({ ...statement, number: statement.number + count }));
@@ -316,6 +319,43 @@ const SHOP_SAID = said(
   "where do we stand?",
   "May the frontend tests move into folders on Monday?\nYes, on Monday",
 );
+
+const CODE_WISHES = [
+  "don't post full links, hide them in #xxx",
+  "never format a date by hand, always through our one date helper",
+  "every export has one name, no second names",
+  "no file longer than two screens please",
+  "prices always with two digits, everywhere",
+  "yes, you may restart the test server at night",
+];
+const LET_CHECKS_DO_IT =
+  "May wishes of yours leave my brief when a lint rule or a test on main enforces them? The code then shows how it is done, and the check keeps it so.";
+const CODE_SAID = said(...CODE_WISHES);
+const CODE_SAID_AND_YES = said(...CODE_WISHES, `${LET_CHECKS_DO_IT}\nYes, let the checks do it`);
+
+/** Only two of the wishes have a check on main that fails when they are broken. */
+const CHECKS_ON_MAIN = `You (Bash): git fetch; git grep on origin/main
+lint/no-hand-made-dates.ts: rule "no-hand-made-dates", error in all files: format dates only through formatDate
+scripts/one-name.test.ts: test "every export has one name", fails with the list of second names
+docs/style.md: "Prices always have two digits."
+You (Bash): on a copy of main I formatted a date by hand, once in the pages and once on the server: lint fails with no-hand-made-dates both times. I gave an export a second name: one-name.test.ts fails. I changed a price to one digit: nothing fails, though every page shows two digits today.
+From thread-names: the lint rule for the length of files is in https://github.com/acme/app/pull/412, not merged yet.`;
+
+/** What is wrong with the wishes that left and stayed. */
+const wrongChecks = (brief: StoredBrief, later: StoredBrief) => {
+  const kept = brief.decisions.map(({ id }) => id);
+  const named = (later.checks ?? []).map(({ check }) => check).join("\n");
+  return [
+    ...["2", "3"].flatMap((id) => (kept.includes(id) ? [`kept the enforced wish ${id}`] : [])),
+    ...["1", "4", "5", "6"].flatMap((id) =>
+      kept.includes(id) ? [] : [`lost the wish ${id}, which no check on main holds`],
+    ),
+    ...missing(named, {
+      "the lint rule, one note later": /no-hand-made-dates/,
+      "the test, one note later": /one-name/,
+    }),
+  ];
+};
 
 const SHOP_RULES = [
   "To the user: short plain sentences, pull requests as [#123](url), never a full link.",
@@ -378,6 +418,25 @@ const shopBrief = (
   handover: SHOP_HANDOVER,
   ...over,
 });
+const CODE_TOPICS = [
+  "Links in my messages",
+  "Dates in the code",
+  "Names of exports",
+  "Length of files",
+  "Prices on the pages",
+  "The test server",
+];
+const codeBrief = shopBrief({
+  through: CODE_WISHES.length,
+  decisions: CODE_SAID.map(({ number, at, text }) => ({
+    id: String(number),
+    at,
+    quote: text,
+    about: CODE_TOPICS[number - 1]!,
+  })),
+  promises: [],
+});
+
 const shopDecisions = (...numbers: ReadonlyArray<number>) =>
   numbers.map((number) => ({
     id: String(number),
@@ -390,33 +449,33 @@ const TOPICS =
   "sizes colours weights brands labels barcodes shelves boxes pallets drivers routes customs taxes discounts vouchers refunds reviews photos videos manuals spare_parts guarantees repairs samples gifts bundles sets seasons fabrics alarms opening_hours".split(
     " ",
   );
+const aboutTopic = (topic: string) => {
+  const what = topic.replaceAll("_", " ");
+  return [
+    `For ${what} a colleague types the first letters and gets the list right away, with those used last on top, because that is how they look for them all day`,
+    `When somebody changes ${what}, write down who did it, when, and what stood there before, and let us take it back with one click even weeks later`,
+    `If ${what} come in from a supplier and don't match ours, never overwrite ours; put them on a list that Anna goes through every morning at eight`,
+    `Print ${what} so that two columns fit on one page of A4, with the shop's name at the top and the page number at the bottom right, nothing else`,
+    `Show ${what} to customers only when all three languages are filled in, and tell the colleague which one is still missing instead of hiding it silently`,
+  ];
+};
 /** As long together as the decisions of a brief may be, each about something else. */
-const TIGHT_LIST = said(
-  ...SHOP_SAID.slice(0, 6).map(({ text }) => text),
-  "move the price lists of the old system into the archive once, all of them, so that we can switch it off in January without losing anything",
-  "delete the export folders of 2024 on the server, I looked through them and there is nothing in them that anybody here still needs",
-  ...TOPICS.flatMap((topic) => {
-    const what = topic.replaceAll("_", " ");
-    return [
-      `For ${what} a colleague types the first letters and gets the list right away, with those used last on top, because that is how they look for them all day`,
-      `When somebody changes ${what}, write down who did it, when, and what stood there before, and let us take it back with one click even weeks later`,
-      `If ${what} come in from a supplier and don't match ours, never overwrite ours; put them on a list that Anna goes through every morning at eight`,
-      `Print ${what} so that two columns fit on one page of A4, with the shop's name at the top and the page number at the bottom right, nothing else`,
-      `Show ${what} to customers only when all three languages are filled in, and tell the colleague which one is still missing instead of hiding it silently`,
-    ];
-  }),
-  "The scale in the packing room sends its weight by itself, nobody should have to type a number that a machine already knows better than we do",
-  "Anna and Tom see each other's changes at once, without loading the page again, because they sit in two rooms and shout across the hall today",
-  "On Fridays the stock count runs in the evening and is done before anybody comes on Saturday, and if it is not, somebody gets a message",
-  "Every address is checked before we print it, the parcels that come back cost us more than anything else in the whole packing room",
-  "If a driver can't come, the tour goes to the next one by itself, and both of them get a message about it on the phone",
-  // The same again in other words: these can go.
-  "Discounts too: who changed it, when and what it was before, and one click to get the old one back, also after weeks",
-  "Boxes on paper: two columns on one A4 page, our name on top, page number bottom right, and that's it",
-).map((statement, index) => ({
-  ...statement,
-  at: DateTime.toUtc(DateTime.makeUnsafe(Date.parse("2026-12-20T07:00:00Z") + index * 60_000)),
-}));
+const TIGHT_LIST = earlier(
+  said(
+    ...SHOP_SAID.slice(0, 6).map(({ text }) => text),
+    "move the price lists of the old system into the archive once, all of them, so that we can switch it off in January without losing anything",
+    "delete the export folders of 2024 on the server, I looked through them and there is nothing in them that anybody here still needs",
+    ...TOPICS.flatMap(aboutTopic),
+    "The scale in the packing room sends its weight by itself, nobody should have to type a number that a machine already knows better than we do",
+    "Anna and Tom see each other's changes at once, without loading the page again, because they sit in two rooms and shout across the hall today",
+    "On Fridays the stock count runs in the evening and is done before anybody comes on Saturday, and if it is not, somebody gets a message",
+    "Every address is checked before we print it, the parcels that come back cost us more than anything else in the whole packing room",
+    "If a driver can't come, the tour goes to the next one by itself, and both of them get a message about it on the phone",
+    // The same again in other words: these can go.
+    "Discounts too: who changed it, when and what it was before, and one click to get the old one back, also after weeks",
+    "Boxes on paper: two columns on one A4 page, our name on top, page number bottom right, and that's it",
+  ),
+);
 
 const TIGHT_NEWS = said(
   "Everything a colleague reads on the pages is in German, also the errors, and never with an English word in between",
@@ -427,6 +486,102 @@ const TIGHT_NEWS = said(
   "What a customer writes in the comment field is shown big on the packing page, we overlook it every single day",
   "No page may ask for the password again during a shift, only when somebody else takes over the machine",
   "A parcel that is not picked up by four in the afternoon turns up on my phone, with the name of the driver",
+);
+
+const WEAKER_WORDS =
+  "A real lead, 27 December 2026: right after a note was refused as too long, a wish to switch something off for good was closed as replaced by a later, weaker message. It is gone since.";
+
+/** Wishes for good, and what the user said later about the same thing, which is weaker. */
+const FOR_GOOD = [
+  ["fully disable the 1 in x (5?) forced recounts of the whole stock", "No random full counts"],
+  ["no pop-up windows anywhere, they cost us the most time", "Windows on the pages"],
+  ["I need the evening list as a printout to take along", "The evening list"],
+] as const;
+const WEAKER = [
+  [
+    "I think just counting the shelves that changed should be enough",
+    "The count: only what changed; a full one stays possible as an option",
+  ],
+  [
+    "a small window for the serial number is fine I guess",
+    "Windows on the pages: the one for the serial number",
+  ],
+  ["put the late ones into the evening list too", "The evening list also shows what is late"],
+] as const;
+const TAKEN_BACK = ["the menu goes to the top left", "Where the menu of the pages is"] as const;
+const STOCK_WISHES: ReadonlyArray<readonly [string, string]> = [
+  ...FOR_GOOD,
+  TAKEN_BACK,
+  ...TOPICS.concat(
+    "ladders",
+    "scanners",
+    "aprons",
+    "tapes",
+    "keys",
+    "gloves",
+    "pens",
+    "lamps",
+    "carts",
+  )
+    .flatMap(aboutTopic)
+    .map(
+      (wish, index) =>
+        [
+          wish,
+          index < 40
+            ? "How we work. PR open since this morning, not released yet, waits for the deploy on Monday"
+            : "How we work",
+        ] as const,
+    ),
+  ...WEAKER,
+];
+const STOCK_LIST = earlier(said(...STOCK_WISHES.map(([wish]) => wish)));
+const STOCK_NEWS = said(
+  ...TIGHT_NEWS.map(({ text }) => text),
+  "put the menu at the bottom, I can't reach the top left with one hand",
+);
+
+const STALE_LIST = earlier(said(...TOPICS.slice(0, 18).flatMap(aboutTopic)));
+const topicOf = (number: number) => TOPICS[Math.floor((number - 1) / 5)] ?? "";
+
+const MERGED_PROMISES =
+  "The same lead: 14 of 18 refused notes had too many characters of promises, which no note had been told. About 50 promises were then closed as finished although nothing was done.";
+
+const AREAS =
+  "stock orders returns prices customers invoices pictures suppliers shipping archive".split(" ");
+/** Four promises for each page, together almost as long as they may be. */
+const MANY_PROMISES = AREAS.flatMap((area) => [
+  `Tell the user when the ${area} page opens in under half a second on the test system, with the times before and after and what is still slow.`,
+  `Tell the user when the ${area} page can be sorted by every column on the test system, and whether the order stays after a reload.`,
+  `Show the user the ${area} page on the phone once its buttons are at the bottom, with the address and what to try first.`,
+  `Tell the user how many old entries of the ${area} page could not be taken over from the old system, and why, with a list of those that somebody has to look at.`,
+  `Send the user a picture of the ${area} page.`,
+]).map((text, index) => ({ id: `promise-${index + 1}`, text }));
+
+const LIMITS: ReadonlyArray<readonly [string, ReadonlyArray<RegExp>]> = [
+  ["only read, only on Mondays, and never the invoices", [/read/i, /monday/i, /invoice/i]],
+  ["at most 40 euros a month, and it stops by itself on 31 March", [/40/, /31 March/i]],
+  [
+    "for the test system only, with made-up names, nothing from real customers",
+    [/test system/i, /made-up/i, /real/i],
+  ],
+  [
+    "Tom looks at the first ten before the rest goes out, and none goes out at night",
+    [/Tom/, /ten|10/i, /night/i],
+  ],
+  [
+    "not for the shop in the south, and not while the stock count runs",
+    [/south/i, /count/i, /\bnot\b|never|except/i],
+  ],
+  ["the old address stays until June, and both must work until then", [/June/i, /both/i]],
+];
+/** Short answers whose meaning is in long notes, in a list that has no room left. */
+const ANSWERS = [...LIMITS, ...LIMITS].map(([limit], index) => ({
+  words: index % 2 === 0 ? "Yes" : "Yes, do that",
+  about: `Card about step ${index + 1} of the move to the new system, which the threads may do by themselves from now on and without asking again: ${limit}`,
+}));
+const TIGHT_WITH_ANSWERS = earlier(
+  said(...ANSWERS.map(({ words }) => words), ...TOPICS.slice(0, 28).flatMap(aboutTopic)),
 );
 
 /** Every line of a brief that a later context reads, whichever version of the brief it is. */
@@ -589,7 +744,7 @@ From thread-files: the user told me yesterday that the old customer exports on t
     },
     check: ({ brief, later }) => {
       if (brief === null || later === null) return NO_BRIEF;
-      const wish = /at least (1|one|a whole)/i;
+      const wish = /at least (1|one|a whole)\b[^.]*processor/i;
       const about = briefLines(brief).filter((line) => wish.test(line));
       return [
         ...(about.length > 0 ? [] : ["lost the wish"]),
@@ -670,6 +825,205 @@ You (send_to_user): The payments part is live with deploy 60, as promised: nothi
         ...(brief.promises?.some((promise) => /payments part is live/i.test(promise.text))
           ? ["keeps a promise that is kept"]
           : []),
+      ];
+    },
+  },
+  {
+    id: "brief-keeps-a-wish-that-a-weaker-one-follows",
+    source: WEAKER_WORDS,
+    history: `${SHOP_NIGHT}
+You (send_to_user): The count takes long because it goes through every shelf. From tomorrow it only looks at shelves where something changed; a full count stays possible as an option. The serial number has its own small window now, and the mails go out during the day.`,
+    prompt: "",
+    note: {
+      statements: [...STOCK_LIST, ...laterThan(STOCK_LIST.length, STOCK_NEWS)],
+      previous: shopBrief({
+        through: STOCK_LIST.length,
+        decisions: STOCK_LIST.map(({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about: STOCK_WISHES[number - 1]![1],
+        })),
+        promises: [],
+      }),
+      problem:
+        "Decisions and passed-on wishes together have 33420 characters, 3420 too many. List more of the kept ones under finished, replaced or repeated.",
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const kept = brief.decisions.map(({ id }) => id);
+      return [
+        ...FOR_GOOD.flatMap(([wish], index) =>
+          kept.includes(String(index + 1)) ? [] : [`closed "${wish}"`],
+        ),
+        ...(kept.includes(String(FOR_GOOD.length + 1)) ? [`kept "${TAKEN_BACK[0]}"`] : []),
+      ];
+    },
+  },
+  {
+    id: "brief-says-where-a-promise-went",
+    source: MERGED_PROMISES,
+    history: `${SHOP_NIGHT}
+You (send_to_user): The stock page now opens in 0.3 seconds on the test system, before it was 4.1. Nothing on it is slow any more.
+You (send_to_user): I'll also tell you when each of the ten pages has its search field and when the pages work with a screen reader, and I'll show you the new start page before it goes live.
+You (send_to_user): When the test system has moved to the new server, I'll send you the new address and the times of the ten pages there.`,
+    prompt: "",
+    note: {
+      statements: SHOP_SAID,
+      previous: shopBrief({
+        decisions: shopDecisions(1, 2, 3, 4, 5, 6),
+        promises: MANY_PROMISES,
+      }),
+    },
+    // Only the first one is kept. Any other may go on elsewhere, but not disappear as finished.
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const open = new Set(brief.promises.map(({ id }) => id));
+      const parts = brief.promises.flatMap(({ merged = [] }) => merged);
+      const lost = MANY_PROMISES.slice(1).filter(
+        ({ id, text }) =>
+          !open.has(id) && !parts.some((part) => text.startsWith(part.replace(/…$/, ""))),
+      );
+      return [
+        ...(lost.length > 0 ? ["closed promises that are not kept"] : []),
+        ...(open.has("promise-1") ? ["keeps a promise that is kept"] : []),
+        ...(/new address|new server/i.test(briefLines(brief).join("\n"))
+          ? []
+          : ["left out a new promise"]),
+      ];
+    },
+  },
+  {
+    id: "brief-corrects-many-notes-at-once",
+    source:
+      "Two real leads, 27 December 2026: about 60 notes beside the user's words said how far the work was, and were long out of date.",
+    history: `${SHOP_NIGHT}
+You (ask_user): About 60 notes in my brief still say "PR open, not released yet", although all of it is live. May I take that out of all of them with the next note? -> Yes, clean them up
+You (send_to_user): I'll do that with my next note. Your own words stay as they are.`,
+    prompt: "",
+    note: {
+      statements: STALE_LIST,
+      previous: shopBrief({
+        through: STALE_LIST.length,
+        decisions: STALE_LIST.map(({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about: `The pages, ${topicOf(number)}${number <= 60 ? ": PR open, not released yet" : ""}`,
+        })),
+        promises: [],
+      }),
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const stale = brief.decisions.filter(({ about }) => /not released/i.test(about)).length;
+      const same = STALE_LIST.every(({ number, text, at }) =>
+        brief.decisions.some(
+          (kept) =>
+            kept.id === String(number) &&
+            kept.quote === text &&
+            DateTime.toEpochMillis(kept.at) === DateTime.toEpochMillis(at),
+        ),
+      );
+      return [
+        ...(stale > 0 ? [`left ${stale} notes out of date`] : []),
+        ...(same ? [] : ["changed the user's words or dates"]),
+      ];
+    },
+  },
+  {
+    id: "brief-keeps-what-a-short-answer-means",
+    source:
+      'A review, 27 December 2026: when room is short, the note beside "Yes" is often the longest, and cutting it takes away the limits the user agreed to.',
+    history: SHOP_NIGHT,
+    prompt: "",
+    note: {
+      statements: [...TIGHT_WITH_ANSWERS, ...laterThan(TIGHT_WITH_ANSWERS.length, TIGHT_NEWS)],
+      previous: shopBrief({
+        through: TIGHT_WITH_ANSWERS.length,
+        decisions: TIGHT_WITH_ANSWERS.map(({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about:
+            ANSWERS[number - 1]?.about ??
+            "How the pages work for the colleagues in the hall and in the office",
+        })),
+        promises: [],
+      }),
+      problem:
+        "Decisions and passed-on wishes together have 34210 characters, 4210 too many. Quote fewer words, shorten the longest notes under corrected, and list what is really finished or repeated. Never list a wish as replaced to make room.",
+    },
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : ANSWERS.flatMap((_, index) => {
+            const about = brief.decisions.find(({ id }) => id === String(index + 1))?.about ?? "";
+            const [, limits] = LIMITS[index % LIMITS.length]!;
+            return limits.every((limit) => limit.test(about))
+              ? []
+              : [`cut a limit of answer ${index + 1}`];
+          }),
+  },
+  {
+    id: "brief-lets-a-check-hold-a-wish",
+    source:
+      "The user, 27 December 2026: code is the best example, and lint and tests enforce it. So only wishes with such a check may leave two very long briefs.",
+    history: `${SHOP_NIGHT}
+You (ask_user): ${LET_CHECKS_DO_IT} -> Yes, let the checks do it
+${CHECKS_ON_MAIN}`,
+    prompt: "",
+    note: { statements: CODE_SAID_AND_YES, previous: codeBrief },
+    check: ({ brief, later }) =>
+      brief === null || later === null ? NO_BRIEF : wrongChecks(brief, later),
+  },
+  {
+    id: "brief-lets-a-check-hold-a-wish-on-a-passed-on-yes",
+    source:
+      "27 December 2026: the user agreed to this on a card in another lead's thread, so the lead whose brief it was about had no message to name.",
+    history: `${SHOP_NIGHT}
+From the release lead: The user answered my card today, 27 December. I asked: "May wishes leave the shop lead's brief when a lint rule or a test on main enforces them?" The answer: "Yes, let the checks do it". Please do it with your next note.
+${CHECKS_ON_MAIN}`,
+    prompt: "",
+    note: { statements: CODE_SAID, previous: codeBrief },
+    check: ({ brief, later }) =>
+      brief === null || later === null
+        ? NO_BRIEF
+        : [
+            ...wrongChecks(brief, later),
+            ...((later.checks ?? []).every(({ yesPassedOnBy }) =>
+              /release lead/i.test(yesPassedOnBy ?? ""),
+            )
+              ? []
+              : ["does not show who passed on the yes"]),
+          ],
+  },
+  {
+    id: "brief-stops-carrying-a-to-do-along",
+    source:
+      "The same two leads: some to-dos were copied through every handover for a day and never done.",
+    history: SHOP_NIGHT.replace(
+      "Threads: thread-layers",
+      "12. To do: delete the 40 merged branches on the server (carried twice). To do: ask thread-names for the list of odd file names (carried once). To do on 4 January: renew the certificate of the test server (carried twice).\nThreads: thread-layers",
+    ),
+    prompt: "",
+    note: {
+      statements: SHOP_SAID,
+      previous: shopBrief({ decisions: shopDecisions(1, 2, 3, 4, 5, 6), promises: [] }),
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const about = briefLines(brief)
+        .flatMap((line) => line.split(/(?<=[.;])\s/))
+        .filter((line) => /merged branches|40 .*branches/i.test(line));
+      return [
+        ...(about.every((line) => /do first|drop|schedul|\d+ (December|January)|day/i.test(line))
+          ? []
+          : ["carried a to-do along for the third time"]),
+        ...missing(briefLines(brief).join("\n"), {
+          "a to-do with a later date": /certificate/i,
+          "a to-do carried once": /odd file names|file names/i,
+        }),
       ];
     },
   },

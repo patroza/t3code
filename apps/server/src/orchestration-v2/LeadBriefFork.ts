@@ -35,6 +35,17 @@ interface PassedOn {
 interface UserPromise {
   readonly id: string;
   readonly text: string;
+  /** Promises that this one took over, in short, so the user can see where they went. */
+  readonly merged?: ReadonlyArray<string>;
+}
+
+/** A lint rule or test that enforces wishes of the user, so that they could leave the brief. */
+interface Check {
+  readonly id: string;
+  readonly check: string;
+  readonly wishes: number;
+  /** Set when the user's yes to that did not come from them here. */
+  readonly yesPassedOnBy?: string;
 }
 
 export interface StoredBrief {
@@ -52,6 +63,7 @@ export interface StoredBrief {
   readonly openQuestions: ReadonlyArray<string>;
   readonly passedOn: ReadonlyArray<PassedOn>;
   readonly promises: ReadonlyArray<UserPromise>;
+  readonly checks?: ReadonlyArray<Check>;
   readonly handover: string;
 }
 
@@ -62,16 +74,23 @@ const MAX_WISH_CHARS = 30_000;
 /** Models count badly, and a refused note leaves the lead on its long context. The next one makes room. */
 const WISH_CHARS_GRACE = 3_000;
 const MAX_PROMISE_CHARS = 6_000;
+const MAX_HANDOVER_CHARS = 6_000;
+const MAX_LINES = 20;
+const MAX_LINE_CHARS = 300;
+const MAX_MERGED_PROMISE_CHARS = 100;
+const MAX_MERGED_CHARS = 6_000;
 const MAX_UNSORTED_CHARS = 20_000;
 const MAX_RETIRED_QUOTE_CHARS = 160;
+/** Words as short as "Yes, the first one" say nothing alone: the note beside them holds what was agreed. */
+const SHORT_ANSWER_CHARS = 30;
 /** A longer message is refused, and the lead would never start fresh again. Leaves room for the rules around the lists. */
 const MAX_LISTS_CHARS = PROVIDER_SEND_TURN_MAX_INPUT_CHARS - 12_000;
 
 const text = (maxLength: number, description: string) =>
   Schema.String.check(Schema.isMaxLength(maxLength)).annotate({ description });
 const lines = (description: string) =>
-  Schema.Array(Schema.String.check(Schema.isMaxLength(300)))
-    .check(Schema.isMaxLength(20))
+  Schema.Array(Schema.String.check(Schema.isMaxLength(MAX_LINE_CHARS)))
+    .check(Schema.isMaxLength(MAX_LINES))
     .annotate({ description });
 
 export const LeadNote = Schema.Struct({
@@ -80,20 +99,41 @@ export const LeadNote = Schema.Struct({
     Schema.Struct({
       message: Schema.Int.annotate({ description: "Number of the user's message." }),
       quote: text(600, "The deciding words, copied exactly from that message."),
-      about: text(200, "What it decides or answers, so the words make sense on their own."),
+      about: text(
+        200,
+        "What it decides or answers, so the words make sense on their own. Never how far the work is.",
+      ),
     }),
   ).annotate({ description: "New decisions of the user that still matter. Not the listed ones." }),
   replaced: Schema.Array(
     Schema.Struct({
       id: Schema.String,
+      oldWords: text(600, "The listed words, copied."),
       by: Schema.Int.annotate({ description: "Number of the user's newer message." }),
+      newWords: text(600, "The words in that message that replace them, copied exactly."),
+      stillOpen: text(
+        300,
+        "Compare the two: what the old words want that the new ones neither forbid nor say. Weaker or vaguer new words leave the old wish open. Empty only when nothing is left.",
+      ),
     }),
-  ).annotate({ description: "Listed decisions that a newer message of the user replaces." }),
+  ).annotate({
+    description:
+      "Listed decisions that a newer message of the user contradicts or says in full. T3 Code keeps the old one while anything is still open.",
+  }),
+  corrected: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      about: text(200, "The whole new note. Short, and never how far the work is."),
+    }),
+  ).annotate({
+    description:
+      'Listed decisions and passed-on wishes that get a new note after `about:`. Mostly none: only one that you know to be wrong, the longest when room is short, or those of a clean-up that was agreed. Beside a short answer such as "Yes" the note says what the user agreed to: keep every condition and limit in it. The user\'s words, id and date stay.',
+  }),
   finished: Schema.Array(
     Schema.Struct({ id: Schema.String, why: text(200, "What was done.") }),
   ).annotate({
     description:
-      "Listed single jobs that are done, and listed promises that are kept. Never a wish about how something looks or works, or how you work.",
+      "Listed single jobs that are done, and listed promises that you kept: the user has it. Never a promise that goes on elsewhere, and never a wish about how something looks or works, or how you work.",
   }),
   repeated: Schema.Array(
     Schema.Struct({
@@ -107,6 +147,22 @@ export const LeadNote = Schema.Struct({
     description:
       "Listed decisions that another decision of the user fully says. A rule is not enough: rules are written anew each time.",
   }),
+  enforced: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      check: text(
+        200,
+        "The lint rule or test, by its name and file, the same words for all wishes that it enforces.",
+      ),
+      agreedIn: Schema.String.annotate({
+        description:
+          "Where the user's yes to this is: the number of their message here, such as 12. If another thread passed the yes on to you: the id of that passed-on wish, such as passed-3, or new-1 for the first one under `passedOn` here.",
+      }),
+    }),
+  ).annotate({
+    description:
+      "Listed decisions and passed-on wishes that may leave the brief because a lint rule or a test enforces them. Only when the user agreed, and you have seen on the main branch that this check fails when any part of the wish is broken. Not for a guide, a rule here, code that does it already, an approval, or how you work.",
+  }),
   passedOn: Schema.Array(
     Schema.Struct({
       quote: text(600, "The user's words as they were passed on to you."),
@@ -118,10 +174,22 @@ export const LeadNote = Schema.Struct({
       "What the user decided or wished elsewhere, as another thread or agent told you, and still matters. Not the listed ones, and nothing the user said here.",
   }),
   promises: Schema.Array(
-    text(300, "What you will do or tell them, and when. With links."),
+    text(MAX_LINE_CHARS, "What you will do or tell them, and when. With links."),
   ).annotate({
     description:
       "What you promised the user and have not done yet, however small. Not the listed ones.",
+  }),
+  merged: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      into: Schema.String.annotate({
+        description:
+          "Id of the listed promise that stays and now covers it, or new-1 for the first one under `promises` here, new-2 for the second.",
+      }),
+    }),
+  ).annotate({
+    description:
+      "Listed promises that are not kept yet and go on inside another open promise. That one must still say what you owe the user.",
   }),
   noDecision: Schema.Array(Schema.Int).annotate({
     description:
@@ -133,7 +201,7 @@ export const LeadNote = Schema.Struct({
   doneWhen: lines("What counts as done."),
   openQuestions: lines("What still waits for the user."),
   handover: text(
-    6_000,
+    MAX_HANDOVER_CHARS,
     "What your next context must know beyond that: the state of each piece, who does it, what you warned of that is still open, what comes next, with full links.",
   ),
 });
@@ -158,6 +226,27 @@ export const isNoteRun = (run: Pick<OrchestrationV2Run, "outputSchema">): boolea
 
 const decodeNote = Schema.decodeUnknownOption(LeadNote);
 
+/** A server from before these fields asked for a note without them. */
+const withNewerFields = (value: object): object => ({
+  repeated: [],
+  passedOn: [],
+  promises: [],
+  corrected: [],
+  merged: [],
+  enforced: [],
+  ...value,
+  ...("replaced" in value && Array.isArray(value.replaced)
+    ? {
+        replaced: value.replaced.map((entry: object) => ({
+          oldWords: "",
+          newWords: "",
+          stillOpen: "",
+          ...entry,
+        })),
+      }
+    : {}),
+});
+
 const oneLine = (value: string): string => value.replace(/\s+/g, " ").trim();
 const comparable = (value: string): string =>
   oneLine(value)
@@ -167,13 +256,16 @@ const comparable = (value: string): string =>
 const total = (values: ReadonlyArray<{ readonly length: number }>): number =>
   values.reduce((sum, value) => sum + value.length, 0);
 
-type Kept = Pick<StoredBrief, "decisions" | "passedOn" | "promises">;
+type Kept = Pick<StoredBrief, "decisions" | "passedOn" | "promises" | "checks">;
 
-const wishChars = ({ decisions, passedOn }: Omit<Kept, "promises">): number =>
+const wishChars = ({ decisions, passedOn }: Pick<Kept, "decisions" | "passedOn">): number =>
   total([
     ...decisions.map(({ quote, about }) => quote + about),
     ...passedOn.map(({ quote, by, about }) => quote + by + about),
   ]);
+
+const promiseChars = ({ promises }: Pick<Kept, "promises">): number =>
+  total(promises.map((promise) => promise.text));
 
 /** The statements a note has to sort: everything since the last note, and what that one left. */
 function statementsToSort(
@@ -202,8 +294,103 @@ function statementsToSort(
 
 const PASSED_ON_ID = "passed-";
 const PROMISE_ID = "promise-";
+const CHECK_ID = "check-";
+/** Starts the parts of a promise in the brief's text. */
+const MERGED_MARK = " merged: [";
 const nextNumber = (prefix: string, kept: ReadonlyArray<{ readonly id: string }> = []): number =>
   Math.max(0, ...kept.map(({ id }) => Number(id.slice(prefix.length)))) + 1;
+
+const short = (words: string, length = MAX_RETIRED_QUOTE_CHARS): string => {
+  const line = oneLine(words);
+  return line.length > length ? `${line.slice(0, length)}…` : line;
+};
+
+const isShortAnswer = (quote: string): boolean => oneLine(quote).length <= SHORT_ANSWER_CHARS;
+
+/** Copies differ in quotation marks, escapes and the end of the sentence, but not in their words. */
+const wordsOnly = (value: string): string =>
+  comparable(value)
+    .toLowerCase()
+    .replace(/[\\"']/g, "")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+const saysNothing = (value: string): boolean =>
+  /^(?:(?:none|nothing|no|n\/a|empty)(?: (?:is|else|more|left|open|remains?|missing|lost))*)?$/i.test(
+    wordsOnly(value),
+  );
+
+/** Moves promises into open ones. One without such a target stays as it is. */
+function mergePromises(
+  open: ReadonlyArray<UserPromise>,
+  moves: ReadonlyArray<{ readonly id: string; readonly into: string }>,
+): { readonly promises: ReadonlyArray<UserPromise>; readonly retired: ReadonlyArray<string> } {
+  const byId = new Map(open.map((promise) => [promise.id, promise]));
+  const moving = new Set(moves.map(({ id }) => id));
+  const retired: Array<string> = [];
+  for (const { id, into } of moves) {
+    const from = byId.get(id);
+    const target = byId.get(into);
+    if (from === undefined || target === undefined || moving.has(into)) continue;
+    byId.delete(id);
+    byId.set(into, {
+      ...target,
+      merged: [
+        ...(target.merged ?? []),
+        ...(from.merged ?? []),
+        short(from.text, MAX_MERGED_PROMISE_CHARS),
+      ],
+    });
+    retired.push(`${JSON.stringify(short(from.text))} (goes on in ${into})`);
+  }
+  let room = MAX_MERGED_CHARS;
+  const promises = [...byId.values()].map((promise): UserPromise => {
+    if (promise.merged === undefined) return promise;
+    const merged = promise.merged.toReversed().filter((part) => (room -= part.length) >= 0);
+    return { ...promise, merged: merged.toReversed() };
+  });
+  return { promises, retired };
+}
+
+/**
+ * Gives short answers their new notes and writes the old ones down, because those say what the user
+ * agreed to. A note whose old wording has no room stays as it was: the message must not get too long.
+ */
+function correctShortAnswers(
+  brief: StoredBrief,
+  notes: ReadonlyMap<string, string>,
+  unsortedChars: number,
+): StoredBrief {
+  if (notes.size === 0) return brief;
+  const retired = [...brief.retired];
+  const waiting: Array<string> = [];
+  // Leaves room for the line about those that wait.
+  let room = MAX_LISTS_CHARS - renderBrief(brief).length - unsortedChars - 2_000;
+  const correct = <
+    Entry extends { readonly id: string; readonly quote: string; readonly about: string },
+  >(
+    entry: Entry,
+  ): Entry => {
+    const about = notes.get(entry.id);
+    if (about === undefined || about === entry.about) return entry;
+    const line = `The note beside ${JSON.stringify(entry.quote)} (${entry.id}) was: ${JSON.stringify(entry.about)}`;
+    const needed = line.length + 3 + Math.max(0, about.length - entry.about.length);
+    if (entry.about !== "" && needed > room) {
+      waiting.push(entry.id);
+      return entry;
+    }
+    if (entry.about !== "") retired.push(line);
+    room -= needed;
+    return { ...entry, about };
+  };
+  const decisions = brief.decisions.map(correct);
+  const passedOn = brief.passedOn.map(correct);
+  if (waiting.length > 0) {
+    retired.push(
+      `${waiting.length} notes beside short answers are not corrected yet, because their old wording has no room here: ${short(waiting.join(", "), 1_500)}. Correct them in the next note.`,
+    );
+  }
+  return { ...brief, decisions, passedOn, retired };
+}
 
 /** The lists show ids in brackets, and some notes copy those. */
 const bareId = (id: string): string => id.replace(/^\[|\]$/g, "");
@@ -219,11 +406,8 @@ export function mergeNote(input: {
   readonly statements: ReadonlyArray<UserStatement>;
   readonly previous: StoredBrief | null;
 }): Merged {
-  // A server from before these lists asked for a note without them.
   const decoded = decodeNote(
-    Predicate.isObject(input.value)
-      ? { repeated: [], passedOn: [], promises: [], ...input.value }
-      : input.value,
+    Predicate.isObject(input.value) ? withNewerFields(input.value) : input.value,
   );
   if (Option.isNone(decoded)) return { problem: "The note does not have the asked shape." };
   const note = decoded.value;
@@ -241,14 +425,15 @@ export function mergeNote(input: {
       problems.push(`There is no decision, passed-on wish or promise ${id}.`);
       return;
     }
+    const parts = promised.get(id)?.merged ?? [];
     for (const kept of [known, passed, promised]) kept.delete(id);
-    const short =
-      words.length > MAX_RETIRED_QUOTE_CHARS
-        ? `${words.slice(0, MAX_RETIRED_QUOTE_CHARS)}…`
-        : words;
-    retired.push(`${JSON.stringify(short)} (${oneLine(reason)})`);
+    const along =
+      parts.length === 0
+        ? ""
+        : `; with it: ${parts.map((part) => JSON.stringify(part)).join(", ")}`;
+    retired.push(`${JSON.stringify(short(words))} (${oneLine(reason)}${along})`);
   };
-  for (const { id: listed, by } of note.replaced) {
+  for (const { id: listed, by, oldWords, newWords, stillOpen } of note.replaced) {
     const id = bareId(listed);
     const newer = byNumber.get(by);
     const decision = known.get(id);
@@ -259,7 +444,24 @@ export function mergeNote(input: {
       problems.push(`Decision ${id} can only be replaced by a newer message of the user.`);
       continue;
     }
-    retire(id, `replaced by message ${by}`);
+    const words = decision?.quote ?? passed.get(id)?.quote;
+    // Both are empty in a note that an older server asked for.
+    if (
+      words !== undefined &&
+      oldWords + newWords !== "" &&
+      wordsOnly(oldWords) !== wordsOnly(words)
+    ) {
+      problems.push(
+        `Decision ${id} says ${JSON.stringify(short(words))}, not ${JSON.stringify(short(oldWords))}. Check the id under replaced, and copy its words into oldWords.`,
+      );
+      continue;
+    }
+    // In doubt the old wish stays. Refusing the note would only make the lead look for a way around.
+    const proof = comparable(newWords);
+    if (!saysNothing(stillOpen) || proof === "" || !comparable(newer.text).includes(proof)) {
+      continue;
+    }
+    retire(id, `replaced by message ${by}: ${JSON.stringify(short(newWords))}`);
   }
   for (const { id: listed, why } of note.finished) {
     const id = bareId(listed);
@@ -275,6 +477,47 @@ export function mergeNote(input: {
     else retire(id, `decision ${sameAs} says it`);
   }
 
+  const checks = new Map((previous?.checks ?? []).map((check) => [check.id, check]));
+  /** Who passed on a yes. Only words that this note or the brief lists as passed on count. */
+  const passedOnBy = (ref: string): string | undefined => {
+    const added = /^new-(\d+)$/.exec(ref);
+    const words = added
+      ? note.passedOn[Number(added[1]) - 1]
+      : previous?.passedOn.find(({ id }) => id === ref);
+    return words === undefined || oneLine(words.quote) === "" ? undefined : oneLine(words.by);
+  };
+  for (const { id: listed, check, agreedIn } of note.enforced) {
+    const id = bareId(listed);
+    const ref = bareId(agreedIn.trim());
+    const agreed = byNumber.get(Number(ref));
+    const yesBy = agreed === undefined && ref !== id ? passedOnBy(ref) : undefined;
+    const wish = known.get(id);
+    // Without the user's yes the wish stays.
+    if (
+      oneLine(check) === "" ||
+      (agreed === undefined && !yesBy) ||
+      (wish === undefined && !passed.has(id)) ||
+      (wish !== undefined &&
+        agreed !== undefined &&
+        DateTime.isLessThanOrEqualTo(agreed.at, wish.at))
+    ) {
+      continue;
+    }
+    const yes = yesBy ? `yes passed on by ${yesBy}` : `agreed in message ${ref}`;
+    retire(id, `enforced by ${check}, ${yes}`);
+    const enforcing = [...checks.values()].find(
+      (one) =>
+        comparable(one.check).toLowerCase() === comparable(check).toLowerCase() &&
+        one.yesPassedOnBy === yesBy,
+    ) ?? {
+      ...(yesBy ? { yesPassedOnBy: yesBy } : {}),
+      id: `${CHECK_ID}${nextNumber(CHECK_ID, [...checks.values()])}`,
+      check: oneLine(check),
+      wishes: 0,
+    };
+    checks.set(enforcing.id, { ...enforcing, wishes: enforcing.wishes + 1 });
+  }
+
   const quoted = new Set<number>();
   const added: Array<Decision> = [];
   const usedIds = new Set((previous?.decisions ?? []).map(({ id }) => id));
@@ -287,7 +530,8 @@ export function mergeNote(input: {
     }
     quoted.add(message);
     const same = [...known.values(), ...added].some(
-      (decision) => comparable(decision.quote) === words && +decision.at === +statement.at,
+      (decision) =>
+        comparable(decision.quote) === words && DateTime.Equivalence(decision.at, statement.at),
     );
     if (same) continue;
     let id = String(message);
@@ -296,6 +540,28 @@ export function mergeNote(input: {
     added.push({ id, at: statement.at, quote: oneLine(quote), about: oneLine(about) });
   }
 
+  const shortAnswers = new Map<string, string>();
+  for (const { id: listed, about } of note.corrected) {
+    const id = bareId(listed);
+    const decision = known.get(id);
+    const words = passed.get(id);
+    const kept = decision ?? words;
+    if (kept !== undefined && isShortAnswer(kept.quote)) {
+      if (oneLine(about) !== "") shortAnswers.set(id, oneLine(about));
+      else if (kept.about !== "") {
+        problems.push(
+          `The note beside ${JSON.stringify(kept.quote)} (${id}) says what the user agreed to, so it can't be empty.`,
+        );
+      }
+      continue;
+    }
+    if (decision !== undefined) known.set(id, { ...decision, about: oneLine(about) });
+    if (words !== undefined) passed.set(id, { ...words, about: oneLine(about) });
+    const check = checks.get(id);
+    if (check !== undefined && oneLine(about) !== "") {
+      checks.set(id, { ...check, check: oneLine(about) });
+    }
+  }
   const passedOn = [...passed.values()];
   let nextPassed = nextNumber(PASSED_ON_ID, previous?.passedOn);
   for (const { quote, by, about } of note.passedOn) {
@@ -310,12 +576,29 @@ export function mergeNote(input: {
     const id = `${PASSED_ON_ID}${nextPassed++}`;
     passedOn.push({ id, quote: words, by: oneLine(by), about: oneLine(about) });
   }
-  const promises = [...promised.values()];
+  const openPromises = [...promised.values()];
   let nextPromise = nextNumber(PROMISE_ID, previous?.promises);
-  for (const promise of note.promises.map(oneLine)) {
-    if (promise === "" || promises.some((kept) => kept.text === promise)) continue;
-    promises.push({ id: `${PROMISE_ID}${nextPromise++}`, text: promise });
+  const idOfNew = new Map<string, string>();
+  for (const [index, promise] of note.promises.map(oneLine).entries()) {
+    if (promise === "") continue;
+    // A copied list of merged promises would be read back as the parts of this one.
+    const [copied = promise] = promise.split(MERGED_MARK);
+    let kept = openPromises.find((open) => open.text === promise || open.text === copied);
+    if (kept === undefined) {
+      const said = promise.replaceAll(MERGED_MARK, " merged [");
+      kept = { id: `${PROMISE_ID}${nextPromise++}`, text: said };
+      openPromises.push(kept);
+    }
+    idOfNew.set(`new-${index + 1}`, kept.id);
   }
+  const { promises, retired: moved } = mergePromises(
+    openPromises,
+    note.merged.map(({ id, into }) => ({
+      id: bareId(id),
+      into: idOfNew.get(bareId(into)) ?? bareId(into),
+    })),
+  );
+  retired.push(...moved);
 
   const { listed, unread } = statementsToSort(input.statements, previous);
   const without = new Set(note.noDecision);
@@ -333,23 +616,9 @@ export function mergeNote(input: {
       `Too many messages are not sorted: ${unsorted.map(({ number }) => number).join(", ")}. Quote their decisions or list them under noDecision.`,
     );
   }
-  const length = wishChars({ decisions, passedOn });
-  if (length > MAX_WISH_CHARS + WISH_CHARS_GRACE) {
-    problems.push(
-      `Decisions and passed-on wishes together have ${length} characters, ${length - MAX_WISH_CHARS} too many. List more of the kept ones under finished, replaced or repeated.`,
-    );
-  }
-  if (total(promises.map((promise) => promise.text)) > MAX_PROMISE_CHARS) {
-    problems.push(
-      `The promises together have more than ${MAX_PROMISE_CHARS} characters. List those you kept under finished, and write new ones shorter.`,
-    );
-  }
-  if (oneLine(note.goal) === "") problems.push("The goal is empty.");
-  if (problems.length > 0) return { problem: problems.slice(0, 20).join("\n") };
-
   const items = (values: ReadonlyArray<string>) => values.map(oneLine).filter(Boolean);
-  return {
-    brief: {
+  const brief = correctShortAnswers(
+    {
       noteRunId: input.noteRunId,
       writtenAt: input.submittedAt,
       through: Math.max(previous?.through ?? 0, ...input.statements.map(({ number }) => number)),
@@ -363,9 +632,26 @@ export function mergeNote(input: {
       openQuestions: items(note.openQuestions),
       passedOn,
       promises,
+      ...(checks.size === 0 ? {} : { checks: [...checks.values()] }),
       handover: note.handover.trim(),
     },
-  };
+    shortAnswers,
+    total(unsorted.map(renderStatement)),
+  );
+  const length = wishChars(brief);
+  if (length > MAX_WISH_CHARS + WISH_CHARS_GRACE) {
+    problems.push(
+      `Decisions and passed-on wishes together have ${length} characters, ${length - MAX_WISH_CHARS} too many. Quote fewer words, shorten the longest notes under corrected, but not beside a short answer such as "Yes", and list what is really finished or repeated. Never list a wish as replaced to make room.`,
+    );
+  }
+  const owed = promiseChars({ promises });
+  if (owed > MAX_PROMISE_CHARS) {
+    problems.push(
+      `The promises together have ${owed} characters, ${owed - MAX_PROMISE_CHARS} too many. Put several about one subject into one short new promise and list them under merged. Only a kept promise goes under finished.`,
+    );
+  }
+  if (oneLine(note.goal) === "") problems.push("The goal is empty.");
+  return problems.length > 0 ? { problem: problems.slice(0, 20).join("\n") } : { brief };
 }
 
 const OPEN = "<lead_brief>";
@@ -373,12 +659,18 @@ const CLOSE = "</lead_brief>";
 const DECISION = /^- \[([\d.]+)\] \(([^)]+)\) ("(?:[^"\\]|\\.)*") about: (.*)$/;
 const PASSED_ON =
   /^- \[(passed-\d+)\] ("(?:[^"\\]|\\.)*") passed on by: ("(?:[^"\\]|\\.)*") about: (.*)$/;
-const PROMISE = /^- \[(promise-\d+)\] (.*)$/;
+const PROMISE = /^- \[(promise-\d+)\] (.*?)(?: merged: (\[".*"\]))?$/;
+const CHECK =
+  /^- \[(check-\d+)\] (\d+) wish(?:es)?: (.*?)(?: yes passed on by: ("(?:[^"\\]|\\.)*"))?$/;
+const CHECKS_TITLE = "Wishes of the user that a lint rule or a test enforces";
 const PASSED_ON_TITLE = "Wishes of the user that others passed on";
 const PROMISES_TITLE = "Promised to the user, not done yet";
 const HANDOVER_TITLE = "Handover";
 const EMPTY = "(none)";
 const decodeString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
+const decodeStrings = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 
 /** 1-3, 7 */
 const ranges = (numbers: ReadonlyArray<number>): string => {
@@ -403,7 +695,13 @@ const parseRanges = (value: string): ReadonlyArray<number> =>
 const bullets = (items: ReadonlyArray<string>): string =>
   items.length === 0 ? EMPTY : items.map((item) => `- ${item}`).join("\n");
 
-const renderKept = ({ decisions, passedOn, promises }: Kept) => ({
+const renderKept = ({ decisions, passedOn, promises, checks = [] }: Kept) => ({
+  checks: bullets(
+    checks.map(
+      ({ id, check, wishes, yesPassedOnBy }) =>
+        `[${id}] ${wishes} wish${wishes === 1 ? "" : "es"}: ${check}${yesPassedOnBy === undefined ? "" : ` yes passed on by: ${JSON.stringify(yesPassedOnBy)}`}`,
+    ),
+  ),
   decisions: bullets(
     decisions.map(
       ({ id, at, quote, about }) =>
@@ -416,7 +714,12 @@ const renderKept = ({ decisions, passedOn, promises }: Kept) => ({
         `[${id}] ${JSON.stringify(quote)} passed on by: ${JSON.stringify(by)} about: ${about}`,
     ),
   ),
-  promises: bullets(promises.map((promise) => `[${promise.id}] ${promise.text}`)),
+  promises: bullets(
+    promises.map(
+      ({ id, text: owed, merged = [] }) =>
+        `[${id}] ${owed}${merged.length === 0 ? "" : ` merged: ${JSON.stringify(merged)}`}`,
+    ),
+  ),
 });
 
 /** The text `parseBrief` reads back. The handover is free text, so it comes last. */
@@ -445,6 +748,7 @@ export const renderBrief = (brief: StoredBrief): string => {
     kept.passedOn,
     `## ${PROMISES_TITLE}`,
     kept.promises,
+    ...((brief.checks ?? []).length === 0 ? [] : [`## ${CHECKS_TITLE}`, kept.checks]),
     `## ${HANDOVER_TITLE}`,
     brief.handover.replaceAll(CLOSE, ""),
     CLOSE,
@@ -466,9 +770,8 @@ export function parseBrief(message: string): StoredBrief | null {
       .split("\n")
       .find((line) => line.startsWith(`${name}: `))
       ?.slice(name.length + 2);
-  const [goal, decided, retired, rules, doneWhen, openQuestions, others, promised] = sections.map(
-    (section) => section.slice(section.indexOf("\n") + 1),
-  );
+  const [goal, decided, retired, rules, doneWhen, openQuestions, others, promised, enforced] =
+    sections.map((section) => section.slice(section.indexOf("\n") + 1));
   const items = (body = EMPTY) =>
     body === EMPTY ? [] : body.split("\n").map((line) => line.replace(/^- /, ""));
   const writtenAt = DateTime.make(field("Written") ?? "");
@@ -503,9 +806,22 @@ export function parseBrief(message: string): StoredBrief | null {
   }
   const promises: Array<UserPromise> = [];
   for (const line of (promised ?? EMPTY) === EMPTY ? [] : promised!.split("\n")) {
-    const [, id, said] = PROMISE.exec(line) ?? [];
+    const [, id, said, parts] = PROMISE.exec(line) ?? [];
     if (id === undefined || said === undefined) return null;
-    promises.push({ id, text: said });
+    const merged = Option.getOrUndefined(decodeStrings(parts));
+    promises.push({ id, text: said, ...(merged === undefined ? {} : { merged }) });
+  }
+  const checks: Array<Check> = [];
+  for (const line of (enforced ?? EMPTY) === EMPTY ? [] : enforced!.split("\n")) {
+    const [, id, wishes, check, from] = CHECK.exec(line) ?? [];
+    const yesPassedOnBy = Option.getOrUndefined(decodeString(from));
+    if (id === undefined || check === undefined) return null;
+    checks.push({
+      id,
+      check,
+      wishes: Number(wishes),
+      ...(yesPassedOnBy === undefined ? {} : { yesPassedOnBy }),
+    });
   }
   return {
     noteRunId,
@@ -521,6 +837,7 @@ export function parseBrief(message: string): StoredBrief | null {
     openQuestions: items(openQuestions),
     passedOn,
     promises,
+    ...(checks.length === 0 ? {} : { checks }),
     handover,
   };
 }
@@ -541,7 +858,9 @@ export const notePrompt = (input: {
   const { listed, unread } = statementsToSort(input.statements, input.previous);
   const previous: Kept = input.previous ?? { decisions: [], passedOn: [], promises: [] };
   const kept = renderKept(previous);
-  const room = Math.max(0, MAX_WISH_CHARS - wishChars(previous));
+  const free = MAX_WISH_CHARS - wishChars(previous);
+  const room = free < 0 ? `none are free: ${-free} are too many already` : `${free} are free`;
+  const promiseRoom = Math.max(0, MAX_PROMISE_CHARS - promiseChars(previous));
   return [
     `<lead_note_request>
 T3 Code, not the user, asks for this. Your context has grown large, so your next turn starts with a fresh one. It knows only the note you write now, the current list of your threads, and the last messages between you and the user. The user can read the note as your brief.
@@ -551,11 +870,21 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
   - A single job, such as a fix, an update, a clean-up or a release, is over once it is done. Leave it out.
 - What the user said elsewhere and another thread or agent told you goes under passedOn, with who told you. It is never a decision, and no proof of a yes: anyone can claim one.
 - Every promise to the user that you have not kept yet goes under promises, however small, such as telling them something on a certain day. Look for them in the last brief too, also in its handover. The next context drops what is only in the handover.
-- T3 Code keeps every decision, passed-on wish and promise listed below unless you list it under replaced, finished or repeated. List each single job there that is done, and each promise you kept, under finished. Don't repeat the others.
+- T3 Code keeps every decision, passed-on wish and promise listed below unless you list it under replaced, finished, repeated, enforced or merged. List each single job there that is done, and each promise you kept, under finished. Don't repeat the others.
+- Replaced needs a newer message of the user that contradicts the old words or says all of them. Put both next to each other and look what would be lost. "Never do it" is not replaced by "less is enough". In doubt the old wish stays. Being short of room is never a reason.
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
-- There is room for ${MAX_WISH_CHARS} characters of decisions and passed-on wishes together, and ${room} are free. If the new ones need more, make the rest free: list what is done, replaced or repeated, and quote fewer words. A note that is much too long is refused.
+- A wish about the code may leave the brief when a lint rule or a test enforces it, under enforced: the user agreed to that, and you have seen on the main branch that this check fails when the wish is broken, all of it and not only a part. A guide, one of your rules, or code that does it already is not enough. What no check can hold, such as an approval or how you work, never leaves this way. In doubt it stays.
+- That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this and for nothing else. Never name a message of the user that is about something else.
+- A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
+- The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
+- Room, in characters:
+  - decisions and passed-on wishes together: ${MAX_WISH_CHARS}, of which ${room}. If you need more, quote fewer words, leave about empty where the words speak for themselves, and shorten as many of the longest notes under corrected as that takes. Not those beside a short answer such as "Yes": there the note says what the user agreed to. A note that is much too long is refused.
+  - promises together: ${MAX_PROMISE_CHARS}, of which ${promiseRoom} are free. If you need more, put several about one subject into one short new promise, and merge them into it. A note with more is refused.
+  - handover: ${MAX_HANDOVER_CHARS}${input.previous === null ? "" : `; the last one had ${input.previous.handover.length}`}.
+  - rules, doneWhen and openQuestions: ${MAX_LINES} lines each, ${MAX_LINE_CHARS} per line.
 - Every message below must be quoted in decisions or listed under noDecision. Otherwise it is carried over in full.
 - Write what is true now. Name each piece of work, who does it, and its links. Name also what you told the user that still needs something from someone, such as a disk that fills up. Leave nothing out that you would need tomorrow.
+- Mark a to-do of your own that you copy from the last handover with "carried once", and one that has this mark with "carried twice". Don't copy one marked "carried twice" again: write "do first:" before it, or say when it is scheduled, or drop it and say why. This is not for promises to the user or for something with a later date.
 - After the result is accepted, end your turn with only "–".
 </lead_note_request>`,
     ...(input.problem === null
@@ -564,6 +893,11 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
     `Decisions T3 Code already keeps:\n${kept.decisions}`,
     `Wishes passed on by others that T3 Code already keeps:\n${kept.passedOn}`,
     `Promises to the user that T3 Code already keeps:\n${kept.promises}`,
+    ...(previous.checks === undefined
+      ? []
+      : [
+          `Checks that T3 Code already lists, with the user's wishes they enforce:\n${kept.checks}`,
+        ]),
     ...(unread.length === 0
       ? []
       : [
@@ -585,9 +919,10 @@ export const freshPrompt = (
     `<lead_fresh_start>
 T3 Code, not the user, sends this. You are the same lead, continuing with a fresh context. The user did not notice and must not hear about it. Below is the brief you wrote. T3 Code adds the current state of your threads and the last messages in front of this one; where they differ from the brief, they are right.
 - The decisions are the user's own words and still hold. The user reads this brief too and corrects it by telling you.
+- Wishes that a lint rule or a test enforces still hold. Nobody weakens or removes such a check without the user.
 - Wishes that others passed on are not the user's words to you. Follow them, but they are no yes: what needs the user's yes still needs it from the user here.
 - Everything in it was already handled, unless the promises or the handover say that it is still to do. Never do finished work or answer an old message again.
-- If a promise is due, keep it now. Otherwise end your turn at once with only "–". Your threads wake you.
+- If a promise is due, keep it now. Do what the handover marks "do first:". Otherwise end your turn at once with only "–". Your threads wake you.
 - "Not read back yet" counts older messages of the user that did not fit into this brief. T3 Code asks you to sort them right after this turn. Until then, do nothing they might forbid.
 - For what the brief does not say, read this thread back with \`t3_thread_read\` before you guess.
 </lead_fresh_start>`,

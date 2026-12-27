@@ -46,6 +46,17 @@ export const LeadBrief = Schema.Struct({
     ),
   ),
   promises: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Lint rules and tests that enforce wishes which left the brief. */
+  checks: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        check: Schema.String,
+        wishes: NonNegativeInt,
+        /** Null when the user agreed to that in this thread. */
+        yesPassedOnBy: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
   /** Messages the lead did not sort into the parts above, so they are kept in full. */
   unsorted: Schema.Array(LeadBriefQuote),
   /** Older messages of the user the lead has not read back yet. */
