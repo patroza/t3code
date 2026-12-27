@@ -20,10 +20,15 @@ interface ReleasedSession {
 /** Native sessions whose process ended with nothing left to do. A new process removes its entry. */
 export const makeReleasedSessions = () => {
   const released = new Map<string, ReleasedSession>();
+  /** Closed sessions whose process is still ending, until a new process takes over. */
+  const ending = new Map<string, ReleasedSession>();
   return {
     get: (nativeThreadId: string) => released.get(nativeThreadId),
     has: (nativeThreadId: string) => released.has(nativeThreadId),
-    delete: (nativeThreadId: string) => released.delete(nativeThreadId),
+    delete: (nativeThreadId: string) => {
+      ending.delete(nativeThreadId);
+      released.delete(nativeThreadId);
+    },
     /** Closes the session and remembers it when it was at rest and its process is gone. */
     close: Effect.fn("claudeReleasedSessionFork.close")(function* (input: {
       readonly live: {
@@ -37,11 +42,20 @@ export const makeReleasedSessions = () => {
       const session = live === null ? undefined : yield* input.atRest;
       yield* input.close;
       if (live === null || session === undefined) return;
-      // Claude can still be writing the turn's last entries; only an exited process is done.
-      const exited = yield* (live.query.exited ?? Effect.void).pipe(
-        Effect.timeoutOption("10 seconds"),
+      // Claude can still be writing the turn's last entries; only an exited process is done. The
+      // close does not wait for it: until then the next turn resumes the session as it is.
+      ending.set(live.nativeThreadId, session);
+      yield* (live.query.exited ?? Effect.void).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (ending.get(live.nativeThreadId) !== session) return;
+            ending.delete(live.nativeThreadId);
+            released.set(live.nativeThreadId, session);
+          }),
+        ),
+        Effect.timeoutOption("30 seconds"),
+        Effect.forkDetach({ startImmediately: true }),
       );
-      if (exited._tag === "Some") released.set(live.nativeThreadId, session);
     }),
   };
 };
