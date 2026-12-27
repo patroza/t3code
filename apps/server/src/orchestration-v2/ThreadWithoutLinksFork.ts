@@ -8,24 +8,47 @@ import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type { ProjectionRecordFilter, ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+import type {
+  ProjectionRecordField,
+  ProjectionRecordFilter,
+  ProjectionRecords,
+  ProjectionStoreV2Error,
+  ProjectionStoreV2Shape,
+} from "./ProjectionStore.ts";
 
-/** Without the key, so nothing can take a missing list for an empty one. */
-export type ThreadWithoutLinks = Omit<OrchestrationV2AppThread, "pullRequests">;
+declare const leftOut: unique symbol;
 
-export const withoutLinks = { withoutPullRequestLinks: true } as const;
+/**
+ * The key is optional on a thread, so without it this would still pass for a whole one. No thread
+ * accepts this value, so putting the thread into an event is a type error.
+ */
+export type ThreadWithoutLinks = Omit<OrchestrationV2AppThread, "pullRequests"> & {
+  readonly pullRequests?: typeof leftOut;
+};
+
+type RecordsWithoutLinks<K extends ProjectionRecordField> = Omit<ProjectionRecords<K>, "thread"> & {
+  readonly thread: ThreadWithoutLinks;
+};
+
+type Store = Pick<ProjectionStoreV2Shape, "getThreadRecords">;
 
 /** The thread column of `getThreadRecords`. SQLite drops the links before the row leaves its worker. */
-export const threadPayload = (sql: SqlClient.SqlClient, filter?: ProjectionRecordFilter) =>
-  filter?.withoutPullRequestLinks === true
+export const threadPayload = (sql: SqlClient.SqlClient, filter?: object) =>
+  filter !== undefined && "withoutPullRequestLinks" in filter
     ? sql`json_remove(payload_json, '$.pullRequests') AS payload_json`
     : sql`payload_json`;
 
-export const getThreadWithoutLinks = (
-  projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
+/** `getThreadRecords` without the links. The filter's own type refuses the option anywhere else. */
+export const getRecordsWithoutLinks = <K extends ProjectionRecordField>(
+  projections: Store,
   threadId: ThreadId,
+  fields: ReadonlyArray<K>,
+  filter?: ProjectionRecordFilter,
 ) =>
-  Effect.map(
-    projections.getThreadRecords(threadId, [], withoutLinks),
-    ({ thread }): ThreadWithoutLinks => thread,
-  );
+  projections.getThreadRecords(threadId, fields, {
+    ...filter,
+    withoutPullRequestLinks: true as never,
+  }) as unknown as Effect.Effect<RecordsWithoutLinks<K>, ProjectionStoreV2Error>;
+
+export const getThreadWithoutLinks = (projections: Store, threadId: ThreadId) =>
+  Effect.map(getRecordsWithoutLinks(projections, threadId, []), ({ thread }) => thread);

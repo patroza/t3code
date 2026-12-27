@@ -27,7 +27,7 @@ import { unattendedSteerAllowed } from "./CommandPolicy.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
-import { withoutLinks } from "./ThreadWithoutLinksFork.ts";
+import { getRecordsWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 type Lead = Parameters<typeof isLeadThread>[0];
 type Dispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
@@ -380,15 +380,13 @@ export const joinedReports = Effect.fn("LeadReports.joined")(function* (
   threadId: ThreadId,
   runId: RunId,
 ) {
-  const { turnItems } = yield* store.getThreadRecords(threadId, ["turnItems"], {
-    ...withoutLinks,
+  const { turnItems } = yield* getRecordsWithoutLinks(store, threadId, ["turnItems"], {
     turnItemRunIds: [runId],
     turnItemTypes: ["user_message", "notification"],
     turnItemStatuses: ["pending"],
   });
   if (turnItems.length === 0) return [];
-  const { messages } = yield* store.getThreadRecords(threadId, ["messages"], {
-    ...withoutLinks,
+  const { messages } = yield* getRecordsWithoutLinks(store, threadId, ["messages"], {
     messageRunIds: [runId],
     messageRoles: ["user"],
   });
@@ -472,8 +470,7 @@ export const deliveredChildResults = Effect.fn("LeadReports.deliveredChildResult
   threadId: ThreadId,
   run: Pick<OrchestrationV2Run, "id" | "userMessageId" | "activeAttemptId">,
 ) {
-  const { thread, messages } = yield* store.getThreadRecords(threadId, ["messages"], {
-    ...withoutLinks,
+  const { thread, messages } = yield* getRecordsWithoutLinks(store, threadId, ["messages"], {
     messageRunIds: [run.id],
     messageRoles: ["user"],
   });
@@ -481,11 +478,11 @@ export const deliveredChildResults = Effect.fn("LeadReports.deliveredChildResult
     (message) => message.delegatedCompletion !== undefined && message.id !== run.userMessageId,
   );
   if (results.length === 0 || !groupsReports(thread)) return [];
-  const { turnItems, providerTurns } = yield* store.getThreadRecords(
+  const { turnItems, providerTurns } = yield* getRecordsWithoutLinks(
+    store,
     threadId,
     ["turnItems", "providerTurns"],
     {
-      ...withoutLinks,
       turnItemRunIds: [run.id],
       turnItemTypes: ["notification"],
       turnItemStatuses: ["completed"],

@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 
 import type { OrchestratorV2 } from "./Orchestrator.ts";
 import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
-import { withoutLinks } from "./ThreadWithoutLinksFork.ts";
+import { getRecordsWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 const normal = (question: string) => question.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -29,11 +29,11 @@ export const dropRepeatedQuestion = Effect.fn("RepeatedQuestion.drop")(function*
     return;
   }
   const { threadId } = event;
-  const { runtimeRequests, turnItems } = yield* projections.getThreadRecords(
+  const { runtimeRequests, turnItems } = yield* getRecordsWithoutLinks(
+    projections,
     threadId,
     ["runtimeRequests", "turnItems"],
     {
-      ...withoutLinks,
       runtimeRequestStatuses: ["pending"],
       turnItemTypes: ["user_input_request"],
       turnItemStatuses: ["waiting"],

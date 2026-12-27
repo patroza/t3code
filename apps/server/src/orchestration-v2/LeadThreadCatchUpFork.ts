@@ -36,7 +36,7 @@ import { showsUser } from "./LeadThreadShellFork.ts";
 import { leadThreadsEnabled } from "./LeadThreadTurnFork.ts";
 import type { OrchestratorV2 } from "./Orchestrator.ts";
 import type { ProjectionStoreV2, ProjectionStoreV2Shape } from "./ProjectionStore.ts";
-import { getThreadWithoutLinks, withoutLinks } from "./ThreadWithoutLinksFork.ts";
+import { getRecordsWithoutLinks, getThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 const LEAD_AWAY_MS = 3 * 60 * 60_000;
 // Longer than a client holds back the visits of someone who is watching (VISIT_DISPATCH_THROTTLE_MS).
@@ -184,8 +184,7 @@ const catchUpOf = Effect.fn("LeadCatchUp.catchUpOf")(function* (
     if (isCatchUpMessage(run.userMessageId)) return { messageId: run.userMessageId, runs };
     const before = continues(run);
     if (before === undefined) return null;
-    const found = yield* projections.getThreadRecords(run.threadId, ["runs"], {
-      ...withoutLinks,
+    const found = yield* getRecordsWithoutLinks(projections, run.threadId, ["runs"], {
       runIds: [before],
     });
     const previous = found.runs[0];
@@ -253,11 +252,11 @@ const reachedUser = Effect.fn("LeadCatchUp.reachedUser")(function* (
   projections: Store,
   asked: { readonly messageId: MessageId; readonly runs: ReadonlyArray<OrchestrationV2Run> },
 ) {
-  const { turnItems } = yield* projections.getThreadRecords(
+  const { turnItems } = yield* getRecordsWithoutLinks(
+    projections,
     asked.runs[0]!.threadId,
     ["turnItems"],
     {
-      ...withoutLinks,
       turnItemRunIds: asked.runs.map(({ id }) => id),
       turnItemTypes: ["dynamic_tool"],
       turnItemStatuses: ["completed"],

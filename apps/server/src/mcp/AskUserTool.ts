@@ -24,7 +24,10 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import { dispatchFailure, newCommandId } from "./threadAccess.ts";
-import { getThreadWithoutLinks, withoutLinks } from "../orchestration-v2/ThreadWithoutLinksFork.ts";
+import {
+  getRecordsWithoutLinks,
+  getThreadWithoutLinks,
+} from "../orchestration-v2/ThreadWithoutLinksFork.ts";
 
 const ASK_USER = "ask_user";
 
@@ -147,19 +150,16 @@ const loadPendingCards = (
   threadId: Parameters<ProjectionStore.ProjectionStoreV2["Service"]["getThread"]>[0],
 ) =>
   Effect.flatMap(ProjectionStore.ProjectionStoreV2, (projections) =>
-    projections
-      .getThreadRecords(threadId, ["runtimeRequests", "turnItems"], {
-        ...withoutLinks,
-        runtimeRequestStatuses: ["pending"],
-        turnItemTypes: ["user_input_request"],
-      })
-      .pipe(
-        Effect.map(({ runtimeRequests, turnItems }) => ({
-          requests: runtimeRequests.filter((request) => isUserCardId(request.id)),
-          turnItems,
-        })),
-        Effect.catch(failed),
-      ),
+    getRecordsWithoutLinks(projections, threadId, ["runtimeRequests", "turnItems"], {
+      runtimeRequestStatuses: ["pending"],
+      turnItemTypes: ["user_input_request"],
+    }).pipe(
+      Effect.map(({ runtimeRequests, turnItems }) => ({
+        requests: runtimeRequests.filter((request) => isUserCardId(request.id)),
+        turnItems,
+      })),
+      Effect.catch(failed),
+    ),
   );
 
 const askUser = Effect.fn("AskUserTool.ask")(function* (input: AskInput) {

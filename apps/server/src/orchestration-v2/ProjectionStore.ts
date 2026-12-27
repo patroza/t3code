@@ -685,8 +685,8 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
 ] as const satisfies ReadonlyArray<keyof ProjectionRecordFilter>;
 
 export interface ProjectionRecordFilter {
-  /** Fork: leaves `thread.pullRequests` out. Never for a thread that goes back into an event. */
-  readonly withoutPullRequestLinks?: true;
+  /** Fork: only `getRecordsWithoutLinks` sets it, whose thread type says that they are missing. */
+  readonly withoutPullRequestLinks?: never;
   readonly providerThreadIds?: ReadonlyArray<ProviderThreadId>;
   /** Only provider threads visible to this thread with pending background tasks. */
   readonly providerThreadsWithPendingBackgroundTasksOnly?: true;

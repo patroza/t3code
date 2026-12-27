@@ -34,7 +34,11 @@ import {
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { getThreadWithoutLinks, withoutLinks } from "./ThreadWithoutLinksFork.ts";
+import {
+  getRecordsWithoutLinks,
+  getThreadWithoutLinks,
+  type ThreadWithoutLinks,
+} from "./ThreadWithoutLinksFork.ts";
 
 const LIVE_OR_QUEUED = ["queued", "preparing", "starting", "running", "waiting"] as const;
 /** After each failed turn in a row the queue is tried once more, then it is the user's. */
@@ -58,7 +62,6 @@ const CONTINUE_PROMPT =
 
 type Records = Pick<
   OrchestrationV2ThreadProjection,
-  | "thread"
   | "runs"
   | "messages"
   | "subagents"
@@ -67,7 +70,7 @@ type Records = Pick<
   | "providerSessions"
   | "runtimeRequests"
   | "turnItems"
->;
+> & { readonly thread: ThreadWithoutLinks };
 
 type Move = {
   readonly atMs: number;
@@ -256,8 +259,7 @@ export const make = Effect.gen(function* () {
 
   const read = Effect.fn("LeadReports.read")(function* (threadId: ThreadId) {
     const readRuns = (latestRunLimit: number) =>
-      projections.getThreadRecords(threadId, ["runs"], {
-        ...withoutLinks,
+      getRecordsWithoutLinks(projections, threadId, ["runs"], {
         runStatuses: LIVE_OR_QUEUED,
         latestRunLimit,
       });
@@ -286,7 +288,8 @@ export const make = Effect.gen(function* () {
       .filter(started)
       .toSorted((a, b) => b.ordinal - a.ordinal)
       .slice(0, RUNS_AT_ONCE);
-    const records = yield* projections.getThreadRecords(
+    const records = yield* getRecordsWithoutLinks(
+      projections,
       threadId,
       [
         "messages",
@@ -298,7 +301,6 @@ export const make = Effect.gen(function* () {
         "turnItems",
       ],
       {
-        ...withoutLinks,
         messageRunIds: runs.map((run) => run.id),
         messageRoles: ["user"],
         subagentStatuses: ["failed"],
@@ -325,10 +327,11 @@ export const make = Effect.gen(function* () {
     const { messages } = records;
     const result = message.delegatedCompletion;
     if (result === undefined) return [{ run, message }];
-    const { runs, subagents } = yield* projections.getThreadRecords(
+    const { runs, subagents } = yield* getRecordsWithoutLinks(
+      projections,
       threadId,
       ["runs", "subagents"],
-      { ...withoutLinks, runIds: [result.parentRunId], subagentRunIds: [result.parentRunId] },
+      { runIds: [result.parentRunId], subagentRunIds: [result.parentRunId] },
     );
     const cohort = runs.find(({ id }) => id === result.parentRunId)?.delegatedCompletion;
     // A person who took the result out of the queue themselves disposed of it.
