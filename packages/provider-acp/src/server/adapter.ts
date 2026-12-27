@@ -105,6 +105,7 @@ import {
 } from "@t3tools/provider-core/server/promptSuggestion";
 import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
 import { withDirenvRuntime } from "./direnvRuntime.ts";
+import { makeHeldWake } from "./heldWakeFork.ts";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -3639,6 +3640,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           readonly providerThreadId: ProviderThreadId;
         } | null>(null);
         const wakeBuffer = yield* Ref.make<Array<EffectAcpSchema.SessionNotification>>([]);
+        const heldWake = makeHeldWake((notification) =>
+          acpPostSettleContinuationOfferEvidence(notification, flavor),
+        );
         const noWakeReports = {
           reports: new Map<string, BackgroundWorkReport>(),
           offered: new Set<string>(),
@@ -7742,6 +7746,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           const clearOwner = Effect.gen(function* () {
             if ((yield* Ref.get(continuationGeneration)) !== generation) return;
             yield* Ref.set(continuationRequested, false);
+            heldWake.hold(yield* Ref.get(wakeBuffer));
             const ownedEndedIds = yield* Ref.getAndSet(
               activeContinuationEndedAwaitedIds,
               new Set(),
@@ -12732,7 +12737,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   isContinuationTurn,
                   wakeBufferLength: (yield* Ref.get(wakeBuffer)).length,
                 });
-                if (!isContinuationTurn && !isAppOwnedWakeTurn && !preserveBufferedContinuation) {
+                if (
+                  !isContinuationTurn &&
+                  !isAppOwnedWakeTurn &&
+                  !preserveBufferedContinuation &&
+                  !heldWake.isWaiting(yield* Ref.get(wakeBuffer))
+                ) {
                   yield* Ref.set(wakeBuffer, []);
                   yield* Ref.set(wakeReports, noWakeReports);
                 }
@@ -13612,7 +13622,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               agentRequests.size > 0)
           )
             return true;
-          if ((yield* Ref.get(wakeBuffer)).length > 0) return true;
+          if (heldWake.hasWork(yield* Ref.get(wakeBuffer))) return true;
           if (yield* Ref.get(continuationRequested)) return true;
           if (
             yield* hasRunningDetachedOutlivingCommands(rootSessionId, { excludeHoldExpired: true })
