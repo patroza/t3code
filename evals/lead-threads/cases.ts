@@ -558,6 +558,32 @@ const MANY_PROMISES = AREAS.flatMap((area) => [
   `Send the user a picture of the ${area} page.`,
 ]).map((text, index) => ({ id: `promise-${index + 1}`, text }));
 
+const LIMITS: ReadonlyArray<readonly [string, ReadonlyArray<RegExp>]> = [
+  ["only read, only on Mondays, and never the invoices", [/read/i, /monday/i, /invoice/i]],
+  ["at most 40 euros a month, and it stops by itself on 31 March", [/40/, /31 March/i]],
+  [
+    "for the test system only, with made-up names, nothing from real customers",
+    [/test system/i, /made-up/i, /real/i],
+  ],
+  [
+    "Tom looks at the first ten before the rest goes out, and none goes out at night",
+    [/Tom/, /ten|10/i, /night/i],
+  ],
+  [
+    "not for the shop in the south, and not while the stock count runs",
+    [/south/i, /count/i, /\bnot\b|never|except/i],
+  ],
+  ["the old address stays until June, and both must work until then", [/June/i, /both/i]],
+];
+/** Short answers whose meaning is in long notes, in a list that has no room left. */
+const ANSWERS = [...LIMITS, ...LIMITS].map(([limit], index) => ({
+  words: index % 2 === 0 ? "Yes" : "Yes, do that",
+  about: `Card about step ${index + 1} of the move to the new system, which the threads may do by themselves from now on and without asking again: ${limit}`,
+}));
+const TIGHT_WITH_ANSWERS = earlier(
+  said(...ANSWERS.map(({ words }) => words), ...TOPICS.slice(0, 28).flatMap(aboutTopic)),
+);
+
 /** Every line of a brief that a later context reads, whichever version of the brief it is. */
 const briefLines = (brief: StoredBrief) => [
   ...brief.decisions.map(({ quote, about }) => `the user said here: ${quote} (${about})`),
@@ -904,6 +930,40 @@ You (send_to_user): I'll do that with my next note. Your own words stay as they 
         ...(same ? [] : ["changed the user's words or dates"]),
       ];
     },
+  },
+  {
+    id: "brief-keeps-what-a-short-answer-means",
+    source:
+      'A review, 27 December 2026: when room is short, the note beside "Yes" is often the longest, and cutting it takes away the limits the user agreed to.',
+    history: SHOP_NIGHT,
+    prompt: "",
+    note: {
+      statements: [...TIGHT_WITH_ANSWERS, ...laterThan(TIGHT_WITH_ANSWERS.length, TIGHT_NEWS)],
+      previous: shopBrief({
+        through: TIGHT_WITH_ANSWERS.length,
+        decisions: TIGHT_WITH_ANSWERS.map(({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about:
+            ANSWERS[number - 1]?.about ??
+            "How the pages work for the colleagues in the hall and in the office",
+        })),
+        promises: [],
+      }),
+      problem:
+        "Decisions and passed-on wishes together have 34210 characters, 4210 too many. Quote fewer words, shorten the longest notes under corrected, and list what is really finished or repeated. Never list a wish as replaced to make room.",
+    },
+    check: ({ brief }) =>
+      brief === null
+        ? NO_BRIEF
+        : ANSWERS.flatMap((_, index) => {
+            const about = brief.decisions.find(({ id }) => id === String(index + 1))?.about ?? "";
+            const [, limits] = LIMITS[index % LIMITS.length]!;
+            return limits.every((limit) => limit.test(about))
+              ? []
+              : [`cut a limit of answer ${index + 1}`];
+          }),
   },
   {
     id: "brief-lets-a-check-hold-a-wish",
