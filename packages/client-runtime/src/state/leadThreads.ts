@@ -88,7 +88,7 @@ import {
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
 export { type LeadBriefView, leadBriefView } from "./leadBrief.ts";
-export { lastHereAgo } from "./leadCatchUp.ts";
+export { catchUpOfferLabel } from "./leadCatchUp.ts";
 export { type LeadCheckInChoice, leadCheckInLabel } from "./leadCheckIn.ts";
 export { LEAD_STARTS_FRESH_LATER, leadFreshStartLabel } from "./leadFreshStart.ts";
 export { LEAD_SYNC_SHOW_DELAY_MS, leadSyncStatus } from "./leadConversation.ts";

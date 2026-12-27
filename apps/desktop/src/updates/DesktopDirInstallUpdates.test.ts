@@ -170,6 +170,15 @@ describe("DesktopDirInstallUpdates", () => {
           files: [`/T3 Code/${DesktopDirInstallUpdates.DIR_DEPLOY_MARKER_FILE}`],
         }),
       );
+      assert.isFalse(
+        yield* takesOver({
+          ...windows,
+          files: [
+            `/T3 Code/${DesktopDirInstallUpdates.DIR_DEPLOY_MARKER_FILE}`,
+            "/missing/resources/app-update.yml",
+          ],
+        }),
+      );
 
       assert.isFalse(
         yield* takesOver({ platform: "darwin", executable: "/Applications/T3 Code.app/t3code" }),

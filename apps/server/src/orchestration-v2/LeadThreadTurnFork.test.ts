@@ -2,7 +2,10 @@ import { assert, it } from "@effect/vitest";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  breakTag,
   catchUpMessageId,
+  catchUpPeriod,
+  caughtUpTag,
   LEAD_THREAD_INSTRUCTIONS,
   LEAD_THREAD_TAG,
   ledByTag,
@@ -39,14 +42,37 @@ it("gives only a lead's prompts the lead rules, as inline context", () => {
   assert.strictEqual(withLeadInstructions(command), command);
 });
 
-it("tells a lead asked to catch the user up since when, and no other turn", () => {
-  const asked = turn("Catch me up", [LEAD_THREAD_TAG]);
-  const since = Date.parse("2026-12-24T18:05:00.000Z");
-  const messageId = MessageId.make(catchUpMessageId("lead", since));
-  const lead = withLeadInstructions({ ...asked, message: { ...asked.message, messageId } });
-  assert.include(lead.message.text, "They were last here at 2026-12-24T18:05:00.000Z.");
-  assert.equal(lead.message.text.slice(lead.inlineContextLength), "Catch me up");
-  assert.notInclude(withLeadInstructions(asked).message.text, "<catch_me_up>");
+it("tells a lead asked to catch the user up which period, whatever they wrote since", () => {
+  const at = (iso: string) => Date.parse(`2026-12-${iso}:00.000Z`);
+  const [leftMs, backMs, nowMs] = [at("26T22:40"), at("27T06:58"), at("27T07:37")];
+  const night = breakTag({ startMs: leftMs, leftMs, backMs });
+  const instructions = (tags: ReadonlyArray<string>, messageId: string) => {
+    const asked = turn("Catch me up", [LEAD_THREAD_TAG, ...tags]);
+    return withLeadInstructions(
+      { ...asked, message: { ...asked.message, messageId: MessageId.make(messageId) } },
+      null,
+      catchUpPeriod({
+        thread: asked.appThread,
+        leadThreadId: "lead",
+        messageId,
+        ledSinceMs: at("20T08:00"),
+        nowMs,
+        serverTimeZone: "UTC",
+      }),
+    ).message.text;
+  };
+  const id = catchUpMessageId("lead", turn("", [night]).appThread, leftMs, "Europe/Berlin");
+  assert.include(instructions([night], id), "from Saturday 26 December at 23:40");
+  // An older app names the user's last message.
+  const old = instructions([night], `catch-me-up:${at("27T07:36")}:lead`);
+  assert.include(old, "from Saturday 26 December at 22:40 (2026-12-26T22:40:00.000Z)");
+  // Everything since the last summary, with the night first.
+  const next = instructions([night, caughtUpTag(at("26T08:22"))], id);
+  assert.include(next, "from Saturday 26 December at 09:22");
+  assert.include(next, "They were away from Saturday 26 December at 23:40");
+  assert.include(instructions([], "catch-me-up:1:lead"), "from Sunday 20 December at 08:00");
+  const other = turn("Catch me up", [LEAD_THREAD_TAG]);
+  assert.notInclude(withLeadInstructions(other).message.text, "<catch_me_up>");
 });
 
 it.effect("is on unless T3CODE_FEATURE_FLAGS switches it off", () =>

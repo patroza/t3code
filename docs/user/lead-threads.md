@@ -124,11 +124,22 @@ You settle a lead between its turns, like any thread. It never settles by itself
 
 ## Catch up after a break
 
-Open a lead after three hours or more away, and if something happened in it since, **Catch me up** appears above the composer. Select it and the lead sends you a short summary: what needs you, what got done and what is still running, with links to the threads and pull requests.
+Select **Catch me up** and the lead sends you a short summary: what needs you, what got done and what is still running, with links to the threads and pull requests. It begins with the period it covers, such as “Since last night, 23:40”. You find it in two places, and both give the same summary:
 
-- The offer is the same on all your devices. It goes away when you use it, dismiss it or write to the lead. Until then it keeps the moment you left, even if you only look in for a second.
+- **Above the composer,** when you come back to a lead after three hours or more and something happened in it.
+- **At any time,** in the command palette, or on mobile in the menu behind the thread's title.
+
+**The period** is your last real break from that lead, three hours or more, up to now. Each lead counts its own breaks, so a lead you open at noon still covers the night.
+
+- Writing to the lead, answering its cards, wherever you do it, or looking in for a while does not use the period up. Only a summary that reached you does. One that fails or that you stop does not count, so ask again.
+- The next summary starts at the last one, so nothing falls between two. If you were away again since, what happened in that break comes first.
+- If you look in for less than three hours between two breaks, both count as one.
+- In a lead you were never away from, it covers everything since the lead began.
+- What you already answered or did yourself is left out or named as done.
+
+**The offer above the composer** is the same on all your devices. It goes away when you use it, when you dismiss it, or four hours after you came back. Writing or answering cards leaves it there. After you dismiss it, the menu still covers that break.
+
 - A lead that is working finishes that first. Your request waits in its queue.
-- To ask at any other time, run **Catch me up** from the command palette, or tap the thread's title on mobile. If the lead is not offering it, the summary starts from your last message.
 - It is a normal message to the lead, so it uses tokens. Nothing runs until you select it.
 - Coming back does not bring up the offer when the only news is from a thread you put under the lead on another machine.
 

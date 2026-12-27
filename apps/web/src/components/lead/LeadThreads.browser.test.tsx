@@ -27,7 +27,7 @@ const state = vi.hoisted(() => ({
   cardsAtom: null as unknown,
   composerAsksAtom: null as unknown,
   workShownAtom: null as unknown,
-  awaySinceAtom: null as unknown,
+  catchUpOfferAtom: null as unknown,
   updatesAtom: null as unknown,
   freshStartAtom: null as unknown,
   startsFreshLaterAtom: null as unknown,
@@ -59,7 +59,7 @@ vi.mock("../../state/leadThreads", async (original) => ({
     cardsAtom: () => state.cardsAtom,
     composerAsksAtom: () => state.composerAsksAtom,
     workShownAtom: () => state.workShownAtom,
-    awaySinceAtom: () => state.awaySinceAtom,
+    catchUpOfferAtom: () => state.catchUpOfferAtom,
     briefAtom: () => state.briefAtom,
     get needsYouAtom() {
       return state.needsYouAtom;
@@ -160,7 +160,7 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
     card(asking("shipping", "Add free shipping", "Which subtotal?")),
   ]);
   state.workShownAtom = Atom.make(false);
-  state.awaySinceAtom = Atom.make(null);
+  state.catchUpOfferAtom = Atom.make(null);
   state.updatesAtom = Atom.make(null);
   state.briefAtom = Atom.make(
     AsyncResult.success({
@@ -231,7 +231,7 @@ it("keeps the lead's own card beside its threads' questions, until it is answere
     card(asking("lead", "", "Delete it?"), { own: true }),
     card(asking("tone", "Rewrite checkout messages", "Which tone?")),
   ]);
-  state.awaySinceAtom = Atom.make(null);
+  state.catchUpOfferAtom = Atom.make(null);
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
   );
@@ -259,7 +259,7 @@ it("leads from a wait without a question straight to the workflow that asks", as
       },
     ),
   ]);
-  state.awaySinceAtom = Atom.make(null);
+  state.catchUpOfferAtom = Atom.make(null);
   const onOpenThread = vi.fn();
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />,
@@ -279,12 +279,12 @@ it("leads from a wait without a question straight to the workflow that asks", as
 
 it("offers to catch up a user who was away, and to dismiss that", async () => {
   state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
-  state.awaySinceAtom = Atom.make(Date.parse("2026-12-24T00:00:00.000Z"));
+  state.catchUpOfferAtom = Atom.make({ sinceMs: 1, awayMs: 9 * 3_600_000 });
   state.updatesAtom = Atom.make(null);
   await using screen = await render(
     <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
   );
-  await expect.element(screen.getByText(/^You were last here/)).toBeInTheDocument();
+  await expect.element(screen.getByText("You were away for 9h")).toBeInTheDocument();
   await screen.getByRole("button", { name: "Catch me up" }).click();
   expect(state.catchUp).toHaveBeenCalledWith(lead);
   await screen.getByRole("button", { name: "Dismiss catching up" }).click();
@@ -499,7 +499,7 @@ it("copies a command on a card without jumping, folding or answering", async () 
 
 it("says when updates are stuck, and offers to send or show them", async () => {
   state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
-  state.awaySinceAtom = Atom.make(null);
+  state.catchUpOfferAtom = Atom.make(null);
   state.updatesAtom = Atom.make({ kind: "stuck", count: 5, since: 0, canDeliver: true });
   const workShown = Atom.make(false);
   state.workShownAtom = workShown;

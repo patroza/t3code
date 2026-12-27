@@ -1,4 +1,4 @@
-import { leadAwayTags } from "./LeadThreadCatchUpFork.ts";
+import { makeLeadAwayTags } from "./LeadThreadCatchUpFork.ts";
 import {
   isAcceptedUnread,
   deliveredChildResults,
@@ -2145,6 +2145,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
+  const leadAwayTags = yield* makeLeadAwayTags(projectionStore);
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
   const nextTurnItemOrdinal = (
     projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
@@ -5433,7 +5434,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         )
       : null;
     if (!movesForward && opens === null) return;
-    const awayTags = yield* leadAwayTags(projectionStore, thread, opens !== null, occurredAt);
+    const awayTags = yield* leadAwayTags(thread, opens !== null, occurredAt);
     if (awayTags !== null) {
       yield* emit(
         events,

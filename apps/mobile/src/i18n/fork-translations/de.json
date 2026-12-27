@@ -60,6 +60,8 @@
   "c5c1bceea2ab8bc2": "Deine anderen Nachrichten",
   "2b94a27eac058d2c": ["Deine älteren Nachrichten, die noch fehlen: ", ["count"]],
   "2c263f1a5d684292": "Sag dem Lead, was nicht stimmt.",
+  "08fc96b31db27031": ["Du warst ", ["count"], " Std. weg"],
+  "378d2800c4358e80": ["Du warst ", ["count"], " T. weg"],
   "013b7a823698fe85": ["Du warst zuletzt vor ", ["count"], " Std. hier"],
   "3e8f6c6a074c87d9": ["Du warst zuletzt vor ", ["count"], " T. hier"],
   "8ef52dfb6285131a": "Alle 30 Minuten",

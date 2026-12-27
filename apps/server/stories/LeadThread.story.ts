@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ScheduledTaskId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
-import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import {
+  IsoDateTime,
+  MessageId,
+  ScheduledTaskId,
+  type ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { breakOf, LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -378,5 +384,92 @@ describe("lead threads", () => {
         assert.isUndefined(shell.leadSpokeAt);
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
+  });
+
+  it.effect("keeps the night for a summary until one has reached the user", () => {
+    const { react, wrapProjectionStore } = makeReactions();
+    const story = Story.make({
+      name: "lead-catch-up",
+      wrapProjectionStore,
+      providers: { codex: { idleTimeoutMs: 48 * 3_600_000 } },
+    });
+    const lead = Thread.ref("night-lead");
+    const catchUp = (attempt: string): CommandBuilder => ({
+      ...Thread.send(lead, "Catch me up"),
+      label: `catch up ${attempt}`,
+      build: (ctx, tid) =>
+        Effect.succeed({
+          type: "message.dispatch",
+          commandId: ctx.nextCommandId("catch-up"),
+          threadId: tid,
+          messageId: MessageId.make(`catch-me-up:1:${tid}:${attempt}:tz=UTC`),
+          text: "Catch me up",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "queue_after_active" },
+        }),
+    });
+    const opens = (threadId: ThreadId): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: "open the lead",
+      threadId,
+      build: Effect.fnUntraced(function* (ctx, tid) {
+        return {
+          type: "thread.visit",
+          commandId: ctx.nextCommandId("open"),
+          threadId: tid,
+          visitedAt: IsoDateTime.make(DateTime.formatIso(yield* DateTime.now)),
+          opened: true,
+        };
+      }),
+    });
+    const tags = (check: (names: ReadonlyArray<string>) => void) =>
+      Story.projection(lead, (p) =>
+        check((p.thread.tags ?? []).map((name) => name.split(":").slice(0, 2).join(":"))),
+      );
+    const night = /from [^\n]*T01:00:00[^\n]* until now/;
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tag(lead, LEAD_THREAD_TAG)),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.advance("1 hour"),
+      Story.when(opens(lead)),
+      Story.advance("9 hours"),
+      // The user is back and writes from elsewhere, and only then opens the lead.
+      Story.when(Thread.send(lead, "how is it going?")),
+      Story.turnStarts(lead, /how is it going\?$/),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.advance("5 minutes"),
+      Story.when(opens(lead)),
+      Story.projection(lead, (p) => {
+        const last = breakOf(p.thread);
+        assert.equal((last!.backMs - last!.leftMs) / 60_000, 9 * 60);
+      }),
+
+      Story.when(catchUp("first")),
+      Story.turnStarts(lead, night),
+      Story.when(react(lead)),
+      tags((names) => assert.notInclude(names, "fork:away")),
+      Story.emit(
+        Provider.turnFailed(lead, { class: "provider_error", message: "The model is overloaded" }),
+      ),
+      Story.when(react(lead)),
+      tags((names) => {
+        assert.include(names, "fork:catch-up-retry");
+        assert.include(names, "fork:away");
+        assert.notInclude(names, "fork:caught-up");
+      }),
+
+      Story.when(catchUp("second")),
+      Story.turnStarts(lead, night),
+      Story.emit(sendToUser(lead, "Since last night: two things")),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.when(react(lead)),
+      tags((names) => {
+        assert.include(names, "fork:caught-up");
+        assert.notInclude(names, "fork:away");
+      }),
+    );
   });
 });

@@ -14,6 +14,8 @@
   "c5c1bceea2ab8bc2": "Vos autres messages",
   "2b94a27eac058d2c": ["Vos messages plus anciens encore absents : ", ["count"]],
   "2c263f1a5d684292": "Pour le corriger, dites-le au responsable.",
+  "08fc96b31db27031": ["Vous avez été absent(e) ", ["count"], " h"],
+  "378d2800c4358e80": ["Vous avez été absent(e) ", ["count"], " j"],
   "013b7a823698fe85": ["Votre dernière visite remonte à ", ["count"], " h"],
   "3e8f6c6a074c87d9": ["Votre dernière visite remonte à ", ["count"], " j"],
   "8ef52dfb6285131a": "Toutes les 30 minutes",

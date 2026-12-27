@@ -103,38 +103,172 @@ If the task asks for a detailed report, give all of it. Otherwise report in at m
 </lead_child>`;
 
 /**
- * On a lead the user came back to after a while: when they were last there. A tag, because opening
- * the lead overwrites its visit times, and tags reach every device and can be taken off again.
+ * What "Catch me up" covers is kept in tags, because opening the lead overwrites its visit times,
+ * and tags reach every device. `away` is the offer above the composer, and dismissing takes it off.
+ * The other three are the server's and outlive that: the last break, the last summary the user got,
+ * and the last attempt that failed.
  */
 const AWAY_TAG_PREFIX = "fork:away:";
+const BREAK_TAG_PREFIX = "fork:break:";
+const CAUGHT_UP_TAG_PREFIX = "fork:caught-up:";
+const RETRY_TAG_PREFIX = "fork:catch-up-retry:";
+
+const isTime = (value: number): boolean => Number.isSafeInteger(value) && value > 0;
+
+const lastTimeOf = (thread: TaggedThread, prefix: string): number | null => {
+  const times = ownTags(thread)
+    .filter((tag) => tag.startsWith(prefix))
+    .map((tag) => Number(tag.slice(prefix.length)))
+    .filter(isTime);
+  return times.length === 0 ? null : Math.max(...times);
+};
 
 export const isAwayTag = (tag: string): boolean => tag.startsWith(AWAY_TAG_PREFIX);
 
-export const awayTag = (sinceMs: number): string => `${AWAY_TAG_PREFIX}${sinceMs}`;
+/** Older apps read the time as when the user was last here. */
+export const awayTag = (leftMs: number): string => `${AWAY_TAG_PREFIX}${leftMs}`;
 
-export const awaySinceOf = (thread: TaggedThread): number | null => {
-  const tag = ownTags(thread).find(isAwayTag);
-  const since = tag === undefined ? Number.NaN : Number(tag.slice(AWAY_TAG_PREFIX.length));
-  return Number.isSafeInteger(since) && since > 0 ? since : null;
+export const awaySinceOf = (thread: TaggedThread): number | null =>
+  lastTimeOf(thread, AWAY_TAG_PREFIX);
+
+export interface LeadBreak {
+  /** What a summary goes back to. Before `leftMs` when a short look lay between two absences. */
+  readonly startMs: number;
+  /** When the user left for the last time, and came back from it. */
+  readonly leftMs: number;
+  readonly backMs: number;
+}
+
+export const isBreakTag = (tag: string): boolean => tag.startsWith(BREAK_TAG_PREFIX);
+
+export const breakTag = ({ startMs, leftMs, backMs }: LeadBreak): string =>
+  `${BREAK_TAG_PREFIX}${startMs}:${leftMs}:${backMs}`;
+
+export const breakOf = (thread: TaggedThread): LeadBreak | null => {
+  const times = ownTags(thread)
+    .findLast(isBreakTag)
+    ?.slice(BREAK_TAG_PREFIX.length)
+    .split(":")
+    .map(Number);
+  if (times?.length !== 3 || !times.every(isTime)) return null;
+  return { startMs: times[0]!, leftMs: times[1]!, backMs: times[2]! };
 };
 
-/** Names the moment, so the server knows it, and every device asking about it sends one message. */
-export const catchUpMessageId = (leadThreadId: string, sinceMs: number): string =>
-  `catch-me-up:${sinceMs}:${leadThreadId}`;
+export const isCaughtUpTag = (tag: string): boolean => tag.startsWith(CAUGHT_UP_TAG_PREFIX);
+export const caughtUpTag = (atMs: number): string => `${CAUGHT_UP_TAG_PREFIX}${atMs}`;
+/** When the lead began the last summary that reached the user. */
+export const caughtUpAtOf = (thread: TaggedThread): number | null =>
+  lastTimeOf(thread, CAUGHT_UP_TAG_PREFIX);
 
-export const catchUpSinceOf = (messageId: string): number | null => {
-  const since = /^catch-me-up:(\d{1,15}):/.exec(messageId)?.[1];
-  return since === undefined ? null : Number(since);
+export const isCatchUpRetryTag = (tag: string): boolean => tag.startsWith(RETRY_TAG_PREFIX);
+export const catchUpRetryTag = (atMs: number): string => `${RETRY_TAG_PREFIX}${atMs}`;
+
+/**
+ * The moment a summary goes back to: the last one the user got, so nothing falls between two of
+ * them, or else their last break. Null before the first of either.
+ */
+export const catchUpStartOf = (thread: TaggedThread): number | null =>
+  caughtUpAtOf(thread) ?? breakOf(thread)?.startMs ?? awaySinceOf(thread);
+
+/**
+ * The same id for the same summary, so taps on several devices send one message, and a new one once
+ * an attempt failed. It also carries the user's time zone, which the server does not know.
+ */
+export const catchUpMessageId = (
+  leadThreadId: string,
+  thread: TaggedThread,
+  sinceMs: number,
+  timeZone: string,
+): string =>
+  [
+    `catch-me-up:${sinceMs}`,
+    leadThreadId,
+    lastTimeOf(thread, RETRY_TAG_PREFIX) ?? 0,
+    `tz=${timeZone}`,
+  ].join(":");
+
+export const isCatchUpMessage = (messageId: string): boolean =>
+  /^catch-me-up:\d{1,15}:/.test(messageId);
+
+export interface CatchUpPeriod {
+  readonly fromMs: number;
+  readonly nowMs: number;
+  /** The user's last absence, when it began after `fromMs`. */
+  readonly away: { readonly leftMs: number; readonly backMs: number } | null;
+  readonly timeZone: string;
+  readonly leadThreadId: string;
+}
+
+/** What the lead has to cover now, from its tags and not from the message, which an older app sent. */
+export const catchUpPeriod = (input: {
+  readonly thread: TaggedThread;
+  readonly leadThreadId: string;
+  readonly messageId: string;
+  /** For a lead nobody has been away from yet. */
+  readonly ledSinceMs: number;
+  readonly nowMs: number;
+  readonly serverTimeZone: string;
+}): CatchUpPeriod => {
+  const { thread, nowMs } = input;
+  const fromMs = catchUpStartOf(thread) ?? input.ledSinceMs;
+  const last = breakOf(thread);
+  return {
+    fromMs,
+    nowMs,
+    away:
+      last !== null && last.leftMs > fromMs ? { leftMs: last.leftMs, backMs: last.backMs } : null,
+    timeZone:
+      /:tz=([\w+/-]{1,40})$/.exec(input.messageId)?.[1] ??
+      timeZoneOf(thread) ??
+      input.serverTimeZone,
+    leadThreadId: input.leadThreadId,
+  };
+};
+
+/** The user's clock for the words they read, and UTC, which the tools answer in. */
+const moment = (ms: number, timeZone: string): string => {
+  // oxlint-disable-next-line effecttsgo/global-date -- formats a given time, reads no clock
+  const at = new Date(ms);
+  const format = (zone: string) =>
+    new Intl.DateTimeFormat("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: zone,
+    }).format(at);
+  let words: string;
+  try {
+    words = format(timeZone);
+  } catch {
+    words = `${format("UTC")} UTC`;
+  }
+  return `${words} (${at.toISOString()})`;
 };
 
 /** Sent with a catch-up message only. The user sees just the words "Catch me up". */
-export const leadCatchUpInstructions = (since: string): string => `<catch_me_up>
-The user has been away and pressed "Catch me up". They were last here at ${since}. This message asks for a summary, sent with \`send_to_user\`, and nothing else.
-- Look up what changed after that moment: \`t3_thread_list\` shows your threads with their status, \`link\` and pull requests, \`t3_thread_read\` shows what one did. Count only your own threads. What happened before that moment is old news, unless it still waits for the user.
-- Write one message in the language you use with this user, at most 150 words, easy to read on a phone. Use up to three short lists in this order, and leave out an empty one: what needs the user, what got done, what is still running.
+export const leadCatchUpInstructions = ({
+  fromMs,
+  nowMs,
+  away,
+  timeZone,
+  leadThreadId,
+}: CatchUpPeriod): string => `<catch_me_up>
+The user pressed "Catch me up". This message asks for one summary, sent with \`send_to_user\`, and nothing else.
+The period is from ${moment(fromMs, timeZone)} until now, ${moment(nowMs, timeZone)}. The first time of each is the user's clock.${
+  away === null
+    ? ""
+    : ` They were away from ${moment(away.leftMs, timeZone)} to ${moment(away.backMs, timeZone)}: put what happened then first, and from the time before it only what they may have missed.`
+}
+- T3 Code worked out the period. It stays the same when the user has written to you or answered cards since: that is not catching up. Never count from their last message instead.
+- Look up what changed in the period: \`t3_thread_list\` shows your threads with their status, \`link\` and pull requests, \`t3_thread_read\` shows what one did. Count only your own threads. What happened before the period is old news, unless it still waits for the user.
+- Your own context may have begun after the period did. Read back this thread, ${leadThreadId}, with \`t3_thread_read\` until you reach the start of the period.
+- Write one message in the language you use with this user, at most 150 words however long the period is, easy to read on a phone. Its first words name the period the way a person would, such as "Since last night, 23:40:". Then use up to three short lists in this order, and leave out an empty one: what needs the user, what got done, what is still running. When there is too much, keep what matters most to the user and say how much more there is.
+- What the user answered, decided or did themselves in the period no longer needs them. Leave it out, or name it as done.
 - One line per thread, starting with its real title as its \`link\`, copied exactly from the tool. Say the result in plain words. Link each pull request you mention by its full URL.
 - For a thread that waits on a question, say what it is about and that it waits for an answer. This does not break the rule about children's questions, but don't ask it yourself.
-- If nothing changed, say so in one sentence.
+- If nothing happened, say so in one sentence with the period, and name what still waits or runs.
 - Write nothing about how you looked this up, and no advice or offers.
 - Do no other work for this message: start, change, settle, merge and message nothing.
 - Your last tool call is \`send_to_user\`, with the whole summary as its message. A summary in your normal reply is hidden from them.

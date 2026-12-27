@@ -1,7 +1,9 @@
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
-  catchUpSinceOf,
+  type CatchUpPeriod,
+  catchUpPeriod,
+  isCatchUpMessage,
   isLeadThread,
   LEAD_CHILD_INSTRUCTIONS,
   LEAD_THREAD_INSTRUCTIONS,
@@ -30,16 +32,28 @@ type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"
 export function withLeadInstructions<Input extends LeadTurn>(
   input: Input,
   state: string | null = null,
+  catchUp: CatchUpPeriod | null = null,
 ): Input {
   const userText = input.message.text.slice(input.inlineContextLength ?? 0);
   if (!isLeadThread(input.appThread) || userText.startsWith("/")) return input;
-  const since = catchUpSinceOf(input.message.messageId);
   const rules =
-    since === null
+    catchUp === null
       ? LEAD_THREAD_INSTRUCTIONS
-      : `${LEAD_THREAD_INSTRUCTIONS}\n\n${leadCatchUpInstructions(DateTime.formatIso(DateTime.makeUnsafe(since)))}`;
+      : `${LEAD_THREAD_INSTRUCTIONS}\n\n${leadCatchUpInstructions(catchUp)}`;
   return withRules(input, state === null ? rules : `${rules}\n\n${state}`);
 }
+
+const catchUpOf = Effect.fnUntraced(function* ({ appThread, message }: ProviderAdapterTurnInput) {
+  if (!isCatchUpMessage(message.messageId)) return null;
+  return catchUpPeriod({
+    thread: appThread,
+    leadThreadId: appThread.id,
+    messageId: message.messageId,
+    ledSinceMs: DateTime.toEpochMillis(appThread.leadSince ?? appThread.createdAt),
+    nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+    serverTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+});
 
 /** The same for a thread under a lead. */
 const withLeadChildInstructions = <Input extends LeadTurn>(input: Input): Input =>
@@ -154,9 +168,10 @@ export const makeLeadTurn = Effect.fn("LeadThreadTurn.make")(function* (
               ),
             ),
             freshContext(store, input, allows(input.appThread)),
+            catchUpOf(input),
           ]).pipe(
-            Effect.map(([{ turn, received }, state]) => ({
-              turn: withLeadInstructions(turn, state),
+            Effect.map(([{ turn, received }, state, catchUp]) => ({
+              turn: withLeadInstructions(turn, state, catchUp),
               received,
             })),
           );
