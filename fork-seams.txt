@@ -39,8 +39,9 @@ apps/mobile-nitro/src/state/threads.ts  # open-requests: wraps the thread detail
 apps/mobile-nitro/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
-apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-push: installLeadPush keeps the servers in step with the phone's switch (state/leadPush.ts)
+apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-push: installLeadPush keeps the servers in step with the phone's switch (state/leadPush.ts); lead-threads: installCardAnswers sends the card answers that still waited (state/cardAnswers.ts)
 apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx), and the LeadQuickAdd sheet (features/lead-threads/LeadQuickAdd.tsx); lead-push: the NeedsYou screen has a link, so a notification can open it
+apps/mobile/src/connection/environment-owned-data-cleanup.ts  # lead-threads: removing an environment drops the card answers that wait for it (forgetCardAnswers, client-runtime state/cardAnswerState.ts)
 apps/mobile/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile/src/features/agent-awareness/notificationPayload.ts  # lead-push: a tap on a notification about several leads opens the Needs you list (features/lead-threads/leadPushPath.ts)
@@ -189,6 +190,7 @@ packages/client-runtime/src/state/pullRequestRouting.ts  # github-pr-actions: ke
 packages/client-runtime/src/state/pullRequests.ts  # github-pr-actions: overlay personal permissions on host detail and merge preflight
 packages/client-runtime/src/state/shellReducer.ts  # link-patches: row patches pass through wholeShellPatch (state/shellLinkPatch.ts)
 packages/client-runtime/src/state/threadExecution.ts  # lead-threads: a lead's status leaves out reports that only wait (withoutWaitingReports, shared/src/leadThreads.ts)
+packages/client-runtime/src/state/threadLifecycle.ts  # lead-threads: thread rows no longer list a question that was answered on this device (withCardAnswers, state/cardAnswerState.ts)
 packages/client-runtime/src/state/threadRequests.ts  # lead-threads: ask_user cards leave the composer's questions (state/userCards.ts)
 packages/client-runtime/src/state/threadShell.ts  # lead-threads: createLeadAsks decides a lead's status from everything under it, the same list its bar and cards read (state/leadAsks.ts)
 packages/client-runtime/src/state/threadStatus.ts  # lead-threads: hasUnseenCompletion asks leadUnread first (leadThreadUnread.ts)

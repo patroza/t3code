@@ -1,4 +1,5 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { useAtomValue } from "@effect/atom-react";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,
@@ -7,17 +8,13 @@ import {
   togglePendingUserInputOptionSelection,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import {
   seedUserInputDraftAnswers,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { markdownFieldsDirection } from "@t3tools/shared/textDirection";
-import { T, useGT, useMessages } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -25,10 +22,9 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
+import { cardAnswers } from "../../state/cardAnswers";
 import { useProject, useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
-import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { QuestionText } from "../threads/PendingUserInputCard";
 import { CardOption } from "./CardOption";
 import { CardScroll } from "./CardScroll";
@@ -45,20 +41,16 @@ export function LeadChildQuestion(props: {
   readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const { thread, request } = props;
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
-  const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
-  const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
-  const [responding, setResponding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Also why the card is back: it closes at the press, before the server has the answer.
+  const error = useAtomValue(cardRefusalAtom(request.requestId));
   const [index, setIndex] = useState(0);
   const question = request.questions[index];
   const drafts = seedUserInputDraftAnswers(request.questions, props.drafts);
   const answers = buildPendingUserInputAnswers(request.questions, drafts);
   const resumable = request.responseCapability !== "not_resumable";
-  const disabled = !canOperate || !resumable || responding;
-  const target = { threadId: thread.threadId, requestId: request.requestId };
+  const disabled = !canOperate || !resumable;
   const shell = useQuietThreadShell(thread);
   const project = useProject(
     shell === null ? null : { environmentId: thread.environmentId, projectId: shell.projectId },
@@ -76,17 +68,6 @@ export function LeadChildQuestion(props: {
     preserveSoftBreaks: true,
   };
 
-  const settle = async (result: ReturnType<typeof respond> | ReturnType<typeof dismiss>) => {
-    setResponding(true);
-    setError(null);
-    const settled = await result;
-    // The card leaves with the request, so only a failure needs the controls back.
-    if (settled._tag !== "Failure") return;
-    setResponding(false);
-    if (isAtomCommandInterrupted(settled)) return;
-    setError(errorDisplayMessage(squashAtomCommandFailure(settled), m) ?? gt`Try again.`);
-  };
-
   if (question === undefined) return null;
   const draft = drafts[question.id];
   const change = (next: PendingUserInputDraftAnswer) =>
@@ -101,7 +82,7 @@ export function LeadChildQuestion(props: {
       return;
     }
     if (answers === null) return;
-    void settle(respond({ environmentId: thread.environmentId, input: { ...target, answers } }));
+    cardAnswers.answer(thread, request, answers, drafts);
   };
 
   return (
@@ -158,10 +139,8 @@ export function LeadChildQuestion(props: {
           <Button
             label={gt`Dismiss without answering`}
             tone="text"
-            disabled={!canOperate || responding}
-            onPress={() =>
-              void settle(dismiss({ environmentId: thread.environmentId, input: target }))
-            }
+            disabled={!canOperate}
+            onPress={() => cardAnswers.answer(thread, request, null, drafts)}
           />
         ) : null}
       </CardScroll>

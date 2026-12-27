@@ -1,3 +1,4 @@
+import { forgetCardAnswers } from "@t3tools/client-runtime/state/card-answer-state";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import { getMessages, msg } from "gt-react";
@@ -60,7 +61,13 @@ export function showStrandedOutboxMessage(message: WebQueuedThreadMessage): void
 export const discardWebThreadOutboxEnvironment = (environmentId: EnvironmentId) =>
   // Storage that cannot be opened holds nothing to discard.
   Effect.promise(() =>
-    clearWebThreadOutboxEnvironment(environmentId).then(showClearedOutboxMessages, () => undefined),
+    Promise.all([
+      clearWebThreadOutboxEnvironment(environmentId).then(
+        showClearedOutboxMessages,
+        () => undefined,
+      ),
+      forgetCardAnswers(environmentId),
+    ]),
   );
 
 async function showClearedOutboxMessages(

@@ -86,6 +86,19 @@ vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 vi.mock("../../state/threads", () => ({
   threadEnvironment: { respondToUserInput: "respond", dismissUserInput: "dismiss" },
 }));
+vi.mock("../../state/cardAnswers", () => ({
+  cardAnswers: {
+    answer: (
+      thread: { environmentId: string; threadId: string },
+      request: { requestId: string },
+      answers: unknown,
+    ) =>
+      state.send("respond", {
+        environmentId: thread.environmentId,
+        input: { threadId: thread.threadId, requestId: request.requestId, answers },
+      }),
+  },
+}));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: string) => (value: unknown) => state.send(command, value),
 }));

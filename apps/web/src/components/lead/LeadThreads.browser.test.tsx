@@ -1,16 +1,21 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the replaced atoms need a live server connection; this test guards the fork surfaces against upstream merges
 import "~/index.css";
-import type {
-  LeadCard,
-  LeadChild,
-  NeedsYouEntry,
+import {
+  cardDraftsAtom,
+  type LeadCard,
+  type LeadChild,
+  type NeedsYouEntry,
 } from "@t3tools/client-runtime/state/lead-threads";
+import { type CardAnswer, cardAnswersAtom } from "@t3tools/client-runtime/state/card-answer-state";
+import type { ThreadPendingUserInput } from "@t3tools/client-runtime/state/thread-requests";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { placeRequestAtom } from "@t3tools/client-runtime/state/question-place";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { RegistryContext } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -46,6 +51,16 @@ vi.mock("../../state/session", async (original) => ({
   useEnvironmentScope: () => true,
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.send }));
+vi.mock("../../state/cardAnswersFork", () => ({
+  cardAnswers: {
+    start: () => undefined,
+    answer: (thread: ScopedThreadRef, request: ThreadPendingUserInput, answers: unknown) =>
+      state.send({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.threadId, requestId: request.requestId, answers },
+      }),
+  },
+}));
 vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
   useIsLeadThread: () => true,
@@ -585,4 +600,24 @@ it("keeps the answer's button in view below a question too long for the card", a
   await next.click();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(screen.getByLabelText("Answer for Preview")).toHaveValue("$60");
+});
+
+it("says on the card why its last answer did not count, with the text still there", async () => {
+  const child = asking("logo", "Logos", "Keep both?");
+  const registry = AtomRegistry.make();
+  registry.set(cardAnswersAtom, {
+    answered: new Set<string>(),
+    refused: new Map([
+      ["request-logo", { answer: {} as CardAnswer, reason: "This question was withdrawn." }],
+    ]),
+  });
+  registry.set(cardDraftsAtom("request-logo"), { q: { customAnswer: "Dark is an option" } });
+  state.cardsAtom = Atom.make([card(child)]);
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />
+    </RegistryContext>,
+  );
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("This question was withdrawn.");
+  await expect.element(screen.getByLabelText("Answer for Logos")).toHaveValue("Dark is an option");
 });

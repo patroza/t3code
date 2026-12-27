@@ -14,6 +14,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { cardAnswers } from "../../state/cardAnswersFork";
 import { leadThreads } from "../../state/leadThreads";
 import { textDirection } from "../../textDirection";
 import { formatChatTimestampTooltip } from "../../timestampFormat";
@@ -206,6 +207,8 @@ function Entries({
 
 /** The root's hook: everything that waits for the user, over whatever is open. */
 export function NeedsYouDialogHost() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the answers that still waited on this device when the app was closed
+  useEffect(cardAnswers.start, []);
   const opening = useAtomValue(openingAtom);
   const pathname = useLocation({ select: (location) => location.pathname });
   const [closed, setClosed] = useState({ opening, pathname });

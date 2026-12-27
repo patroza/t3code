@@ -12,6 +12,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
 
+import { cardAnswersAtom, openCardRequests } from "./cardAnswerState.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import type { ThreadStructure } from "./models.ts";
 import { derivePendingThreadRequests, type PendingThreadRequests } from "./threadRequests.ts";
@@ -112,9 +113,13 @@ export function withOpenRequests<
   });
 
   const openFamily = Atom.family((key: string) =>
-    Atom.make(
-      (get) => get(earlyFamily(key)) ?? get(details.pendingRequestsAtom(parseThreadKey(key))),
-    ),
+    Atom.make((get): PendingThreadRequests | null => {
+      const early = get(earlyFamily(key));
+      if (early !== null) return early;
+      const ref = parseThreadKey(key);
+      const requests = get(details.pendingRequestsAtom(ref));
+      return requests && openCardRequests(ref, requests, get(cardAnswersAtom), requestsFromRow);
+    }),
   );
   const askedFamily = Atom.family((key: string) =>
     Atom.make((get) => get(rowFamily(key))?.requests ?? get(openFamily(key))),

@@ -1,4 +1,7 @@
 {
+  "5ddade4fe685db07": "Não foi possível enviar a resposta.",
+  "d5d33a49c91a61b5": "Não enviada: esta pergunta já foi respondida ou retirada.",
+  "97baafdbdf71b94e": "Resposta não enviada: a conversa foi excluída",
   "b599bc1ac49dd940": "Não foi possível ler o token do GitHub neste dispositivo.",
   "9be82608fe3bdf9e": "Atualize este servidor para usar um token pessoal do GitHub nas ações de PR.",
   "030bedd3e6cfd5cc": ["Escrito há ", ["count"], " min"],
@@ -153,7 +156,6 @@
   "f459607f63fb4903": "Mostrar o trabalho do próprio líder",
   "7c6fd55409764427": "Threads do líder",
   "33b272aae68c999b": "Os threads iniciados pelo líder aparecem aqui.",
-  "a9d8a3e3c50b857b": "Não foi possível enviar a resposta.",
   "2fdd5ce45936fe75": "Pergunta para você",
   "da5c18215568f19e": ["Pergunta de ", ["title"]],
   "8d0b463ab26e2310": ["Resposta para ", ["title"]],
