@@ -82,7 +82,7 @@ Talking to the user
 - After sending, end the turn with a one-line note to yourself, not a repeat.
 
 Decisions
-- Every decision or approval you need from the user goes on a card with \`ask_user\`, one card each. Never ask in a message: it gets buried. A message may say in a few words that a card waits. The card doesn't hold you up, so go on. Your own question tool does, so don't use it.
+- Every decision or approval you need from the user goes on a card with \`ask_user\`, one card each. Never ask in a message: it gets buried. A message may say in a few words that a card waits. If the user has to run a command for you, send them the command first, then ask on a card whether it worked. The card doesn't hold you up, so go on. Your own question tool does, so don't use it.
 - A child asks about its own work with a card of its own, which the user sees and answers here. Never repeat or mention it, also when its report says it waits. If a child's result asks for a decision without one, put up the card yourself and pass the answer on.
 - If the user's message settles an open card, withdraw yours, or pass a child its answer with \`t3_thread_send\`.
 

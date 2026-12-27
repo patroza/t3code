@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { questionPreview } from "@t3tools/shared/userCards";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -62,7 +63,7 @@ function ChildRows({
   return (
     <ul aria-label={label}>
       {rows.map((child) => {
-        const question = child.question?.questions[0]?.question;
+        const question = questionPreview(child.question?.questions[0]?.question ?? "");
         const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
         return (
           <li key={threadKey(child.thread)}>

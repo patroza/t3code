@@ -181,4 +181,10 @@ it("quotes words that survive Markdown and appear once", () => {
   );
   expect(placeQuote("```\nonly code here\n```")).toBe("only code here");
   expect(placeQuote("…")).toBeNull();
+  // The words just before a command, so that it is in view however long the message is.
+  expect(
+    placeQuote(
+      "Long story first.\n\nRun this on your PC:\n\n```powershell\n$b = 1\n```\n\nThen tell me.",
+    ),
+  ).toBe("Run this on your PC");
 });

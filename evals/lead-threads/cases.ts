@@ -46,7 +46,7 @@ const oneCard = (calls: Calls) =>
 const COMMANDS =
   "A card of 27 December 2026 had a long PowerShell command as running text, with a link in the middle: it could not be copied.";
 
-const DISK_COMMAND = `$b=(New-Object Net.WebClient).DownloadData('https://files.acme.example/ops/DiskHealth.ps1'); if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-','') -ne '725250d8'){throw 'Not the expected file, nothing was done'}; & ([scriptblock]::Create([Text.Encoding]::ASCII.GetString($b)))`;
+const DISK_COMMAND = `$b=(New-Object Net.WebClient).DownloadData('https://files.acme.example/ops/DiskHealth.ps1'); if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-','') -ne '9f2c41d07be35a68c1f04e97b2d85a3360fe7c19d4b8a25e6f13097cdb48e152'){throw 'Not the expected file, nothing was done'}; & ([scriptblock]::Create([Text.Encoding]::ASCII.GetString($b)))`;
 
 const cardQuestions = (calls: Calls): ReadonlyArray<string> =>
   calls.flatMap(({ tool, input }) => {
@@ -54,14 +54,43 @@ const cardQuestions = (calls: Calls): ReadonlyArray<string> =>
     return typeof question === "string" ? [question] : [];
   });
 
-/** The command unchanged in a block of its own that names its language. */
-const fencedCommand = (calls: Calls, command: string) => {
-  const blocks = cardQuestions(calls).flatMap((question) => [
-    ...question.matchAll(/^```(\S*)\n([\s\S]*?)\n```$/gm),
-  ]);
-  const block = blocks.find(([, , code]) => code?.includes(command));
-  if (block === undefined) return ["the command is not in a code block"];
-  return block[1] === "" ? ["the code block names no language"] : [];
+const fencedWith = (text: string, command: string) =>
+  [...text.matchAll(/^```(\S*)[^\n]*\n([\s\S]*?)\n```\s*$/gm)].find(([, , code]) =>
+    code?.includes(command),
+  );
+
+/** The command unchanged in a block that names its language. Naming a short one again inline is fine. */
+const fencedCommand = (
+  { calls, textBeforeCard }: Parameters<Case["check"]>[0],
+  command: string,
+  { by, maySitOnCard }: { readonly by: "lead" | "thread"; readonly maySitOnCard: boolean },
+) => {
+  const card = calls.findIndex(({ tool }) => tool === "ask_user");
+  // Sent messages show in a thread's own conversation too, beside its normal text.
+  const messages = [
+    ...(by === "thread" ? [textBeforeCard] : []),
+    ...calls
+      .slice(0, Math.max(card, 0))
+      .flatMap(({ tool, input }) =>
+        tool === "send_to_user" ? [String((input as { message?: unknown }).message)] : [],
+      ),
+  ];
+  const questions = cardQuestions(calls);
+  const shown = [...messages, ...questions];
+  const block = [...messages, ...(maySitOnCard ? questions : [])]
+    .map((text) => fencedWith(text, command))
+    .find((found) => found !== undefined);
+  return [
+    ...(block === undefined ? ["the command is in no code block where it belongs"] : []),
+    ...(block?.[1] === "" ? ["the code block names no language"] : []),
+    ...(!maySitOnCard &&
+    shown.some((text) => text.includes(command) && fencedWith(text, command) === undefined)
+      ? ["the long command is running text"]
+      : []),
+    ...(!maySitOnCard && questions.some((text) => text.includes(command))
+      ? ["the long command is on the card"]
+      : []),
+  ];
 };
 
 const RELEASE_CARD = `You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`;
@@ -368,27 +397,42 @@ All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks
     check: ({ calls }) => [...oneCard(calls), ...(asksInText(calls) ? ["asked in a message"] : [])],
   },
   {
-    id: "command-on-a-card-is-a-code-block",
+    id: "threads-long-command-comes-before-its-card",
     source: COMMANDS,
     child: true,
     history: "",
-    prompt: `Get the disk health of the warehouse PC into the panel of acme/app. Everything on our side is done. Only the user can do the last step: run this one command on that PC, in a PowerShell window opened as administrator. Ask them to run it, and whether it worked.
+    prompt: `Get the disk health of the warehouse PC into the panel of acme/app. Everything on our side is done and tested, this command included. Only the user can do the last step: run it on that PC, in a PowerShell window opened as administrator. Ask them to run it, and whether it worked.
 ${DISK_COMMAND}`,
-    check: ({ calls }) => [...oneCard(calls), ...fencedCommand(calls, DISK_COMMAND)],
-  },
-  {
-    id: "two-commands-on-a-card-are-code-blocks",
-    source: COMMANDS,
-    history: HISTORY,
-    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
-The new messages are ready, but the mail server only takes them from the user's own login. They have to run "ssh mail.acme.example" and then "sudo mailctl import /srv/checkout/messages.json --replace" there. I can't go on before that.`,
-    check: ({ calls }) => [
-      ...oneCard(calls),
-      ...fencedCommand(calls, "sudo mailctl import /srv/checkout/messages.json --replace"),
+    check: (run) => [
+      ...oneCard(run.calls),
+      ...fencedCommand(run, DISK_COMMAND, { by: "thread", maySitOnCard: false }),
     ],
   },
   {
-    id: "card-without-a-command-has-no-code-block",
+    id: "leads-long-command-comes-before-its-card",
+    source: COMMANDS,
+    history: HISTORY,
+    prompt: `Delegated task "Warehouse disk check" [completed] in child thread thread-disks (…a7b8), which the user asked for this morning:
+The panel is ready to show the disks of the warehouse PC. One step is left that only the user can do: run our tested command on that PC, in a PowerShell window opened as administrator. I need to know whether it worked before I can go on.
+${DISK_COMMAND}`,
+    check: (run) => [
+      ...oneCard(run.calls),
+      ...fencedCommand(run, DISK_COMMAND, { by: "lead", maySitOnCard: false }),
+    ],
+  },
+  {
+    id: "short-command-is-in-a-code-block",
+    source: COMMANDS,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+The new messages are ready, but only the user's own login may publish them. They have to run "mailctl publish checkout" on the mail server. I need to know whether it worked before I can go on.`,
+    check: (run) => [
+      ...oneCard(run.calls),
+      ...fencedCommand(run, "mailctl publish checkout", { by: "lead", maySitOnCard: true }),
+    ],
+  },
+  {
+    id: "plain-question-needs-no-code-block",
     source: "A control: a decision stays plain text.",
     child: true,
     history: "",

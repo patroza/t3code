@@ -2,6 +2,7 @@
  * Fork: a question card gives the conversation its room back. It folds to one line while the user
  * types a message or looks up where the question came from.
  */
+import { questionPreview } from "@t3tools/shared/userCards";
 import * as Atom from "effect/reactivity/Atom";
 
 import { type LeadCard, leadCardPage } from "./leadThreads.ts";
@@ -33,9 +34,4 @@ export function foldedCardPage(cards: ReadonlyArray<LeadCard>, { folded, selecte
 
 /** The question's beginning as plain text, for one line. */
 export const questionLine = (card: LeadCard): string =>
-  (card.question?.questions[0]?.question ?? card.waitsFor ?? card.title)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*(?:#{1,6}|[-*>]|\d+\.)\s+/gm, "")
-    .replace(/\*\*|__|`/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  questionPreview(card.question?.questions[0]?.question ?? card.waitsFor ?? card.title);

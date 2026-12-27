@@ -244,19 +244,28 @@ export function jumpToPlace(
 export const isPlaced = (messageId: string | null): boolean =>
   messageId !== null && messageId === placed;
 
+const FENCED = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))/m;
+const FENCED_ALL = new RegExp(FENCED, "gm");
+
 /**
  * Words of a message that read the same once its Markdown is drawn, and appear only once in it:
- * the web finds and marks a message by a quote from it.
+ * the web finds and marks a message by a quote from it. With a code block in the message, the last
+ * such words before it, so that a command for the user comes into view.
  */
 export function placeQuote(text: string): string | null {
-  const words = text.replace(/\]\([^)]*\)/g, "]\n");
-  const prose = words.replace(/```[\s\S]*?(?:```|$)/g, "\n");
-  const runs =
-    (/[\p{L}\p{N}]/u.test(prose) ? prose : words).match(/[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*/gu) ?? [];
-  const isUnique = (run: string) => text.indexOf(run) === text.lastIndexOf(run);
+  const runsOf = (part: string) =>
+    (part.replace(/\]\([^)]*\)/g, "]\n").match(/[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*/gu) ?? []).filter(
+      (run) => text.indexOf(run) === text.lastIndexOf(run),
+    );
+  const code = FENCED.exec(text);
+  const before = code === null ? [] : runsOf(text.slice(0, code.index));
+  const nearest = before.findLast((run) => run.length >= 12);
+  if (nearest !== undefined) return nearest;
+  const prose = runsOf(text.replace(FENCED_ALL, "\n"));
+  const runs = prose.length > 0 ? prose : runsOf(text);
   return (
-    runs.find((run) => run.length >= 12 && isUnique(run)) ??
-    runs.filter(isUnique).sort((left, right) => right.length - left.length)[0] ??
+    runs.find((run) => run.length >= 12) ??
+    [...runs].sort((left, right) => right.length - left.length)[0] ??
     null
   );
 }

@@ -42,4 +42,7 @@ it("shows the question's beginning without its Markdown", () => {
   expect(
     questionLine(card("a", "## Release\n\n- **Shall** [#982](https://x.y/982) go `live`?")),
   ).toBe("Release Shall #982 go live?");
+  expect(questionLine(card("a", "Did it work?\n\n```powershell\n$b = 1\n```"))).toBe(
+    "Did it work? $b = 1",
+  );
 });
