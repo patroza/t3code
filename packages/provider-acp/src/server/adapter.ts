@@ -13611,10 +13611,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (
             followsAgentWorkState &&
             ((agentWork?.state === "running" && !activeForegroundTurn) ||
-              agentWork?.state === "requires_action" ||
-              agentRequests.size > 0)
+              agentWork?.state === "requires_action")
           )
             return true;
+          if (agentRequests.size > 0) return true;
           if (yield* Ref.get(continuationRequested)) return true;
           if (
             heldWakeHasWork({
@@ -13627,6 +13627,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 const status = extractSubagentUpdate(tool)?.status ?? toolStatus(tool.status);
                 return status === "pending" || status === "running" || status === "waiting";
               },
+              // As in the post-settle hold, what outlives its prompt without being a command.
+              isTimer: (tool) =>
+                flavor.postSettleCommandHold?.isCommand(tool) === false &&
+                flavor.toolOutlivesPrompt?.(tool) === true,
             })
           )
             return true;

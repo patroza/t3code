@@ -55,6 +55,14 @@ const LAUNCHED_SUBAGENT = {
   status: "completed",
   rawInput: { TypeName: "research", Role: "Researcher", Prompt: "Read it" },
 } as EffectAcpSchema.SessionUpdate;
+const TWO_HOUR_TIMER = {
+  sessionUpdate: "tool_call",
+  toolCallId: "call_timer",
+  title: "Run schedule",
+  kind: "other",
+  status: "in_progress",
+  rawInput: { DurationSeconds: 7200, Prompt: "Check again." },
+} as EffectAcpSchema.SessionUpdate;
 
 /** An Antigravity thread whose first turn started `commands` and then hit the account's quota. */
 const openAfterQuotaError = Effect.fn("openAfterQuotaError")(function* (
@@ -230,6 +238,12 @@ describe("Antigravity follow-up interrupted before it starts", () => {
       work: "a tool the agent started by itself",
       updates: [command("render", "in_progress"), message("Rendering now."), USAGE],
       busyFor: "29 minutes",
+      freeAfter: "1 minute",
+    },
+    {
+      work: "a two-hour timer",
+      updates: [TWO_HOUR_TIMER, message("I'll check again in two hours."), USAGE],
+      busyFor: "149 minutes",
       freeAfter: "1 minute",
     },
   ] as const)("counts $work as running, but not forever", ({ updates, busyFor, freeAfter }) =>
