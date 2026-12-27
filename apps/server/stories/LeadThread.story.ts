@@ -276,6 +276,35 @@ describe("lead threads", () => {
     );
   }
 
+  it.effect("tells a settled lead what a later follow-up to its child brought", () => {
+    const { wrapProjectionStore } = makeReactions();
+    const story = Story.make({ name: "lead-settled-follow-up", wrapProjectionStore });
+    const lead = Thread.ref("followed-up-lead");
+    const child = Thread.ref("followed-up-child");
+    return story(
+      ...settledWithChild(lead, child, true),
+      ...childFinishes(child),
+      Story.when(reportsAreDue(lead)),
+      Story.turnStarts(lead, /SHIPPING_DONE/),
+      Story.emit(Provider.turnCompleted(lead)),
+      Story.when(
+        Thread.send(child, "clear the old copies", {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: Thread.ref("follow-up-peer"),
+        }),
+      ),
+      Story.turnStarts(child, /clear the old copies/),
+      Story.advance("1 second"),
+      Story.emit(Provider.assistantMessage(child, "CLEARED")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.when(reportsAreDue(lead)),
+      Story.turnStarts(lead, /CLEARED/),
+      Story.emit(Provider.turnCompleted(lead)),
+      settled(lead, "settled"),
+    );
+  });
+
   it.effect("brings a settled lead back once it writes to the user", () => {
     const { wrapProjectionStore, react } = makeReactions();
     const story = Story.make({ name: "lead-writes", wrapProjectionStore });
