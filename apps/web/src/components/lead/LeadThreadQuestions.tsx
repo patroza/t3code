@@ -33,6 +33,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { LateAnswers } from "./LateAnswers";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadUpdates } from "./LeadUpdates";
 import { askPlace, PlaceHeading, QuestionPlaceJump } from "./QuestionPlace";
@@ -344,6 +345,10 @@ export function WaitCard({
   );
 }
 
+function ThreadLateAnswers({ threadRef }: { threadRef: ScopedThreadRef }) {
+  return <LateAnswers answers={useAtomValue(leadThreads.lateAnswersAtom(threadRef))} />;
+}
+
 /** ChatView's hook above the composer: the catch-up offer, `ask_user` cards and what threads ask. */
 export function LeadThreadQuestions({
   threadRef,
@@ -363,6 +368,7 @@ export function LeadThreadQuestions({
           <LeadUpdates threadRef={threadRef} />
         </>
       ) : null}
+      <ThreadLateAnswers threadRef={threadRef} />
       <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
     </>
   );

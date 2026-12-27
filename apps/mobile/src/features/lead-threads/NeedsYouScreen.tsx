@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
@@ -17,6 +18,7 @@ import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
 import { useOpenFromList } from "./CardFold";
 import { ApprovalHeading } from "./ApprovalHeading";
 import { useListCardMaxHeight } from "./cardHeight";
+import { LateAnswers } from "./LateAnswers";
 import { LeadCardView } from "./LeadThreadDock";
 
 function WaitingSince({ since }: { readonly since: string }) {
@@ -88,6 +90,7 @@ export function NeedsYouScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
+  const late = useAtomValue(cardAnswersAtom, lateOf);
   return (
     <View className="flex-1 bg-screen">
       <AppBar
@@ -104,6 +107,7 @@ export function NeedsYouScreen() {
         contentContainerClassName="gap-4 px-4 pt-3"
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
+        <LateAnswers answers={late} />
         {entries.length === 0 ? (
           <EmptyState
             variant="plain"

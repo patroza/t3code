@@ -141,6 +141,8 @@ const card = (child: LeadChild, over: Partial<LeadCard> = {}): LeadCard => ({
   ...over,
 });
 const composerAsks = Atom.make(false);
+const noAnswers = Atom.make([]);
+const lateAnswersAtom = () => noAnswers;
 const freshStart = Atom.make(null);
 
 const asking = (id: string, title: string): LeadChild => ({
@@ -190,6 +192,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     cardsAtom: () => cards,
     countsAtom: () => counts,
     composerAsksAtom: () => composerAsks,
+    lateAnswersAtom,
   };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
@@ -214,7 +217,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
 it("shows a thread's own ask_user card, also when the thread leads nothing", () => {
   const cards = Atom.make([card(asking("own", "Launch"), { own: true })]);
   state.isLead = false;
-  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks };
+  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks, lateAnswersAtom };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
@@ -236,7 +239,7 @@ it("gives a card's texts to the message renderer, and a long press on an option 
   };
   const cards = Atom.make([card({ ...child, question: request }, { own: true })]);
   state.isLead = false;
-  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks };
+  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks, lateAnswersAtom };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
@@ -254,7 +257,7 @@ it("gives a card's texts to the message renderer, and a long press on an option 
 it("keeps the answer's field and button outside the part of a card that scrolls", () => {
   const cards = Atom.make([card(asking("own", "Launch"), { own: true })]);
   state.isLead = false;
-  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks };
+  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks, lateAnswersAtom };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
@@ -273,7 +276,11 @@ it("keeps the answer's field and button outside the part of a card that scrolls"
 it("folds a card to a line that says how its question starts", () => {
   const cards = [card(asking("own", "Launch"), { own: true })];
   state.isLead = false;
-  state.atoms = { cardsAtom: () => Atom.make(cards), composerAsksAtom: () => composerAsks };
+  state.atoms = {
+    cardsAtom: () => Atom.make(cards),
+    composerAsksAtom: () => composerAsks,
+    lateAnswersAtom,
+  };
   const registry = AtomRegistry.make();
   registry.set(cardFoldAtom("env:own"), foldCards(cards, "Launch"));
   const draw = () =>
@@ -305,7 +312,7 @@ it("shows a wait without a question, with the workflow that asks", () => {
     ),
   ]);
   state.isLead = false;
-  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks };
+  state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks, lateAnswersAtom };
   const markup = renderToStaticMarkup(
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}

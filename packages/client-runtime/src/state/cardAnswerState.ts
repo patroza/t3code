@@ -48,6 +48,14 @@ export const CardAnswer = Schema.Struct({
   /** The question, for when the server no longer lists it. */
   createdAt: Schema.String,
   questions: Schema.Array(OrchestrationV2UserInputQuestion),
+  /** The server did not take it, and the user has not dealt with that yet. */
+  refusal: Schema.optional(
+    Schema.Struct({
+      reason: Schema.String,
+      /** Its thread was not listed, so a notice stands in for the card until it is closed. */
+      unlisted: Schema.Boolean,
+    }),
+  ),
 });
 export type CardAnswer = typeof CardAnswer.Type;
 const isCardAnswer = Schema.is(CardAnswer);
@@ -60,19 +68,17 @@ export const decodeCardAnswer = (json: string): CardAnswer | null => {
   return decoded._tag === "Some" && isCardAnswer(decoded.value) ? decoded.value : null;
 };
 
-export interface CardRefusal {
-  readonly answer: CardAnswer;
-  readonly reason: string;
-}
-
 export interface CardAnswerState {
   /** Answered here. They stay in it: a request never opens again, and a row can lag behind. */
   readonly answered: ReadonlySet<string>;
-  readonly refused: ReadonlyMap<string, CardRefusal>;
+  readonly refused: ReadonlyMap<string, CardAnswer>;
+  /** Not delivered within a few seconds, so the user should know. */
+  readonly late: ReadonlyArray<CardAnswer>;
 }
 
-const NOTHING: CardAnswerState = { answered: new Set(), refused: new Map() };
+const NOTHING: CardAnswerState = { answered: new Set(), refused: new Map(), late: [] };
 export const cardAnswersAtom = Atom.make(NOTHING).pipe(Atom.keepAlive);
+export const lateOf = ({ late }: CardAnswerState) => late;
 
 const senders = new Set<(environmentId: EnvironmentId) => Promise<void>>();
 /** The sender's hook. It sits above the connections, which cannot import it to clean up. */
@@ -86,7 +92,9 @@ export const forgetCardAnswers = async (environmentId: EnvironmentId): Promise<v
 
 /** Why the last answer to this card did not count. */
 export const cardRefusalAtom = Atom.family((requestId: string) =>
-  Atom.make((get): string | null => get(cardAnswersAtom).refused.get(requestId)?.reason ?? null),
+  Atom.make(
+    (get): string | null => get(cardAnswersAtom).refused.get(requestId)?.refusal?.reason ?? null,
+  ),
 );
 
 /** Refused answers of a thread whose question the server no longer has among `listed`. */
@@ -97,7 +105,7 @@ const leftOver = (
 ): ReadonlyArray<OpenRequest> =>
   refused.size === 0
     ? []
-    : [...refused.values()].flatMap(({ answer }) =>
+    : [...refused.values()].flatMap((answer) =>
         // Taking down a card that is gone already needs no word about it.
         answer.answers !== null &&
         answer.threadId === thread.threadId &&
@@ -145,8 +153,12 @@ function shownRow(
 ): OrchestrationV2ThreadShell {
   const request = thread.pendingRuntimeRequest;
   const known = request === null ? [] : [request, ...(request.open ?? [])];
+  // The server leaves the list out when it is long, so there may be more than the one it names.
+  const unlisted = request !== null && request.open === undefined;
   const extra = leftOver(state, { environmentId, threadId: thread.id }, known);
-  if (extra.length === 0 && !known.some(({ id }) => state.answered.has(id))) return thread;
+  if (extra.length === 0 && (unlisted || !known.some(({ id }) => state.answered.has(id)))) {
+    return thread;
+  }
   // Lists compare rows by identity, so the same one comes back until something changes.
   const before = shownRows.get(thread);
   if (before?.state === state) return before.row;
@@ -154,8 +166,8 @@ function shownRow(
   const row = {
     ...thread,
     pendingRuntimeRequest:
-      request !== null && !state.answered.has(request.id)
-        ? { ...request, ...(request.open === undefined ? {} : { open }) }
+      request !== null && (unlisted || !state.answered.has(request.id))
+        ? { ...request, ...(unlisted ? {} : { open }) }
         : summaryOf(open),
   };
   shownRows.set(thread, { state, row });
@@ -178,7 +190,10 @@ export function withCardAnswers(
   return changed ? { ...snapshot, threads } : snapshot;
 }
 
-/** The same for the requests a loaded thread lists. */
+/**
+ * The same for the requests a loaded thread lists. A refused answer always comes back on a card:
+ * the composer, where an agent's own question is, knows neither the reason nor how to end it.
+ */
 export function openCardRequests<
   Requests extends {
     readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
@@ -197,12 +212,24 @@ export function openCardRequests<
     id: requestId,
   }));
   const extra = leftOver(state, thread, listed);
-  if (extra.length === 0 && !listed.some(({ id }) => state.answered.has(id))) return requests;
+  const isRefused = ({ requestId }: ThreadPendingUserInput) => state.refused.has(requestId);
+  if (
+    extra.length === 0 &&
+    !listed.some(({ id }) => state.answered.has(id)) &&
+    !requests.userInputs.some(isRefused)
+  ) {
+    return requests;
+  }
   const isOpen = ({ requestId }: ThreadPendingUserInput) => !state.answered.has(requestId);
   const back = fromRow(extra);
   return {
     ...requests,
-    userInputs: [...requests.userInputs.filter(isOpen), ...back.userInputs],
-    userCards: [...(requests.userCards ?? []).filter(isOpen), ...(back.userCards ?? [])],
+    userInputs: requests.userInputs.filter((request) => isOpen(request) && !isRefused(request)),
+    userCards: [
+      ...(requests.userCards ?? []).filter(isOpen),
+      ...requests.userInputs.filter(isRefused),
+      ...back.userInputs,
+      ...(back.userCards ?? []),
+    ],
   };
 }

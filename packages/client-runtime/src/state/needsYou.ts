@@ -12,6 +12,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
 import { threadKey } from "./entities.ts";
 import type { LeadAsk } from "./leadAsks.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
@@ -52,7 +53,11 @@ export interface NeedsYou {
 }
 
 export const needsYouLabel = (count: number): Msg | string =>
-  count === 1 ? msg("1 thread needs you") : msg`${{ count }} threads need you`;
+  count === 0
+    ? msg("Answers waiting to be sent")
+    : count === 1
+      ? msg("1 thread needs you")
+      : msg`${{ count }} threads need you`;
 
 /** The exact time, beside a row that shows only how long ago. */
 export const waitingSinceLabel = (time: string): Msg | string => msg`Waiting since ${{ time }}`;
@@ -80,13 +85,18 @@ const askedAt = (ask: Ask): number => {
 
 const parentOf = (
   environmentId: EnvironmentId,
-  { lineage, delegatedFrom }: OrchestrationV2ThreadShell,
+  {
+    lineage,
+    delegatedFrom,
+  }: Pick<OrchestrationV2ThreadShell, "lineage"> &
+    Partial<Pick<EnvironmentThreadShell, "delegatedFrom">>,
 ): ScopedThreadRef | null =>
   lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null
     ? { environmentId, threadId: lineage.parentThreadId }
     : (delegatedFrom ?? null);
 
 const NOTHING: ReadonlyArray<WaitingAsk> = [];
+const NO_ANSWERS: ReadonlyArray<CardAnswer> = [];
 
 export function createNeedsYou(input: {
   readonly serverConfigsAtom: Atom.Atom<
@@ -181,6 +191,25 @@ export function createNeedsYou(input: {
     ),
   );
 
+  /** The last answers that wait to be sent to a thread or one below it. The list shows them all. */
+  const lateAnswersFamily = Atom.family((key: string) =>
+    Atom.make((get): ReadonlyArray<CardAnswer> => {
+      const { late } = get(cardAnswersAtom);
+      const isBelow = (answer: CardAnswer) => {
+        const passed = new Set<string>();
+        let at: ScopedThreadRef | null = answer;
+        while (at !== null && !passed.has(threadKey(at))) {
+          if (threadKey(at) === key) return true;
+          passed.add(threadKey(at));
+          const shell: EnvironmentThreadShell | null = get(input.threadShellAtom(at));
+          at = shell === null ? null : parentOf(at.environmentId, shell);
+        }
+        return false;
+      };
+      return late.length === 0 ? NO_ANSWERS : late.filter(isBelow).slice(-3);
+    }),
+  );
+
   return {
     /**
      * Where the one thing a lead waits for came up, or the one that is named. Null when it waits
@@ -207,6 +236,12 @@ export function createNeedsYou(input: {
       }),
     /** How many threads wait for the user. */
     needsYouCountAtom: Atom.make((get) => get(asksAtom).length),
+    /** The count on the list's button, or null without one. It is 0 while only answers wait to be sent. */
+    needsYouButtonAtom: Atom.make((get) => {
+      const count = get(asksAtom).length;
+      return count === 0 && get(cardAnswersAtom).late.length === 0 ? null : count;
+    }),
+    lateAnswersAtom: (thread: ScopedThreadRef) => lateAnswersFamily(threadKey(thread)),
     /** Reads the details of the threads that ask, so only for a list on screen. */
     needsYouAtom: Atom.make((get): NeedsYou => {
       const oneMachine = connected(get).length < 2;

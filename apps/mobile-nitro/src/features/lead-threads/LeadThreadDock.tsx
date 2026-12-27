@@ -1,4 +1,5 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
@@ -17,6 +18,7 @@ import { type ReactNode, useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { cardAnswers } from "../../state/cardAnswers.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -24,7 +26,7 @@ import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
-import { PendingUserInputCard } from "../thread/RequestCards.tsx";
+import { PendingUserInputCard, RequestError } from "../thread/RequestCards.tsx";
 import { useThreadInspectorPreviewOpener } from "../thread/threadInspectorContext.ts";
 import {
   askPlace,
@@ -34,6 +36,7 @@ import {
   PlaceJump,
   useCardFold,
 } from "./CardFold.tsx";
+import { LateAnswer } from "./LateAnswers.tsx";
 import { LeadBrief } from "./LeadBrief.tsx";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
 import { LeadCheckIns } from "./LeadCheckIns.tsx";
@@ -229,6 +232,8 @@ export function LeadCardView(props: {
     });
   const canOperate = useEnvironmentScope(card.thread.environmentId, AuthOrchestrationOperateScope);
   const { own, question, workflows } = card;
+  // Why the card is back: it closes at the press, before the server has the answer.
+  const refusal = useAtomValue(cardRefusalAtom(card.id));
   return (
     <View layout={{ gap: 2 }}>
       <View layout={{ flexDirection: "row", alignItems: "center", paddingLeft: 4 }}>
@@ -279,8 +284,10 @@ export function LeadCardView(props: {
           onStop={null}
           composerShowsStop={false}
           reserve={props.reserve ?? 0}
+          onAnswer={(answers, drafts) => cardAnswers.answer(card.thread, question, answers, drafts)}
         />
       )}
+      <RequestError message={refusal} />
     </View>
   );
 }
@@ -409,9 +416,13 @@ function OwnCards(props: { readonly threadRef: ScopedThreadRef }) {
 /** ThreadScreen's hook above the composer: `ask_user` cards, a lead's threads and what they ask. */
 export function LeadThreadDock(props: { readonly threadRef: ScopedThreadRef }) {
   const Content = useAtomValue(leadThreads.isLeadAtom(props.threadRef)) ? Dock : OwnCards;
+  const late = useAtomValue(leadThreads.lateAnswersAtom(props.threadRef));
   return (
     <>
       <PlaceJump threadRef={props.threadRef} />
+      {late.map((answer) => (
+        <LateAnswer key={answer.messageId} answer={answer} />
+      ))}
       <Content
         key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
         threadRef={props.threadRef}

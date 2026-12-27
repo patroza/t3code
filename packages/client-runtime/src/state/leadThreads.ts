@@ -76,6 +76,7 @@ import {
 import type { LeadAsk } from "./leadAsks.ts";
 import { type LeadFreshStart, leadFreshStartAt, selectLeadFreshRuns } from "./leadFreshStart.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
+import { cardAnswersAtom } from "./cardAnswerState.ts";
 import { createNeedsYou } from "./needsYou.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import { holdsSmallViewAtom, workShownAtom } from "./leadView.ts";
@@ -1190,6 +1191,7 @@ export function createLeadThreadAtoms<R, E>(
   /** Its detail can say so a moment before its row does. */
   const isAnswered = (get: Atom.AtomContext, ask: Pick<LeadAsk, "environmentId" | "thread">) => {
     const requestId = ask.thread.pendingRuntimeRequest?.id;
+    if (requestId !== undefined && get(cardAnswersAtom).answered.has(requestId)) return true;
     const request = get(input.structureValueAtom(askRef(ask), selectRuntimeRequests))?.find(
       ({ id }) => id === requestId,
     );

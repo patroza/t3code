@@ -36,8 +36,8 @@ export function SidebarProjectShortcuts(props: {
     askingLeads,
   });
   const hasLeads = useAtomValue(leadThreads.quickAdd.leadsAtom, (leads) => leads.length > 0);
-  const waiting = useAtomValue(leadThreads.needsYouCountAtom);
-  if (shortcuts.length === 0 && waiting === 0 && !hasLeads) return null;
+  const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
+  if (shortcuts.length === 0 && waiting === null && !hasLeads) return null;
   return (
     <div className="mt-1 flex items-start gap-1 px-2">
       <NeedsYouButton />

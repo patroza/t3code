@@ -114,10 +114,8 @@ export function withOpenRequests<
 
   const openFamily = Atom.family((key: string) =>
     Atom.make((get): PendingThreadRequests | null => {
-      const early = get(earlyFamily(key));
-      if (early !== null) return early;
       const ref = parseThreadKey(key);
-      const requests = get(details.pendingRequestsAtom(ref));
+      const requests = get(earlyFamily(key)) ?? get(details.pendingRequestsAtom(ref));
       return requests && openCardRequests(ref, requests, get(cardAnswersAtom), requestsFromRow);
     }),
   );

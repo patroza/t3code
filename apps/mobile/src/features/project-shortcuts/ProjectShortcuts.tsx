@@ -24,7 +24,7 @@ export function ProjectShortcuts(props: {
 }) {
   const gt = useGT();
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
-  const waiting = useAtomValue(leadThreads.needsYouCountAtom);
+  const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
   const shortcuts = projectShortcuts({
     groups: props.scopes.filter((scope) => !scope.archived),
     activeKeys: props.selectedKey === null ? [] : [props.selectedKey],
@@ -32,7 +32,7 @@ export function ProjectShortcuts(props: {
     askingLeads,
   });
   const hasLeads = useHasLeads();
-  if (shortcuts.length === 0 && waiting === 0 && !hasLeads) return null;
+  if (shortcuts.length === 0 && waiting === null && !hasLeads) return null;
   return (
     <View
       className="flex-row"
@@ -44,7 +44,7 @@ export function ProjectShortcuts(props: {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingLeft: 20, paddingRight: 8, gap: 8 }}
       >
-        {waiting === 0 ? null : <NeedsYouChip count={waiting} />}
+        {waiting === null ? null : <NeedsYouChip count={waiting} />}
         {shortcuts.map((shortcut) => {
           const project = shortcut.representative;
           return (

@@ -39,7 +39,10 @@ const state = vi.hoisted(() => ({
   deliverUpdates: vi.fn(),
   briefAtom: null as unknown,
   needsYouAtom: null as unknown,
-  needsYouCountAtom: null as unknown,
+  needsYouButtonAtom: null as unknown,
+  lateAnswersAtom: null as unknown,
+  start: vi.fn(),
+  takeBack: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", async (original) => ({
@@ -53,7 +56,8 @@ vi.mock("../../state/session", async (original) => ({
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.send }));
 vi.mock("../../state/cardAnswersFork", () => ({
   cardAnswers: {
-    start: () => undefined,
+    start: state.start,
+    takeBack: state.takeBack,
     answer: (thread: ScopedThreadRef, request: ThreadPendingUserInput, answers: unknown) =>
       state.send({
         environmentId: thread.environmentId,
@@ -79,8 +83,9 @@ vi.mock("../../state/leadThreads", async (original) => ({
     get needsYouAtom() {
       return state.needsYouAtom;
     },
-    get needsYouCountAtom() {
-      return state.needsYouCountAtom;
+    lateAnswersAtom: () => state.lateAnswersAtom,
+    get needsYouButtonAtom() {
+      return state.needsYouButtonAtom;
     },
   },
 }));
@@ -105,6 +110,7 @@ import { NeedsYouButton, NeedsYouDialogHost } from "./NeedsYou";
 const environmentId = EnvironmentId.make("env");
 state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
+state.lateAnswersAtom = Atom.make([]);
 state.freshStartAtom = Atom.make(null);
 state.startsFreshLaterAtom = Atom.make(false);
 const lead = { environmentId, threadId: ThreadId.make("lead") };
@@ -345,8 +351,8 @@ it("lists what needs the user, keeps a draft and answers", async () => {
     approval: null,
     since: id === "third" ? null : "2026-12-25T12:00:00.000Z",
   });
-  const count = Atom.make(0);
-  state.needsYouCountAtom = count;
+  const count = Atom.make<number | null>(null);
+  state.needsYouButtonAtom = count;
   state.needsYouAtom = Atom.make({
     entries: [entry("first", "Checkout"), entry("second", "Billing"), entry("third", null)],
     loading: false,
@@ -360,6 +366,12 @@ it("lists what needs the user, keeps a draft and answers", async () => {
     </RegistryContext>,
   );
   await expect.element(screen.getByTestId("needs-you")).not.toBeInTheDocument();
+  expect(state.start).toHaveBeenCalled();
+  // The way to an answer that only waits to be sent, when nothing else is in the list.
+  appAtomRegistry.set(count, 0);
+  await expect
+    .element(screen.getByRole("button", { name: "Answers waiting to be sent" }))
+    .toBeInTheDocument();
   appAtomRegistry.set(count, 3);
   await screen.getByRole("button", { name: "3 threads need you" }).click();
 
@@ -399,7 +411,7 @@ it("goes from the list to the thread that asks, at its question, and back to the
     ...over,
   });
   const count = Atom.make(3);
-  state.needsYouCountAtom = count;
+  state.needsYouButtonAtom = count;
   state.needsYouAtom = Atom.make({
     entries: [
       entry(),
@@ -608,8 +620,14 @@ it("says on the card why its last answer did not count, with the text still ther
   registry.set(cardAnswersAtom, {
     answered: new Set<string>(),
     refused: new Map([
-      ["request-logo", { answer: {} as CardAnswer, reason: "This question was withdrawn." }],
+      [
+        "request-logo",
+        {
+          refusal: { reason: "This question was withdrawn.", unlisted: false },
+        } as unknown as CardAnswer,
+      ],
     ]),
+    late: [],
   });
   registry.set(cardDraftsAtom("request-logo"), { q: { customAnswer: "Dark is an option" } });
   state.cardsAtom = Atom.make([card(child)]);
@@ -620,4 +638,25 @@ it("says on the card why its last answer did not count, with the text still ther
   );
   await expect.element(screen.getByRole("alert")).toHaveTextContent("This question was withdrawn.");
   await expect.element(screen.getByLabelText("Answer for Logos")).toHaveValue("Dark is an option");
+});
+
+it("says in the lead that an answer waits to be sent, and takes it back", async () => {
+  const answer = {
+    messageId: "press",
+    answers: { q: "Dark is an option" },
+    questions: [],
+  } as unknown as CardAnswer;
+  state.cardsAtom = Atom.make([]);
+  state.lateAnswersAtom = Atom.make([answer]);
+  state.catchUpOfferAtom = Atom.make(null);
+  state.updatesAtom = Atom.make(null);
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+  );
+  const waiting = screen.getByTestId("late-answers");
+  await expect.element(waiting.getByText("Waiting to be sent")).toBeVisible();
+  await expect.element(waiting.getByText("Dark is an option")).toBeVisible();
+  await waiting.getByRole("button", { name: "Take back" }).click();
+  expect(state.takeBack).toHaveBeenCalledWith(answer);
+  state.lateAnswersAtom = Atom.make([]);
 });

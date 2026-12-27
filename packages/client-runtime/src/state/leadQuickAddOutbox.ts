@@ -162,6 +162,8 @@ export function createLeadQuickAddOutbox<Message extends WaitingMessage>(deps: {
         }
         return true;
       }),
+    /** Saves again, for a caller that keeps more than what waits. */
+    resave: () => serialized(() => deps.save(registry.get(waitingAtom))),
     /** Drops the messages of a machine that was removed from this device. */
     forget: async (environmentId: EnvironmentId) => {
       await start();

@@ -4,11 +4,12 @@ import {
   needsYouLabel,
   waitingSinceLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
+import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { entryPlace } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
-import { CircleHelpIcon, WaypointsIcon } from "lucide-react";
+import { CircleHelpIcon, Clock3Icon, WaypointsIcon } from "lucide-react";
 import * as Atom from "effect/reactivity/Atom";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
@@ -27,6 +28,7 @@ import { Button, InlineButton } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
+import { LateAnswers } from "./LateAnswers";
 import { QuestionCard, WaitCard } from "./LeadThreadQuestions";
 import { ApprovalHeading, openAtQuestion } from "./QuestionPlace";
 
@@ -46,9 +48,9 @@ export const openNeedsYou = () =>
 /** First in the row above the thread list: there only while something waits for the user, with how much. */
 export function NeedsYouButton() {
   const m = useMessages();
-  const count = useAtomValue(leadThreads.needsYouCountAtom);
+  const count = useAtomValue(leadThreads.needsYouButtonAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  if (count === 0) return null;
+  if (count === null) return null;
   const label = m(needsYouLabel(count));
   return (
     <SharedTooltipTrigger
@@ -66,8 +68,12 @@ export function NeedsYouButton() {
         />
       }
     >
-      <CircleHelpIcon className="fill-warning text-sidebar" />
-      <span className="tabular-nums">{count}</span>
+      {count === 0 ? (
+        <Clock3Icon className="text-muted-foreground" />
+      ) : (
+        <CircleHelpIcon className="fill-warning text-sidebar" />
+      )}
+      {count === 0 ? null : <span className="tabular-nums">{count}</span>}
     </SharedTooltipTrigger>
   );
 }
@@ -210,6 +216,7 @@ export function NeedsYouDialogHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the answers that still waited on this device when the app was closed
   useEffect(cardAnswers.start, []);
   const opening = useAtomValue(openingAtom);
+  const late = useAtomValue(cardAnswersAtom, lateOf);
   const pathname = useLocation({ select: (location) => location.pathname });
   const [closed, setClosed] = useState({ opening, pathname });
   // Whatever was opened from the list, a thread, a workflow or a link in a question, is on top now.
@@ -247,6 +254,7 @@ export function NeedsYouDialogHost() {
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
+            <LateAnswers answers={late} />
             <Entries left={left} listRef={listRef} onLeave={leave} />
           </DialogPanel>
         </DialogPopup>

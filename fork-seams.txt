@@ -18,7 +18,7 @@ apps/desktop/src/preview/Passkeys.ts  # webauthn: registers the service's WebAut
 apps/desktop/src/updates/DesktopUpdates.ts  # dir-install-updates: directory installs (no feed, not AppImage/.deb) are not disabled (updates/DesktopDirInstallUpdates.ts)
 apps/desktop/src/window/DesktopWindow.ts  # webauthn: preview guests disable the WebAuth blink feature when no authenticator works (preview/WebAuthnPolicy.ts)
 apps/desktop/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare
-apps/mobile-nitro/src/App.tsx  # lead-threads: startLeadQuickAdd sends what quick add left waiting (features/lead-threads/quickAddActions.ts)
+apps/mobile-nitro/src/App.tsx  # lead-threads: startLeadQuickAdd sends what quick add left waiting (features/lead-threads/quickAddActions.ts), startCardAnswers the card answers that still waited (state/cardAnswers.ts)
 apps/mobile-nitro/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/mobile-nitro/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog
 apps/mobile-nitro/src/features/home/HomeScreen.tsx  # project-shortcuts: useProjectShortcutChips puts the pinned projects in front of the filter chips (features/project-shortcuts/); lead-threads: useLeadInbox places leads by what their threads do (state/leadThreads.ts)
@@ -30,11 +30,12 @@ apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-ac
 apps/mobile-nitro/src/features/sharing/incomingShareRuntime.ts  # lead-threads: offerShareToLead asks where a share goes while there are leads (features/lead-threads/quickAddActions.ts)
 apps/mobile-nitro/src/features/thread/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou); in a lead, the heading leads to where the approval came up (useApprovalHeading)
 apps/mobile-nitro/src/features/thread/QueueSheet.tsx  # lead-threads: the queue passes through useLeadQueue (state/leadThreads.ts)
-apps/mobile-nitro/src/features/thread/RequestCards.tsx  # lead-threads: an option's description is Markdown and its long press copies it (lead-threads/cardOptionMenu.ts); the card's height leaves room for the keyboard and for what a lead docks above it (reserve); a line marks where a lead's question scrolls under the fixed row
+apps/mobile-nitro/src/features/thread/RequestCards.tsx  # lead-threads: an option's description is Markdown and its long press copies it (lead-threads/cardOptionMenu.ts); the card's height leaves room for the keyboard and for what a lead docks above it (reserve); a line marks where a lead's question scrolls under the fixed row; onAnswer hands a card's answer to state/cardAnswers.ts
 apps/mobile-nitro/src/features/thread/ThreadScreen.tsx  # lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts), a lead's sync hint takes its delay and label from useLeadSyncDelay and useLeadSyncLabel (same file), LeadThreadDock mounts above the composer and useLeadTitleMenu adds the lead actions to the title menu (features/lead-threads/); the queue pill's count passes through useLeadQueuedCount; lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts); lead-threads: PlaceMark around every timeline row (lead-threads/CardFold.tsx)
 apps/mobile-nitro/src/i18n/messages.ts  # i18n: wraps the catalog loader with withForkTranslations (forkTranslations.ts)
 apps/mobile-nitro/src/navigation/detailScreens.tsx  # lead-threads: registers NeedsYouScreen (features/lead-threads/)
 apps/mobile-nitro/src/routes.ts  # lead-threads: the NeedsYou route, which must live inside DetailRoutes
+apps/mobile-nitro/src/state/threadRequests.ts  # lead-threads: a card whose answer was refused shows its text again (refusedDrafts, client-runtime state/cardAnswerState.ts)
 apps/mobile-nitro/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts)
 apps/mobile-nitro/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)

@@ -1,15 +1,26 @@
+import {
+  type AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
+  type AuthSessionState,
+} from "@t3tools/contracts/auth";
 import { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { type OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
-import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
 import { expect, it, vi } from "vite-plus/test";
 
-import { cardAnswersAtom, openCardRequests, withCardAnswers } from "./cardAnswerState.ts";
+import {
+  type CardAnswer,
+  cardAnswersAtom,
+  forgetCardAnswers,
+  openCardRequests,
+  withCardAnswers,
+} from "./cardAnswerState.ts";
 import {
   cardRefusalAtom,
   createCardAnswers,
@@ -42,18 +53,22 @@ const drafts = { answer: { customAnswer: "Dark is an option" } };
 const OVER = "Not sent: this question was already answered or taken back.";
 const answers = { answer: "Dark is an option" };
 
-type Run = Parameters<typeof createCardAnswers>[0]["run"];
-const accepted: Run = async () => AsyncResult.success(undefined);
-const refusing: Run = async () =>
-  AsyncResult.failure(
-    Cause.fail(
-      Object.assign(new Error("Runtime request ask-user:one is resolved."), {
-        _tag: "OrchestrationDispatchCommandError",
-      }),
-    ),
-  );
+type Deps = Parameters<typeof createCardAnswers>[0];
+type Sent = { readonly input: { readonly commandId: string } };
+type Run = (sent: Sent) => Effect.Effect<unknown, Error>;
+const accepted: Run = () => Effect.void;
+const refusingWith =
+  (message: string): Run =>
+  () =>
+    Effect.fail(Object.assign(new Error(message), { _tag: "OrchestrationDispatchCommandError" }));
+const refusing = refusingWith("Runtime request ask-user:one is resolved.");
+const session = (...scopes: Array<AuthEnvironmentScope>) =>
+  AsyncResult.success({ authenticated: true, scopes } as unknown as AuthSessionState);
 
-function setup(run: Run, over: { saved?: Array<string>; connected?: boolean } = {}) {
+function setup(
+  run: Run,
+  over: { saved?: Array<string>; connected?: boolean; load?: Deps["load"] } = {},
+) {
   const registry = AtomRegistry.make();
   const saved = over.saved ?? [];
   const phase = Atom.make<"connected" | "reconnecting">(
@@ -61,21 +76,27 @@ function setup(run: Run, over: { saved?: Array<string>; connected?: boolean } = 
   ).pipe(Atom.keepAlive);
   const listed = Atom.make(["one", "two"]).pipe(Atom.keepAlive);
   const threadThere = { value: true };
-  const stranded = vi.fn();
+  const notify = vi.fn<Deps["notify"]>();
+  const mayAnswer = Atom.make<ReturnType<typeof session>>(
+    session(AuthOrchestrationOperateScope),
+  ).pipe(Atom.keepAlive);
   const sent = vi.fn(run);
   const cards = createCardAnswers({
     registry,
-    load: async () => saved.flatMap((json) => decodeCardAnswer(json) ?? []),
+    load: over.load ?? (async () => saved.flatMap((json) => decodeCardAnswer(json) ?? [])),
     save: async (waiting) => {
       saved.splice(0, saved.length, ...waiting.map((answer) => encodeCardAnswer(answer)));
     },
     shellStatusAtom: () => Atom.make("live" as const),
     connectionPhaseAtom: () => phase,
-    mayAnswerAtom: () => Atom.make(true),
-    run: sent,
+    sessionStateAtom: () => mayAnswer,
+    commands: {
+      respondToUserInput: { label: "answer", run: (_registry, input) => sent(input) },
+      dismissUserInput: { label: "dismiss", run: (_registry, input) => sent(input) },
+    },
     messages: async () => mSource,
-    hasThread: () => threadThere.value,
-    stranded,
+    isListed: () => threadThere.value,
+    notify,
     randomId: (() => {
       let next = 0;
       return () => `press-${(next += 1)}`;
@@ -113,16 +134,29 @@ function setup(run: Run, over: { saved?: Array<string>; connected?: boolean } = 
       ).userCards ?? []
     ).map(({ requestId }) => requestId.replace("ask-user:", ""));
   const card = (id: string) => requestsFromRow([open(id)]).userCards![0]!;
-  return { registry, saved, phase, listed, threadThere, stranded, sent, cards, row, shown, card };
+  return {
+    registry,
+    saved,
+    phase,
+    listed,
+    threadThere,
+    notify,
+    mayAnswer,
+    sent,
+    cards,
+    row,
+    shown,
+    card,
+  };
 }
 
 const inRow = (row: ReturnType<ReturnType<typeof setup>["row"]>) =>
   (row.pendingRuntimeRequest?.open ?? []).map(({ id }) => id.replace("ask-user:", ""));
 
 it("closes the card at the press, everywhere, long before the server answers", async () => {
-  let finish = () => {};
-  const { cards, card, row, shown, sent, saved, listed, registry } = setup(
-    () => new Promise((resolve) => (finish = () => resolve(AsyncResult.success(undefined)))),
+  let finish: () => unknown = () => {};
+  const { cards, card, row, shown, sent, saved, listed, registry } = setup(() =>
+    Effect.promise(() => new Promise((resolve) => (finish = () => resolve(undefined)))),
   );
   cards.answer(thread, card("one"), answers, drafts);
   expect(shown()).toEqual(["two"]);
@@ -136,7 +170,9 @@ it("closes the card at the press, everywhere, long before the server answers", a
   // Pressed again before anything arrived: one command.
   cards.answer(thread, card("one"), answers, drafts);
   await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-  expect(sent.mock.calls[0]![0]).toMatchObject({ requestId: "ask-user:one", answers });
+  expect(sent.mock.calls[0]![0]).toMatchObject({
+    input: { requestId: "ask-user:one", answers },
+  });
   finish();
   await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
   finish();
@@ -161,11 +197,11 @@ it("brings the card back with its text and the reason when the server refuses", 
   expect(registry.get(cardRefusalAtom("ask-user:one"))).toBeNull();
   await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
   // A new press is a new command, or the server would repeat its refusal.
-  expect(sent.mock.calls[0]![0].commandId).not.toBe(sent.mock.calls[1]![0].commandId);
+  expect(sent.mock.calls[0]![0].input.commandId).not.toBe(sent.mock.calls[1]![0].input.commandId);
 });
 
 it("keeps a refused answer on a card even when its question is gone", async () => {
-  const { cards, card, shown, registry, listed, row } = setup(refusing);
+  const { cards, card, shown, registry, listed, row, saved } = setup(refusing);
   cards.answer(thread, card("one"), answers, drafts);
   registry.set(listed, []);
   await vi.waitFor(() => expect(shown()).toEqual(["one"]));
@@ -174,20 +210,139 @@ it("keeps a refused answer on a card even when its question is gone", async () =
   // Taken down, it stays gone although the server refuses that as well.
   cards.answer(thread, card("one"), null, {});
   expect(shown()).toEqual([]);
-  await vi.waitFor(() => expect(registry.get(cardRefusalAtom("ask-user:one"))).toBe(OVER));
+  await vi.waitFor(() => expect(saved).toEqual([]));
   expect(shown()).toEqual([]);
   expect(row().pendingRuntimeRequest).toBeNull();
 });
 
-it("shows a refused answer without a card when the thread is gone too", async () => {
-  const { cards, card, threadThere, stranded } = setup(refusing);
+it("keeps a refused answer until its notice is closed when the thread is not listed", async () => {
+  const { cards, card, threadThere, notify, saved } = setup(refusing);
   threadThere.value = false;
   cards.answer(thread, card("one"), answers, drafts);
-  await vi.waitFor(() => expect(stranded).toHaveBeenCalledTimes(1));
-  expect(stranded).toHaveBeenCalledWith(
-    "Answer not sent: its thread was deleted",
-    "Keep both?\n\nDark is an option",
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  const [title, text] = notify.mock.calls[0]!;
+  expect(title).toBe("Answer not sent: its thread is not in the list");
+  expect(text).toBe(`Keep both?\n\nDark is an option\n\n${OVER}`);
+  await vi.waitFor(() => expect(saved.join()).toContain("refusal"));
+
+  const reopened = setup(refusing, { saved });
+  reopened.cards.start();
+  await vi.waitFor(() => expect(reopened.notify).toHaveBeenCalledTimes(1));
+  reopened.notify.mock.calls[0]![2]();
+  await vi.waitFor(() => expect(saved).toEqual([]));
+});
+
+it("keeps a refused answer over a restart, until the user deals with it", async () => {
+  // Sent again after a lost connection, so the server wraps its first refusal.
+  const again = refusingWith(
+    "Command press-1 was previously rejected: Runtime request ask-user:one is resolved.",
   );
+  const saved: Array<string> = [];
+  const first = setup(again, { saved });
+  first.cards.answer(thread, first.card("one"), answers, drafts);
+  await vi.waitFor(() => expect(saved.join()).toContain("refusal"));
+
+  const second = setup(refusing, { saved });
+  second.registry.set(second.listed, []);
+  second.cards.start();
+  await vi.waitFor(() => expect(second.shown()).toEqual(["one"]));
+  expect(second.registry.get(cardRefusalAtom("ask-user:one"))).toBe(OVER);
+  expect(second.registry.get(cardDraftsAtom("ask-user:one"))).toEqual(drafts);
+  second.cards.answer(thread, second.card("one"), null, {});
+  await vi.waitFor(() => expect(saved).toEqual([]));
+  expect(second.shown()).toEqual([]);
+});
+
+it("opens the question again and says so when its server is removed", async () => {
+  const { cards, card, shown, notify, saved, sent } = setup(accepted, { connected: false });
+  cards.answer(thread, card("one"), answers, drafts);
+  await vi.waitFor(() => expect(saved).toHaveLength(1));
+  await forgetCardAnswers(environmentId);
+  expect(shown()).toEqual(["one", "two"]);
+  expect(saved).toEqual([]);
+  expect(sent).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalledWith(
+    "Answers not sent: their server was removed",
+    "Keep both?\nDark is an option",
+    expect.any(Function),
+  );
+});
+
+it("moves an agent's own question to a card once its answer was refused", () => {
+  const own = { ...open("one"), id: RuntimeRequestId.make("own") };
+  const requests = requestsFromRow([own]);
+  const refused = {
+    ...thread,
+    requestId: own.id,
+    answers,
+    drafts,
+    createdAt,
+    questions: own.questions,
+  } as unknown as CardAnswer;
+  const state = { answered: new Set<string>(), refused: new Map([["own", refused]]), late: [] };
+  for (const listed of [requests, requestsFromRow([])]) {
+    const shown = openCardRequests(thread, listed, state, requestsFromRow);
+    expect(shown.userInputs).toEqual([]);
+    expect(shown.userCards?.map(({ requestId }) => requestId)).toEqual(["own"]);
+  }
+});
+
+it("does not call a thread done whose row leaves its open questions out", () => {
+  const { id, kind } = open("one");
+  const pending = { id, kind, createdAt: DateTime.makeUnsafe(createdAt), blocking: false };
+  const snapshot = {
+    threads: [{ ...v2ThreadShell, pendingRuntimeRequest: pending }],
+  } as unknown as OrchestrationV2ShellSnapshot;
+  const state = { answered: new Set<string>([id]), refused: new Map(), late: [] };
+  expect(withCardAnswers(environmentId, snapshot, state)).toBe(snapshot);
+});
+
+it("brings the card back when this device may no longer answer", async () => {
+  const { cards, card, shown, registry, sent, mayAnswer } = setup(accepted);
+  registry.set(mayAnswer, session());
+  cards.answer(thread, card("one"), answers, drafts);
+  await vi.waitFor(() => expect(shown()).toEqual(["one", "two"]));
+  expect(registry.get(cardRefusalAtom("ask-user:one"))).toBe(
+    "This connection cannot submit answers.",
+  );
+  expect(registry.get(cardDraftsAtom("ask-user:one"))).toEqual(drafts);
+  expect(sent).not.toHaveBeenCalled();
+});
+
+it("shows an answer that waits long, and takes it back", async () => {
+  vi.useFakeTimers();
+  try {
+    const { cards, card, shown, registry, saved, sent, phase } = setup(accepted, {
+      connected: false,
+    });
+    const late = () => registry.get(cardAnswersAtom).late;
+    cards.answer(thread, card("one"), answers, drafts);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(late()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(late().map(({ requestId }) => requestId)).toEqual(["ask-user:one"]);
+    await cards.takeBack(late()[0]!);
+    expect(late()).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(shown()).toEqual(["one", "two"]);
+    expect(registry.get(cardDraftsAtom("ask-user:one"))).toEqual(drafts);
+    registry.set(phase, "connected");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sent).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("sends an answer but overwrites nothing when the saved ones cannot be read", async () => {
+  const saved = ["kept"];
+  const { cards, card, sent } = setup(accepted, {
+    saved,
+    load: () => Promise.reject(new Error("unreadable")),
+  });
+  cards.answer(thread, card("one"), answers, drafts);
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  expect(saved).toEqual(["kept"]);
 });
 
 it("sends an answer by itself once the server is back, also after the app was closed", async () => {
@@ -204,21 +359,23 @@ it("sends an answer by itself once the server is back, also after the app was cl
   second.registry.set(second.phase, "connected");
   await vi.waitFor(() => expect(saved).toEqual([]));
   expect(second.sent).toHaveBeenCalledTimes(1);
-  expect(second.sent.mock.calls[0]![0]).toMatchObject({ requestId: "ask-user:one", answers });
+  expect(second.sent.mock.calls[0]![0]).toMatchObject({
+    input: { requestId: "ask-user:one", answers },
+  });
 });
 
 it("repeats the same command when the connection drops on the way", async () => {
   vi.useFakeTimers();
   try {
     const { cards, card, sent, shown, saved } = setup(accepted);
-    sent.mockImplementationOnce(async () => AsyncResult.failure(Cause.interrupt()));
+    sent.mockImplementationOnce(() => Effect.interrupt);
     cards.answer(thread, card("one"), answers, drafts);
     await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
     expect(shown()).toEqual(["two"]);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(sent).toHaveBeenCalledTimes(2);
     // The server answers a repeated command with its first outcome, so nothing counts twice.
-    expect(sent.mock.calls[1]![0].commandId).toBe(sent.mock.calls[0]![0].commandId);
+    expect(sent.mock.calls[1]![0].input.commandId).toBe(sent.mock.calls[0]![0].input.commandId);
     await vi.waitFor(() => expect(saved).toEqual([]));
   } finally {
     vi.useRealTimers();
