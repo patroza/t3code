@@ -114,7 +114,7 @@ An iPhone whose access you revoke gets no more notifications.
 A lead comes back to you only when it has something for you.
 
 - **Working:** its threads work and there is nothing new for you.
-- **Active, marked unread:** it wrote to you, one of its threads or the lead itself asks something, or it failed. A turn it ends without a message to you is not marked and sends no notification.
+- **Active, marked unread:** it wrote to you, one of its threads or the lead itself asks something, or it failed. A turn it ends without a message to you is not marked and sends no notification. Reading it takes the mark off but leaves it in its place. It goes back to Working when it starts its next turn or you write to it.
 - **Settled:** settle a lead to put it away while its threads go on. It keeps working: finished threads, messages from other agents, schedules and watched pull requests still reach it. It returns to Active when it writes to you, something needs your answer or it fails, and when you write in it.
 
 You settle a lead between its turns, like any thread. It never settles by itself while a thread under it is open.

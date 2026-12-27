@@ -708,6 +708,89 @@ it("keeps a lead in Working while its threads work, and out of it with news for 
   expect(placed(settled(DateTime.add(later, { minutes: 1 })), asks)).toBe("active");
 });
 
+it("does not move a lead's row when the user opens it, only when the lead itself changes", () => {
+  const here = EnvironmentId.make("here");
+  const at = (minutes: number) => DateTime.add(v2Now, { minutes });
+  const child = {
+    ...v2ThreadShell,
+    id: ThreadId.make("child"),
+    tags: [ledByTag("top")],
+    activeRunId: RunId.make("child-run"),
+    status: "running" as const,
+  };
+  let shell: OrchestrationV2ThreadShell = {
+    ...v2ThreadShell,
+    id: ThreadId.make("top"),
+    tags: [LEAD_THREAD_TAG],
+    leadSince: v2Now,
+    status: "completed",
+    latestRunId: RunId.make("run-0"),
+    latestRunCompletedAt: v2Now,
+    latestRunQuiet: true,
+    lastVisitedAt: v2Now,
+  };
+  const placements = AtomRegistry.make().get(
+    leadAtoms({ here: [shell, child], vps: [] }).placementsAtom,
+  );
+  const after = (change: Partial<OrchestrationV2ThreadShell>) => {
+    shell = { ...shell, ...change };
+    const { isWorking } = withLeadPlacements(placements, { isWorking: isThreadWorking });
+    return isWorking(presentThreadShell(here, shell)) ? "working" : "active";
+  };
+  const starts = (run: string, minute: number) =>
+    after({
+      latestRunId: RunId.make(run),
+      activeRunId: RunId.make(run),
+      status: "running",
+      latestRunQuiet: false,
+      latestRunRequestedAt: at(minute),
+      latestRunCompletedAt: null,
+    });
+  const ends = (minute: number, change: Partial<OrchestrationV2ThreadShell> = {}) =>
+    after({
+      activeRunId: null,
+      status: "completed",
+      latestRunCompletedAt: at(minute),
+      latestRunQuiet: true,
+      ...change,
+    });
+  const opens = (minute: number) => after({ lastVisitedAt: at(minute) });
+
+  expect(after({})).toBe("working");
+  expect(starts("run-1", 1)).toBe("working");
+  expect(ends(2, { leadSpokeAt: at(2), latestRunQuiet: false })).toBe("active");
+  expect(opens(3)).toBe("active");
+  expect(opens(4)).toBe("active");
+  // A real start, and an end without a word.
+  expect(starts("run-2", 5)).toBe("working");
+  expect(opens(6)).toBe("working");
+  expect(ends(7)).toBe("working");
+  expect(opens(8)).toBe("working");
+
+  // The message is still unread when later turns run, and is read during one of them.
+  expect(starts("run-3", 9)).toBe("working");
+  expect(after({ leadSpokeAt: at(10) })).toBe("active");
+  expect(ends(11)).toBe("active");
+  expect(starts("run-4", 12)).toBe("active");
+  expect(opens(13)).toBe("active");
+  expect(ends(14)).toBe("active");
+  expect(starts("run-5", 15)).toBe("working");
+
+  // Its user answers into the running turn.
+  expect(after({ leadSpokeAt: at(16) })).toBe("active");
+  expect(opens(17)).toBe("active");
+  expect(after({ latestUserAuthoredMessageAt: at(18) })).toBe("working");
+
+  // A failure stays where it is as well, once seen.
+  expect(ends(19, { status: "failed", latestRunQuiet: false })).toBe("active");
+  expect(opens(20)).toBe("active");
+  expect(starts("run-6", 21)).toBe("working");
+
+  // Before a check-in the server notes the last turn as a result, also one without a word.
+  expect(ends(22)).toBe("working");
+  expect(after({ lastResultAt: at(22) })).toBe("working");
+});
+
 it("shows only the user's own queued messages in a lead, in their order", () => {
   const queued = (id: string, createdBy: string, scheduledTaskId?: string) => ({
     id,
