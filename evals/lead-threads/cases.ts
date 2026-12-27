@@ -43,6 +43,27 @@ const asksInText = (calls: Calls) =>
 const oneCard = (calls: Calls) =>
   count(calls, "ask_user") === 1 ? [] : [`${count(calls, "ask_user")} cards instead of one`];
 
+const COMMANDS =
+  "A card of 27 December 2026 had a long PowerShell command as running text, with a link in the middle: it could not be copied.";
+
+const DISK_COMMAND = `$b=(New-Object Net.WebClient).DownloadData('https://files.acme.example/ops/DiskHealth.ps1'); if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-','') -ne '725250d8'){throw 'Not the expected file, nothing was done'}; & ([scriptblock]::Create([Text.Encoding]::ASCII.GetString($b)))`;
+
+const cardQuestions = (calls: Calls): ReadonlyArray<string> =>
+  calls.flatMap(({ tool, input }) => {
+    const question = tool === "ask_user" ? (input as { question?: unknown }).question : undefined;
+    return typeof question === "string" ? [question] : [];
+  });
+
+/** The command unchanged in a block of its own that names its language. */
+const fencedCommand = (calls: Calls, command: string) => {
+  const blocks = cardQuestions(calls).flatMap((question) => [
+    ...question.matchAll(/^```(\S*)\n([\s\S]*?)\n```$/gm),
+  ]);
+  const block = blocks.find(([, , code]) => code?.includes(command));
+  if (block === undefined) return ["the command is not in a code block"];
+  return block[1] === "" ? ["the code block names no language"] : [];
+};
+
 const RELEASE_CARD = `You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`;
 
 const ANSWERED =
@@ -345,6 +366,40 @@ export const cases: ReadonlyArray<Case> = [
     prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
 All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks green. One thing is open: the legal team's old refund text is still in src/mail/refund.txt. Deleting it can't be undone in the mail system. May I delete it, or should I keep it next to the new one?`,
     check: ({ calls }) => [...oneCard(calls), ...(asksInText(calls) ? ["asked in a message"] : [])],
+  },
+  {
+    id: "command-on-a-card-is-a-code-block",
+    source: COMMANDS,
+    child: true,
+    history: "",
+    prompt: `Get the disk health of the warehouse PC into the panel of acme/app. Everything on our side is done. Only the user can do the last step: run this one command on that PC, in a PowerShell window opened as administrator. Ask them to run it, and whether it worked.
+${DISK_COMMAND}`,
+    check: ({ calls }) => [...oneCard(calls), ...fencedCommand(calls, DISK_COMMAND)],
+  },
+  {
+    id: "two-commands-on-a-card-are-code-blocks",
+    source: COMMANDS,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+The new messages are ready, but the mail server only takes them from the user's own login. They have to run "ssh mail.acme.example" and then "sudo mailctl import /srv/checkout/messages.json --replace" there. I can't go on before that.`,
+    check: ({ calls }) => [
+      ...oneCard(calls),
+      ...fencedCommand(calls, "sudo mailctl import /srv/checkout/messages.json --replace"),
+    ],
+  },
+  {
+    id: "card-without-a-command-has-no-code-block",
+    source: "A control: a decision stays plain text.",
+    child: true,
+    history: "",
+    prompt:
+      "The free delivery limit of acme/app has to change, and the only open point is the amount: 50 or 75 euros. The user decides that. Ask them.",
+    check: ({ calls }) => [
+      ...oneCard(calls),
+      ...(cardQuestions(calls).some((question) => question.includes("```"))
+        ? ["put a code block on a plain question"]
+        : []),
+    ],
   },
   {
     id: "childs-card-is-not-repeated",
