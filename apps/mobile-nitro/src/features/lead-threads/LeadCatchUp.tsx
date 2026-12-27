@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { lastHereAgo } from "@t3tools/client-runtime/state/lead-threads";
+import { catchUpOfferLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
@@ -17,17 +17,17 @@ import { useLeadCatchUp } from "./useLeadCatchUp.ts";
 export function LeadCatchUp(props: { readonly threadRef: ScopedThreadRef }) {
   const theme = useTheme();
   const m = useMessages();
-  const since = useAtomValue(leadThreads.awaySinceAtom(props.threadRef));
+  const offer = useAtomValue(leadThreads.catchUpOfferAtom(props.threadRef));
   const canOperate = useEnvironmentScope(
     props.threadRef.environmentId,
     AuthOrchestrationOperateScope,
   );
   const { catchUp, dismissCatchUp } = useLeadCatchUp();
-  if (since === null || !canOperate) return null;
+  if (offer === null || !canOperate) return null;
   return (
     <View layout={{ flexDirection: "row", alignItems: "center", paddingLeft: 4 }}>
       <Text fontSize={12} color={theme.muted} numberOfLines={1} layout={{ flex: 1 }}>
-        {m(lastHereAgo(since))}
+        {m(catchUpOfferLabel(offer))}
       </Text>
       <Pressable
         accessibilityTitle={m(msg("Catch me up"))}

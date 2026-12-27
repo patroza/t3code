@@ -7,7 +7,14 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { awaySinceOf, awayTag, catchUpMessageId } from "@t3tools/shared/leadThreads";
+import {
+  awaySinceOf,
+  awayTag,
+  breakOf,
+  caughtUpAtOf,
+  catchUpMessageId,
+  catchUpStartOf,
+} from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -21,18 +28,45 @@ const authoredAt = (lead: OrchestrationV2ThreadShell): number =>
     ? 0
     : DateTime.toEpochMillis(lead.latestUserAuthoredMessageAt);
 
-/** When the user was last here, while that still matters: writing to the lead settles it. */
-const pendingAwaySince = (lead: OrchestrationV2ThreadShell): number | null => {
-  const since = awaySinceOf(lead);
-  return since !== null && authoredAt(lead) <= since ? since : null;
+/** The offer stays this long after the user came back, whatever they do in the lead meanwhile. */
+const OFFER_MS = 4 * 60 * 60_000;
+
+export interface CatchUpOffer {
+  readonly sinceMs: number;
+  /** How long the user was away, or null from a server that does not record it. */
+  readonly awayMs: number | null;
+}
+
+type Offer = CatchUpOffer & { readonly untilMs: number | null };
+
+const offerOf = (lead: OrchestrationV2ThreadShell): Offer | null => {
+  const sinceMs = awaySinceOf(lead);
+  if (sinceMs === null) return null;
+  const last = breakOf(lead);
+  if (last !== null) {
+    return { sinceMs, awayMs: last.backMs - last.leftMs, untilMs: last.backMs + OFFER_MS };
+  }
+  // On an older server writing to the lead settles it.
+  return authoredAt(lead) <= sinceMs ? { sinceMs, awayMs: null, untilMs: null } : null;
 };
 
-// oxlint-disable-next-line effecttsgo/global-date -- a label for the viewer's own clock, outside an Effect
-export const lastHereAgo = (sinceMs: number, nowMs: number = Date.now()): string | Msg => {
-  const hours = Math.max(0, Math.floor((nowMs - sinceMs) / 3_600_000));
+const HOUR_MS = 3_600_000;
+
+export const catchUpOfferLabel = (
+  { sinceMs, awayMs }: CatchUpOffer,
+  // oxlint-disable-next-line effecttsgo/global-date -- a label for the viewer's own clock, outside an Effect
+  nowMs: number = Date.now(),
+): string | Msg => {
+  const hours = Math.max(0, Math.floor((awayMs ?? nowMs - sinceMs) / HOUR_MS));
+  const days = Math.floor(hours / 24);
+  if (awayMs !== null) {
+    return hours < 24
+      ? msg`You were away for ${{ count: hours }}h`
+      : msg`You were away for ${{ count: days }}d`;
+  }
   return hours < 24
     ? msg`You were last here ${{ count: hours }}h ago`
-    : msg`You were last here ${{ count: Math.floor(hours / 24) }}d ago`;
+    : msg`You were last here ${{ count: days }}d ago`;
 };
 
 export function createLeadCatchUp<Result extends AsyncResult.AsyncResult<unknown, unknown>>(input: {
@@ -54,32 +88,62 @@ export function createLeadCatchUp<Result extends AsyncResult.AsyncResult<unknown
     );
   };
 
-  // The moment this app is asking about or dismissed, until the server's answer shows in the lead.
+  /** The summary the lead would get now. Tapping twice, here or on another device, names one. */
+  const messageIdOf = (lead: OrchestrationV2ThreadShell): string => {
+    // An older server counts from the time in the id, a newer one from its own tags.
+    const since =
+      breakOf(lead) === null && caughtUpAtOf(lead) === null
+        ? (offerOf(lead)?.sinceMs ?? (authoredAt(lead) || DateTime.toEpochMillis(lead.createdAt)))
+        : catchUpStartOf(lead)!;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return catchUpMessageId(lead.id, lead, since, zone);
+  };
+
+  // What this app is asking for or dismissed, until the server's answer shows in the lead. Apart,
+  // because the menu still asks for what was dismissed.
   const handledFamily = Atom.family((_key: string) =>
+    Atom.make<string | null>(null).pipe(Atom.keepAlive),
+  );
+  const dismissedFamily = Atom.family((_key: string) =>
     Atom.make<number | null>(null).pipe(Atom.keepAlive),
   );
   const failures = new Map<string, number>();
 
-  const awaySinceFamily = Atom.family((key: string) =>
-    Atom.make((get) => {
+  const offerFamily = Atom.family((key: string) =>
+    Atom.make((get): CatchUpOffer | null => {
       const lead = leadShell(get, key);
-      const since = lead === undefined ? null : pendingAwaySince(lead);
-      return since === get(handledFamily(key)) ? null : since;
+      const offer = lead === undefined ? null : offerOf(lead);
+      if (lead === undefined || offer === null || messageIdOf(lead) === get(handledFamily(key))) {
+        return null;
+      }
+      const { sinceMs, awayMs, untilMs } = offer;
+      if (sinceMs === get(dismissedFamily(key))) return null;
+      if (untilMs !== null) {
+        // oxlint-disable-next-line effecttsgo/global-date -- the viewer's own clock, outside an Effect
+        const left = untilMs - Date.now();
+        if (left <= 0) return null;
+        // oxlint-disable-next-line effecttsgo/global-timers -- an atom's own refresh, outside an Effect
+        const timer = setTimeout(() => get.refreshSelf(), left);
+        get.addFinalizer(() => clearTimeout(timer));
+      }
+      return { sinceMs, awayMs };
     }),
   );
 
-  /** Runs `send` once per moment; a failed one can be tried again. */
+  /** Runs `send` once per summary; a failed one can be tried again. */
   const once = async (
     registry: AtomRegistry.AtomRegistry,
     key: string,
-    since: number,
+    messageId: string,
     send: () => Promise<Result>,
   ): Promise<Result | null> => {
     const handled = handledFamily(key);
-    if (registry.get(handled) === since) return null;
-    registry.set(handled, since);
+    if (registry.get(handled) === messageId) return null;
+    registry.set(handled, messageId);
     const result = await send();
-    if (result._tag === "Failure" && registry.get(handled) === since) registry.set(handled, null);
+    if (result._tag === "Failure" && registry.get(handled) === messageId) {
+      registry.set(handled, null);
+    }
     return result;
   };
 
@@ -92,11 +156,8 @@ export function createLeadCatchUp<Result extends AsyncResult.AsyncResult<unknown
     const key = threadKey(ref);
     const lead = leadShell((atom) => registry.get(atom), key);
     if (lead === undefined) return null;
-    // Without an absence, what the user wrote last is the last moment they surely were here.
-    const since =
-      pendingAwaySince(lead) ?? (authoredAt(lead) || DateTime.toEpochMillis(lead.createdAt));
-    const messageId = catchUpMessageId(ref.threadId, since);
-    const result = await once(registry, key, since, () => {
+    const messageId = messageIdOf(lead);
+    const result = await once(registry, key, messageId, () => {
       // The server answers a repeated command id with the first outcome, also between devices.
       const failed = failures.get(messageId) ?? 0;
       return input.dispatch(registry, ref.environmentId, {
@@ -122,22 +183,24 @@ export function createLeadCatchUp<Result extends AsyncResult.AsyncResult<unknown
     newId: () => string,
   ): Promise<Result | null> => {
     const key = threadKey(ref);
-    const since = registry.get(awaySinceFamily(key));
-    if (since === null) return null;
-    return once(registry, key, since, () =>
-      input.dispatch(registry, ref.environmentId, {
-        type: "thread.tag.set",
-        commandId: CommandId.make(newId()),
-        threadId: ref.threadId,
-        tag: awayTag(since),
-        tagged: false,
-      }),
-    );
+    const offer = registry.get(offerFamily(key));
+    if (offer === null) return null;
+    const dismissed = dismissedFamily(key);
+    registry.set(dismissed, offer.sinceMs);
+    const result = await input.dispatch(registry, ref.environmentId, {
+      type: "thread.tag.set",
+      commandId: CommandId.make(newId()),
+      threadId: ref.threadId,
+      tag: awayTag(offer.sinceMs),
+      tagged: false,
+    });
+    if (result._tag === "Failure") registry.set(dismissed, null);
+    return result;
   };
 
   return {
-    /** When the user was last at this lead, while a catch-up is on offer. */
-    awaySinceAtom: (ref: ScopedThreadRef) => awaySinceFamily(threadKey(ref)),
+    /** While a catch-up is on offer above the composer. */
+    catchUpOfferAtom: (ref: ScopedThreadRef) => offerFamily(threadKey(ref)),
     catchUp,
     dismissCatchUp,
   };

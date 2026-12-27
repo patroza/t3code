@@ -60,6 +60,8 @@
   "c5c1bceea2ab8bc2": "Your other messages",
   "2b94a27eac058d2c": ["Your older messages not in it yet: ", ["count"]],
   "2c263f1a5d684292": "To correct it, tell the lead.",
+  "08fc96b31db27031": ["You were away for ", ["count"], "h"],
+  "378d2800c4358e80": ["You were away for ", ["count"], "d"],
   "013b7a823698fe85": ["You were last here ", ["count"], "h ago"],
   "3e8f6c6a074c87d9": ["You were last here ", ["count"], "d ago"],
   "8ef52dfb6285131a": "Every 30 minutes",

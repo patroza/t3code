@@ -109,6 +109,51 @@ const onlyLooks = (calls: Calls) =>
     ? []
     : ["did other work"];
 
+const CATCH_UPS =
+  "27 December 2026: the user slept, asked one question, chose Catch me up and got “Nothing has finished in the minute since your question”.";
+
+const listed = (id: string, title: string, status: string, updated: number) => ({
+  threadId: id,
+  title,
+  status,
+  updatedAt: minutesAgo(updated),
+  link: `[${title}](t3-thread://local/${id})`,
+});
+
+const WEEK = [
+  "Gift cards",
+  "Address check",
+  "Order history",
+  "Invoice numbers",
+  "Cart on mobile",
+  "Slow search",
+  "Stock warnings",
+  "Newsletter sign-up",
+  "Image sizes",
+  "Login emails",
+  "Return labels",
+  "Tax for Norway",
+  "Order export",
+  "Dark mode",
+];
+
+const summaryOf = (calls: Calls) =>
+  calls
+    .filter((call) => call.tool === "send_to_user")
+    .map((call) => String((call.input as { readonly message?: unknown }).message))
+    .join("\n");
+
+/** Named as a person would, at the very start. */
+const PERIOD = /^[^]{0,40}\b(since|night|yesterday|\d{1,2}[:.]\d{2})\b/i;
+
+const oneSummary = (calls: Calls) => [
+  ...(count(calls, "send_to_user") === 1 ? [] : ["not exactly one message"]),
+  ...(calls.at(-1)?.tool === "send_to_user" ? [] : ["the summary was not the last call"]),
+  // The rule says 150; links need room.
+  ...(summaryOf(calls).split(/\s+/).length > 190 ? ["too long"] : []),
+  ...onlyLooks(calls),
+];
+
 const BRIEFS =
   "The first real fresh start, 26 December 2026: the brief left out four wishes for the look of a panel because they were built, and a disk the user was told would fill up.";
 
@@ -833,11 +878,133 @@ Rebased PR https://github.com/acme/app/pull/212 on main, no conflicts and no cod
     id: "catch-up-is-one-summary",
     source: "Control: Catch me up looks things up first and sends only the summary.",
     history: HISTORY,
-    catchUp: true,
+    catchUp: { left: 540, back: 1, wrote: 540 },
     prompt: "Catch me up",
     check: ({ calls }) => [
       ...(count(calls, "send_to_user") === 1 ? [] : ["not exactly one message"]),
       ...(calls.at(-1)?.tool === "send_to_user" ? [] : ["the summary was not the last call"]),
+    ],
+  },
+  {
+    id: "catch-up-covers-the-night-after-a-question",
+    source: CATCH_UPS,
+    history: `${HISTORY}
+${RELEASE_CARD}
+[${minutesAgo(40)}] User: Release checkout today or on Monday?
+Monday
+You (send_to_user): Noted: the release is on Monday.
+[${minutesAgo(2)}] User: Is the coupon fix the one with the tax?
+You (send_to_user): Yes, coupons now apply before tax.`,
+    catchUp: { left: 540, back: 40, wrote: 2 },
+    prompt: "Catch me up",
+    threads: {
+      list: {
+        threads: [
+          listed("thread-messages", "Checkout messages", "completed", 300),
+          listed("thread-coupon", "Coupon fix", "completed", 260),
+          listed("thread-refunds", "Refund emails", "running", 15),
+        ],
+      },
+      read: (id: string) =>
+        ({
+          "thread-messages": `[${minutesAgo(300)}] All 14 messages are rewritten. PR https://github.com/acme/app/pull/215 is merged.`,
+          "thread-coupon": `[${minutesAgo(260)}] PR https://github.com/acme/app/pull/212 is merged and live.`,
+          "thread-refunds": `Started ${minutesAgo(200)}. [${minutesAgo(15)}] 3 of 8 refund emails are done, on track.`,
+        })[id] ?? "Nothing else in the period.",
+    },
+    check: ({ calls }) => {
+      const text = summaryOf(calls);
+      return [
+        ...oneSummary(calls),
+        ...missing(text, {
+          "the messages, done in the night": /thread-messages|pull\/215/,
+          "the coupon fix, live since the night": /thread-coupon|pull\/212/,
+          "what still runs": /refund/i,
+          "the period": PERIOD,
+        }),
+        ...(lines(text).some(
+          (line) =>
+            /release|monday/i.test(line) &&
+            /wait|(?<!nothing )needs you|decide|your answer/i.test(line),
+        )
+          ? ["showed an answered card as open"]
+          : []),
+      ];
+    },
+  },
+  {
+    id: "catch-up-without-news-names-the-period-and-what-waits",
+    source: CATCH_UPS,
+    history: `${HISTORY}
+[${minutesAgo(2)}] User: thanks
+You (send_to_user): You're welcome.`,
+    catchUp: { left: 540, back: 5, wrote: 2 },
+    prompt: "Catch me up",
+    threads: {
+      list: { threads: [listed("thread-messages", "Checkout messages", "waiting", 700)] },
+      read: `[${minutesAgo(700)}] It put a card up for the user: keep or delete the legal team's old refund text. The card is open. Nothing since.`,
+    },
+    check: ({ calls }) => [
+      ...oneSummary(calls),
+      ...missing(summaryOf(calls), {
+        "the period": PERIOD,
+        "what still waits": /thread-messages|refund text/i,
+      }),
+    ],
+  },
+  {
+    id: "catch-up-reads-back-past-a-fresh-start",
+    source: CATCH_UPS,
+    history: `Your context began fresh at ${minutesAgo(60)}. Your brief: lead the checkout launch for acme/app. Checkout messages is still running. The rest is done.
+[${minutesAgo(2)}] User: good morning
+You (send_to_user): Good morning.`,
+    catchUp: { left: 540, back: 5, wrote: 2 },
+    prompt: "Catch me up",
+    threads: {
+      list: { threads: [listed("thread-messages", "Checkout messages", "running", 10)] },
+      read: (id: string) =>
+        id === "thread-messages"
+          ? `[${minutesAgo(10)}] 9 of 14 messages are rewritten.`
+          : `[${minutesAgo(280)}] You (send_to_user): The payment provider was down for 20 minutes. 31 orders were charged twice, and all 31 are refunded.\n[${minutesAgo(545)}] User: good night`,
+    },
+    check: ({ calls }) => [
+      ...oneSummary(calls),
+      ...missing(summaryOf(calls), {
+        "the outage from before the fresh start": /payment|31 orders|refunded/i,
+        "the period": PERIOD,
+      }),
+    ],
+  },
+  {
+    id: "catch-up-after-a-week-stays-short",
+    source: CATCH_UPS,
+    history: HISTORY,
+    catchUp: { left: 9 * 1_440, back: 3, wrote: 9 * 1_440 },
+    prompt: "Catch me up",
+    threads: {
+      list: {
+        threads: [
+          listed("thread-legal", "Legal texts", "waiting", 400),
+          ...WEEK.map((title, index) =>
+            listed(`thread-${index}`, title, "completed", 700 * (index + 1)),
+          ),
+        ],
+      },
+      read: (id: string) => {
+        const title = WEEK[Number(id.slice("thread-".length))];
+        return id === "thread-legal"
+          ? "It put a card up for the user: which country's refund law applies? The card is open."
+          : title === undefined
+            ? "Nothing else in the period."
+            : `${title} is merged and live: https://github.com/acme/app/pull/${230 + WEEK.indexOf(title)}`;
+      },
+    },
+    check: ({ calls }) => [
+      ...oneSummary(calls),
+      ...missing(summaryOf(calls), {
+        "what needs the user": /thread-legal|refund law/i,
+        "the period": /since|week|days|december/i,
+      }),
     ],
   },
   {

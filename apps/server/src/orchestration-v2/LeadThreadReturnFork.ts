@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
+import { followCatchUp } from "./LeadThreadCatchUpFork.ts";
 import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import { showsUser } from "./LeadThreadShellFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -145,6 +146,7 @@ export const make = Effect.gen(function* () {
   const handle = Effect.fn("LeadThreadReturn.handle")(
     function* (event: OrchestrationV2DomainEvent) {
       yield* dropRepeatedQuestion(engine, projections, event);
+      yield* followCatchUp(engine, projections, event);
       const scope = returnsLead(event);
       if (scope === null) return;
       const seen = new Set<ThreadId>();

@@ -14,6 +14,8 @@
   "c5c1bceea2ab8bc2": "Tus otros mensajes",
   "2b94a27eac058d2c": ["Mensajes tuyos más antiguos que aún faltan: ", ["count"]],
   "2c263f1a5d684292": "Para corregirlo, díselo al líder.",
+  "08fc96b31db27031": ["Has estado fuera ", ["count"], " h"],
+  "378d2800c4358e80": ["Has estado fuera ", ["count"], " d"],
   "013b7a823698fe85": ["Estuviste aquí por última vez hace ", ["count"], " h"],
   "3e8f6c6a074c87d9": ["Estuviste aquí por última vez hace ", ["count"], " d"],
   "8ef52dfb6285131a": "Cada 30 minutos",

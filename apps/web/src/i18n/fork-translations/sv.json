@@ -14,6 +14,8 @@
   "c5c1bceea2ab8bc2": "Dina andra meddelanden",
   "2b94a27eac058d2c": ["Dina äldre meddelanden som saknas än: ", ["count"]],
   "2c263f1a5d684292": "Säg till ledaren om något är fel.",
+  "08fc96b31db27031": ["Du var borta i ", ["count"], " tim"],
+  "378d2800c4358e80": ["Du var borta i ", ["count"], " d"],
   "013b7a823698fe85": ["Du var här senast för ", ["count"], " tim sedan"],
   "3e8f6c6a074c87d9": ["Du var här senast för ", ["count"], " d sedan"],
   "8ef52dfb6285131a": "Var 30:e minut",
