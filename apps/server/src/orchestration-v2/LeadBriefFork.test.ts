@@ -36,7 +36,7 @@ const NOTE: LeadNote = {
   promises: [],
   corrected: [],
   merged: [],
-  movedToGuide: [],
+  enforced: [],
   noDecision: [],
   rules: [],
   doneWhen: [],
@@ -250,65 +250,81 @@ it("corrects what a decision is about and leaves the user's words alone", () => 
   assert.equal(merged.brief.passedOn[0]?.about, "size");
 });
 
-it("moves a wish to a guide only with the user's later yes, and never forgets the guide", () => {
-  const move = (id: string, agreedIn: number | string, where = "docs/words.md, Prices") => ({
-    movedToGuide: [{ id, where, agreedIn: String(agreedIn) }],
+it("lets a wish go to a check only with the user's later yes, and never forgets the check", () => {
+  const enforce = (
+    id: string,
+    agreedIn: number | string,
+    check = "rule no-odd-prices, lint/prices.ts",
+  ) => ({
+    enforced: [{ id, check, agreedIn: String(agreedIn) }],
   });
   for (const note of [
-    move("3", 2),
-    move("3", 9),
-    move("3", 6, " "),
-    move("promise-3", 6),
+    enforce("3", 2),
+    enforce("3", 9),
+    enforce("3", 6, " "),
+    enforce("promise-3", 6),
     // No yes that anybody passed on, or one that is the wish itself.
-    move("3", "passed-9"),
-    move("3", "new-1"),
-    move("3", "somebody said yes"),
-    move("passed-2", "passed-2"),
+    enforce("3", "passed-9"),
+    enforce("3", "new-1"),
+    enforce("3", "somebody said yes"),
+    enforce("passed-2", "passed-2"),
   ]) {
     const merged = merge(note);
     if (!("brief" in merged)) throw new Error(merged.problem);
     assert.deepEqual(merged.brief.decisions, PREVIOUS.decisions);
     assert.deepEqual(merged.brief.promises, PREVIOUS.promises);
-    assert.isUndefined(merged.brief.guides);
+    assert.isUndefined(merged.brief.checks);
   }
   let brief = PREVIOUS;
-  for (const note of [move("3", 6), move("passed-2", 6, "docs/words.md,  prices"), {}]) {
+  for (const note of [
+    enforce("3", 6),
+    enforce("passed-2", 6, "Rule no-odd-prices,  lint/prices.ts"),
+    {},
+  ]) {
     const merged = merge(note, brief);
     if (!("brief" in merged)) throw new Error(merged.problem);
     brief = merged.brief;
     assert.deepEqual(parseBrief(renderBrief(brief)), brief);
   }
-  assert.deepEqual(brief.guides, [{ id: "guide-1", where: "docs/words.md, Prices", wishes: 2 }]);
+  assert.deepEqual(brief.checks, [
+    { id: "check-1", check: "rule no-odd-prices, lint/prices.ts", wishes: 2 },
+  ]);
 
   // A yes that another thread passed on counts here, and stays marked as such.
   const by = 'Release lead "A", 26 Dec';
   const first = merge(
     {
-      ...move("3.2", "new-1"),
-      passedOn: [{ quote: "Yes, move them", by, about: "Moving the price rules to the guide" }],
+      ...enforce("3.2", "new-1"),
+      passedOn: [
+        {
+          quote: "Yes, let the check do it",
+          by,
+          about: "Whether the lint rule may replace the wish",
+        },
+      ],
     },
     brief,
   );
   if (!("brief" in first)) throw new Error(first.problem);
   const yes = first.brief.passedOn[0]!.id;
   const again = { ...first.brief, decisions: PREVIOUS.decisions.slice(0, 1) };
-  const second = merge(move("3", `[${yes}]`), again);
+  const second = merge(enforce("3", `[${yes}]`), again);
   if (!("brief" in second)) throw new Error(second.problem);
-  assert.deepEqual(second.brief.guides?.[1], {
-    id: "guide-2",
-    where: "docs/words.md, Prices",
+  assert.deepEqual(second.brief.checks?.[1], {
+    id: "check-2",
+    check: "rule no-odd-prices, lint/prices.ts",
     wishes: 2,
     yesPassedOnBy: by,
   });
-  assert.deepEqual(second.brief.guides?.[0], brief.guides?.[0]);
+  assert.deepEqual(second.brief.checks?.[0], brief.checks?.[0]);
   assert.include(second.brief.retired.join(), `yes passed on by ${by}`);
   assert.deepEqual(parseBrief(renderBrief(second.brief)), second.brief);
   assert.deepEqual(
     [...brief.decisions, ...brief.passedOn].map(({ id }) => id),
     ["3.2"],
   );
-  const renamed = merge({ corrected: [{ id: "guide-1", about: "docs/prices.md" }] }, brief);
-  assert.equal("brief" in renamed ? renamed.brief.guides?.[0]?.where : null, "docs/prices.md");
+  const renamed = merge({ corrected: [{ id: "check-1", about: "prices.test.ts" }] }, brief);
+  assert.equal("brief" in renamed ? renamed.brief.checks?.[0]?.check : null, "prices.test.ts");
 });
 
 it("lets only a decision that stays take over another one", () => {
@@ -334,7 +350,7 @@ it("goes on from a brief and a note written before there were passed-on wishes a
     promises: ___,
     corrected: ____,
     merged: _____,
-    movedToGuide: ______,
+    enforced: ______,
     ...value
   } = NOTE;
   const input = { value, noteRunId: "run:2", submittedAt: at(20), statements: [], previous: null };

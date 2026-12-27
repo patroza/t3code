@@ -275,8 +275,8 @@ export const readLeadBrief = Effect.fn("LeadBrief.read")(function* (threadId: Th
     promises: stored.promises.map(({ text, merged = [] }) =>
       [text, ...merged.map((part) => `+ ${part}`)].join("\n"),
     ),
-    guides: (stored.guides ?? []).map(({ where, wishes, yesPassedOnBy = null }) => ({
-      where,
+    checks: (stored.checks ?? []).map(({ check, wishes, yesPassedOnBy = null }) => ({
+      check,
       wishes,
       yesPassedOnBy,
     })),

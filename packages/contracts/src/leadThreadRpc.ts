@@ -46,13 +46,13 @@ export const LeadBrief = Schema.Struct({
     ),
   ),
   promises: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** Files that hold wishes which left the brief. */
-  guides: Schema.optionalKey(
+  /** Lint rules and tests that enforce wishes which left the brief. */
+  checks: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
-        where: Schema.String,
+        check: Schema.String,
         wishes: NonNegativeInt,
-        /** Null when the user agreed to the move in this thread. */
+        /** Null when the user agreed to that in this thread. */
         yesPassedOnBy: Schema.NullOr(Schema.String),
       }),
     ),

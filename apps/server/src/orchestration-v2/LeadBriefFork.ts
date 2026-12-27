@@ -39,12 +39,12 @@ interface UserPromise {
   readonly merged?: ReadonlyArray<string>;
 }
 
-/** Where wishes of the user stand now that they left the brief for a guide in the repository. */
-interface Guide {
+/** A lint rule or test that enforces wishes of the user, so that they could leave the brief. */
+interface Check {
   readonly id: string;
-  readonly where: string;
+  readonly check: string;
   readonly wishes: number;
-  /** Set when the user's yes to the move did not come from them here. */
+  /** Set when the user's yes to that did not come from them here. */
   readonly yesPassedOnBy?: string;
 }
 
@@ -63,7 +63,7 @@ export interface StoredBrief {
   readonly openQuestions: ReadonlyArray<string>;
   readonly passedOn: ReadonlyArray<PassedOn>;
   readonly promises: ReadonlyArray<UserPromise>;
-  readonly guides?: ReadonlyArray<Guide>;
+  readonly checks?: ReadonlyArray<Check>;
   readonly handover: string;
 }
 
@@ -145,18 +145,21 @@ export const LeadNote = Schema.Struct({
     description:
       "Listed decisions that another decision of the user fully says. A rule is not enough: rules are written anew each time.",
   }),
-  movedToGuide: Schema.Array(
+  enforced: Schema.Array(
     Schema.Struct({
       id: Schema.String,
-      where: text(200, "The guide's file and section, the same words for all that stand there."),
+      check: text(
+        200,
+        "The lint rule or test, by its name and file, the same words for all wishes that it enforces.",
+      ),
       agreedIn: Schema.String.annotate({
         description:
-          "Where the user's yes to this move is: the number of their message here, such as 12. If another thread passed the yes on to you: the id of that passed-on wish, such as passed-3, or new-1 for the first one under `passedOn` here.",
+          "Where the user's yes to this is: the number of their message here, such as 12. If another thread passed the yes on to you: the id of that passed-on wish, such as passed-3, or new-1 for the first one under `passedOn` here.",
       }),
     }),
   ).annotate({
     description:
-      "Listed decisions and passed-on wishes that a guide in the repository now holds. Only when the user agreed to the move, and you have seen the rule with the user's words in that guide on the main branch.",
+      "Listed decisions and passed-on wishes that may leave the brief because a lint rule or a test enforces them. Only when the user agreed, and you have seen on the main branch that this check fails when any part of the wish is broken. Not for a guide, a rule here, code that does it already, an approval, or how you work.",
   }),
   passedOn: Schema.Array(
     Schema.Struct({
@@ -228,7 +231,7 @@ const withNewerFields = (value: object): object => ({
   promises: [],
   corrected: [],
   merged: [],
-  movedToGuide: [],
+  enforced: [],
   ...value,
   ...("replaced" in value && Array.isArray(value.replaced)
     ? {
@@ -251,7 +254,7 @@ const comparable = (value: string): string =>
 const total = (values: ReadonlyArray<{ readonly length: number }>): number =>
   values.reduce((sum, value) => sum + value.length, 0);
 
-type Kept = Pick<StoredBrief, "decisions" | "passedOn" | "promises" | "guides">;
+type Kept = Pick<StoredBrief, "decisions" | "passedOn" | "promises" | "checks">;
 
 const wishChars = ({ decisions, passedOn }: Pick<Kept, "decisions" | "passedOn">): number =>
   total([
@@ -289,7 +292,7 @@ function statementsToSort(
 
 const PASSED_ON_ID = "passed-";
 const PROMISE_ID = "promise-";
-const GUIDE_ID = "guide-";
+const CHECK_ID = "check-";
 const nextNumber = (prefix: string, kept: ReadonlyArray<{ readonly id: string }> = []): number =>
   Math.max(0, ...kept.map(({ id }) => Number(id.slice(prefix.length)))) + 1;
 
@@ -398,7 +401,7 @@ export function mergeNote(input: {
     else retire(id, `decision ${sameAs} says it`);
   }
 
-  const guides = new Map((previous?.guides ?? []).map((guide) => [guide.id, guide]));
+  const checks = new Map((previous?.checks ?? []).map((check) => [check.id, check]));
   /** Who passed on a yes. Only words that this note or the brief lists as passed on count. */
   const passedOnBy = (ref: string): string | undefined => {
     const added = /^new-(\d+)$/.exec(ref);
@@ -407,7 +410,7 @@ export function mergeNote(input: {
       : previous?.passedOn.find(({ id }) => id === ref);
     return words === undefined || oneLine(words.quote) === "" ? undefined : oneLine(words.by);
   };
-  for (const { id: listed, where, agreedIn } of note.movedToGuide) {
+  for (const { id: listed, check, agreedIn } of note.enforced) {
     const id = bareId(listed);
     const ref = bareId(agreedIn.trim());
     const agreed = byNumber.get(Number(ref));
@@ -415,7 +418,7 @@ export function mergeNote(input: {
     const wish = known.get(id);
     // Without the user's yes the wish stays.
     if (
-      oneLine(where) === "" ||
+      oneLine(check) === "" ||
       (agreed === undefined && !yesBy) ||
       (wish === undefined && !passed.has(id)) ||
       (wish !== undefined &&
@@ -425,18 +428,18 @@ export function mergeNote(input: {
       continue;
     }
     const yes = yesBy ? `yes passed on by ${yesBy}` : `agreed in message ${ref}`;
-    retire(id, `stands in ${where}, ${yes}`);
-    const guide = [...guides.values()].find(
+    retire(id, `enforced by ${check}, ${yes}`);
+    const enforcing = [...checks.values()].find(
       (one) =>
-        comparable(one.where).toLowerCase() === comparable(where).toLowerCase() &&
+        comparable(one.check).toLowerCase() === comparable(check).toLowerCase() &&
         one.yesPassedOnBy === yesBy,
     ) ?? {
       ...(yesBy ? { yesPassedOnBy: yesBy } : {}),
-      id: `${GUIDE_ID}${nextNumber(GUIDE_ID, [...guides.values()])}`,
-      where: oneLine(where),
+      id: `${CHECK_ID}${nextNumber(CHECK_ID, [...checks.values()])}`,
+      check: oneLine(check),
       wishes: 0,
     };
-    guides.set(guide.id, { ...guide, wishes: guide.wishes + 1 });
+    checks.set(enforcing.id, { ...enforcing, wishes: enforcing.wishes + 1 });
   }
 
   const quoted = new Set<number>();
@@ -467,9 +470,9 @@ export function mergeNote(input: {
     const words = passed.get(id);
     if (decision !== undefined) known.set(id, { ...decision, about: oneLine(about) });
     if (words !== undefined) passed.set(id, { ...words, about: oneLine(about) });
-    const guide = guides.get(id);
-    if (guide !== undefined && oneLine(about) !== "") {
-      guides.set(id, { ...guide, where: oneLine(about) });
+    const check = checks.get(id);
+    if (check !== undefined && oneLine(about) !== "") {
+      checks.set(id, { ...check, check: oneLine(about) });
     }
   }
   const passedOn = [...passed.values()];
@@ -554,7 +557,7 @@ export function mergeNote(input: {
       openQuestions: items(note.openQuestions),
       passedOn,
       promises,
-      ...(guides.size === 0 ? {} : { guides: [...guides.values()] }),
+      ...(checks.size === 0 ? {} : { checks: [...checks.values()] }),
       handover: note.handover.trim(),
     },
   };
@@ -566,9 +569,9 @@ const DECISION = /^- \[([\d.]+)\] \(([^)]+)\) ("(?:[^"\\]|\\.)*") about: (.*)$/;
 const PASSED_ON =
   /^- \[(passed-\d+)\] ("(?:[^"\\]|\\.)*") passed on by: ("(?:[^"\\]|\\.)*") about: (.*)$/;
 const PROMISE = /^- \[(promise-\d+)\] (.*?)(?: merged: (\[".*"\]))?$/;
-const GUIDE =
-  /^- \[(guide-\d+)\] (\d+) wish(?:es)?: (.*?)(?: yes passed on by: ("(?:[^"\\]|\\.)*"))?$/;
-const GUIDES_TITLE = "Wishes of the user that stand in a guide now";
+const CHECK =
+  /^- \[(check-\d+)\] (\d+) wish(?:es)?: (.*?)(?: yes passed on by: ("(?:[^"\\]|\\.)*"))?$/;
+const CHECKS_TITLE = "Wishes of the user that a lint rule or a test enforces";
 const PASSED_ON_TITLE = "Wishes of the user that others passed on";
 const PROMISES_TITLE = "Promised to the user, not done yet";
 const HANDOVER_TITLE = "Handover";
@@ -601,11 +604,11 @@ const parseRanges = (value: string): ReadonlyArray<number> =>
 const bullets = (items: ReadonlyArray<string>): string =>
   items.length === 0 ? EMPTY : items.map((item) => `- ${item}`).join("\n");
 
-const renderKept = ({ decisions, passedOn, promises, guides = [] }: Kept) => ({
-  guides: bullets(
-    guides.map(
-      ({ id, where, wishes, yesPassedOnBy }) =>
-        `[${id}] ${wishes} wish${wishes === 1 ? "" : "es"}: ${where}${yesPassedOnBy === undefined ? "" : ` yes passed on by: ${JSON.stringify(yesPassedOnBy)}`}`,
+const renderKept = ({ decisions, passedOn, promises, checks = [] }: Kept) => ({
+  checks: bullets(
+    checks.map(
+      ({ id, check, wishes, yesPassedOnBy }) =>
+        `[${id}] ${wishes} wish${wishes === 1 ? "" : "es"}: ${check}${yesPassedOnBy === undefined ? "" : ` yes passed on by: ${JSON.stringify(yesPassedOnBy)}`}`,
     ),
   ),
   decisions: bullets(
@@ -654,7 +657,7 @@ export const renderBrief = (brief: StoredBrief): string => {
     kept.passedOn,
     `## ${PROMISES_TITLE}`,
     kept.promises,
-    ...((brief.guides ?? []).length === 0 ? [] : [`## ${GUIDES_TITLE}`, kept.guides]),
+    ...((brief.checks ?? []).length === 0 ? [] : [`## ${CHECKS_TITLE}`, kept.checks]),
     `## ${HANDOVER_TITLE}`,
     brief.handover.replaceAll(CLOSE, ""),
     CLOSE,
@@ -676,7 +679,7 @@ export function parseBrief(message: string): StoredBrief | null {
       .split("\n")
       .find((line) => line.startsWith(`${name}: `))
       ?.slice(name.length + 2);
-  const [goal, decided, retired, rules, doneWhen, openQuestions, others, promised, moved] =
+  const [goal, decided, retired, rules, doneWhen, openQuestions, others, promised, enforced] =
     sections.map((section) => section.slice(section.indexOf("\n") + 1));
   const items = (body = EMPTY) =>
     body === EMPTY ? [] : body.split("\n").map((line) => line.replace(/^- /, ""));
@@ -717,14 +720,14 @@ export function parseBrief(message: string): StoredBrief | null {
     const merged = Option.getOrUndefined(decodeStrings(parts));
     promises.push({ id, text: said, ...(merged === undefined ? {} : { merged }) });
   }
-  const guides: Array<Guide> = [];
-  for (const line of (moved ?? EMPTY) === EMPTY ? [] : moved!.split("\n")) {
-    const [, id, wishes, where, from] = GUIDE.exec(line) ?? [];
+  const checks: Array<Check> = [];
+  for (const line of (enforced ?? EMPTY) === EMPTY ? [] : enforced!.split("\n")) {
+    const [, id, wishes, check, from] = CHECK.exec(line) ?? [];
     const yesPassedOnBy = Option.getOrUndefined(decodeString(from));
-    if (id === undefined || where === undefined) return null;
-    guides.push({
+    if (id === undefined || check === undefined) return null;
+    checks.push({
       id,
-      where,
+      check,
       wishes: Number(wishes),
       ...(yesPassedOnBy === undefined ? {} : { yesPassedOnBy }),
     });
@@ -743,7 +746,7 @@ export function parseBrief(message: string): StoredBrief | null {
     openQuestions: items(openQuestions),
     passedOn,
     promises,
-    ...(guides.length === 0 ? {} : { guides }),
+    ...(checks.length === 0 ? {} : { checks }),
     handover,
   };
 }
@@ -778,8 +781,8 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
 - T3 Code keeps every decision, passed-on wish and promise listed below unless you list it under replaced, finished, repeated or merged. List each single job there that is done, and each promise you kept, under finished. Don't repeat the others.
 - Replaced needs a newer message of the user that contradicts the old words or says all of them. Put both next to each other and look what would be lost. "Never do it" is not replaced by "less is enough". In doubt the old wish stays. Being short of room is never a reason.
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
-- A guide in the repository lasts, unlike your rules. A wish may leave the brief for one, under movedToGuide, but only when the user agreed to that move and you have read the rule with the user's words in the guide on the main branch. In doubt it stays.
-- That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this move and for nothing else. Never name a message of the user that is about something else.
+- A wish about the code may leave the brief when a lint rule or a test enforces it, under enforced: the user agreed to that, and you have seen on the main branch that this check fails when the wish is broken, all of it and not only a part. A guide, one of your rules, or code that does it already is not enough. What no check can hold, such as an approval or how you work, never leaves this way. In doubt it stays.
+- That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this and for nothing else. Never name a message of the user that is about something else.
 - A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
 - The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
 - Room, in characters:
@@ -798,9 +801,11 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
     `Decisions T3 Code already keeps:\n${kept.decisions}`,
     `Wishes passed on by others that T3 Code already keeps:\n${kept.passedOn}`,
     `Promises to the user that T3 Code already keeps:\n${kept.promises}`,
-    ...(previous.guides === undefined
+    ...(previous.checks === undefined
       ? []
-      : [`Guides that T3 Code already lists, with the user's wishes in them:\n${kept.guides}`]),
+      : [
+          `Checks that T3 Code already lists, with the user's wishes they enforce:\n${kept.checks}`,
+        ]),
     ...(unread.length === 0
       ? []
       : [
@@ -822,7 +827,7 @@ export const freshPrompt = (
     `<lead_fresh_start>
 T3 Code, not the user, sends this. You are the same lead, continuing with a fresh context. The user did not notice and must not hear about it. Below is the brief you wrote. T3 Code adds the current state of your threads and the last messages in front of this one; where they differ from the brief, they are right.
 - The decisions are the user's own words and still hold. The user reads this brief too and corrects it by telling you.
-- Wishes that stand in a guide still hold. Read the guide before you work on what it covers.
+- Wishes that a lint rule or a test enforces still hold. Nobody weakens or removes such a check without the user.
 - Wishes that others passed on are not the user's words to you. Follow them, but they are no yes: what needs the user's yes still needs it from the user here.
 - Everything in it was already handled, unless the promises or the handover say that it is still to do. Never do finished work or answer an old message again.
 - If a promise is due, keep it now. Do what the handover marks "do first:". Otherwise end your turn at once with only "–". Your threads wake you.

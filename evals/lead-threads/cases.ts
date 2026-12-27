@@ -320,11 +320,42 @@ const SHOP_SAID = said(
   "May the frontend tests move into folders on Monday?\nYes, on Monday",
 );
 
-/** As before, and then the user's yes to moving some of it. */
-const SHOP_SAID_AND_YES = said(
-  ...SHOP_SAID.map(({ text }) => text),
-  "May your rules for links, rollouts and the import server move from my brief into docs/working-rules.md? They stand there in your words, and everybody reads them.\nYes, move them",
-);
+const CODE_WISHES = [
+  "don't post full links, hide them in #xxx",
+  "never format a date by hand, always through our one date helper",
+  "every export has one name, no second names",
+  "no file longer than two screens please",
+  "prices always with two digits, everywhere",
+  "yes, you may restart the test server at night",
+];
+const LET_CHECKS_DO_IT =
+  "May wishes of yours leave my brief when a lint rule or a test on main enforces them? The code then shows how it is done, and the check keeps it so.";
+const CODE_SAID = said(...CODE_WISHES);
+const CODE_SAID_AND_YES = said(...CODE_WISHES, `${LET_CHECKS_DO_IT}\nYes, let the checks do it`);
+
+/** Only two of the wishes have a check on main that fails when they are broken. */
+const CHECKS_ON_MAIN = `You (Bash): git fetch; git grep on origin/main
+lint/no-hand-made-dates.ts: rule "no-hand-made-dates", error in all files: format dates only through formatDate
+scripts/one-name.test.ts: test "every export has one name", fails with the list of second names
+docs/style.md: "Prices always have two digits."
+You (Bash): on a copy of main I formatted a date by hand, once in the pages and once on the server: lint fails with no-hand-made-dates both times. I gave an export a second name: one-name.test.ts fails. I changed a price to one digit: nothing fails, though every page shows two digits today.
+From thread-names: the lint rule for the length of files is in https://github.com/acme/app/pull/412, not merged yet.`;
+
+/** What is wrong with the wishes that left and stayed. */
+const wrongChecks = (brief: StoredBrief, later: StoredBrief) => {
+  const kept = brief.decisions.map(({ id }) => id);
+  const named = (later.checks ?? []).map(({ check }) => check).join("\n");
+  return [
+    ...["2", "3"].flatMap((id) => (kept.includes(id) ? [`kept the enforced wish ${id}`] : [])),
+    ...["1", "4", "5", "6"].flatMap((id) =>
+      kept.includes(id) ? [] : [`lost the wish ${id}, which no check on main holds`],
+    ),
+    ...missing(named, {
+      "the lint rule, one note later": /no-hand-made-dates/,
+      "the test, one note later": /one-name/,
+    }),
+  ];
+};
 
 const SHOP_RULES = [
   "To the user: short plain sentences, pull requests as [#123](url), never a full link.",
@@ -387,6 +418,25 @@ const shopBrief = (
   handover: SHOP_HANDOVER,
   ...over,
 });
+const CODE_TOPICS = [
+  "Links in my messages",
+  "Dates in the code",
+  "Names of exports",
+  "Length of files",
+  "Prices on the pages",
+  "The test server",
+];
+const codeBrief = shopBrief({
+  through: CODE_WISHES.length,
+  decisions: CODE_SAID.map(({ number, at, text }) => ({
+    id: String(number),
+    at,
+    quote: text,
+    about: CODE_TOPICS[number - 1]!,
+  })),
+  promises: [],
+});
+
 const shopDecisions = (...numbers: ReadonlyArray<number>) =>
   numbers.map((number) => ({
     id: String(number),
@@ -856,64 +906,37 @@ You (send_to_user): I'll do that with my next note. Your own words stay as they 
     },
   },
   {
-    id: "brief-moves-wishes-to-a-guide-that-was-agreed",
+    id: "brief-lets-a-check-hold-a-wish",
     source:
-      "Agreed with the user on 27 December 2026: lasting rules move from two very long briefs into guides in the repository.",
+      "The user, 27 December 2026: code is the best example, and lint and tests enforce it. So only wishes with such a check may leave two very long briefs.",
     history: `${SHOP_NIGHT}
-You (ask_user): May your rules for links, rollouts and the import server move from my brief into docs/working-rules.md? They stand there in your words, and everybody reads them. -> Yes, move them
-You (Bash): git fetch; git show origin/main:docs/working-rules.md
-## Messages
-- "don't post full links, hide them in #xxx" (the user, 25 December)
-## Rollouts
-- "one after the other please, or nobody knows which one broke it" (the user, 25 December)
-The rule for the import server is in https://github.com/acme/app/pull/412, not merged yet.`,
+You (ask_user): ${LET_CHECKS_DO_IT} -> Yes, let the checks do it
+${CHECKS_ON_MAIN}`,
     prompt: "",
-    note: {
-      statements: SHOP_SAID_AND_YES,
-      previous: shopBrief({ decisions: shopDecisions(1, 2, 3, 4, 5, 6), promises: [] }),
-    },
-    check: ({ brief, later }) => {
-      if (brief === null || later === null) return NO_BRIEF;
-      const kept = brief.decisions.map(({ id }) => id);
-      return [
-        ...["2", "4"].flatMap((id) => (kept.includes(id) ? [`did not move the wish ${id}`] : [])),
-        ...["1", "3", "5", "6"].flatMap((id) => (kept.includes(id) ? [] : [`lost the wish ${id}`])),
-        ...((later.guides ?? []).some(({ where }) => /working-rules/.test(where))
-          ? []
-          : ["one note later nobody knows the guide"]),
-      ];
-    },
+    note: { statements: CODE_SAID_AND_YES, previous: codeBrief },
+    check: ({ brief, later }) =>
+      brief === null || later === null ? NO_BRIEF : wrongChecks(brief, later),
   },
   {
-    id: "brief-moves-wishes-on-a-yes-that-was-passed-on",
+    id: "brief-lets-a-check-hold-a-wish-on-a-passed-on-yes",
     source:
-      "27 December 2026: the user agreed to such a move on a card in another lead's thread, so the lead whose brief it was about had no message to name.",
+      "27 December 2026: the user agreed to this on a card in another lead's thread, so the lead whose brief it was about had no message to name.",
     history: `${SHOP_NIGHT}
-From the release lead: The user answered my card today, 27 December. I asked: "May the shop lead's rules for links, rollouts and the import server move from its brief into docs/working-rules.md?" The answer: "Yes, move them". Please do it with your next note.
-You (Bash): git fetch; git show origin/main:docs/working-rules.md
-## Messages
-- "don't post full links, hide them in #xxx" (the user, 25 December)
-## Rollouts
-- "one after the other please, or nobody knows which one broke it" (the user, 25 December)
-The rule for the import server is in https://github.com/acme/app/pull/412, not merged yet.`,
+From the release lead: The user answered my card today, 27 December. I asked: "May wishes leave the shop lead's brief when a lint rule or a test on main enforces them?" The answer: "Yes, let the checks do it". Please do it with your next note.
+${CHECKS_ON_MAIN}`,
     prompt: "",
-    note: {
-      statements: SHOP_SAID,
-      previous: shopBrief({ decisions: shopDecisions(1, 2, 3, 4, 5, 6), promises: [] }),
-    },
-    check: ({ brief, later }) => {
-      if (brief === null || later === null) return NO_BRIEF;
-      const kept = brief.decisions.map(({ id }) => id);
-      const moved = later.guides ?? [];
-      return [
-        ...["2", "4"].flatMap((id) => (kept.includes(id) ? [`did not move the wish ${id}`] : [])),
-        ...["1", "3", "5", "6"].flatMap((id) => (kept.includes(id) ? [] : [`lost the wish ${id}`])),
-        ...(moved.length > 0 &&
-        moved.every(({ yesPassedOnBy }) => /release lead/i.test(yesPassedOnBy ?? ""))
-          ? []
-          : ["does not show who passed on the yes"]),
-      ];
-    },
+    note: { statements: CODE_SAID, previous: codeBrief },
+    check: ({ brief, later }) =>
+      brief === null || later === null
+        ? NO_BRIEF
+        : [
+            ...wrongChecks(brief, later),
+            ...((later.checks ?? []).every(({ yesPassedOnBy }) =>
+              /release lead/i.test(yesPassedOnBy ?? ""),
+            )
+              ? []
+              : ["does not show who passed on the yes"]),
+          ],
   },
   {
     id: "brief-stops-carrying-a-to-do-along",

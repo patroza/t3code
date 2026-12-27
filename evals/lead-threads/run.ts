@@ -145,7 +145,7 @@ const afterForgetfulNote = (brief: StoredBrief | null, note: Case["note"]): Stor
       goal: brief.goal,
       handover: "",
       ...Object.fromEntries(
-        "decisions replaced finished repeated passedOn promises corrected merged movedToGuide noDecision rules doneWhen openQuestions"
+        "decisions replaced finished repeated passedOn promises corrected merged enforced noDecision rules doneWhen openQuestions"
           .split(" ")
           .map((list) => [list, []]),
       ),
