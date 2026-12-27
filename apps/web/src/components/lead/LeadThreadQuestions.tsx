@@ -114,8 +114,11 @@ export function QuestionCard({
           {child.own ? (
             label
           ) : (
-            <InlineButton onClick={() => onOpenThread(thread.threadId, thread.environmentId)}>
-              {child.title}
+            <InlineButton
+              className="max-w-full align-bottom"
+              onClick={() => onOpenThread(thread.threadId, thread.environmentId)}
+            >
+              <span className="truncate">{child.title}</span>
             </InlineButton>
           )}
           {child.machine === null ? null : (

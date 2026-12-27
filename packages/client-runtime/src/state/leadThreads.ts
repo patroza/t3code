@@ -99,7 +99,12 @@ export {
   type LeadMenuId,
   withLeadRowEntries,
 } from "./leadThreadMenu.ts";
-export { cardDraftsAtom, type NeedsYouEntry, needsYouLabel } from "./needsYou.ts";
+export {
+  cardDraftsAtom,
+  type NeedsYouEntry,
+  needsYouLabel,
+  waitingSinceLabel,
+} from "./needsYou.ts";
 
 /**
  * "working" carries on by itself, now or once what it waits for ends; "open" ended its turn, and

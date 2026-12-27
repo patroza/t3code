@@ -319,6 +319,7 @@ it("lists what needs the user, keeps a draft and answers", async () => {
         : { ref: { environmentId, threadId: ThreadId.make(`lead-${id}`) }, title: leadTitle },
     card: card(asking(id, `Thread ${id}`, `Which one for ${id}?`)),
     approval: null,
+    since: id === "third" ? null : "2026-12-25T12:00:00.000Z",
   });
   const count = Atom.make(0);
   state.needsYouCountAtom = count;
@@ -337,6 +338,8 @@ it("lists what needs the user, keeps a draft and answers", async () => {
   await expect.element(screen.getByTestId("needs-you")).not.toBeInTheDocument();
   appAtomRegistry.set(count, 3);
   await screen.getByRole("button", { name: "3 threads need you" }).click();
+
+  expect(screen.getByText(/^Waiting since .*December 2026$/).elements()).toHaveLength(2);
 
   // A number key could answer any of them, so it answers none.
   await userEvent.keyboard("1");
