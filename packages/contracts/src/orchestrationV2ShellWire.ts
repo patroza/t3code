@@ -83,6 +83,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunStopRequested: { default: false },
   latestRunBackgroundWake: { default: false },
   latestRunQuiet: { default: false },
+  latestRunPermissionDenied: { default: false },
   leadSpokeAt: "keep",
   leadSince: "keep",
   activeRunId: "null",
