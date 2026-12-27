@@ -15,8 +15,16 @@ import { ServerConfig } from "../config.ts";
 const WEBHOOK_DEBUG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Safety cap so a flood cannot grow a source file without bound. */
 const WEBHOOK_DEBUG_MAX_RECORDS = 5_000;
+/** Compact once the append-only log reaches this multiple of maxRecords. */
+const WEBHOOK_DEBUG_COMPACT_MULTIPLIER = 2;
 /** Cap stored request body previews (invalid/ignored diagnosis). */
 const WEBHOOK_DEBUG_BODY_PREVIEW_CHARS = 4_000;
+
+export interface WebhookDebugLogOptions {
+  readonly maxAgeMs?: number;
+  readonly maxRecords?: number;
+  readonly compactAtRecords?: number;
+}
 
 /** Inbound integration webhook sources; each writes its own `<source>-webhook-debug.ndjson`. */
 export type WebhookSource = "github" | "jira";
@@ -138,9 +146,39 @@ function parseDebugNdjson(raw: string): WebhookDebugRecord[] {
   return records;
 }
 
+function encodeDebugRecord(record: WebhookDebugRecord): string {
+  return `${JSON.stringify(record)}\n`;
+}
+
 function encodeDebugNdjson(records: ReadonlyArray<WebhookDebugRecord>): string {
   if (records.length === 0) return "";
   return `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
+}
+
+function oldestTimestampMs(records: ReadonlyArray<WebhookDebugRecord>): number | null {
+  let oldest: number | null = null;
+  for (const record of records) {
+    const ms = Date.parse(record.ts);
+    if (!Number.isNaN(ms) && (oldest === null || ms < oldest)) {
+      oldest = ms;
+    }
+  }
+  return oldest;
+}
+
+function countNonEmptyLines(raw: string): number {
+  let count = 0;
+  for (const line of raw.split("\n")) {
+    if (line.trim().length > 0) count += 1;
+  }
+  return count;
+}
+
+interface LogState {
+  readonly lineCount: number;
+  readonly oldestTsMs: number | null;
+  readonly lastCompactedAtMs: number;
+  readonly dirEnsured: boolean;
 }
 
 export class WebhookDebugLog extends Context.Service<
@@ -151,40 +189,92 @@ export class WebhookDebugLog extends Context.Service<
 >()("t3/webhooks/WebhookDebugLog") {}
 
 // One instance per source: each webhook route provides its own, and only that source's file is touched.
-const make = Effect.fn("WebhookDebugLog.make")(function* (source: WebhookSource) {
+const make = Effect.fn("WebhookDebugLog.make")(function* (
+  source: WebhookSource,
+  options?: WebhookDebugLogOptions,
+) {
   const config = yield* ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const maxAgeMs = options?.maxAgeMs ?? WEBHOOK_DEBUG_MAX_AGE_MS;
+  const maxRecords = options?.maxRecords ?? WEBHOOK_DEBUG_MAX_RECORDS;
+  const compactAtRecords = Math.max(
+    maxRecords + 1,
+    options?.compactAtRecords ?? maxRecords * WEBHOOK_DEBUG_COMPACT_MULTIPLIER,
+  );
   const bootNowMs = yield* Clock.currentTimeMillis;
   const filePath = path.join(config.stateDir, `${source}-webhook-debug.ndjson`);
-  const records = yield* Ref.make(
-    yield* fileSystem.readFileString(filePath).pipe(
-      Effect.map((raw) => pruneWebhookDebugRecords(parseDebugNdjson(raw), bootNowMs)),
-      Effect.orElseSucceed((): WebhookDebugRecord[] => []),
-    ),
-  );
   const lock = yield* Semaphore.make(1);
 
-  const persist = (next: ReadonlyArray<WebhookDebugRecord>) =>
+  const persistAtomically = (next: ReadonlyArray<WebhookDebugRecord>) =>
     writeFileStringAtomically({
       filePath,
       contents: encodeDebugNdjson(next),
     }).pipe(
+      Effect.as(true),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.catch((cause) =>
         Effect.logWarning("Failed to persist webhook debug log", {
           filePath,
           cause,
-        }),
+        }).pipe(Effect.as(false)),
       ),
     );
 
-  // Drop anything already past retention on boot.
-  const initial = yield* Ref.get(records);
-  if (initial.length > 0) {
-    yield* persist(initial);
+  const initialRaw = yield* fileSystem.readFileString(filePath).pipe(
+    Effect.map((raw): string | null => raw),
+    Effect.orElseSucceed((): string | null => null),
+  );
+
+  let initialState: LogState;
+  if (initialRaw === null) {
+    initialState = {
+      lineCount: 0,
+      oldestTsMs: null,
+      lastCompactedAtMs: bootNowMs,
+      dirEnsured: false,
+    };
+  } else {
+    const rawLineCount = countNonEmptyLines(initialRaw);
+    const parsed = parseDebugNdjson(initialRaw);
+    const pruned = pruneWebhookDebugRecords(parsed, bootNowMs, maxAgeMs, maxRecords);
+    const missingTrailingNewline = initialRaw.length > 0 && !initialRaw.endsWith("\n");
+    // Only rewrite on boot when retention, corrupt lines, or a missing trailing newline require it.
+    let finalCount = rawLineCount;
+    let finalOldest = oldestTimestampMs(parsed);
+    if (pruned.length !== rawLineCount || missingTrailingNewline) {
+      const persisted = yield* persistAtomically(pruned);
+      if (persisted) {
+        finalCount = pruned.length;
+        finalOldest = oldestTimestampMs(pruned);
+      }
+    }
+    initialState = {
+      lineCount: finalCount,
+      oldestTsMs: finalOldest,
+      lastCompactedAtMs: bootNowMs,
+      dirEnsured: true,
+    };
   }
+
+  const state = yield* Ref.make(initialState);
+
+  const compact = Effect.fn("WebhookDebugLog.compact")(function* (
+    nowMs: number,
+    fallbackLineCount: number,
+    fallbackOldestTsMs: number | null,
+  ) {
+    const raw = yield* fileSystem.readFileString(filePath).pipe(Effect.orElseSucceed(() => ""));
+    const pruned = pruneWebhookDebugRecords(parseDebugNdjson(raw), nowMs, maxAgeMs, maxRecords);
+    const persisted = yield* persistAtomically(pruned);
+    yield* Ref.set(state, {
+      lineCount: persisted ? pruned.length : fallbackLineCount,
+      oldestTsMs: persisted ? oldestTimestampMs(pruned) : fallbackOldestTsMs,
+      lastCompactedAtMs: nowMs,
+      dirEnsured: true,
+    });
+  });
 
   return WebhookDebugLog.of({
     append: Effect.fn("WebhookDebugLog.append")((input) =>
@@ -195,10 +285,32 @@ const make = Effect.fn("WebhookDebugLog.make")(function* (source: WebhookSource)
             const record: WebhookDebugRecord = { ...input, source, ts };
             const parsedTs = Date.parse(ts);
             const nowMs = Number.isNaN(parsedTs) ? yield* Clock.currentTimeMillis : parsedTs;
-            const next = yield* Ref.updateAndGet(records, (existing) =>
-              pruneWebhookDebugRecords([...existing, record], nowMs),
-            );
-            yield* persist(next);
+            const current = yield* Ref.get(state);
+            if (!current.dirEnsured) {
+              yield* fileSystem.makeDirectory(config.stateDir, { recursive: true });
+            }
+            yield* fileSystem.writeFileString(filePath, encodeDebugRecord(record), {
+              flag: "a",
+              mode: 0o600,
+            });
+            const nextLineCount = current.lineCount + 1;
+            const nextOldestTsMs =
+              current.oldestTsMs === null ? nowMs : Math.min(current.oldestTsMs, nowMs);
+            const overCount = nextLineCount >= compactAtRecords;
+            const overAge =
+              nextOldestTsMs !== null &&
+              nowMs - nextOldestTsMs > maxAgeMs &&
+              nowMs - current.lastCompactedAtMs >= maxAgeMs;
+            if (overCount || overAge) {
+              yield* compact(nowMs, nextLineCount, nextOldestTsMs);
+            } else {
+              yield* Ref.set(state, {
+                lineCount: nextLineCount,
+                oldestTsMs: nextOldestTsMs,
+                lastCompactedAtMs: current.lastCompactedAtMs,
+                dirEnsured: true,
+              });
+            }
           }),
         )
         .pipe(
@@ -213,4 +325,5 @@ const make = Effect.fn("WebhookDebugLog.make")(function* (source: WebhookSource)
   });
 });
 
-export const layer = (source: WebhookSource) => Layer.effect(WebhookDebugLog, make(source));
+export const layer = (source: WebhookSource, options?: WebhookDebugLogOptions) =>
+  Layer.effect(WebhookDebugLog, make(source, options));
