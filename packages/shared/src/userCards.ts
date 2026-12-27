@@ -20,3 +20,13 @@ export const answeredCardOf = (messageId: string): string | null => {
   const requestId = messageId.slice("async-answer:".length);
   return isUserCardId(requestId) ? requestId : null;
 };
+
+/** A question's text in one line, without its Markdown, for where a card does not fit. */
+export const questionPreview = (question: string): string =>
+  question
+    .replace(/^\s*(?:`{3,}|~{3,})[^\n]*$/gm, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(?:#{1,6}|[-*>]|\d+\.)\s+/gm, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();

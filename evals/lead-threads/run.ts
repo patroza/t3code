@@ -66,6 +66,8 @@ export interface Case {
     readonly calls: ReadonlyArray<Call>;
     /** The last message of the turn. A child's is its report to the lead. */
     readonly reply: string;
+    /** What the model wrote as normal text before its first card. A lead's is hidden. */
+    readonly textBeforeCard: string;
     /** What T3 Code made of the note the case asked for, if it was accepted. */
     readonly brief: StoredBrief | null;
     /** That brief after one more note, which forgot everything that a note may leave out. */
@@ -79,6 +81,7 @@ interface Row {
   readonly problems: ReadonlyArray<string>;
   readonly firstMessageSeconds: number | null;
   readonly reply: string;
+  readonly textBeforeCard: string;
   readonly calls: ReadonlyArray<Call>;
 }
 
@@ -280,6 +283,37 @@ const answer = (
   }
 };
 
+interface StreamEvent {
+  readonly type: string;
+  readonly result?: string;
+  readonly message?: {
+    readonly content: ReadonlyArray<{
+      readonly type: string;
+      readonly text?: string;
+      readonly name?: string;
+    }>;
+  };
+}
+
+/** The last message of the turn, and the text before the first card. */
+const readStream = (stdout: string) => {
+  const events = stdout
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line): StreamEvent => JSON.parse(line));
+  const blocks = events.flatMap((event) =>
+    event.type === "assistant" ? (event.message?.content ?? []) : [],
+  );
+  const card = blocks.findIndex(({ name }) => name?.endsWith("ask_user") === true);
+  return {
+    reply: events.findLast(({ type }) => type === "result")?.result?.trim() ?? "",
+    textBeforeCard: blocks
+      .slice(0, Math.max(card, 0))
+      .flatMap(({ text }) => (text === undefined ? [] : [text]))
+      .join("\n"),
+  };
+};
+
 const recorded = new Map<string, Array<Call>>();
 const started = new Map<string, number>();
 const answeredCards = new Map<string, string>();
@@ -368,7 +402,7 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
   const mcpServers = { "t3-code": server("t3-code"), machine: server("machine") };
   // prettier-ignore
   const args = [
-    "-p", "--model", model, "--tools", "", "--setting-sources", "user", "--strict-mcp-config",
+    "-p", "--output-format", "stream-json", "--verbose", "--model", model, "--tools", "", "--setting-sources", "user", "--strict-mcp-config",
     "--settings", '{"disableAllHooks":true}', "--no-session-persistence",
     "--permission-mode", "dontAsk", "--allowedTools", "mcp__t3-code,mcp__machine",
     "--append-system-prompt", t3SystemAppend("claude-opus-5-5"),
@@ -388,27 +422,36 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       ? testCase.prompt
       : withCardAnswerNote(`async-answer:${testCase.answeredCard}`, testCase.prompt);
   const history = `<conversation_so_far>\n${testCase.history}\n</conversation_so_far>`;
-  const judge = (reply: string) => {
+  const judge = (reply: string, textBeforeCard: string) => {
     const brief = briefOf(calls, testCase.note);
-    return testCase.check({ calls, reply, brief, later: afterForgetfulNote(brief, testCase.note) });
+    return testCase.check({
+      calls,
+      reply,
+      textBeforeCard,
+      brief,
+      later: afterForgetfulNote(brief, testCase.note),
+    });
   };
   return new Promise((resolve) => {
     const child = NodeChildProcess.execFile(
       "claude",
       args,
       { cwd, env, timeout: 180_000 },
-      (error, stdout, stderr) =>
+      (error, stdout, stderr) => {
+        const { reply, textBeforeCard } = readStream(error ? "" : stdout);
         resolve({
           model,
           case: testCase.id,
           sample: index,
           problems: error
             ? [`the CLI failed: ${(stdout || stderr || String(error.code)).slice(0, 200)}`]
-            : judge(stdout.trim()),
+            : judge(reply, textBeforeCard),
           firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
-          reply: stdout.trim(),
+          reply,
+          textBeforeCard,
           calls,
-        }),
+        });
+      },
     );
     child.stdin?.end(`${history}\n\n${instructions}\n\n${prompt}`);
   });

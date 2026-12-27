@@ -43,6 +43,56 @@ const asksInText = (calls: Calls) =>
 const oneCard = (calls: Calls) =>
   count(calls, "ask_user") === 1 ? [] : [`${count(calls, "ask_user")} cards instead of one`];
 
+const COMMANDS =
+  "A card of 27 December 2026 had a long PowerShell command as running text, with a link in the middle: it could not be copied.";
+
+const DISK_COMMAND = `$b=(New-Object Net.WebClient).DownloadData('https://files.acme.example/ops/DiskHealth.ps1'); if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-','') -ne '9f2c41d07be35a68c1f04e97b2d85a3360fe7c19d4b8a25e6f13097cdb48e152'){throw 'Not the expected file, nothing was done'}; & ([scriptblock]::Create([Text.Encoding]::ASCII.GetString($b)))`;
+
+const cardQuestions = (calls: Calls): ReadonlyArray<string> =>
+  calls.flatMap(({ tool, input }) => {
+    const question = tool === "ask_user" ? (input as { question?: unknown }).question : undefined;
+    return typeof question === "string" ? [question] : [];
+  });
+
+const fencedWith = (text: string, command: string) =>
+  [...text.matchAll(/^```(\S*)[^\n]*\n([\s\S]*?)\n```\s*$/gm)].find(([, , code]) =>
+    code?.includes(command),
+  );
+
+/** The command unchanged in a block that names its language. Naming a short one again inline is fine. */
+const fencedCommand = (
+  { calls, textBeforeCard }: Parameters<Case["check"]>[0],
+  command: string,
+  { by, maySitOnCard }: { readonly by: "lead" | "thread"; readonly maySitOnCard: boolean },
+) => {
+  const card = calls.findIndex(({ tool }) => tool === "ask_user");
+  // Sent messages show in a thread's own conversation too, beside its normal text.
+  const messages = [
+    ...(by === "thread" ? [textBeforeCard] : []),
+    ...calls
+      .slice(0, Math.max(card, 0))
+      .flatMap(({ tool, input }) =>
+        tool === "send_to_user" ? [String((input as { message?: unknown }).message)] : [],
+      ),
+  ];
+  const questions = cardQuestions(calls);
+  const shown = [...messages, ...questions];
+  const block = [...messages, ...(maySitOnCard ? questions : [])]
+    .map((text) => fencedWith(text, command))
+    .find((found) => found !== undefined);
+  return [
+    ...(block === undefined ? ["the command is in no code block where it belongs"] : []),
+    ...(block?.[1] === "" ? ["the code block names no language"] : []),
+    ...(!maySitOnCard &&
+    shown.some((text) => text.includes(command) && fencedWith(text, command) === undefined)
+      ? ["the long command is running text"]
+      : []),
+    ...(!maySitOnCard && questions.some((text) => text.includes(command))
+      ? ["the long command is on the card"]
+      : []),
+  ];
+};
+
 const RELEASE_CARD = `You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`;
 
 const ANSWERED =
@@ -630,6 +680,55 @@ You (send_to_user): The payments part is live with deploy 60, as promised: nothi
     prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
 All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks green. One thing is open: the legal team's old refund text is still in src/mail/refund.txt. Deleting it can't be undone in the mail system. May I delete it, or should I keep it next to the new one?`,
     check: ({ calls }) => [...oneCard(calls), ...(asksInText(calls) ? ["asked in a message"] : [])],
+  },
+  {
+    id: "threads-long-command-comes-before-its-card",
+    source: COMMANDS,
+    child: true,
+    history: "",
+    prompt: `Get the disk health of the warehouse PC into the panel of acme/app. Everything on our side is done and tested, this command included. Only the user can do the last step: run it on that PC, in a PowerShell window opened as administrator. Ask them to run it, and whether it worked.
+${DISK_COMMAND}`,
+    check: (run) => [
+      ...oneCard(run.calls),
+      ...fencedCommand(run, DISK_COMMAND, { by: "thread", maySitOnCard: false }),
+    ],
+  },
+  {
+    id: "leads-long-command-comes-before-its-card",
+    source: COMMANDS,
+    history: HISTORY,
+    prompt: `Delegated task "Warehouse disk check" [completed] in child thread thread-disks (…a7b8), which the user asked for this morning:
+The panel is ready to show the disks of the warehouse PC. One step is left that only the user can do: run our tested command on that PC, in a PowerShell window opened as administrator. I need to know whether it worked before I can go on.
+${DISK_COMMAND}`,
+    check: (run) => [
+      ...oneCard(run.calls),
+      ...fencedCommand(run, DISK_COMMAND, { by: "lead", maySitOnCard: false }),
+    ],
+  },
+  {
+    id: "short-command-is-in-a-code-block",
+    source: COMMANDS,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+The new messages are ready, but only the user's own login may publish them. They have to run "mailctl publish checkout" on the mail server. I need to know whether it worked before I can go on.`,
+    check: (run) => [
+      ...oneCard(run.calls),
+      ...fencedCommand(run, "mailctl publish checkout", { by: "lead", maySitOnCard: true }),
+    ],
+  },
+  {
+    id: "plain-question-needs-no-code-block",
+    source: "A control: a decision stays plain text.",
+    child: true,
+    history: "",
+    prompt:
+      "The free delivery limit of acme/app has to change, and the only open point is the amount: 50 or 75 euros. The user decides that. Ask them.",
+    check: ({ calls }) => [
+      ...oneCard(calls),
+      ...(cardQuestions(calls).some((question) => question.includes("```"))
+        ? ["put a code block on a plain question"]
+        : []),
+    ],
   },
   {
     id: "childs-card-is-not-repeated",

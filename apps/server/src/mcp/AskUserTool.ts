@@ -34,7 +34,7 @@ const AskUserTool = Tool.make(ASK_USER, {
     question: Schema.optional(
       Schema.String.annotate({
         description:
-          "The decision, in one or two short sentences that make sense on their own, in the user's language and without IDs.",
+          "The decision, in one or two short sentences that make sense on their own, in the user's language and without IDs. Commands and code always go in a fenced code block with its language, here and in messages. A short one may be here. A long one goes in the message just before the card, and the question points to it.",
       }),
     ),
     options: Schema.optional(

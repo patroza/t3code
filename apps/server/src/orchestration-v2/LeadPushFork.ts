@@ -17,6 +17,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { questionPreview } from "@t3tools/shared/userCards";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -226,7 +227,9 @@ const askKeys = (thread: OrchestrationV2ThreadShell): ReadonlyArray<string> => {
 };
 
 const questionOf = (thread: OrchestrationV2ThreadShell): string | null => {
-  const text = thread.pendingRuntimeRequest?.open?.[0]?.questions?.[0]?.question.trim();
+  const text = questionPreview(
+    thread.pendingRuntimeRequest?.open?.[0]?.questions?.[0]?.question ?? "",
+  );
   if (!text) return null;
   return text.length <= MAX_QUESTION_LENGTH ? text : `${text.slice(0, MAX_QUESTION_LENGTH - 1)}…`;
 };
