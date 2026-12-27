@@ -6,11 +6,11 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import { entryPlace } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useLocation, useRouter } from "@tanstack/react-router";
+import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { CircleHelpIcon, WaypointsIcon } from "lucide-react";
 import * as Atom from "effect/reactivity/Atom";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -31,8 +31,8 @@ import { openAtQuestion } from "./QuestionPlace";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    /** The list was open here and scrolled this far: Back opens it again. */
-    needsYouScroll?: number | undefined;
+    /** The list was open here, scrolled this far, and left by this entry: Back opens it again. */
+    needsYouLeft?: { readonly scroll: number; readonly key: string } | undefined;
   }
 }
 
@@ -102,7 +102,7 @@ function Entry({
   const { lead, card, approval, since } = entry;
   const showLabel = gt`Show in conversation`;
   return (
-    <li>
+    <li data-entry={entry.key}>
       <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         {lead === null ? null : (
           <>
@@ -148,22 +148,31 @@ function Entry({
 const viewportOf = (list: HTMLElement | null) =>
   list?.closest('[data-slot="scroll-area-viewport"]') ?? null;
 
-function Entries({ scrollTo, onLeave }: { scrollTo: number | null; onLeave: () => void }) {
+function Entries({
+  left,
+  listRef,
+  onLeave,
+}: {
+  left: HistoryState["needsYouLeft"];
+  listRef: RefObject<HTMLUListElement | null>;
+  onLeave: () => void;
+}) {
   const router = useRouter();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
-  const listRef = useRef<HTMLUListElement>(null);
-  const restoreRef = useRef(scrollTo);
+  const restoreRef = useRef(left?.scroll ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to where it was left, once its cards are there
   useEffect(() => {
     if (loading || restoreRef.current === null) return;
     viewportOf(listRef.current)?.scrollTo({ top: restoreRef.current });
     restoreRef.current = null;
-  }, [loading]);
-  const leave = (go: () => void) => {
+  }, [loading, listRef]);
+  const leave = (key: string, go: () => void) => {
     const { history } = router;
     const { href, state } = history.location;
-    const needsYouScroll = viewportOf(listRef.current)?.scrollTop ?? 0;
-    history.replace(href, { ...state, needsYouScroll });
+    const scroll = viewportOf(listRef.current)?.scrollTop ?? 0;
+    history.replace(href, { ...state, needsYouLeft: { scroll, key } });
+    // The browser history would otherwise merge this with the visit that follows.
+    history.flush();
     onLeave();
     go();
   };
@@ -184,6 +193,7 @@ function Entries({ scrollTo, onLeave }: { scrollTo: number | null; onLeave: () =
             entry={entry}
             onOpenLead={(lead) =>
               leave(
+                entry.key,
                 () =>
                   void router.navigate({
                     to: "/$environmentId/$threadId",
@@ -192,7 +202,7 @@ function Entries({ scrollTo, onLeave }: { scrollTo: number | null; onLeave: () =
               )
             }
             onOpenQuestion={() =>
-              leave(() => openAtQuestion(router, entryPlace(entry, Date.now())))
+              leave(entry.key, () => openAtQuestion(router, entryPlace(entry, Date.now())))
             }
           />
         ))}
@@ -208,27 +218,40 @@ export function NeedsYouDialogHost() {
   const [closed, setClosed] = useState({ opening, pathname });
   // Whatever was opened from the list, a thread, a workflow or a link in a question, is on top now.
   if (closed.pathname !== pathname) setClosed({ opening, pathname });
-  const scrollTo = useLocation({ select: ({ state }) => state.needsYouScroll ?? null });
+  const left = useLocation({ select: ({ state }) => state.needsYouLeft });
+  const listRef = useRef<HTMLUListElement>(null);
   const { history } = useRouter();
-  const open = opening !== closed.opening || scrollTo !== null;
+  const open = opening !== closed.opening || left !== undefined;
   const leave = () => setClosed({ opening, pathname });
   const close = () => {
     leave();
-    if (scrollTo === null) return;
+    if (left === undefined) return;
     const { href, state } = history.location;
-    history.replace(href, { ...state, needsYouScroll: undefined });
+    history.replace(href, { ...state, needsYouLeft: undefined });
   };
   return (
     <DialogWindow open={open} onWindowClosed={close}>
       <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
-        <DialogPopup className="max-w-xl" data-testid="needs-you-list">
+        <DialogPopup
+          className="max-w-xl"
+          data-testid="needs-you-list"
+          {...(left === undefined
+            ? {}
+            : {
+                // The dialog's own choice is the first entry, which would scroll back up to it.
+                initialFocus: () =>
+                  [...(listRef.current?.children ?? [])]
+                    .find((item) => item.getAttribute("data-entry") === left.key)
+                    ?.querySelector<HTMLElement>("[data-testid=needs-you-show]") ?? true,
+              })}
+        >
           <DialogHeader>
             <DialogTitle>
               <T>Needs you</T>
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
-            <Entries scrollTo={scrollTo} onLeave={leave} />
+            <Entries left={left} listRef={listRef} onLeave={leave} />
           </DialogPanel>
         </DialogPopup>
       </Dialog>

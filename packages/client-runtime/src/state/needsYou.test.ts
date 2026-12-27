@@ -179,6 +179,8 @@ const open = (
     read,
     list,
     count: () => registry.get(leads.needsYouCountAtom),
+    onlyPlace: (id: string) =>
+      registry.get(leads.onlyPlaceAtom({ environmentId: here, threadId: ThreadId.make(id) })),
     rows: () =>
       list().entries.map((entry) => [
         entry.lead?.title ?? null,
@@ -310,4 +312,16 @@ it("says since when each entry waits, never when its thread last changed", () =>
   ).toEqual([iso(1), iso(2), iso(3)]);
   // An older server does not say, and the thread's last update would be a wrong answer.
   expect(since(signIn())).toEqual([null]);
+});
+
+it("knows the one place a notification about a lead can open", () => {
+  const app = open(several);
+  expect(app.onlyPlace("Billing")).toEqual({
+    thread: { environmentId: here, threadId: "Invoices" },
+    requestId: "command-3",
+    askedAt: DateTime.toEpochMillis(minute(3)),
+  });
+  // Several things wait there, so the lead itself has to do.
+  expect(app.onlyPlace("Checkout")).toBeNull();
+  expect([...app.read]).toEqual([]);
 });

@@ -81,7 +81,7 @@ On the web and desktop, it is also in the command palette. When nothing waits, t
 
 T3 Code can tell you when something under a lead waits for you: on the computer you use, or on your iPhone when you are not at one. It does not need T3 Connect.
 
-**On your computer,** the desktop app does this from the start. The switch is **Notify me when a lead needs me** in **Settings → Notifications**, and applies to that computer only. In a browser it starts switched off, and the browser asks for your permission. It needs an HTTPS address.
+**On your computer,** the desktop app does this from the start. The switch is **Notify me when a lead needs me** in **Settings → Notifications**, and applies to that computer only. In a browser it starts switched off, and the browser asks for your permission. It needs an HTTPS address. Selecting a notification opens the thread that asks, at its question. When several things wait, it opens the lead or the list.
 
 **On your iPhone,** it also works while the app is closed:
 
