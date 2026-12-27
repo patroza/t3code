@@ -201,6 +201,7 @@ import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
+import * as ServerMemoryLogFork from "./observability/ServerMemoryLogFork.ts";
 import * as HealthTelemetry from "./telemetry/HealthTelemetry.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
@@ -271,6 +272,7 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as UsageServiceIdleFork from "./usage/UsageServiceIdleFork.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -386,6 +388,7 @@ const layerUsage = UsageService.layer.pipe(
     ).pipe(Layer.provide(ProviderHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)))),
   ),
   Layer.provide(layerServerSettings),
+  UsageServiceIdleFork.releaseWhenIdle,
 );
 
 const layerResourceDiagnostics = Layer.mergeAll(
@@ -824,6 +827,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   LeadPushFork.layer,
   LeadFreshStartFork.layer,
   LeadReportsWorkerFork.layer,
+  ServerMemoryLogFork.layer,
   layerIdleCompactionWorker,
   StorageCleanup.layer.pipe(
     Layer.provide(
