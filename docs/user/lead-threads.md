@@ -172,13 +172,15 @@ It is off until you turn it on for a lead. The thread, its link, history, thread
 Before that, the lead writes a **brief**. Open **Brief** at the top of the lead's thread list to read it, once there is one:
 
 - the goal, your decisions and lasting wishes in your own words, rules and limits, when the work is done, and what is still open
+- wishes of yours that another thread passed on, with who said so: they never count as your approval
+- what the lead promised you and has not done yet
 - your messages the lead did not sort into those parts, in full
 
 To correct the brief, tell the lead. The next brief has the correction.
 
 - In a lead with a very long history, the first brief takes several rounds, one right after the other. The brief says how many of your older messages are still missing.
 - The lead only changes over between turns, with nothing waiting and no question open.
-- T3 Code checks each quote against your messages and keeps every decision until the lead says what replaced it or that it is done. If the brief fails that check twice, the lead goes on with its old context.
+- T3 Code checks each quote against your messages and keeps every decision, passed-on wish and promise until the lead says what replaced it, which other decision says the same, or that it is done. If the brief fails that check twice, the lead goes on with its old context.
 - While it is on, `/clear` in the lead also starts from the last brief, if it has one.
 - It works with every agent that reports how full its context is, such as Claude, Codex and Cursor. Others go on as before.
 - In `T3CODE_FEATURE_FLAGS`, `lead_fresh_start=true` turns it on for every lead on the server, and `lead_fresh_start=false` turns it off for all of them, whatever their menu says.

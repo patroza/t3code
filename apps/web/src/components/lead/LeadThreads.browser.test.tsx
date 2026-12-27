@@ -178,6 +178,10 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
         rules: [],
         doneWhen: ["Free shipping is live"],
         openQuestions: [],
+        passedOn: [
+          { id: "passed-1", quote: "one processor each", by: "Containers thread", about: null },
+        ],
+        promises: ["Show the table on Monday"],
         unsorted: [],
         unreadCount: 0,
       },
@@ -198,6 +202,11 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
 
   await expect.element(screen.getByText("Your decisions")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Brief" }).click();
+  // Nobody may take what another agent claims for something the user said here.
+  const passedOn = screen.getByRole("region", { name: "Passed on by others, not said here" });
+  await expect.element(passedOn.getByText("Containers thread")).toBeInTheDocument();
+  const promised = screen.getByRole("region", { name: "Promised to you" });
+  await expect.element(promised.getByText("Show the table on Monday")).toBeInTheDocument();
   await expect
     .element(screen.getByRole("region", { name: "Your decisions" }).getByText(/production/))
     .toBeInTheDocument();

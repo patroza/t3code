@@ -267,6 +267,8 @@ export const readLeadBrief = Effect.fn("LeadBrief.read")(function* (threadId: Th
     rules: stored.rules,
     doneWhen: stored.doneWhen,
     openQuestions: stored.openQuestions,
+    passedOn: stored.passedOn.map((words) => ({ ...words, about: words.about || null })),
+    promises: stored.promises.map((promise) => promise.text),
     unsorted: kept
       .filter(({ number }) => unsorted.has(number))
       .map(({ number, at, text }) => ({ id: String(number), at, quote: text, about: null })),
