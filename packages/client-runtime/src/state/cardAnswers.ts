@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { type M, msg } from "gt-i18n";
+import { type M, mSource, msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { thrownErrorMessage } from "../errors/translatable.ts";
@@ -395,15 +395,16 @@ export function createCardAnswers(deps: {
     else next.set(requestId, reason);
     update({ undecided: next });
   };
-  /** How a request ended that the server says is over. Null while this device does not know. */
+  /** How a request ended that the server says is over. Null when this device does not know. */
   const decisionOn = (thread: ScopedThreadRef, requestId: string) =>
-    Effect.callback<ProviderApprovalDecision | null>((resume) => {
+    Effect.callback<ProviderApprovalDecision | "ended" | null>((resume) => {
       const stop = registry.subscribe(
         deps.structureValueAtom(thread, selectRuntimeRequests),
         (requests) => {
           const request = requests?.find(({ id }) => id === requestId);
           if (request === undefined || request.status === "pending") return;
-          resume(Effect.succeed(request.decision ?? null));
+          const ended = request.status === "resolved" ? null : "ended";
+          resume(Effect.succeed(request.decision ?? ended));
         },
         { immediate: true },
       );
@@ -429,15 +430,22 @@ export function createCardAnswers(deps: {
     if (connected) hide([requestId]);
     undecided(requestId, null);
     let over = false;
-    let reason: string | null = null;
+    // English until the texts are here, which can fail or take forever.
+    let m: M = mSource;
+    let reason = (to: M) =>
+      connected
+        ? to(msg("The connection was lost before this was confirmed. Decide again."))
+        : to(msg("Not sent: there is no connection. Decide again later."));
     return yield* Effect.gen(function* () {
-      const m = yield* Effect.promise(deps.messages);
-      if (!connected) {
-        reason = m(msg("Not sent: there is no connection. Decide again later."));
-        return yield* Effect.interrupt;
-      }
-      const lostReason = m(msg("The connection was lost before this was confirmed. Decide again."));
-      reason = lostReason;
+      const texts = Effect.promise(deps.messages).pipe(
+        Effect.map((loaded) => {
+          m = loaded;
+        }),
+        Effect.catchCause(() => {
+          if (connected) reason = (to) => to(msg("The answer could not be sent."));
+          return Effect.interrupt;
+        }),
+      );
       const lost = Effect.callback<never>((resume) => {
         const stop = registry.subscribe(
           phaseAtom,
@@ -451,12 +459,20 @@ export function createCardAnswers(deps: {
       const late = Effect.sleep(APPROVAL_TIMEOUT_MS).pipe(
         Effect.andThen(
           Effect.suspend(() => {
-            reason = m(msg("The server has not confirmed this. Decide again if it is still open."));
+            if (connected) {
+              reason = (to) =>
+                to(msg("The server has not confirmed this. Decide again if it is still open."));
+            }
             return Effect.interrupt;
           }),
         ),
       );
-      const sent = yield* Effect.exit(Effect.raceFirst(plain, Effect.raceFirst(lost, late)));
+      const sent = yield* Effect.exit(
+        Effect.raceFirst(
+          Effect.andThen(texts, connected ? plain : Effect.interrupt),
+          connected ? Effect.raceFirst(lost, late) : late,
+        ),
+      );
       if (sent._tag === "Success") {
         over = true;
         return sent.value;
@@ -468,7 +484,7 @@ export function createCardAnswers(deps: {
       }
       const message = thrownErrorMessage(error, m) ?? m(msg("The answer could not be sent."));
       if (!isOver(message)) {
-        reason = message;
+        reason = () => message;
         return yield* Effect.interrupt;
       }
       // Its panel is gone for good, and an earlier decision may have been the opposite one.
@@ -477,12 +493,16 @@ export function createCardAnswers(deps: {
       if (decision === input.decision) return yield* Effect.interrupt;
       const how =
         decision === null
-          ? m(msg("It was already decided or taken back."))
-          : decision === "decline" || decision === "cancel"
-            ? m(msg("It was already declined."))
-            : m(msg("It was already approved."));
+          ? m(msg("Check in the thread whether your decision counted."))
+          : decision === "ended"
+            ? m(msg("It was no longer open."))
+            : decision === "decline" || decision === "cancel"
+              ? m(msg("It was already declined."))
+              : m(msg("It was already approved."));
       deps.notify(
-        m(msg("Your decision did not count")),
+        decision === null
+          ? m(msg("This was already decided or taken back"))
+          : m(msg("Your decision did not count")),
         [how, asked?.detail?.slice(0, 300)].filter(Boolean).join("\n\n"),
         () => undefined,
       );
@@ -492,7 +512,7 @@ export function createCardAnswers(deps: {
         Effect.sync(() => {
           if (over) return;
           reopen([requestId]);
-          undecided(requestId, reason);
+          undecided(requestId, reason(m));
         }),
       ),
     );

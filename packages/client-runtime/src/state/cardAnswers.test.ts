@@ -80,7 +80,12 @@ const session = (...scopes: Array<AuthEnvironmentScope>) =>
 let presses = 0;
 function setup(
   run: Run,
-  over: { saved?: Array<string>; connected?: boolean; storage?: Deps["storage"] } = {},
+  over: {
+    saved?: Array<string>;
+    connected?: boolean;
+    storage?: Deps["storage"];
+    messages?: Deps["messages"];
+  } = {},
 ) {
   const registry = AtomRegistry.make();
   const saved = over.saved ?? [];
@@ -122,7 +127,7 @@ function setup(
     commands,
     pendingRequestsAtom: () => ownShown,
     structureValueAtom: () => ended,
-    messages: async () => mSource,
+    messages: over.messages ?? (async () => mSource),
     threadShellAtom: () => listing,
     notify,
     randomId: () => `press-${(presses += 1)}`,
@@ -571,9 +576,9 @@ const approvalOf = (test: ReturnType<typeof setup>) => {
     ],
     userInputs: [],
   });
-  const end = (decision?: ProviderApprovalDecision) =>
+  const end = (decision?: ProviderApprovalDecision, status = "resolved") =>
     test.registry.set(test.ended, [
-      { id: requestId, status: "resolved", ...(decision === undefined ? {} : { decision }) },
+      { id: requestId, status, ...(decision === undefined ? {} : { decision }) },
     ] as unknown as Ended);
   const decide = (decision: ProviderApprovalDecision) =>
     runAtomCommand(test.registry, test.commands.respondToApproval, {
@@ -594,25 +599,28 @@ it("sends one command for two presses on an approval in the same instant", async
 });
 
 it.each([
-  ["approved before", "accept", "It was already approved.\n\nrm -r build"],
-  ["declined elsewhere", "cancel", "It was already declined.\n\nrm -r build"],
-  ["ended without a decision", undefined, "It was already decided or taken back.\n\nrm -r build"],
-] as const)("says that a decision did not count when it was %s", async (_name, earlier, text) => {
-  const test = setup(overAlready);
-  const { end, decide, requestId } = approvalOf(test);
-  const pressed = decide("decline");
-  // The server's refusal can be here before the thread knows how the request ended.
-  await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
-  end(earlier);
-  await pressed;
-  expect(test.notify).toHaveBeenCalledExactlyOnceWith(
-    "Your decision did not count",
-    text,
-    expect.any(Function),
-  );
-  expect(test.registry.get(test.ownShown).approvals).toEqual([]);
-  expect(test.registry.get(approvalReasonAtom(requestId))).toBeNull();
-});
+  ["approved before", "accept", "resolved", "It was already approved.\n\nrm -r build"],
+  ["declined elsewhere", "cancel", "resolved", "It was already declined.\n\nrm -r build"],
+  ["ended without a decision", undefined, "cancelled", "It was no longer open.\n\nrm -r build"],
+] as const)(
+  "says that a decision did not count when it was %s",
+  async (_name, earlier, status, text) => {
+    const test = setup(overAlready);
+    const { end, decide, requestId } = approvalOf(test);
+    const pressed = decide("decline");
+    // The server's refusal can be here before the thread knows how the request ended.
+    await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+    end(earlier, status);
+    await pressed;
+    expect(test.notify).toHaveBeenCalledExactlyOnceWith(
+      "Your decision did not count",
+      text,
+      expect.any(Function),
+    );
+    expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+    expect(test.registry.get(approvalReasonAtom(requestId))).toBeNull();
+  },
+);
 
 it("says nothing when the same decision had already got through", async () => {
   const test = setup(overAlready);
@@ -683,3 +691,42 @@ it("never sends an approval later than on the connection it was given on", async
     vi.useRealTimers();
   }
 });
+
+it("claims nothing about a decision whose outcome the thread does not show in time", async () => {
+  vi.useFakeTimers();
+  try {
+    const test = setup(overAlready);
+    const { decide } = approvalOf(test);
+    void decide("accept");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(test.notify).toHaveBeenCalledExactlyOnceWith(
+      "This was already decided or taken back",
+      "Check in the thread whether your decision counted.\n\nrm -r build",
+      expect.any(Function),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["never load", () => new Promise<never>(() => {}), "The server has not confirmed this."],
+  ["fail to load", () => Promise.reject(new Error("offline")), "The answer could not be sent."],
+] as const)(
+  "opens an approval again with a reason when the texts %s",
+  async (_name, messages, text) => {
+    vi.useFakeTimers();
+    try {
+      const test = setup(accepted, { messages });
+      const { decide, requestId } = approvalOf(test);
+      void decide("accept");
+      expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(test.registry.get(test.ownShown).approvals).toHaveLength(1);
+      expect(test.registry.get(approvalReasonAtom(requestId))).toContain(text);
+      expect(test.sent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
