@@ -164,11 +164,6 @@ function matchModelOnProvider(
   return undefined;
 }
 
-/**
- * When only a model is requested, pick the best provider that catalogs it.
- * Prefers sticky/preferred provider (same-provider switches), then exact slug,
- * then native driver for the model name, then default instance id.
- */
 function resolveModelOnlySelection(input: {
   readonly available: ReadonlyArray<ProviderModelCatalogEntry>;
   readonly desiredModel: string;
@@ -197,16 +192,13 @@ function resolveModelOnlySelection(input: {
     const nativeRank = nativeDrivers.indexOf(match.provider.driver);
     const isDefaultInstance = match.provider.instanceId === match.provider.driver;
 
-    // Lower is better. An exact catalog match (slug, alias, short name, or the
-    // same name with the claude-/codex- prefix and ./- spelling ignored) beats
-    // a fuzzy match on any provider, including the sticky one. Among exact
-    // matches, the sticky provider still wins.
+    // Exact matches outrank fuzzy ones. A model-only request prefers its native
+    // driver before the thread default, since Grok Build also lists Claude models.
     let score = 0;
     if (!match.exactSlug) score += 10_000;
-    if (!isPreferredInstance) score += 1_000;
-    // A fallback native driver (Grok Build for grok models) still beats non-native ones.
-    if (nativeRank === -1) score += 40;
-    else if (nativeRank > 0) score += 30;
+    if (nativeRank === -1) score += 2_000;
+    else if (nativeRank > 0) score += 1_000;
+    if (!isPreferredInstance) score += 100;
     if (!isPreferredDriver) score += 20;
     if (!isDefaultInstance) score += 10;
     score += match.catalogIndex;

@@ -301,7 +301,7 @@ describe("provider/model message settings", () => {
     });
   });
 
-  it("keeps the sticky provider when the model-only override is available there", () => {
+  it("routes dotted Opus requests to Claude even when Grok Build is sticky", () => {
     expect(
       resolveProviderModelSelection({
         providers,
@@ -310,10 +310,10 @@ describe("provider/model message settings", () => {
           model: "composer-2",
         },
         fallbackSelection,
-        overrideModel: "claude-opus-4-6",
+        overrideModel: "claude-opus-4.6",
       }),
     ).toEqual({
-      instanceId: "cursor",
+      instanceId: "claudeAgent",
       model: "claude-opus-4-6",
     });
   });
