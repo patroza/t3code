@@ -14,15 +14,15 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { scopedThreadKey } from "../environment/scoped.ts";
 import { requestThreadMessageJump } from "../threadMessageJump.ts";
-import { threadKey } from "./entities.ts";
 import { type LeadCard, leadTurnItems } from "./leadThreads.ts";
 import type { NeedsYouEntry } from "./needsYou.ts";
 import type { ThreadHistoryLoadEarlierResult } from "./threadHistoryController.ts";
+import type { ChildThreadApproval } from "./threadRequests.ts";
 import type { EnvironmentThreadState } from "./threadState.ts";
 
 export interface PlaceRequest {
   readonly thread: ScopedThreadRef;
-  /** The question or approval itself. Null for a wait, and for one another thread asked. */
+  /** The question or approval itself. Null for a wait. */
   readonly requestId: string | null;
   /** In epoch milliseconds. Null when an older server does not say, which means its latest. */
   readonly askedAt: number | null;
@@ -49,12 +49,22 @@ export const entryPlace = (
   at: now,
 });
 
-/** From a card above `thread`'s composer, which another thread may have asked. */
-export const cardPlace = (thread: ScopedThreadRef, card: LeadCard, now: number): PlaceRequest => ({
+/** From a card inside a lead or the thread itself. */
+export const cardPlace = ({ thread, question }: LeadCard, now: number): PlaceRequest => ({
   thread,
-  requestId:
-    threadKey(thread) === threadKey(card.thread) ? (card.question?.requestId ?? null) : null,
-  askedAt: card.question === null ? null : Date.parse(card.question.createdAt),
+  requestId: question?.requestId ?? null,
+  askedAt: question === null ? null : Date.parse(question.createdAt),
+  at: now,
+});
+
+/** From an approval that shows inside a lead. */
+export const approvalPlace = (
+  { thread, approval }: ChildThreadApproval,
+  now: number,
+): PlaceRequest => ({
+  thread,
+  requestId: approval.requestId,
+  askedAt: Date.parse(approval.createdAt),
   at: now,
 });
 
@@ -101,9 +111,12 @@ export function questionPlaceStep(
   const asked = requestId === null ? -1 : rows.findIndex(askedBy(requestId));
   const before =
     asked === -1 ? rows.filter((row) => startedAt(row) <= askedAt) : rows.slice(0, asked);
-  const place = before.map(agentMessage).findLast((message) => message !== null) ?? null;
-  // A lead's messages are all here without its work, so time alone finds the one before.
-  const isSure = asked !== -1 || (!hasGaps && (requestId === null || hidesWork));
+  const last = before.findLast((row) => agentMessage(row) !== null);
+  const place = last === undefined ? null : agentMessage(last);
+  // What a lead sent is all here without its work, so time alone finds the one before. A plain
+  // reply is not sure: it leaves the lead's view once a question of the same turn is loaded.
+  const isSent = hidesWork && last?.item.type !== "assistant_message";
+  const isSure = asked !== -1 || (!hasGaps && (requestId === null || isSent));
   if ((place !== null && isSure) || !canLoad || !source.hasUnloaded) {
     return {
       _tag: "show",

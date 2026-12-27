@@ -264,7 +264,7 @@ it("leads from a wait without a question straight to the workflow that asks", as
     to: "/workflows",
     search: { env: environmentId, run: "run-1" },
   });
-  await screen.getByRole("button", { name: "Open thread" }).click();
+  await screen.getByRole("button", { name: "Show in conversation: Install on Smart" }).click();
   expect(onOpenThread).toHaveBeenCalledWith("smart", environmentId);
 });
 
@@ -385,6 +385,17 @@ it("goes from the list to the thread that asks, at its question, and back to the
         lead: null,
         card: card({ ...child, title: "Sign in", question: null }),
       }),
+      entry({
+        key: "approval",
+        card: card({ ...child, title: "Publish", question: null }),
+        approval: {
+          requestId: RuntimeRequestId.make("approve"),
+          requestKind: "command",
+          createdAt: "2026-12-25T12:00:00.000Z",
+          detail: "npm publish",
+          responseCapability: "live",
+        },
+      }),
     ],
     loading: false,
   });
@@ -400,14 +411,21 @@ it("goes from the list to the thread that asks, at its question, and back to the
   const list = screen.getByTestId("needs-you-list");
   const show = list.getByRole("button", { name: /^Show in conversation/ });
   await expect.element(show.first()).toBeVisible();
-  expect(show.elements()).toHaveLength(3);
+  expect(show.elements()).toHaveLength(4);
+  await expect
+    .element(list.getByRole("button", { name: "Show in conversation: Publish" }))
+    .toHaveTextContent("Approval from Publish");
+
+  await expect
+    .element(list.getByRole("button", { name: "Show in conversation: Checkout" }))
+    .toHaveTextContent("Question for you");
 
   // Selecting a card's text goes nowhere.
   await userEvent.dblClick(screen.getByText("Which tone?"));
   expect(screen.router?.latestLocation.pathname).toBe("/");
 
   await list
-    .getByRole("button", { name: "Show in conversation, Rewrite checkout messages" })
+    .getByRole("button", { name: "Show in conversation: Rewrite checkout messages" })
     .click();
   await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/tone"));
   await expect.element(list).not.toBeInTheDocument();
@@ -422,6 +440,27 @@ it("goes from the list to the thread that asks, at its question, and back to the
   await screen.getByRole("button", { name: "Close" }).click();
   await expect.element(list).not.toBeInTheDocument();
   expect(screen.router?.latestLocation.pathname).toBe("/");
+  appAtomRegistry.set(placeRequestAtom, null);
+});
+
+it("folds the thread's own card and goes to where it asked", async () => {
+  state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([]);
+  state.cardsAtom = Atom.make([
+    card(asking("lead", "Checkout", "When?"), { own: true, title: "" }),
+  ]);
+  state.composerAsksAtom = Atom.make(false);
+  state.awaySinceAtom = Atom.make(null);
+  const onOpenThread = vi.fn();
+  await using screen = await render(
+    <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />,
+  );
+  await screen.getByRole("button", { name: "Show in conversation: Question for you" }).click();
+  await expect.element(screen.getByText("When?")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Show the question and its options" }))
+    .toBeVisible();
+  expect(onOpenThread).not.toHaveBeenCalled();
+  expect(appAtomRegistry.get(placeRequestAtom)).toMatchObject({ requestId: "request-lead" });
   appAtomRegistry.set(placeRequestAtom, null);
 });
 

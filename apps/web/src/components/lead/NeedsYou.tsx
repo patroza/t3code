@@ -7,7 +7,7 @@ import {
 import { entryPlace } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useMessages } from "gt-react";
 import { CircleHelpIcon, WaypointsIcon } from "lucide-react";
 import * as Atom from "effect/reactivity/Atom";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -27,7 +27,7 @@ import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { QuestionCard, WaitCard } from "./LeadThreadQuestions";
-import { openAtQuestion } from "./QuestionPlace";
+import { ApprovalHeading, openAtQuestion } from "./QuestionPlace";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -78,7 +78,7 @@ function WaitingSince({ since }: { since: string }) {
   return (
     <SharedTooltipTrigger
       label={exact}
-      render={<time dateTime={since} className="shrink-0 tabular-nums" />}
+      render={<time dateTime={since} className="ms-auto shrink-0 ps-2 tabular-nums" />}
     >
       <span aria-hidden>
         <RelativeTimeLabel timestamp={since} />
@@ -98,12 +98,10 @@ function Entry({
   /** Goes to the thread that asks, where it asked. */
   onOpenQuestion: () => void;
 }) {
-  const gt = useGT();
   const { lead, card, approval, since } = entry;
-  const showLabel = gt`Show in conversation`;
   return (
     <li data-entry={entry.key}>
-      <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground empty:hidden">
         {lead === null ? null : (
           <>
             <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
@@ -118,28 +116,23 @@ function Entry({
             </span>
           </>
         )}
-        <span className="ms-auto flex shrink-0 items-center gap-2 ps-2">
-          <InlineButton
-            tone="muted"
-            touchTarget="padded"
-            aria-label={[showLabel, card.title].join(", ")}
-            data-testid="needs-you-show"
-            onClick={onOpenQuestion}
-          >
-            {showLabel}
-          </InlineButton>
-          {since === null ? null : <WaitingSince since={since} />}
-        </span>
+        {since === null ? null : <WaitingSince since={since} />}
       </div>
       {approval !== null ? (
         <ChildApproval
           entry={{ thread: card.thread, title: card.title, approval }}
           onOpenThread={onOpenQuestion}
+          heading={
+            <ApprovalHeading
+              entry={{ thread: card.thread, title: card.title, approval }}
+              onShow={onOpenQuestion}
+            />
+          }
         />
       ) : card.question !== null ? (
-        <QuestionCard child={card} request={card.question} onOpenThread={onOpenQuestion} />
+        <QuestionCard child={card} request={card.question} onShowPlace={onOpenQuestion} />
       ) : (
-        <WaitCard card={card} onOpenThread={onOpenQuestion} />
+        <WaitCard card={card} onShowPlace={onOpenQuestion} />
       )}
     </li>
   );
@@ -242,7 +235,7 @@ export function NeedsYouDialogHost() {
                 initialFocus: () =>
                   [...(listRef.current?.children ?? [])]
                     .find((item) => item.getAttribute("data-entry") === left.key)
-                    ?.querySelector<HTMLElement>("[data-testid=needs-you-show]") ?? true,
+                    ?.querySelector<HTMLElement>("[data-testid=show-place]") ?? true,
               })}
         >
           <DialogHeader>

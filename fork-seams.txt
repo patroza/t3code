@@ -28,7 +28,7 @@ apps/mobile-nitro/src/features/newChat/NewChatScreen.tsx  # lead-threads: mounts
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
 apps/mobile-nitro/src/features/sharing/incomingShareRuntime.ts  # lead-threads: offerShareToLead asks where a share goes while there are leads (features/lead-threads/quickAddActions.ts)
-apps/mobile-nitro/src/features/thread/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
+apps/mobile-nitro/src/features/thread/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou); in a lead, the heading leads to where the approval came up (useApprovalHeading)
 apps/mobile-nitro/src/features/thread/QueueSheet.tsx  # lead-threads: the queue passes through useLeadQueue (state/leadThreads.ts)
 apps/mobile-nitro/src/features/thread/RequestCards.tsx  # lead-threads: an option's description is Markdown and its long press copies it (lead-threads/cardOptionMenu.ts); the card's height leaves room for the keyboard and for what a lead docks above it (reserve); a line marks where a lead's question scrolls under the fixed row
 apps/mobile-nitro/src/features/thread/ThreadScreen.tsx  # lead-threads: turn items and the agent pill pass through useLeadTurnItems and useShowsAgents (state/leadThreads.ts), a lead's sync hint takes its delay and label from useLeadSyncDelay and useLeadSyncLabel (same file), LeadThreadDock mounts above the composer and useLeadTitleMenu adds the lead actions to the title menu (features/lead-threads/); the queue pill's count passes through useLeadQueuedCount; lead-threads: a lead has no needs-input pill (usePillInputs, state/leadThreads.ts); lead-threads: PlaceMark around every timeline row (lead-threads/CardFold.tsx)
@@ -53,7 +53,7 @@ apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx  # lead-p
 apps/mobile/src/features/settings/SettingsRouteScreen.tsx  # lead-push: a build without T3 Connect lists Notifications too (leadPushSettingsRows, features/lead-threads/LeadPushScreen.tsx)
 apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
 apps/mobile/src/features/sharing/IncomingShareProvider.tsx  # lead-threads: offerShareToLead asks whether a share goes to a lead (features/lead-threads/quickAddActions.ts)
-apps/mobile/src/features/threads/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
+apps/mobile/src/features/threads/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou); in a lead, the heading leads to where the approval came up (useApprovalHeading)
 apps/mobile/src/features/threads/ComposerCamera.tsx  # lead-threads: the camera also opens over the LeadQuickAdd sheet (features/lead-threads/LeadQuickAdd.tsx)
 apps/mobile/src/features/threads/NewTaskDraftScreen.tsx  # lead-threads: mounts NewLeadThreadButton under the heading, or above the composer when the heading has no room (features/lead-threads/)
 apps/mobile/src/features/threads/PendingUserInputCard.tsx  # lead-threads: options are drawn by CardOption (lead-threads/CardOption.tsx), so their text can be selected; exports QuestionText, which also draws descriptions
@@ -143,7 +143,7 @@ apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownersh
 apps/web/src/components/ThreadNotificationCoordinator.tsx  # lead-notify: isLeadNotified leaves a lead's questions to those, so that none shows twice (state/leadNotifyFork.ts)
 apps/web/src/components/chat/ChatComposer.tsx  # message-outbox: the send button stays usable while an existing thread's message can wait; drop when pingdotgg/t3code#59089 or its successor covers it
 apps/web/src/components/chat/ChatHeader.tsx  # lead-threads: passes leadThreadMenu to useThreadActionMenu (components/lead/leadThreadMenu.ts)
-apps/web/src/components/chat/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou)
+apps/web/src/components/chat/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou); in a lead, the heading leads to where the approval came up (useApprovalHeading)
 apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx  # lead-threads: options are CardOption (lead/CardOption.tsx) instead of <button>, so their text can be selected, with descriptions as Markdown
 apps/web/src/components/chat/MessagesTimeline.tsx  # identity: forwards messageSender into the row context
 apps/web/src/components/chat/OpenInPicker.logic.ts  # desktop: shows Open in for an environment reached over loopback, which opens editors locally (remoteOpenFork.ts); upstream candidate

@@ -34,7 +34,7 @@ import { useTheme } from "../../ui/theme.ts";
 /** The thread that asks opens at the question, with the card open. */
 export function askPlace(card: LeadCard) {
   appAtomRegistry.set(cardFoldAtom(scopedThreadKey(card.thread)), openCard(card.id));
-  appAtomRegistry.set(placeRequestAtom, cardPlace(card.thread, card, Date.now()));
+  appAtomRegistry.set(placeRequestAtom, cardPlace(card, Date.now()));
 }
 
 /** Which of a thread's cards shows, and whether it is folded to a line. */
@@ -54,7 +54,7 @@ export function useCardFold(threadRef: ScopedThreadRef) {
       if (page === null) return;
       void Keyboard.dismiss();
       fold();
-      appAtomRegistry.set(placeRequestAtom, cardPlace(threadRef, page.card, Date.now()));
+      appAtomRegistry.set(placeRequestAtom, cardPlace(page.card, Date.now()));
     },
   };
 }
@@ -72,17 +72,39 @@ export function useOpenQuestion(
   };
 }
 
-export function ShowPlaceButton(props: { readonly onPress: () => void }) {
+/** A card's heading, the way to where its question came up. */
+export function PlaceHeading(props: {
+  /** Of the thread that asks. A card inside its own thread has none. */
+  readonly title: string;
+  readonly text: string;
+  readonly machine?: string | null;
+  readonly onPress: () => void;
+}) {
   const theme = useTheme();
   const m = useMessages();
   return (
     <Pressable
+      accessibilityTitle={[m(msg("Show in conversation")), props.title || props.text].join(": ")}
       onPress={props.onPress}
-      layout={{ minHeight: 44, maxWidth: 112, justifyContent: "center", paddingLeft: 8 }}
+      layout={{ flex: 1, minHeight: 44, justifyContent: "center", paddingRight: 12 }}
     >
-      <Text fontSize={12} color={theme.primaryText} numberOfLines={2}>
-        {m(msg("Show in conversation"))}
-      </Text>
+      <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text
+          fontSize={13}
+          fontWeight="bold"
+          color={theme.foreground}
+          numberOfLines={1}
+          layout={{ flexShrink: 1 }}
+        >
+          {props.text}
+        </Text>
+        <Icon name="arrow.up.right" size={12} color={theme.iconMuted} />
+      </View>
+      {props.machine == null ? null : (
+        <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+          {props.machine}
+        </Text>
+      )}
     </Pressable>
   );
 }

@@ -7,16 +7,23 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
+import { useApprovalHeading } from "../lead-threads/ApprovalHeading";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 
-export function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
+export function ChildApproval({
+  entry,
+  heading,
+}: {
+  entry: ChildThreadApproval;
+  heading?: ReactNode;
+}) {
   const gt = useGT();
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
@@ -24,11 +31,13 @@ export function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <View className="mx-3.5 my-2 gap-2">
-      <AppText className="font-t3-bold text-sm text-foreground">
-        <T>
-          Approval from <Var>{entry.title}</Var>
-        </T>
-      </AppText>
+      {heading ?? (
+        <AppText className="font-t3-bold text-sm text-foreground">
+          <T>
+            Approval from <Var>{entry.title}</Var>
+          </T>
+        </AppText>
+      )}
       <PendingApprovalCard
         environmentId={entry.thread.environmentId}
         canOperateThread={canRespond}
@@ -73,6 +82,7 @@ export function ChildThreadApprovals({
   maxHeight: DerivedValue<number>;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const leadHeading = useApprovalHeading(threadRef);
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
   return (
@@ -86,6 +96,7 @@ export function ChildThreadApprovals({
               entry.approval.requestId,
             ])}
             entry={entry}
+            heading={leadHeading(entry)}
           />
         ))}
       </ScrollView>

@@ -35,23 +35,27 @@ import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadUpdates } from "./LeadUpdates";
-import { askPlace, QuestionPlaceJump } from "./QuestionPlace";
+import { askPlace, PlaceHeading, QuestionPlaceJump } from "./QuestionPlace";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 
 export function QuestionCard({
   child,
   request,
-  onOpenThread,
+  onShowPlace,
+  foldsOnShow = false,
   pager,
 }: {
   child: LeadCard;
   request: ThreadPendingUserInput;
-  onOpenThread: OpenThread;
+  /** Goes to where the question came up. */
+  onShowPlace: () => void;
+  /** That place is behind this very card. */
+  foldsOnShow?: boolean;
   pager?: ReactNode;
 }) {
   const gt = useGT();
@@ -111,22 +115,22 @@ export function QuestionCard({
     >
       <div className="flex min-h-8 items-center gap-1 ps-3 pe-1.5 pt-1 text-sm font-medium">
         <CircleHelpIcon aria-hidden className="size-4 shrink-0 fill-warning text-card" />
-        <span className="ms-1 min-w-0 flex-1 truncate">
-          {child.own ? (
-            label
-          ) : (
-            <InlineButton
-              className="max-w-full align-bottom"
-              onClick={() => onOpenThread(thread.threadId, thread.environmentId)}
-            >
-              <span className="truncate">{child.title}</span>
-            </InlineButton>
-          )}
+        <span className="ms-1 flex min-w-0 flex-1 items-center pe-2">
+          <PlaceHeading
+            title={child.title}
+            text={child.own ? label : child.title}
+            onShow={() => {
+              if (foldsOnShow) setCollapsed(true);
+              onShowPlace();
+            }}
+          />
           {child.machine === null ? null : (
-            <span className="ms-2 text-xs font-normal text-muted-foreground">{child.machine}</span>
+            <span className="ms-2 max-w-1/3 shrink-0 truncate text-xs font-normal text-muted-foreground">
+              {child.machine}
+            </span>
           )}
           {request.questions.length > 1 ? (
-            <span className="ms-2 text-xs font-normal text-muted-foreground tabular-nums">
+            <span className="ms-2 shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
               {progress.questionIndex + 1}/{request.questions.length}
             </span>
           ) : null}
@@ -264,9 +268,9 @@ function Questions({
   const page = leadCardPage(cards, selectedId);
   if (composerAsks || page === null) return null;
   const { card } = page;
-  const openAsker: OpenThread = (threadId, environmentId) => {
+  const showPlace = () => {
     askPlace(card);
-    onOpenThread(threadId, environmentId);
+    if (!card.own) onOpenThread(card.thread.threadId, card.thread.environmentId);
   };
   const pager =
     page.count > 1 ? (
@@ -291,14 +295,15 @@ function Questions({
       </span>
     ) : null;
   if (card.question === null) {
-    return <WaitCard key={card.id} card={card} onOpenThread={openAsker} pager={pager} />;
+    return <WaitCard key={card.id} card={card} onShowPlace={showPlace} pager={pager} />;
   }
   return (
     <QuestionCard
       key={card.id}
       child={card}
       request={card.question}
-      onOpenThread={openAsker}
+      onShowPlace={showPlace}
+      foldsOnShow={card.own}
       pager={pager}
     />
   );
@@ -307,11 +312,11 @@ function Questions({
 /** A wait only the user can end that asks nothing here, with the way to where it does. */
 export function WaitCard({
   card,
-  onOpenThread,
+  onShowPlace,
   pager,
 }: {
   card: LeadCard;
-  onOpenThread: OpenThread;
+  onShowPlace: () => void;
   pager?: ReactNode;
 }) {
   const gt = useGT();
@@ -324,10 +329,12 @@ export function WaitCard({
     >
       <div className="flex min-h-8 items-center gap-1 text-sm font-medium">
         <CircleHelpIcon aria-hidden className="size-4 shrink-0 fill-warning text-card" />
-        <span className="ms-1 min-w-0 flex-1 truncate">
-          {card.title}
+        <span className="ms-1 flex min-w-0 flex-1 items-center pe-2">
+          <PlaceHeading title={card.title} text={card.title} onShow={onShowPlace} />
           {card.machine === null ? null : (
-            <span className="ms-2 text-xs font-normal text-muted-foreground">{card.machine}</span>
+            <span className="ms-2 max-w-1/3 shrink-0 truncate text-xs font-normal text-muted-foreground">
+              {card.machine}
+            </span>
           )}
         </span>
         {pager}
@@ -342,29 +349,24 @@ export function WaitCard({
       {card.waitsFor === null ? null : (
         <p className="text-xs text-muted-foreground">{card.waitsFor}</p>
       )}
-      <div className="mt-2 flex flex-wrap gap-2">
-        {workflows.map(({ runId, title }) => (
-          <Button
-            key={runId}
-            size="sm"
-            onClick={() =>
-              void navigate({
-                to: "/workflows",
-                search: { env: thread.environmentId, run: runId },
-              })
-            }
-          >
-            {title}
-          </Button>
-        ))}
-        <Button
-          size="sm"
-          variant={workflows.length === 0 ? "default" : "outline"}
-          onClick={() => onOpenThread(thread.threadId, thread.environmentId)}
-        >
-          <T>Open thread</T>
-        </Button>
-      </div>
+      {workflows.length === 0 ? null : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {workflows.map(({ runId, title }) => (
+            <Button
+              key={runId}
+              size="sm"
+              onClick={() =>
+                void navigate({
+                  to: "/workflows",
+                  search: { env: thread.environmentId, run: runId },
+                })
+              }
+            >
+              {title}
+            </Button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

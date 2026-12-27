@@ -88,6 +88,11 @@ it("finds a lead's message without loading the work around it", () => {
   const rows = [sent("details", 9), sent("later", 30)];
   const lead = { hidesWork: true, hasUnloaded: true };
   expect(placeIn(asked, source(rows, lead), true)).toBe("details");
+  // A plain reply may leave the view with the question's turn loaded.
+  expect(placeIn(asked, source([sent("details", 5), said("reply", 9)], lead), true)).toEqual({
+    _tag: "load",
+    throughEntryId: `turn-item:${CARD}`,
+  });
   // With a stretch missing in between, there may be a closer one.
   expect(placeIn(asked, source(rows, { ...lead, hasGaps: true }), true)).toMatchObject({
     _tag: "load",

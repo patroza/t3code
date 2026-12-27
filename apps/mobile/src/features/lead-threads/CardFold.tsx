@@ -35,7 +35,7 @@ const keyOf = (ref: ScopedThreadRef) => scopedThreadKey(ref.environmentId, ref.t
 /** The thread that asks opens at the question, with the card open. */
 export function askPlace(card: LeadCard) {
   appAtomRegistry.set(cardFoldAtom(keyOf(card.thread)), openCard(card.id));
-  appAtomRegistry.set(placeRequestAtom, cardPlace(card.thread, card, Date.now()));
+  appAtomRegistry.set(placeRequestAtom, cardPlace(card, Date.now()));
 }
 
 /** Which of a thread's cards shows, and whether it is folded to a line. */
@@ -55,7 +55,7 @@ export function useCardFold(threadRef: ScopedThreadRef) {
       if (page === null) return;
       Keyboard.dismiss();
       fold();
-      appAtomRegistry.set(placeRequestAtom, cardPlace(threadRef, page.card, Date.now()));
+      appAtomRegistry.set(placeRequestAtom, cardPlace(page.card, Date.now()));
     },
   };
 }
@@ -77,17 +77,34 @@ export function useOpenFromList() {
   };
 }
 
-export function ShowPlaceButton(props: { readonly title: string; readonly onPress: () => void }) {
+/** A card's heading, the way to where its question came up. */
+export function PlaceHeading(props: {
+  /** Of the thread that asks. A card inside its own thread has none. */
+  readonly title: string;
+  readonly text: string;
+  readonly machine?: string | null;
+  readonly onPress: () => void;
+}) {
   const gt = useGT();
   return (
     <Pressable
       testID="show-place"
       accessibilityRole="button"
-      accessibilityLabel={[gt`Show in conversation`, props.title].join(", ")}
-      className="min-h-11 max-w-28 shrink-0 justify-center pl-2 active:opacity-70"
+      accessibilityLabel={[gt`Show in conversation`, props.title || props.text].join(": ")}
+      className="min-h-11 min-w-0 flex-1 justify-center pr-3 active:opacity-70"
       onPress={props.onPress}
     >
-      <Text className="text-right text-xs text-primary-text">{gt`Show in conversation`}</Text>
+      <View className="flex-row items-center gap-1.5">
+        <Text className="min-w-0 shrink font-t3-bold text-sm" numberOfLines={1}>
+          {props.text}
+        </Text>
+        <SymbolView name="arrow.up.right" size={12} tintColorClassName="accent-foreground-muted" />
+      </View>
+      {props.machine == null ? null : (
+        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+          {props.machine}
+        </Text>
+      )}
     </Pressable>
   );
 }

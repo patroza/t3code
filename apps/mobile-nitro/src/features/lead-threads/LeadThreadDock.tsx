@@ -30,8 +30,8 @@ import {
   askPlace,
   FoldedCard,
   OnTyping,
+  PlaceHeading,
   PlaceJump,
-  ShowPlaceButton,
   useCardFold,
 } from "./CardFold.tsx";
 import { LeadBrief } from "./LeadBrief.tsx";
@@ -212,10 +212,8 @@ const DOCK_HEIGHT = 52;
 export function LeadCardView(props: {
   readonly card: LeadCard;
   readonly pager?: ReactNode;
-  /** Goes to where the question came up. */
-  readonly onShowPlace: () => void;
-  /** Opens the thread that asks. By default as any link in this thread does. */
-  readonly onOpenThread?: () => void;
+  /** Goes to where the question came up. By default it opens the thread that asks. */
+  readonly onShowPlace?: (() => void) | undefined;
   readonly reserve?: number;
 }) {
   const theme = useTheme();
@@ -223,38 +221,23 @@ export function LeadCardView(props: {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const openThread = useOpenThread();
   const { card } = props;
-  const onOpenThread =
-    props.onOpenThread ??
+  const showPlace =
+    props.onShowPlace ??
     (() => {
       askPlace(card);
       openThread(card.thread, card.title);
     });
   const canOperate = useEnvironmentScope(card.thread.environmentId, AuthOrchestrationOperateScope);
   const { own, question, workflows } = card;
-  const label = own
-    ? m(msg("Question for you"))
-    : question === null
-      ? m(msg`${{ title: card.title }} needs you`)
-      : m(msg`Question from ${{ title: card.title }}`);
   return (
     <View layout={{ gap: 2 }}>
       <View layout={{ flexDirection: "row", alignItems: "center", paddingLeft: 4 }}>
-        <Pressable
-          accessibilityTitle={label}
-          disabled={own}
-          onPress={onOpenThread}
-          layout={{ flex: 1, minHeight: 44, justifyContent: "center" }}
-        >
-          <Text fontSize={13} fontWeight="bold" color={theme.foreground} numberOfLines={1}>
-            {own ? label : card.title}
-          </Text>
-          {card.machine === null ? null : (
-            <Text fontSize={12} color={theme.muted} numberOfLines={1}>
-              {card.machine}
-            </Text>
-          )}
-        </Pressable>
-        <ShowPlaceButton onPress={props.onShowPlace} />
+        <PlaceHeading
+          title={card.title}
+          text={own ? m(msg("Question for you")) : card.title}
+          machine={card.machine}
+          onPress={showPlace}
+        />
         {props.pager}
       </View>
       {question === null ? (
@@ -286,11 +269,6 @@ export function LeadCardView(props: {
               }
             />
           ))}
-          <Button
-            label={m(msg("Open thread"))}
-            tone={workflows.length === 0 ? "primary" : "secondary"}
-            onPress={onOpenThread}
-          />
         </View>
       ) : (
         <PendingUserInputCard
@@ -321,7 +299,7 @@ function Questions(props: {
   return (
     <LeadCardView
       card={page.card}
-      onShowPlace={showPlace}
+      onShowPlace={page.card.own ? showPlace : undefined}
       reserve={props.reserve}
       pager={
         page.count > 1 ? (

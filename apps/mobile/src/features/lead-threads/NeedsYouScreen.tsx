@@ -14,7 +14,8 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { leadThreads } from "../../state/leadThreads";
 import { ChildApproval } from "../threads/ChildThreadApprovals";
 import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
-import { ShowPlaceButton, useOpenFromList } from "./CardFold";
+import { useOpenFromList } from "./CardFold";
+import { ApprovalHeading } from "./ApprovalHeading";
 import { useListCardMaxHeight } from "./cardHeight";
 import { LeadCardView } from "./LeadThreadDock";
 
@@ -38,17 +39,15 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
   const maxHeight = useListCardMaxHeight();
   const showPlace = () => openQuestion(entry);
   const { lead, card, approval, since } = entry;
-  // An approval's card names its thread without a way there, so without a lead this row is it.
-  const target = lead ?? (approval === null ? null : { ref: card.thread, title: card.title });
   return (
     <View>
       <View className="flex-row items-center px-1">
-        {target === null ? null : (
+        {lead === null ? null : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt`Open ${{ title: target.title }}`}
+            accessibilityLabel={gt`Open ${{ title: lead.title }}`}
             className="min-h-11 min-w-0 shrink flex-row items-center gap-2 active:opacity-70"
-            onPress={lead === null ? showPlace : () => openThread(lead.ref)}
+            onPress={() => openThread(lead.ref)}
           >
             <SymbolView
               name="point.3.connected.trianglepath.dotted"
@@ -56,7 +55,7 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
               tintColorClassName="accent-foreground-muted"
             />
             <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
-              {target.title}
+              {lead.title}
             </Text>
             <SymbolView
               name="chevron.right"
@@ -70,15 +69,13 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
       <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
         {approval === null ? (
           <View className="px-3 pb-3" style={{ maxHeight }}>
-            <LeadCardView card={card} onShowPlace={showPlace} onOpenThread={showPlace} />
+            <LeadCardView card={card} onShowPlace={showPlace} />
           </View>
         ) : (
-          <>
-            <ChildApproval entry={{ thread: card.thread, title: card.title, approval }} />
-            <View className="flex-row justify-end px-3.5 pb-1">
-              <ShowPlaceButton title={card.title} onPress={showPlace} />
-            </View>
-          </>
+          <ChildApproval
+            entry={{ thread: card.thread, title: card.title, approval }}
+            heading={<ApprovalHeading title={card.title} onPress={showPlace} />}
+          />
         )}
       </View>
     </View>

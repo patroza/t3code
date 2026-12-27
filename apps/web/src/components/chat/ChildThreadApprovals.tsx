@@ -12,11 +12,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
+import { useApprovalHeading } from "../lead/QuestionPlace";
 import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
@@ -24,9 +25,11 @@ import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 export function ChildApproval({
   entry,
   onOpenThread,
+  heading,
 }: {
   entry: ChildThreadApproval;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  heading?: ReactNode;
 }) {
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
@@ -46,9 +49,11 @@ export function ChildApproval({
       className="rounded-lg border border-border bg-background p-3 text-xs"
     >
       <p className="mb-2 font-medium">
-        <T>
-          Approval needed from <Var>{childLink}</Var>
-        </T>
+        {heading ?? (
+          <T>
+            Approval needed from <Var>{childLink}</Var>
+          </T>
+        )}
       </p>
       {approval.pushHooks ? (
         <>
@@ -116,6 +121,7 @@ export function ChildThreadApprovals({
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const leadHeading = useApprovalHeading(threadRef, onOpenThread);
   if (approvals.length === 0) return null;
   return (
     <div className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto">
@@ -128,6 +134,7 @@ export function ChildThreadApprovals({
           ])}
           entry={entry}
           onOpenThread={onOpenThread}
+          heading={leadHeading(entry)}
         />
       ))}
     </div>
