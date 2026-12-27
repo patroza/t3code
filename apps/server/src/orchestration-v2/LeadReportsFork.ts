@@ -327,40 +327,29 @@ export const leftItsRun = (
   runId: RunId,
 ): boolean => leadReportsOn() && message.runId !== null && message.runId !== runId;
 
-/** A joined pull request update or question the provider did not get, for `isUnreadSteer`. */
+/**
+ * A joined pull request update or question the provider did not get, for `isUnreadSteer`.
+ * T3 Code itself brings back a child's unread result (`isDelegatedResultItem`).
+ */
 export const isUnreadReport = (item: OrchestrationV2TurnItem): boolean =>
   item.type === "notification" &&
   item.status === "pending" &&
   ((item.source.kind === "monitor" && item.source.pullRequest !== undefined) ||
-    item.source.kind === "delegated_task");
+    (item.source.kind === "delegated_task" && item.outcome === "updated"));
 
 /** `isUnreadReport` for the threads a restart looks through, on a turn item `item`. */
 export const unreadReportRows = (sql: SqlClient.SqlClient) => sql`(
   item.type = 'notification' AND item.status = 'pending' AND (
-    json_extract(item.payload_json, '$.source.kind') = 'delegated_task'
+    (
+      json_extract(item.payload_json, '$.source.kind') = 'delegated_task'
+      AND json_extract(item.payload_json, '$.outcome') = 'updated'
+    )
     OR (
       json_extract(item.payload_json, '$.source.kind') = 'monitor'
       AND json_type(item.payload_json, '$.source.pullRequest') IS NOT NULL
     )
   )
 )`;
-
-/**
- * A child's result counts as delivered once the provider took it, which can be before the agent
- * read it. If the server stops in between, the message cannot be sent again as it is, because
- * newer results went out since. Its tasks have to become pending again instead.
- */
-export const isAcceptedUnread = (
-  message: Pick<OrchestrationV2ConversationMessage, "id" | "delegatedCompletion">,
-  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "delegatedCompletion">>,
-): boolean => {
-  const parentRunId = message.delegatedCompletion?.parentRunId;
-  return (
-    parentRunId !== undefined &&
-    runs.find((run) => run.id === parentRunId)?.delegatedCompletion?.delivery?.messageId !==
-      message.id
-  );
-};
 
 const senderOf = (message: OrchestrationV2ConversationMessage): string =>
   message.delegatedCompletion !== undefined

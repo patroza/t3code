@@ -134,7 +134,7 @@ import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   environmentOperateScopesAtom,
-  environmentServerConfigsAtom,
+  threadGroupEnvironmentIdsAtom,
   threadShellSyncAtom,
   threadListEnvironmentsAtom,
   useDeadlinePassed,
@@ -687,7 +687,10 @@ function ChatsContent() {
   const environments = useAtomValueWhileVisible(workspaceConnections.environmentsAtom, focused);
   const listEnvironments = useAtomValueWhileVisible(threadListEnvironmentsAtom, focused);
   const operateScopes = useAtomValueWhileVisible(environmentOperateScopesAtom, focused);
-  const serverConfigs = useAtomValueWhileVisible(environmentServerConfigsAtom, focused);
+  const threadGroupEnvironmentIds = useAtomValueWhileVisible(
+    threadGroupEnvironmentIdsAtom,
+    focused,
+  );
   const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const connectionStatus = useConnectionStatus();
   const changeQuery = useCallback((text: string) => {
@@ -840,7 +843,7 @@ function ChatsContent() {
             project.archivedAt == null &&
             connectedEnvironmentIds.has(environmentId) &&
             operateScopes.get(environmentId)?.canOperate === true &&
-            serverConfigs.get(environmentId)?.settings.threadGroupsEnabled === true
+            threadGroupEnvironmentIds.has(environmentId)
             ? (projectDisplayNameByKey.get(`${environmentId}:${projectId}`) ?? project.title)
             : null;
         },
@@ -853,7 +856,7 @@ function ChatsContent() {
       projectDisplayNameByKey,
       connectedEnvironmentIds,
       operateScopes,
-      serverConfigs,
+      threadGroupEnvironmentIds,
       labelByEnvironmentId,
     ],
   );
