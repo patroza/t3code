@@ -12,6 +12,7 @@ import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { useOpenRequests } from "../state/openRequests";
 import { HiddenLeadWork } from "./lead/LeadTimeline";
 import { LeadThreadQuestions } from "./lead/LeadThreadQuestions";
+import { useApprovalHeading } from "./lead/QuestionPlace";
 import { LeadSyncStatus, useLeadSyncStatus } from "./lead/LeadSyncStatus";
 import {
   draftRuntimeModeLimitsInstance,
@@ -3970,6 +3971,7 @@ export default function ChatView(props: ChatViewProps) {
   const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
   const allQueuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
   const queuedRunCount = useLeadQueuedCount(activeThreadRef, allQueuedRunCount);
+  const leadApprovalHeading = useApprovalHeading(activeThreadRef, onOpenRelatedThreadStable);
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
   const hasQueuedTurns =
@@ -4534,6 +4536,7 @@ export default function ChatView(props: ChatViewProps) {
                     <ChildThreadApprovals
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
+                      headingOf={leadApprovalHeading}
                     />
                     <LeadThreadQuestions
                       threadRef={activeThreadRef}
