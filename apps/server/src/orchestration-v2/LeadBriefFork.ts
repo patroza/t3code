@@ -44,6 +44,8 @@ interface Guide {
   readonly id: string;
   readonly where: string;
   readonly wishes: number;
+  /** Set when the user's yes to the move did not come from them here. */
+  readonly yesPassedOnBy?: string;
 }
 
 export interface StoredBrief {
@@ -147,9 +149,9 @@ export const LeadNote = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       where: text(200, "The guide's file and section, the same words for all that stand there."),
-      agreedIn: Schema.Int.annotate({
+      agreedIn: Schema.String.annotate({
         description:
-          "Number of the user's message that agreed to this move. A kept decision's id starts with that number.",
+          "Where the user's yes to this move is: the number of their message here, such as 12. If another thread passed the yes on to you: the id of that passed-on wish, such as passed-3, or new-1 for the first one under `passedOn` here.",
       }),
     }),
   ).annotate({
@@ -397,23 +399,39 @@ export function mergeNote(input: {
   }
 
   const guides = new Map((previous?.guides ?? []).map((guide) => [guide.id, guide]));
+  /** Who passed on a yes. Only words that this note or the brief lists as passed on count. */
+  const passedOnBy = (ref: string): string | undefined => {
+    const added = /^new-(\d+)$/.exec(ref);
+    const words = added
+      ? note.passedOn[Number(added[1]) - 1]
+      : previous?.passedOn.find(({ id }) => id === ref);
+    return words === undefined || oneLine(words.quote) === "" ? undefined : oneLine(words.by);
+  };
   for (const { id: listed, where, agreedIn } of note.movedToGuide) {
     const id = bareId(listed);
-    const agreed = byNumber.get(agreedIn);
+    const ref = bareId(agreedIn.trim());
+    const agreed = byNumber.get(Number(ref));
+    const yesBy = agreed === undefined && ref !== id ? passedOnBy(ref) : undefined;
     const wish = known.get(id);
     // Without the user's yes the wish stays.
     if (
       oneLine(where) === "" ||
-      agreed === undefined ||
+      (agreed === undefined && !yesBy) ||
       (wish === undefined && !passed.has(id)) ||
-      (wish !== undefined && DateTime.isLessThanOrEqualTo(agreed.at, wish.at))
+      (wish !== undefined &&
+        agreed !== undefined &&
+        DateTime.isLessThanOrEqualTo(agreed.at, wish.at))
     ) {
       continue;
     }
-    retire(id, `stands in ${where}, agreed in message ${agreedIn}`);
+    const yes = yesBy ? `yes passed on by ${yesBy}` : `agreed in message ${ref}`;
+    retire(id, `stands in ${where}, ${yes}`);
     const guide = [...guides.values()].find(
-      (one) => comparable(one.where).toLowerCase() === comparable(where).toLowerCase(),
+      (one) =>
+        comparable(one.where).toLowerCase() === comparable(where).toLowerCase() &&
+        one.yesPassedOnBy === yesBy,
     ) ?? {
+      ...(yesBy ? { yesPassedOnBy: yesBy } : {}),
       id: `${GUIDE_ID}${nextNumber(GUIDE_ID, [...guides.values()])}`,
       where: oneLine(where),
       wishes: 0,
@@ -548,7 +566,8 @@ const DECISION = /^- \[([\d.]+)\] \(([^)]+)\) ("(?:[^"\\]|\\.)*") about: (.*)$/;
 const PASSED_ON =
   /^- \[(passed-\d+)\] ("(?:[^"\\]|\\.)*") passed on by: ("(?:[^"\\]|\\.)*") about: (.*)$/;
 const PROMISE = /^- \[(promise-\d+)\] (.*?)(?: merged: (\[".*"\]))?$/;
-const GUIDE = /^- \[(guide-\d+)\] (\d+) wish(?:es)?: (.*)$/;
+const GUIDE =
+  /^- \[(guide-\d+)\] (\d+) wish(?:es)?: (.*?)(?: yes passed on by: ("(?:[^"\\]|\\.)*"))?$/;
 const GUIDES_TITLE = "Wishes of the user that stand in a guide now";
 const PASSED_ON_TITLE = "Wishes of the user that others passed on";
 const PROMISES_TITLE = "Promised to the user, not done yet";
@@ -585,7 +604,8 @@ const bullets = (items: ReadonlyArray<string>): string =>
 const renderKept = ({ decisions, passedOn, promises, guides = [] }: Kept) => ({
   guides: bullets(
     guides.map(
-      ({ id, where, wishes }) => `[${id}] ${wishes} wish${wishes === 1 ? "" : "es"}: ${where}`,
+      ({ id, where, wishes, yesPassedOnBy }) =>
+        `[${id}] ${wishes} wish${wishes === 1 ? "" : "es"}: ${where}${yesPassedOnBy === undefined ? "" : ` yes passed on by: ${JSON.stringify(yesPassedOnBy)}`}`,
     ),
   ),
   decisions: bullets(
@@ -699,9 +719,15 @@ export function parseBrief(message: string): StoredBrief | null {
   }
   const guides: Array<Guide> = [];
   for (const line of (moved ?? EMPTY) === EMPTY ? [] : moved!.split("\n")) {
-    const [, id, wishes, where] = GUIDE.exec(line) ?? [];
+    const [, id, wishes, where, from] = GUIDE.exec(line) ?? [];
+    const yesPassedOnBy = Option.getOrUndefined(decodeString(from));
     if (id === undefined || where === undefined) return null;
-    guides.push({ id, where, wishes: Number(wishes) });
+    guides.push({
+      id,
+      where,
+      wishes: Number(wishes),
+      ...(yesPassedOnBy === undefined ? {} : { yesPassedOnBy }),
+    });
   }
   return {
     noteRunId,
@@ -753,6 +779,7 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
 - Replaced needs a newer message of the user that contradicts the old words or says all of them. Put both next to each other and look what would be lost. "Never do it" is not replaced by "less is enough". In doubt the old wish stays. Being short of room is never a reason.
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
 - A guide in the repository lasts, unlike your rules. A wish may leave the brief for one, under movedToGuide, but only when the user agreed to that move and you have read the rule with the user's words in the guide on the main branch. In doubt it stays.
+- That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this move and for nothing else. Never name a message of the user that is about something else.
 - A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
 - The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
 - Room, in characters:

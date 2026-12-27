@@ -251,10 +251,20 @@ it("corrects what a decision is about and leaves the user's words alone", () => 
 });
 
 it("moves a wish to a guide only with the user's later yes, and never forgets the guide", () => {
-  const move = (id: string, agreedIn: number, where = "docs/words.md, Prices") => ({
-    movedToGuide: [{ id, where, agreedIn }],
+  const move = (id: string, agreedIn: number | string, where = "docs/words.md, Prices") => ({
+    movedToGuide: [{ id, where, agreedIn: String(agreedIn) }],
   });
-  for (const note of [move("3", 2), move("3", 9), move("3", 6, " "), move("promise-3", 6)]) {
+  for (const note of [
+    move("3", 2),
+    move("3", 9),
+    move("3", 6, " "),
+    move("promise-3", 6),
+    // No yes that anybody passed on, or one that is the wish itself.
+    move("3", "passed-9"),
+    move("3", "new-1"),
+    move("3", "somebody said yes"),
+    move("passed-2", "passed-2"),
+  ]) {
     const merged = merge(note);
     if (!("brief" in merged)) throw new Error(merged.problem);
     assert.deepEqual(merged.brief.decisions, PREVIOUS.decisions);
@@ -269,6 +279,30 @@ it("moves a wish to a guide only with the user's later yes, and never forgets th
     assert.deepEqual(parseBrief(renderBrief(brief)), brief);
   }
   assert.deepEqual(brief.guides, [{ id: "guide-1", where: "docs/words.md, Prices", wishes: 2 }]);
+
+  // A yes that another thread passed on counts here, and stays marked as such.
+  const by = 'Release lead "A", 26 Dec';
+  const first = merge(
+    {
+      ...move("3.2", "new-1"),
+      passedOn: [{ quote: "Yes, move them", by, about: "Moving the price rules to the guide" }],
+    },
+    brief,
+  );
+  if (!("brief" in first)) throw new Error(first.problem);
+  const yes = first.brief.passedOn[0]!.id;
+  const again = { ...first.brief, decisions: PREVIOUS.decisions.slice(0, 1) };
+  const second = merge(move("3", `[${yes}]`), again);
+  if (!("brief" in second)) throw new Error(second.problem);
+  assert.deepEqual(second.brief.guides?.[1], {
+    id: "guide-2",
+    where: "docs/words.md, Prices",
+    wishes: 2,
+    yesPassedOnBy: by,
+  });
+  assert.deepEqual(second.brief.guides?.[0], brief.guides?.[0]);
+  assert.include(second.brief.retired.join(), `yes passed on by ${by}`);
+  assert.deepEqual(parseBrief(renderBrief(second.brief)), second.brief);
   assert.deepEqual(
     [...brief.decisions, ...brief.passedOn].map(({ id }) => id),
     ["3.2"],

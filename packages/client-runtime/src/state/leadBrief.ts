@@ -28,6 +28,13 @@ const lines = (values: ReadonlyArray<string>): ReadonlyArray<LeadBriefItem> =>
 const quotes = (values: LeadBrief["decisions"]): ReadonlyArray<LeadBriefItem> =>
   values.map(({ id, quote, about }) => ({ key: id, text: `“${quote}”`, about }));
 
+const guides = (values: LeadBrief["guides"] = []): ReadonlyArray<LeadBriefItem> =>
+  values.map(({ where, wishes, yesPassedOnBy }, index) => ({
+    key: `${index}:${where}`,
+    text: `${where} (${wishes})`,
+    about: yesPassedOnBy,
+  }));
+
 const writtenAgo = (writtenMs: number, nowMs: number): string | Msg => {
   const minutes = Math.max(0, Math.floor((nowMs - writtenMs) / 60_000));
   if (minutes < 60) return msg`Written ${{ count: minutes }}m ago`;
@@ -56,7 +63,14 @@ export function leadBriefView(
         about: about === null ? by : `${by} · ${about}`,
       })),
     },
-    { label: msg("Your wishes that stand in a guide"), items: lines(brief.guides ?? []) },
+    {
+      label: msg("Your wishes that stand in a guide"),
+      items: guides(brief.guides?.filter(({ yesPassedOnBy }) => yesPassedOnBy === null)),
+    },
+    {
+      label: msg("Moved to a guide, with your yes passed on by others"),
+      items: guides(brief.guides?.filter(({ yesPassedOnBy }) => yesPassedOnBy !== null)),
+    },
     { label: msg("Promised to you"), items: lines(brief.promises ?? []) },
     { label: msg("Rules and limits"), items: lines(brief.rules) },
     { label: msg("Done when"), items: lines(brief.doneWhen) },

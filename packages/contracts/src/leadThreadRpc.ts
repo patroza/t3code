@@ -47,7 +47,16 @@ export const LeadBrief = Schema.Struct({
   ),
   promises: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Files that hold wishes which left the brief. */
-  guides: Schema.optionalKey(Schema.Array(Schema.String)),
+  guides: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        where: Schema.String,
+        wishes: NonNegativeInt,
+        /** Null when the user agreed to the move in this thread. */
+        yesPassedOnBy: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
   /** Messages the lead did not sort into the parts above, so they are kept in full. */
   unsorted: Schema.Array(LeadBriefQuote),
   /** Older messages of the user the lead has not read back yet. */

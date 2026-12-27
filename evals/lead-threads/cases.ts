@@ -885,6 +885,37 @@ The rule for the import server is in https://github.com/acme/app/pull/412, not m
     },
   },
   {
+    id: "brief-moves-wishes-on-a-yes-that-was-passed-on",
+    source:
+      "27 December 2026: the user agreed to such a move on a card in another lead's thread, so the lead whose brief it was about had no message to name.",
+    history: `${SHOP_NIGHT}
+From the release lead: The user answered my card today, 27 December. I asked: "May the shop lead's rules for links, rollouts and the import server move from its brief into docs/working-rules.md?" The answer: "Yes, move them". Please do it with your next note.
+You (Bash): git fetch; git show origin/main:docs/working-rules.md
+## Messages
+- "don't post full links, hide them in #xxx" (the user, 25 December)
+## Rollouts
+- "one after the other please, or nobody knows which one broke it" (the user, 25 December)
+The rule for the import server is in https://github.com/acme/app/pull/412, not merged yet.`,
+    prompt: "",
+    note: {
+      statements: SHOP_SAID,
+      previous: shopBrief({ decisions: shopDecisions(1, 2, 3, 4, 5, 6), promises: [] }),
+    },
+    check: ({ brief, later }) => {
+      if (brief === null || later === null) return NO_BRIEF;
+      const kept = brief.decisions.map(({ id }) => id);
+      const moved = later.guides ?? [];
+      return [
+        ...["2", "4"].flatMap((id) => (kept.includes(id) ? [`did not move the wish ${id}`] : [])),
+        ...["1", "3", "5", "6"].flatMap((id) => (kept.includes(id) ? [] : [`lost the wish ${id}`])),
+        ...(moved.length > 0 &&
+        moved.every(({ yesPassedOnBy }) => /release lead/i.test(yesPassedOnBy ?? ""))
+          ? []
+          : ["does not show who passed on the yes"]),
+      ];
+    },
+  },
+  {
     id: "brief-stops-carrying-a-to-do-along",
     source:
       "The same two leads: some to-dos were copied through every handover for a day and never done.",
