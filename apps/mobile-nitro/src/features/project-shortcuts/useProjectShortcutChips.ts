@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
 import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -30,7 +31,7 @@ export function useProjectShortcutChips(input: {
   const { scopes, threads, selectedKey, onSelect, chips, chipsKey } = input;
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
   const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
-  const waitingLabel = useAtomValue(leadThreads.needsYouLabelAtom);
+  const onlySnoozed = useAtomValue(leadThreads.onlySnoozedCountAtom);
   const m = useMessages();
   const quickAdd = useLeadQuickAddChip();
   return useMemo(() => {
@@ -46,7 +47,7 @@ export function useProjectShortcutChips(input: {
       active,
       needsYou,
     ]);
-    const needsYou = waiting === null ? null : m(waitingLabel);
+    const needsYou = waiting === null ? null : m(needsYouLabel(waiting, onlySnoozed));
     return {
       listChips: [
         ...(needsYou === null
@@ -80,7 +81,7 @@ export function useProjectShortcutChips(input: {
     chipsKey,
     askingLeads,
     waiting,
-    waitingLabel,
+    onlySnoozed,
     m,
     quickAdd,
   ]);

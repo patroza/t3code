@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
+import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { useNavigation } from "@react-navigation/native";
 import { useMessages } from "gt-react-native";
 import { Pressable } from "react-native";
@@ -12,14 +12,12 @@ import { leadThreads } from "../../state/leadThreads";
 export function NeedsYouChip({ count }: { readonly count: number }) {
   const m = useMessages();
   const navigation = useNavigation();
-  const label = m(useAtomValue(leadThreads.needsYouLabelAtom));
-  const snoozed = useAtomValue(leadThreads.snoozedCountAtom);
-  const late = useAtomValue(cardAnswersAtom, lateOf);
+  const onlySnoozed = useAtomValue(leadThreads.onlySnoozedCountAtom);
   return (
     <Pressable
       testID="needs-you"
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={m(needsYouLabel(count, onlySnoozed))}
       className="h-11 min-w-11 flex-row items-center justify-center gap-1.5 rounded-2xl bg-subtle px-3 active:opacity-70"
       onPress={() => navigation.navigate("NeedsYou")}
     >
@@ -30,8 +28,8 @@ export function NeedsYouChip({ count }: { readonly count: number }) {
       />
       {count > 0 ? (
         <Text className="font-t3-bold text-base text-foreground">{count}</Text>
-      ) : snoozed > 0 && late.length === 0 ? (
-        <Text className="font-t3-bold text-base text-foreground-muted">{snoozed}</Text>
+      ) : onlySnoozed > 0 ? (
+        <Text className="font-t3-bold text-base text-foreground-muted">{onlySnoozed}</Text>
       ) : null}
     </Pressable>
   );
