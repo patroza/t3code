@@ -57,8 +57,123 @@ const watchQuestion = (questions: ReadonlyArray<Question>): Question | null => {
     : null;
 };
 
-/** WatchConnectivity sendMessage caps payloads at 64 KB. */
-const MAX_WATCH_QUESTION_CHARS = 40_000;
+/** WatchConnectivity sendMessage caps dictionaries at 64 KiB; leave headroom for plist framing. */
+const MAX_WATCH_PAYLOAD_BYTES = 48 * 1_024;
+const WATCH_ELLIPSIS = "…";
+
+const jsonByteLength = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
+
+/** Clips text at a Unicode code-point boundary so its JSON string fits within maxBytes, visibly marked. */
+function clipJsonBytes(text: string, maxBytes: number): string {
+  if (jsonByteLength(text) <= maxBytes) return text;
+  const chars = [...text];
+  let low = 0;
+  let high = chars.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    const candidate = `${chars.slice(0, mid).join("").trimEnd()}${WATCH_ELLIPSIS}`;
+    if (jsonByteLength(candidate) <= maxBytes) low = mid;
+    else high = mid - 1;
+  }
+  const kept = `${chars.slice(0, low).join("").trimEnd()}${WATCH_ELLIPSIS}`;
+  return jsonByteLength(kept) <= maxBytes ? kept : WATCH_ELLIPSIS;
+}
+
+/** Shares a byte budget evenly across strings so shorter entries stay intact and longer ones clip. */
+function fitStringsToBytes(texts: ReadonlyArray<string>, totalBudget: number): Array<string> {
+  const sizes = texts.map(jsonByteLength);
+  if (sizes.reduce((sum, n) => sum + n, 0) <= totalBudget) return [...texts];
+  const minBytes = jsonByteLength(WATCH_ELLIPSIS);
+  const perItem = Math.max(minBytes, Math.floor(totalBudget / Math.max(1, texts.length)));
+  // Water-fill: items already below the cap keep their exact bytes; leftovers go to longer ones.
+  let remaining = totalBudget;
+  let unclipped = texts.map((_, index) => index);
+  const caps = new Array<number>(texts.length).fill(perItem);
+  while (unclipped.length > 0) {
+    const share = Math.max(minBytes, Math.floor(remaining / unclipped.length));
+    const small = unclipped.filter((index) => sizes[index]! <= share);
+    if (small.length === 0) {
+      for (const index of unclipped) caps[index] = share;
+      break;
+    }
+    for (const index of small) {
+      caps[index] = sizes[index]!;
+      remaining -= sizes[index]!;
+    }
+    unclipped = unclipped.filter((index) => sizes[index]! > share);
+  }
+  return texts.map((text, index) => clipJsonBytes(text, caps[index]!));
+}
+
+interface WatchPayloadOption {
+  readonly label: string;
+  readonly description?: string | undefined;
+}
+
+interface WatchPayload {
+  readonly question: string;
+  readonly options: ReadonlyArray<WatchPayloadOption>;
+  readonly allowCustomAnswer?: false;
+}
+
+/** Fits the whole watch JSON payload into MAX_WATCH_PAYLOAD_BYTES without dropping any option. */
+function fitWatchPayload(payload: WatchPayload): WatchPayload {
+  if (jsonByteLength(payload) <= MAX_WATCH_PAYLOAD_BYTES) return payload;
+  let { question } = payload;
+  let labels = payload.options.map(({ label }) => label);
+  let descriptions = payload.options.map(({ description }) => description);
+  const build = (): WatchPayload => ({
+    question,
+    options: labels.map((label, index) => {
+      const description = descriptions[index];
+      return description === undefined ? { label } : { label, description };
+    }),
+    ...(payload.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
+  });
+
+  // 1. Reserve at least half the payload for the question + option labels; clip long descriptions first.
+  const descIndexes = descriptions.flatMap((d, index) => (d === undefined ? [] : [index]));
+  if (descIndexes.length > 0) {
+    const withoutDescs: WatchPayload = {
+      question,
+      options: labels.map((label) => ({ label })),
+      ...(payload.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
+    };
+    const descFieldOverhead = descIndexes.length * Buffer.byteLength(',"description":', "utf8");
+    const descBudget = Math.max(
+      descIndexes.length * jsonByteLength(WATCH_ELLIPSIS),
+      MAX_WATCH_PAYLOAD_BYTES -
+        Math.min(jsonByteLength(withoutDescs), Math.floor(MAX_WATCH_PAYLOAD_BYTES * 0.65)) -
+        descFieldOverhead,
+    );
+    const fitted = fitStringsToBytes(
+      descIndexes.map((index) => descriptions[index]!),
+      descBudget,
+    );
+    descriptions = [...descriptions];
+    for (let i = 0; i < descIndexes.length; i += 1) {
+      descriptions[descIndexes[i]!] = fitted[i]!;
+    }
+  }
+  if (jsonByteLength(build()) <= MAX_WATCH_PAYLOAD_BYTES) return build();
+
+  // 2. If option labels alone take too much room, clip long labels while preserving every option.
+  const labelsOnlyBytes = labels.reduce((sum, label) => sum + jsonByteLength(label), 0);
+  const maxLabelsBytes = Math.floor(MAX_WATCH_PAYLOAD_BYTES * 0.25);
+  if (labelsOnlyBytes > maxLabelsBytes) {
+    labels = fitStringsToBytes(labels, maxLabelsBytes);
+  }
+  if (jsonByteLength(build()) <= MAX_WATCH_PAYLOAD_BYTES) return build();
+
+  // 3. Fit the question body into whatever bytes remain, visibly cut with "…".
+  const shellBytes = jsonByteLength({ ...build(), question: "" }) - jsonByteLength("");
+  const questionBudget = Math.max(
+    jsonByteLength(WATCH_ELLIPSIS),
+    MAX_WATCH_PAYLOAD_BYTES - shellBytes,
+  );
+  question = clipJsonBytes(question, questionBudget);
+  return build();
+}
 
 const choicesOf = ({ multiSelect, options }: Question) =>
   multiSelect === true ? [] : options.slice(0, MAX_CHOICES);
@@ -282,13 +397,8 @@ export function sealWatchQuestion(
   );
   const cipher = NodeCrypto.createCipheriv("aes-256-gcm", Buffer.from(secret), iv);
   cipher.setAAD(Buffer.from(signature));
-  const plain = questionText(question.question);
-  const body =
-    plain.length > MAX_WATCH_QUESTION_CHARS
-      ? `${plain.slice(0, MAX_WATCH_QUESTION_CHARS - 1).trimEnd()}…`
-      : plain;
-  const content = JSON.stringify({
-    question: body,
+  const payload = fitWatchPayload({
+    question: questionText(question.question),
     options: question.options.map(({ label, description }) => ({
       label: label.replace(/\s+/g, " ").trim(),
       description:
@@ -298,6 +408,7 @@ export function sealWatchQuestion(
     })),
     ...(question.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
   });
+  const content = JSON.stringify(payload);
   return Buffer.concat([iv, cipher.update(content), cipher.final(), cipher.getAuthTag()]).toString(
     "base64",
   );

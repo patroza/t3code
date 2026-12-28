@@ -70,7 +70,7 @@ vi.mock("gt-react-native", () => ({ msg: (text: string) => text }));
 
 it("builds the watch copy from the same messages as the phone catalogs", async () => {
   const { watchStrings } = await import("./src/features/lead-threads/watchStringsFork");
-  const { default: keys } = await import("./watchFork/strings.json");
+  const { default: keys } = await import("./modules/t3-lead-push/ios/watchFork/strings.json");
   const { default: upstream } = await import("./src/i18n/translations/en.json");
   const { default: fork } = await import("./src/i18n/fork-translations/en.json");
   const catalog = { ...upstream, ...fork };

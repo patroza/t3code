@@ -3,17 +3,20 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const name = "QuestionsWatch";
+// Lives under the Apple-only Expo module so Swift/plist edits only change the iOS fingerprint.
+const watchSourceDir = path.join(__dirname, "../modules/t3-lead-push/ios/watchFork");
 
-function writeWatchResources(directory, icon) {
-  const keys = require("../watchFork/strings.json");
+function renderWatchCopy() {
+  const keys = JSON.parse(fs.readFileSync(path.join(watchSourceDir, "strings.json"), "utf8"));
   const root = path.join(__dirname, "../src/i18n");
   const locales = fs
     .readdirSync(path.join(root, "fork-translations"))
-    .filter((file) => file.endsWith(".json"));
+    .filter((file) => file.endsWith(".json"))
+    .sort();
   const lines = locales.map((file) => {
     const strings = {
-      ...require(path.join(root, "translations", file)),
-      ...require(path.join(root, "fork-translations", file)),
+      ...JSON.parse(fs.readFileSync(path.join(root, "translations", file), "utf8")),
+      ...JSON.parse(fs.readFileSync(path.join(root, "fork-translations", file), "utf8")),
     };
     const values = Object.entries(keys).map(([field, key]) => {
       if (typeof strings[key] !== "string")
@@ -22,18 +25,19 @@ function writeWatchResources(directory, icon) {
     });
     return 'case "' + file.split(/[.-]/)[0] + '": return WatchCopy(' + values.join(", ") + ")";
   });
-  fs.writeFileSync(
-    path.join(directory, "WatchCopy.swift"),
-    [
-      "import Foundation",
-      "struct WatchCopy {",
-      ...Object.keys(keys).map((field) => "let " + field + ": String"),
-      "static func localized(_ language: String) -> WatchCopy { switch language {",
-      ...lines,
-      'default: return localized("en")',
-      "} } }",
-    ].join("\n"),
-  );
+  return [
+    "import Foundation",
+    "struct WatchCopy {",
+    ...Object.keys(keys).map((field) => "let " + field + ": String"),
+    "static func localized(_ language: String) -> WatchCopy { switch language {",
+    ...lines,
+    'default: return localized("en")',
+    "} } }",
+  ].join("\n");
+}
+
+function writeWatchResources(directory, icon) {
+  fs.writeFileSync(path.join(directory, "WatchCopy.swift"), renderWatchCopy());
   const icons = path.join(directory, "Assets.xcassets/AppIcon.appiconset");
   fs.mkdirSync(icons, { recursive: true });
   fs.copyFileSync(path.resolve(__dirname, "..", icon), path.join(icons, "Icon.png"));
@@ -48,7 +52,14 @@ function writeWatchResources(directory, icon) {
   );
 }
 
-module.exports = (config) => {
+/** Hashes only the resolved watch translations; watch Swift/plist live under modules/t3-lead-push/ios. */
+function watchFingerprintSources() {
+  return [
+    { type: "contents", id: "watchCopy", contents: renderWatchCopy(), reasons: ["watchCompanion"] },
+  ];
+}
+
+function withWatchFork(config) {
   const ios = (((((config.extra ??= {}).eas ??= {}).build ??= {}).experimental ??= {}).ios ??= {});
   const targets = (ios.appExtensions ??= []);
   if (!targets.some((target) => target.targetName === name))
@@ -61,7 +72,7 @@ module.exports = (config) => {
 
     const bundle = config.ios.bundleIdentifier;
     const dir = path.join(config.modRequest.platformProjectRoot, name);
-    fs.cpSync(path.join(__dirname, "../watchFork"), dir, { recursive: true });
+    fs.cpSync(watchSourceDir, dir, { recursive: true });
     writeWatchResources(dir, config.icon);
     if (
       Object.values(project.pbxNativeTargetSection()).some(
@@ -112,4 +123,7 @@ module.exports = (config) => {
     );
     return config;
   });
-};
+}
+
+withWatchFork.watchFingerprintSources = watchFingerprintSources;
+module.exports = withWatchFork;

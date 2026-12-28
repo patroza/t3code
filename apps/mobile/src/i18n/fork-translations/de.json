@@ -239,11 +239,13 @@
   "2809aeaf6482b9b8": "Deine Antwort",
   "f58ff73750aa6f7f": ["Option ", ["number"]],
   "2a75a0477e58f02c": ["Projekte: ", ["projects"]],
-  "38c44edd0ea80fb8": ["Nur ", ["project"], " anzeigen, braucht dich"],
-  "1cbfaef1298f4455": ["Nur ", ["project"], " anzeigen"],
   "456391911a213df0": "Öffne eine Frage über eine Mitteilung auf deiner Watch.",
   "e760329c0e9dbb9c": "Bereits beantwortet oder zurückgezogen.",
   "4c83162efcd1b256": "Antwort erhalten.",
   "1ddfed2822bafe43": "Frage nicht verfügbar. Prüfe die Verbindung zum iPhone.",
-  "572194cf9563f720": "Antwort unbestätigt. Prüfe sie auf dem iPhone."
+  "202fa9f9f96f2462": "Öffne das auf dem iPhone.",
+  "b6da199eb8d94a0c": "Diese Antwort konnte nicht gesendet werden. Öffne sie auf dem iPhone.",
+  "572194cf9563f720": "Antwort unbestätigt. Prüfe sie auf dem iPhone.",
+  "38c44edd0ea80fb8": ["Nur ", ["project"], " anzeigen, braucht dich"],
+  "1cbfaef1298f4455": ["Nur ", ["project"], " anzeigen"]
 }

@@ -80,19 +80,43 @@ struct T3LeadAnswer {
     }
     // By the clock on the wall: the system may freeze the app, and a late answer must not go out
     // after the user was told that it did not.
-    while Date() < deadline, !requests.isEmpty {
-      let outcome = await withTaskGroup(of: Response?.self) { group in
-        for request in requests {
-          group.addTask { await Self.outcome(of: request, in: session, key: key, signature: signature) }
+    while !requests.isEmpty {
+      let remaining = deadline.timeIntervalSinceNow
+      guard remaining > 0.2 else { break }
+      let attemptTimeout = min(8, remaining)
+      let outcome: Response? = await withTaskGroup(of: Response?.self) { group -> Response? in
+        for base in requests {
+          var request = base
+          request.timeoutInterval = attemptTimeout
+          let attempt = request
+          group.addTask { await Self.outcome(of: attempt, in: session, key: key, signature: signature) }
         }
-        for await outcome in group where outcome != nil {
-          group.cancelAll()
-          return outcome
+        group.addTask {
+          try? await Task.sleep(for: .seconds(remaining))
+          return nil
+        }
+        var pending = requests.count
+        for await outcome in group {
+          if let outcome {
+            group.cancelAll()
+            return outcome
+          }
+          if deadline.timeIntervalSinceNow <= 0 {
+            group.cancelAll()
+            return nil
+          }
+          pending -= 1
+          if pending == 0 {
+            group.cancelAll()
+            return nil
+          }
         }
         return nil
       }
       if let outcome { return outcome }
-      try? await Task.sleep(for: .seconds(2))
+      let wait = min(2, deadline.timeIntervalSinceNow)
+      guard wait > 0.2 else { break }
+      try? await Task.sleep(for: .seconds(wait))
     }
     return nil
   }

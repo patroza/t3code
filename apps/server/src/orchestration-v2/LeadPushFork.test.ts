@@ -1328,6 +1328,45 @@ it.effect(
           [{ answer: "E" }, { answer: "My own answer" }, { answer: "D" }],
         );
 
+        // A huge multi-byte question with oversized option descriptions fits inside WatchConnectivity's
+        // byte budget without dropping any option, and every trimmed field is visibly cut.
+        server.sent.length = 0;
+        const hugeQuestion = "漢".repeat(14_000);
+        const hugeOptions = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"].map((label) =>
+          option(label, "説明".repeat(2_000)),
+        );
+        yield* server.ask(
+          thread("watch", {
+            ...under("lead"),
+            ...asksCard("huge-watch", { question: hugeQuestion, options: hugeOptions }),
+          }),
+        );
+        yield* TestClock.adjust("10 seconds");
+        const hugeRef = server.sent[0]![0]!.data.leadWatch;
+        assert.isString(hugeRef);
+        const hugeReply = yield* send(hugeRef!);
+        assert.strictEqual(hugeReply.result?.outcome, "question");
+        const hugeSealed = Buffer.from(hugeReply.result!.sealed!, "base64");
+        const hugeDecipher = NodeCrypto.createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(NodeCrypto.hkdfSync("sha256", secret, "", "t3-watch-question", 32)),
+          hugeSealed.subarray(0, 12),
+        );
+        hugeDecipher.setAAD(Buffer.from(hugeReply.signature));
+        hugeDecipher.setAuthTag(hugeSealed.subarray(-16));
+        const hugeJson = Buffer.concat([
+          hugeDecipher.update(hugeSealed.subarray(12, -16)),
+          hugeDecipher.final(),
+        ]).toString("utf8");
+        assert.isAtMost(Buffer.byteLength(hugeJson, "utf8"), 48 * 1_024);
+        const parsedHuge = JSON.parse(hugeJson) as {
+          question: string;
+          options: Array<{ label: string; description?: string }>;
+        };
+        assert.lengthOf(parsedHuge.options, 5);
+        assert.isTrue(parsedHuge.question.endsWith("…"));
+        assert.isTrue(parsedHuge.options.every((opt) => opt.description?.endsWith("…")));
+
         yield* server.push.set("session", {
           token: PHONE,
           on: true,

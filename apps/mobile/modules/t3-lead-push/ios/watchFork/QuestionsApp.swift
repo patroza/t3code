@@ -30,7 +30,7 @@ struct Destination: Equatable {
 final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate,
   WCSessionDelegate, ObservableObject {
   enum Screen {
-    case idle, loading, question(Question), accepted, over, unavailable, uncertain
+    case idle, loading, question(Question), accepted, over, openOnPhone, refused, unavailable, uncertain
   }
   @Published private(set) var screen = Screen.idle
   private var destination: Destination?
@@ -62,7 +62,14 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     let target = Destination(response.notification.request.content.userInfo)
     DispatchQueue.main.async {
       self.generation = UUID()
+      self.waitingForSession = false
+      self.waitingForReachability = false
       self.destination = target
+      guard target != nil else {
+        self.screen = .openOnPhone
+        completion()
+        return
+      }
       self.screen = .idle
       self.load()
       completion()
@@ -94,10 +101,19 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     guard destination != nil, WCSession.isSupported() else { screen = .unavailable; return }
     let session = WCSession.default
     if session.activationState != .activated {
+      let id = UUID()
+      generation = id
       waitingForSession = true
       waitingForReachability = false
       screen = .loading
       session.activate()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+        guard let self, self.generation == id, self.waitingForSession, case .loading = self.screen else {
+          return
+        }
+        self.waitingForSession = false
+        self.screen = .unavailable
+      }
       return
     }
     // Cold launches from a notification deliver didReceive before watchOS marks the UI active and
@@ -148,6 +164,8 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       switch reply["status"] as? String {
       case "accepted" where sending: finish(.accepted)
       case "over": finish(.over)
+      case "refused" where sending: finish(.refused)
+      case "refused" where !sending: finish(.openOnPhone)
       case "question" where !sending:
         guard let data = reply["content"] as? Data,
           let question = try? JSONDecoder().decode(Question.self, from: data)
@@ -223,6 +241,13 @@ struct QuestionView: View {
             Label(copy.over, systemImage: "info.circle")
               .font(.body)
               .foregroundStyle(.secondary)
+          case .openOnPhone:
+            Label(copy.openOnPhone, systemImage: "iphone")
+              .font(.body)
+          case .refused:
+            Label(copy.refused, systemImage: "xmark.circle")
+              .font(.body)
+              .foregroundStyle(.orange)
           case .unavailable:
             Label(copy.unavailable, systemImage: "exclamationmark.circle")
               .font(.body)
