@@ -22,9 +22,11 @@ import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
+import { cardAnswers } from "../../state/cardAnswers";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
 import { askPlace, FoldedCard, OnTyping, PlaceHeading, PlaceJump, useCardFold } from "./CardFold";
+import { AnsweringCard } from "./AnsweringCard";
 import { LateAnswers } from "./LateAnswers";
 import { LeadBrief } from "./LeadBrief";
 import { LeadCatchUp } from "./LeadCatchUp";
@@ -179,7 +181,8 @@ export function LeadCardView(props: {
   readonly pager?: ReactNode;
   /** Goes to where the question came up. By default it opens the thread that asks. */
   readonly onShowPlace?: (() => void) | undefined;
-  readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
+  /** Answers one of the card's questions in the message box, with its voice and images. */
+  readonly onAnswerManually: (questionId: string) => void;
 }) {
   const gt = useGT();
   const openThread = useOpenLinkedThread();
@@ -246,7 +249,7 @@ export function LeadCardView(props: {
           request={question}
           drafts={drafts}
           onDraftsChange={setDrafts}
-          onInputFocusChange={props.onInputFocusChange}
+          onAnswerManually={props.onAnswerManually}
         />
       )}
     </View>
@@ -254,11 +257,11 @@ export function LeadCardView(props: {
 }
 
 function Questions(props: {
+  readonly threadRef: ScopedThreadRef;
   readonly cardFold: ReturnType<typeof useCardFold>;
-  readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const gt = useGT();
-  const { page, select, showPlace } = props.cardFold;
+  const { page, select, showPlace, fold } = props.cardFold;
   if (page === null) return null;
   return (
     <View className="min-h-0 shrink border-t border-border px-3 pb-3">
@@ -266,7 +269,18 @@ function Questions(props: {
         key={page.card.id}
         card={page.card}
         onShowPlace={page.card.own ? showPlace : undefined}
-        onInputFocusChange={props.onInputFocusChange}
+        onAnswerManually={(questionId) => {
+          const { question, thread } = page.card;
+          if (question === null) return;
+          cardAnswers.openBox(props.threadRef, {
+            thread,
+            request: question,
+            questionId,
+            fromList: false,
+          });
+          // The keyboard takes the card's room. The line above the box says which question it is.
+          fold();
+        }}
         pager={
           page.count > 1 ? (
             <>
@@ -294,7 +308,6 @@ function Questions(props: {
 function Dock(props: {
   readonly threadRef: ScopedThreadRef;
   readonly maxHeight: DerivedValue<number>;
-  readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const m = useMessages();
   const rows = useAtomValue(leadThreads.childrenAtom(props.threadRef));
@@ -375,7 +388,7 @@ function Dock(props: {
               <ThreadList threadRef={props.threadRef} rows={rows} />
             </ScrollView>
           ) : composerAsks ? null : (
-            <Questions cardFold={cardFold} onInputFocusChange={props.onInputFocusChange} />
+            <Questions threadRef={props.threadRef} cardFold={cardFold} />
           )}
         </>
       )}
@@ -387,7 +400,6 @@ function Dock(props: {
 function OwnCards(props: {
   readonly threadRef: ScopedThreadRef;
   readonly maxHeight: DerivedValue<number>;
-  readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const cardFold = useCardFold(props.threadRef);
   const { page } = cardFold;
@@ -408,7 +420,7 @@ function OwnCards(props: {
           onOpen={() => cardFold.select(page.card.id)}
         />
       ) : (
-        <Questions cardFold={cardFold} onInputFocusChange={props.onInputFocusChange} />
+        <Questions threadRef={props.threadRef} cardFold={cardFold} />
       )}
     </Animated.View>
   );
@@ -427,7 +439,6 @@ function ThreadLateAnswers(props: { readonly threadRef: ScopedThreadRef }) {
 export function LeadThreadDock(props: {
   readonly threadRef: ScopedThreadRef | null;
   readonly maxHeight: DerivedValue<number>;
-  readonly onInputFocusChange: (focused: boolean) => void;
 }) {
   const { threadRef } = props;
   const isLead = useIsLeadThread(threadRef);
@@ -443,6 +454,7 @@ export function LeadThreadDock(props: {
         {...props}
         threadRef={threadRef}
       />
+      <AnsweringCard threadRef={threadRef} />
     </>
   );
 }

@@ -50,6 +50,7 @@ interface Sent {
   readonly priority?: string;
   readonly sound?: string;
   readonly title: string;
+  readonly subtitle?: string;
   readonly body: string;
   readonly data: {
     readonly deepLink: string;
@@ -642,13 +643,13 @@ it.effect("a computer shows the question in one line, a phone that wants it all 
           thread("child", { ...under("lead"), ...asksText("q", long) }),
           "Lead lead",
           "Should the release wait for the new icons, Should the release wait for the new icons, Should the release wait for the new icons, Should the release wait for…",
-          long.trim(),
+          `Cut off below? Open it to read on.\n${long.trim()}`,
         ],
         [
           thread("child", { ...under("lead"), ...asksText("q", "漢".repeat(300)) }),
           "Lead lead",
           `${"漢".repeat(159)}…`,
-          "漢".repeat(300),
+          `Cut off below? Open it to read on.\n${"漢".repeat(300)}`,
         ],
       ] as const;
       for (const [asker, title, text, whole] of cases) {
@@ -1017,6 +1018,11 @@ it.effect("shows the whole question with its options, and buttons only for what 
       const server = yield* makeServer();
       yield* makeAnswering(server);
       const five = ["A", "B", "C", "D", "E"].map((label) => option(label));
+      const wordy = [
+        option("Keep everything exactly as it is now"),
+        option("Switch to the other one and move the old data"),
+        option("Later"),
+      ];
       const cases = [
         ["two", {}, "lead-answer-2"],
         ["none", { options: [] }, "lead-answer-0"],
@@ -1025,8 +1031,14 @@ it.effect("shows the whole question with its options, and buttons only for what 
         ["code", { question: "Run it?\n\n```\nrm -r build\n```" }, undefined],
         ["huge", { question: "word ".repeat(900) }, undefined],
         ["fixed", { allowCustomAnswer: false }, undefined],
+        [
+          "wordy",
+          { question: `${"Some context. ".repeat(30)}Which one?`, options: wordy },
+          "lead-answer-3",
+        ],
       ] as const;
       const bodies: Record<string, string> = {};
+      const subtitles: Record<string, string | undefined> = {};
       for (const [id, over, category] of cases) {
         server.sent.length = 0;
         yield* server.ask(thread(id, { ...under("lead"), ...asksCard(`q-${id}`, over) }));
@@ -1039,13 +1051,27 @@ it.effect("shows the whole question with its options, and buttons only for what 
         );
         assert.isBelow(Buffer.byteLength(JSON.stringify(notice)), 4_096);
         bodies[id] = notice!.body;
+        subtitles[id] = notice!.subtitle;
       }
       assert.strictEqual(
         bodies.two,
-        "Which color?\n\n• It is on every page\n\n1. Blue – Recommended. Calm\n2. Red",
+        "1 Blue · 2 Red\n\n• It is on every page\n\n1. Blue – Recommended. Calm\n2. Red",
       );
-      assert.include(bodies.five!, "5. E\n\nOpen it to pick 4 to 5.");
-      assert.include(bodies.several!, "Open it to pick from these.");
+      assert.strictEqual(subtitles.two, "Which color?");
+      assert.isTrue(
+        bodies.five!.startsWith("1 A · 2 B · 3 C · 4 D · 5 E\nOpen it to pick 4 to 5."),
+      );
+      assert.isTrue(bodies.several!.startsWith("1 Blue · 2 Red\nOpen it to pick from these."));
+      // Two lines are all a banner shows, so no option may fall behind them.
+      const [first, hint] = bodies.wordy!.split("\n");
+      assert.match(first!, /^1 Keep every.*… · 2 Switch to.*… · 3 Later$/);
+      assert.isAtMost(first!.length, 76);
+      assert.strictEqual(hint, "Cut off below? Open it to read on.");
+      assert.strictEqual(subtitles.wordy, "Which one?");
+      assert.include(bodies.wordy!, "2. Switch to the other one and move the old data");
+      for (const id of ["code", "huge", "fixed"]) {
+        assert.isTrue(bodies[id]!.startsWith("1 Blue · 2 Red\nOpen it to read all of it"), id);
+      }
       assert.include(bodies.code!, "Open it to read all of it and answer.");
 
       // The question stays off the phone, so there is nothing to answer there.
@@ -1055,6 +1081,7 @@ it.effect("shows the whole question with its options, and buttons only for what 
       yield* server.ask(thread("secret", { ...under("lead"), ...asksCard("q-secret") }));
       yield* TestClock.adjust("10 seconds");
       assert.strictEqual(server.sent[0]![0]!.body, "Needs you");
+      assert.isUndefined(server.sent[0]![0]!.subtitle);
       assert.isUndefined(server.sent[0]![0]!.categoryId);
       assert.notInclude(JSON.stringify(server.sent), "q-secret");
     }),
@@ -1131,7 +1158,7 @@ it.effect(
         const later = thread("later", { ...under("lead"), ...asksCard("q-later") });
         yield* server.ask(later);
         yield* TestClock.adjust("10 seconds");
-        assert.include(server.sent[0]![0]!.body, "Which color?");
+        assert.strictEqual(server.sent[0]![0]!.subtitle, "Which color?");
         assert.isUndefined(server.sent[0]![0]!.categoryId);
         yield* sql`UPDATE auth_sessions SET expires_at = '1999' WHERE session_id = 'session'`;
         assert.strictEqual(yield* give(later, { choice: 1 }), "refused");
@@ -1183,7 +1210,7 @@ it.effect("a snoozed question goes off the phone and notifies again once, when i
   run(
     Effect.gen(function* () {
       const server = yield* makeServer();
-      yield* server.turnOn();
+      yield* server.turnOn(true);
       const snoozed = (minutes: number): OrchestrationV2ThreadShell => ({
         ...childAsks("later"),
         tags: [snoozeTag("later", minutes * 60_000, "once")],
@@ -1205,6 +1232,12 @@ it.effect("a snoozed question goes off the phone and notifies again once, when i
       assert.strictEqual(news(server), 1);
       yield* TestClock.adjust("10 minutes");
       assert.strictEqual(news(server), 2);
+      // It says what the first one said.
+      const texts = server.sent
+        .filter(([message]) => message!.data.leadHandled === undefined)
+        .map(([message]) => [message!.title, message!.subtitle, message!.body]);
+      assert.include(texts[0]!.join(), "Ship the secret plan?");
+      assert.deepEqual(texts[1], texts[0]);
       yield* TestClock.adjust("2 hours");
       assert.strictEqual(news(server), 2);
 

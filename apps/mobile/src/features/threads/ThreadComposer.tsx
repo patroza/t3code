@@ -141,6 +141,7 @@ import {
 import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
+import { useAnsweringComposer } from "../lead-threads/AnsweringCard";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { watchShownPage } from "./threadForkNavigation";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
@@ -432,17 +433,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     fork: handlesFork && draftContext === undefined,
     freshSession: props.onFreshSession !== undefined && draftContext === undefined,
   });
-  const sendPresentation = resolveComposerSendPresentation(
-    {
-      editingQueuedMessage: queuedEdit !== null,
-      running: props.activeThreadBusy && !draftRunsLocally,
-      canSteer: props.canSteerActiveTurn,
-      followUpBehavior: props.followUpBehavior,
-      deliveryDeferred:
-        !draftRunsLocally &&
-        (props.connectionState !== "connected" || props.queueCount > 0 || attachmentsUploading),
-    },
-    messages,
+  const { presentation: sendPresentation, placeholder: answerPlaceholder } = useAnsweringComposer(
+    queuedEdit?.edit.runId ?? null,
+    inputRef,
+    resolveComposerSendPresentation(
+      {
+        editingQueuedMessage: queuedEdit !== null,
+        running: props.activeThreadBusy && !draftRunsLocally,
+        canSteer: props.canSteerActiveTurn,
+        followUpBehavior: props.followUpBehavior,
+        deliveryDeferred:
+          !draftRunsLocally &&
+          (props.connectionState !== "connected" || props.queueCount > 0 || attachmentsUploading),
+      },
+      messages,
+    ),
   );
   const sendLabel = sendPresentation.label;
   const openUsageLimits = useCallback(() => {
@@ -652,7 +657,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     queuedEditAttachments.some((attachment) => voiceMessageDuration(attachment) !== null);
   const offeredPromptSuggestion =
     draftMessage.length === 0 ? (props.promptSuggestion ?? null) : null;
-  const editorPlaceholder = offeredPromptSuggestion ?? props.placeholder;
+  const editorPlaceholder = answerPlaceholder ?? offeredPromptSuggestion ?? props.placeholder;
   const editorPlaceholderHint = offeredPromptSuggestion === null ? undefined : gt`Space to use`;
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const showsCommandMenu =

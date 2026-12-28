@@ -5,12 +5,14 @@ import {
   putBackCardDrafts,
 } from "@t3tools/client-runtime/state/card-answers";
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
+import { openRequestsOf } from "@t3tools/client-runtime/state/open-requests";
 import { getMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { randomUUID } from "../lib/utils";
 import { usePendingUserInputAnswers } from "../questionAttachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { answerDrafts } from "./cardAnswerDraftsFork";
 import { environmentPresentations } from "./presentation";
 import { environmentSession } from "./session";
 import { environmentShell } from "./shell";
@@ -25,7 +27,7 @@ export const cardAnswers = createCardAnswers({
   commands: threadEnvironment,
   messages: getMessages,
   threadShellAtom: environmentThreadShells.threadShellAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).openRequestsAtom,
   structureValueAtom: environmentThreadDetails.structureValueAtom,
   notify: (title, description, onClose) => {
     toastManager.add({
@@ -41,5 +43,6 @@ export const cardAnswers = createCardAnswers({
       ...all,
     }));
   },
+  box: answerDrafts,
   randomId: randomUUID,
 });

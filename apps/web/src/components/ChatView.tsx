@@ -9,6 +9,7 @@ import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useLeadQueuedCount } from "../state/leadThreads";
 import { useThreadTitle } from "../state/threadTitles";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { useCardAnswerBox } from "../state/cardAnswerBoxFork";
 import { useOpenRequests } from "../state/openRequests";
 import { HiddenLeadWork } from "./lead/LeadTimeline";
 import { LeadThreadQuestions } from "./lead/LeadThreadQuestions";
@@ -745,7 +746,7 @@ export default function ChatView(props: ChatViewProps) {
   const promptRef = useRef("");
   const localComposerRef = useRef<ChatComposerHandle | null>(null);
   const composerRef = useComposerHandleContext() ?? localComposerRef;
-  const queuedRunEdit = useQueuedRunEdit({
+  const messageEdit = useQueuedRunEdit({
     environmentId,
     routeThreadRef,
     currentRouteThreadKeyRef,
@@ -756,6 +757,7 @@ export default function ChatView(props: ChatViewProps) {
     promptRef,
     composerRef,
   });
+  const queuedRunEdit = useCardAnswerBox(routeThreadRef, composerRef, messageEdit);
   const composerDraftTarget = queuedRunEdit.draftTarget;
   const reportedModelSelection = serverProjection
     ? deriveReportedModelSelection(serverProjection)

@@ -44,6 +44,29 @@ export const requestsFromRow = (open: OpenRequests): PendingThreadRequests =>
     })) as unknown as OrchestrationV2ThreadProjection["turnItems"],
   });
 
+/** Adds the questions of `more` that `isNew` and `requests` does not have. */
+function withRequests(
+  requests: PendingThreadRequests | null,
+  more: PendingThreadRequests,
+  isNew: (requestId: RuntimeRequestId) => boolean,
+): PendingThreadRequests | null {
+  const has = new Set(
+    [...(requests?.userInputs ?? []), ...(requests?.userCards ?? [])].map(
+      ({ requestId }) => requestId,
+    ),
+  );
+  const added = ({ requestId }: { readonly requestId: RuntimeRequestId }) =>
+    !has.has(requestId) && isNew(requestId);
+  const userInputs = more.userInputs.filter(added);
+  const userCards = (more.userCards ?? []).filter(added);
+  if (userInputs.length + userCards.length === 0) return requests;
+  return {
+    approvals: requests?.approvals ?? [],
+    userInputs: [...(requests?.userInputs ?? []), ...userInputs],
+    userCards: [...(requests?.userCards ?? []), ...userCards],
+  };
+}
+
 const selectRequestIds = (structure: ThreadStructure | null) => structure?.runtimeRequests ?? null;
 
 type RequestsAtom = (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
@@ -53,6 +76,8 @@ interface OpenRequestAtoms {
   readonly earlyRequestsAtom: RequestsAtom;
   /** For cards and lists: loads a thread only when its row does not hold its questions. */
   readonly askedRequestsAtom: RequestsAtom;
+  /** Everything still open, also what the user put away: that waits for an answer as before. */
+  readonly openRequestsAtom: RequestsAtom;
   /** What the loaded thread asks, without what the user put away. */
   readonly awakeRequestsAtom: RequestsAtom;
   /** What the user put away. Null when that is nothing. */
@@ -69,6 +94,7 @@ export const openRequestsOf = (details: {
   openRequestAtoms.get(details) ?? {
     earlyRequestsAtom: () => NOTHING,
     askedRequestsAtom: details.pendingRequestsAtom,
+    openRequestsAtom: details.pendingRequestsAtom,
     awakeRequestsAtom: details.pendingRequestsAtom,
     snoozedRequestsAtom: () => NOTHING,
   };
@@ -168,6 +194,27 @@ export function withOpenRequests<
       return withoutSnoozed(get, key, open, true);
     }),
   );
+  const allFamily = Atom.family((key: string) =>
+    Atom.make((get): PendingThreadRequests | null => {
+      const ref = parseThreadKey(key);
+      const requests = get(earlyFamily(key)) ?? get(details.pendingRequestsAtom(ref));
+      const snoozed = get(snoozedFamily(key))?.requests;
+      const listed =
+        snoozed === undefined
+          ? requests
+          : withRequests(
+              requests,
+              snoozed,
+              (id) =>
+                // As above: once the thread knows it, its row says nothing more.
+                get(details.updatedAtAtom(ref)) === null ||
+                !(get(details.structureValueAtom(ref, selectRequestIds)) ?? []).some(
+                  (known) => known.id === id,
+                ),
+            );
+      return listed && openCardRequests(ref, listed, get(cardAnswersAtom), requestsFromRow);
+    }),
+  );
   const awakeFamily = Atom.family((key: string) =>
     Atom.make((get) => withoutSnoozed(get, key, get(openFamily(key)), false)),
   );
@@ -185,6 +232,7 @@ export function withOpenRequests<
   openRequestAtoms.set(wrapped, {
     earlyRequestsAtom: (ref) => earlyFamily(threadKey(ref)),
     askedRequestsAtom: (ref) => askedFamily(threadKey(ref)),
+    openRequestsAtom: (ref) => allFamily(threadKey(ref)),
     awakeRequestsAtom: (ref) => awakeFamily(threadKey(ref)),
     snoozedRequestsAtom: (ref) => putAwayFamily(threadKey(ref)),
   });

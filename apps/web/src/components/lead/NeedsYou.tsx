@@ -2,6 +2,9 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
+import { answerBoxOf } from "@t3tools/client-runtime/state/card-answer-box";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { entryPlace } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
@@ -16,7 +19,8 @@ import {
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
-
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { rememberList } from "../../state/cardAnswerDraftsFork";
 import { cardAnswers } from "../../state/cardAnswersFork";
 import { leadThreads } from "../../state/leadThreads";
 import { textDirection } from "../../textDirection";
@@ -107,8 +111,10 @@ function Entry({
   entry,
   onOpenLead,
   onOpenQuestion,
+  onAnswerManually,
 }: {
   entry: NeedsYouEntry;
+  onAnswerManually: (entry: NeedsYouEntry, questionId: string) => void;
   onOpenLead: (lead: ScopedThreadRef) => void;
   /** Goes to the thread that asks, where it asked. */
   onOpenQuestion: () => void;
@@ -150,7 +156,12 @@ function Entry({
           }
         />
       ) : card.question !== null ? (
-        <QuestionCard child={card} request={card.question} onShowPlace={onOpenQuestion} />
+        <QuestionCard
+          child={card}
+          request={card.question}
+          onShowPlace={onOpenQuestion}
+          onAnswerManually={(questionId) => onAnswerManually(entry, questionId)}
+        />
       ) : (
         <WaitCard card={card} onShowPlace={onOpenQuestion} />
       )}
@@ -200,6 +211,8 @@ function Entries({
     viewportOf(listRef.current)?.scrollTo({ top: restoreRef.current });
     restoreRef.current = null;
   }, [loading, listRef]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser's Back brings the list up over the thread that still answers
+  useEffect(cardAnswers.leaveListed, []);
   const leave = (key: string, go: () => void) => {
     const { history } = router;
     const { href, state } = history.location;
@@ -209,6 +222,29 @@ function Entries({
     history.flush();
     onLeave();
     go();
+  };
+  /** To where the message box can answer it. Sending or leaving there comes back to this list. */
+  const answerManually = (entry: NeedsYouEntry, questionId: string) => {
+    const { lead, card } = entry;
+    const request = card.question;
+    if (request === null) return;
+    const { thread } = card;
+    const { requestId } = request;
+    const refused = appAtomRegistry.get(cardRefusalAtom(requestId)) !== null;
+    const leadAsks = lead !== null && appAtomRegistry.get(leadThreads.composerAsksAtom(lead.ref));
+    const box = answerBoxOf({ thread, lead: lead?.ref ?? null, leadAsks, requestId, refused });
+    if (box !== null) cardAnswers.openBox(box, { thread, request, questionId, fromList: true });
+    leave(entry.key, () => {
+      rememberList(router);
+      if (box === null || threadKey(box) === threadKey(thread)) {
+        openAtQuestion(router, entryPlace(entry, Date.now()));
+      } else {
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(box),
+        });
+      }
+    });
   };
   const row = (entry: NeedsYouEntry) => (
     <Entry
@@ -227,6 +263,7 @@ function Entries({
       onOpenQuestion={() =>
         leave(entry.key, () => openAtQuestion(router, entryPlace(entry, Date.now())))
       }
+      onAnswerManually={answerManually}
     />
   );
   return (

@@ -1,4 +1,6 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
+import { answerBoxOf } from "@t3tools/client-runtime/state/card-answer-box";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import {
   cardFoldAtom,
   foldCards,
@@ -18,16 +20,21 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useEffect, useRef } from "react";
-import { Keyboard, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { cardAnswers } from "../../state/cardAnswers";
 import { findQuestionPlace, leadThreads } from "../../state/leadThreads";
 import { composerDraftsLoadedAtom, useComposerDraft } from "../../state/use-composer-drafts";
 
 const keyOf = (ref: ScopedThreadRef) => scopedThreadKey(ref.environmentId, ref.threadId);
+
+/** React Native's own `Keyboard.dismiss` does not reach the composer, a native editor of ours. */
+const hideKeyboard = () => void KeyboardController.dismiss();
 
 /** The thread that asks opens at the question, with the card open. */
 export function askPlace(card: LeadCard) {
@@ -50,7 +57,7 @@ export function useCardFold(threadRef: ScopedThreadRef) {
     select: (id: string | null) => setState(openCard(id)),
     showPlace: () => {
       if (page === null) return;
-      Keyboard.dismiss();
+      hideKeyboard();
       fold();
       appAtomRegistry.set(placeRequestAtom, cardPlace(page.card, Date.now()));
     },
@@ -62,14 +69,33 @@ export function useOpenFromList() {
   const navigation = useNavigation();
   const openThread = ({ environmentId, threadId }: ScopedThreadRef) =>
     navigation.dispatch(StackActions.push("Thread", { environmentId, threadId }));
+  /** The thread that asks, where it asked, with the card open. */
+  const openQuestion = (entry: NeedsYouEntry) => {
+    const { card } = entry;
+    appAtomRegistry.set(cardFoldAtom(keyOf(card.thread)), openCard(card.id));
+    appAtomRegistry.set(placeRequestAtom, entryPlace(entry, Date.now()));
+    openThread(card.thread);
+  };
   return {
     openThread,
-    /** The thread that asks, where it asked, with the card open. */
-    openQuestion: (entry: NeedsYouEntry) => {
-      const { card } = entry;
-      appAtomRegistry.set(cardFoldAtom(keyOf(card.thread)), openCard(card.id));
-      appAtomRegistry.set(placeRequestAtom, entryPlace(entry, Date.now()));
-      openThread(card.thread);
+    openQuestion,
+    /** To where the message box can answer it. Sending or leaving there comes back to the list. */
+    answerManually: (entry: NeedsYouEntry, questionId: string) => {
+      const { lead, card } = entry;
+      const request = card.question;
+      if (request === null) return;
+      const { thread } = card;
+      const { requestId } = request;
+      const refused = appAtomRegistry.get(cardRefusalAtom(requestId)) !== null;
+      const leadAsks = lead !== null && appAtomRegistry.get(leadThreads.composerAsksAtom(lead.ref));
+      const box = answerBoxOf({ thread, lead: lead?.ref ?? null, leadAsks, requestId, refused });
+      if (box !== null) cardAnswers.openBox(box, { thread, request, questionId, fromList: true });
+      if (box === null || keyOf(box) === keyOf(thread)) openQuestion(entry);
+      else openThread(box);
+      if (box === null) return;
+      // The keyboard takes the card's room. The line above the box says which question it is.
+      const cards = appAtomRegistry.get(leadThreads.cardsAtom(box));
+      appAtomRegistry.set(cardFoldAtom(keyOf(box)), foldCards(cards, card.id));
     },
   };
 }
@@ -121,7 +147,11 @@ export function FoldedCard(props: {
       accessibilityState={{ expanded: false }}
       accessibilityLabel={gt`Open the question: ${{ line }}`}
       className="min-h-11 flex-row items-center gap-2 px-4 active:opacity-70"
-      onPress={props.onOpen}
+      onPress={() => {
+        // On a small phone the keyboard leaves no room for the question and its options.
+        hideKeyboard();
+        props.onOpen();
+      }}
     >
       <SymbolView
         name="questionmark.circle.fill"

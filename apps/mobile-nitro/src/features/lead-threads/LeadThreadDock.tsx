@@ -36,6 +36,7 @@ import {
   PlaceJump,
   useCardFold,
 } from "./CardFold.tsx";
+import { AnsweringCard } from "./AnsweringCard.tsx";
 import { LateAnswer } from "./LateAnswers.tsx";
 import { LeadBrief } from "./LeadBrief.tsx";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
@@ -219,6 +220,8 @@ export function LeadCardView(props: {
   /** Goes to where the question came up. By default it opens the thread that asks. */
   readonly onShowPlace?: (() => void) | undefined;
   readonly reserve?: number;
+  /** Answers one of the card's questions in the message box, with its voice and images. */
+  readonly onAnswerManually: (questionId: string) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -289,6 +292,7 @@ export function LeadCardView(props: {
           composerShowsStop={false}
           reserve={props.reserve ?? 0}
           onAnswer={(answers, drafts) => cardAnswers.answer(card.thread, question, answers, drafts)}
+          onAnswerManually={props.onAnswerManually}
         />
       )}
       <RequestError message={refusal} />
@@ -297,12 +301,13 @@ export function LeadCardView(props: {
 }
 
 function Questions(props: {
+  readonly threadRef: ScopedThreadRef;
   readonly cardFold: ReturnType<typeof useCardFold>;
   readonly reserve: number;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { page, select, showPlace } = props.cardFold;
+  const { page, select, showPlace, fold } = props.cardFold;
   if (page === null) return null;
   if (page.isFolded) {
     return <FoldedCard card={page.card} count={page.count} onOpen={() => select(page.card.id)} />;
@@ -312,6 +317,18 @@ function Questions(props: {
       card={page.card}
       onShowPlace={page.card.own ? showPlace : undefined}
       reserve={props.reserve}
+      onAnswerManually={(questionId) => {
+        const { question, thread } = page.card;
+        if (question === null) return;
+        cardAnswers.openBox(props.threadRef, {
+          thread,
+          request: question,
+          questionId,
+          fromList: false,
+        });
+        // The keyboard takes the card's room. The line above the box says which question it is.
+        fold();
+      }}
       pager={
         page.count > 1 ? (
           <>
@@ -400,7 +417,11 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
       )}
       {/* A question that blocks the lead docks in the composer and needs the room; so does the list. */}
       {listShown || composerAsks ? null : (
-        <Questions cardFold={cardFold} reserve={TITLE_HEIGHT + DOCK_HEIGHT} />
+        <Questions
+          threadRef={props.threadRef}
+          cardFold={cardFold}
+          reserve={TITLE_HEIGHT + DOCK_HEIGHT}
+        />
       )}
     </View>
   );
@@ -412,7 +433,7 @@ function OwnCards(props: { readonly threadRef: ScopedThreadRef }) {
   return useAtomValue(leadThreads.composerAsksAtom(props.threadRef)) ? null : (
     <>
       <OnTyping threadRef={props.threadRef} onType={cardFold.fold} />
-      <Questions cardFold={cardFold} reserve={TITLE_HEIGHT} />
+      <Questions threadRef={props.threadRef} cardFold={cardFold} reserve={TITLE_HEIGHT} />
     </>
   );
 }
@@ -432,6 +453,7 @@ export function LeadThreadDock(props: { readonly threadRef: ScopedThreadRef }) {
         key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
         threadRef={props.threadRef}
       />
+      <AnsweringCard threadRef={props.threadRef} />
     </>
   );
 }
