@@ -12705,7 +12705,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.senderThreadId === child.id)
     )
       return;
-    const startedByPeer =
+    const sentByPeer =
       command.notification === undefined &&
       command.createdBy !== "user" &&
       command.usageLimitContinuationOfRunId === undefined &&
@@ -12737,6 +12737,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ],
       })
       .pipe(mapDispatchError(command));
+    // Fork: a lead hears about every follow-up to its children.
+    const startedByPeer = sentByPeer && !worksWhileSettled(parent.thread);
     const original = parent.subagents.find(
       (task) =>
         task.origin === "app_owned" &&
