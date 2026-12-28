@@ -28,7 +28,7 @@ const LIVE_QUEUED_OR_FAILED = [
 ] as const;
 
 /** Caps automatic resends of an unaccepted send that keeps crashing the server during startup. */
-export const MAX_RESTART_RESENDS = 3;
+const MAX_RESTART_RESENDS = 3;
 
 type EventWithoutId = Omit<OrchestrationV2DomainEvent, "id">;
 
@@ -244,7 +244,7 @@ const demoteEvents = (
  * Decides whether restart-held runs should be released, demoted to ordinary holds (Stop, missing
  * worktree, accepted attempt, or active interrupt), or kept waiting (busy or failed continuation).
  */
-export function restartHoldReleaseDecision(
+function restartHoldReleaseDecision(
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "runs" | "turnItems" | "providerTurns"
