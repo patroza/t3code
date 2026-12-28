@@ -536,7 +536,7 @@ export interface WatchCardPayloadV2 {
  * Full watch card representation: preserves every question, option label, option description,
  * preview, code block, link URL, and image count without truncating any text.
  */
-export function buildWatchCardPayload(
+function buildWatchCardPayload(
   questions: ReadonlyArray<Question>,
   contextCount = 0,
 ): WatchCardPayloadV2 | undefined {

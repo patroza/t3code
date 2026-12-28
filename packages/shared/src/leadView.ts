@@ -33,7 +33,7 @@ import { isQuestionAnswerMessageId } from "./userCards.ts";
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 
 /** The tools whose result a lead's user sees. The clients' filter asks the same. */
-export const leadToolShows = (item: ToolItem): "sent" | "addressed" | null => {
+const leadToolShows = (item: ToolItem): "sent" | "addressed" | null => {
   if (item.status !== "completed") return null;
   if (sentMessageFromToolItem(item) !== undefined) return "sent";
   return htmlRenderFromToolItem(item) !== undefined ||
