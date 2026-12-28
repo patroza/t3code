@@ -1,20 +1,22 @@
-import { useAtomValue } from "@effect/atom-react";
-import {
-  type NeedsYouEntry,
-  needsYouLabel,
-  waitingSinceLabel,
-} from "@t3tools/client-runtime/state/lead-threads";
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { entryPlace } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
-import { CircleHelpIcon, Clock3Icon, WaypointsIcon } from "lucide-react";
-import * as Atom from "effect/reactivity/Atom";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  AlarmClockIcon,
+  ChevronDownIcon,
+  CircleHelpIcon,
+  Clock3Icon,
+  WaypointsIcon,
+} from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
+
 import { cardAnswers } from "../../state/cardAnswersFork";
 import { leadThreads } from "../../state/leadThreads";
 import { textDirection } from "../../textDirection";
@@ -30,7 +32,9 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { LateAnswers } from "./LateAnswers";
 import { QuestionCard, WaitCard } from "./LeadThreadQuestions";
+import { needsYouOpeningAtom, openNeedsYou } from "./needsYouOpening";
 import { ApprovalHeading, openAtQuestion } from "./QuestionPlace";
+import { SnoozedUntil } from "./SnoozeQuestion";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -39,19 +43,14 @@ declare module "@tanstack/react-router" {
   }
 }
 
-/** Counts the openings, so that the dialog can tell a new one from the one it closed. */
-const openingAtom = Atom.make(0).pipe(Atom.keepAlive);
-
-export const openNeedsYou = () =>
-  appAtomRegistry.set(openingAtom, appAtomRegistry.get(openingAtom) + 1);
-
 /** First in the row above the thread list: there only while something waits for the user, with how much. */
 export function NeedsYouButton() {
   const m = useMessages();
   const count = useAtomValue(leadThreads.needsYouButtonAtom);
+  const label = m(useAtomValue(leadThreads.needsYouLabelAtom));
+  const late = useAtomValue(cardAnswersAtom, lateOf);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   if (count === null) return null;
-  const label = m(needsYouLabel(count));
   return (
     <SharedTooltipTrigger
       label={label}
@@ -69,7 +68,11 @@ export function NeedsYouButton() {
       }
     >
       {count === 0 ? (
-        <Clock3Icon className="text-muted-foreground" />
+        late.length > 0 ? (
+          <Clock3Icon className="text-muted-foreground" />
+        ) : (
+          <AlarmClockIcon className="text-muted-foreground" />
+        )
       ) : (
         <CircleHelpIcon className="fill-warning text-sidebar" />
       )}
@@ -105,7 +108,8 @@ function Entry({
   /** Goes to the thread that asks, where it asked. */
   onOpenQuestion: () => void;
 }) {
-  const { lead, card, approval, since } = entry;
+  const { lead, card, approval, since, until } = entry;
+  const requestId = (approval ?? card.question)?.requestId;
   return (
     <li data-entry={entry.key}>
       <div className="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground empty:hidden">
@@ -123,7 +127,11 @@ function Entry({
             </span>
           </>
         )}
-        {since === null ? null : <WaitingSince since={since} />}
+        {until !== null && requestId !== undefined ? (
+          <SnoozedUntil thread={card.thread} requestId={requestId} until={until} />
+        ) : since === null ? null : (
+          <WaitingSince since={since} />
+        )}
       </div>
       {approval !== null ? (
         <ChildApproval
@@ -142,6 +150,27 @@ function Entry({
         <WaitCard card={card} onShowPlace={onOpenQuestion} />
       )}
     </li>
+  );
+}
+
+/** What the user put away, folded to its count, below what waits now. */
+function Snoozed({ children }: { children: (entry: NeedsYouEntry) => ReactNode }) {
+  const m = useMessages();
+  const count = useAtomValue(leadThreads.snoozedCountAtom);
+  const entries = useAtomValue(leadThreads.snoozedAtom);
+  const [shown, setShown] = useAtom(snoozedShownAtom);
+  if (count === 0) return null;
+  return (
+    <section data-testid="snoozed-area" className="mt-4">
+      <Button size="xs" variant="ghost" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        <AlarmClockIcon aria-hidden className="size-3.5 text-muted-foreground" />
+        {m(snoozedLabel(count))}
+        <ChevronDownIcon aria-hidden className={shown ? "size-3.5 rotate-180" : "size-3.5"} />
+      </Button>
+      {shown ? (
+        <ul className="mt-2 flex flex-col gap-4 [&_kbd]:hidden">{entries.map(children)}</ul>
+      ) : null}
+    </section>
   );
 }
 
@@ -176,37 +205,38 @@ function Entries({
     onLeave();
     go();
   };
-  if (entries.length === 0) {
-    return (
-      <p className="py-6 text-center text-sm text-muted-foreground">
-        {loading ? <T>Loading…</T> : <T>Nothing is waiting for you.</T>}
-      </p>
-    );
-  }
+  const row = (entry: NeedsYouEntry) => (
+    <Entry
+      key={entry.key}
+      entry={entry}
+      onOpenLead={(lead) =>
+        leave(
+          entry.key,
+          () =>
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: buildThreadRouteParams(lead),
+            }),
+        )
+      }
+      onOpenQuestion={() =>
+        leave(entry.key, () => openAtQuestion(router, entryPlace(entry, Date.now())))
+      }
+    />
+  );
   return (
     // Several questions are open at once, so a number key could not tell which one it answers.
     <BackgroundThreadContext value>
-      <ul ref={listRef} className="flex flex-col gap-4 [&_kbd]:hidden">
-        {entries.map((entry) => (
-          <Entry
-            key={entry.key}
-            entry={entry}
-            onOpenLead={(lead) =>
-              leave(
-                entry.key,
-                () =>
-                  void router.navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(lead),
-                  }),
-              )
-            }
-            onOpenQuestion={() =>
-              leave(entry.key, () => openAtQuestion(router, entryPlace(entry, Date.now())))
-            }
-          />
-        ))}
-      </ul>
+      {entries.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          {loading ? <T>Loading…</T> : <T>Nothing is waiting for you.</T>}
+        </p>
+      ) : (
+        <ul ref={listRef} className="flex flex-col gap-4 [&_kbd]:hidden">
+          {entries.map(row)}
+        </ul>
+      )}
+      <Snoozed>{row}</Snoozed>
     </BackgroundThreadContext>
   );
 }
@@ -215,7 +245,7 @@ function Entries({
 export function NeedsYouDialogHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the answers that still waited on this device when the app was closed
   useEffect(cardAnswers.start, []);
-  const opening = useAtomValue(openingAtom);
+  const opening = useAtomValue(needsYouOpeningAtom);
   const late = useAtomValue(cardAnswersAtom, lateOf);
   const pathname = useLocation({ select: (location) => location.pathname });
   const [closed, setClosed] = useState({ opening, pathname });

@@ -1464,6 +1464,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
     leadAsksAtom: leadAsks.asksAtom,
+    snoozedLeadAsksAtom: leadAsks.snoozedAsksAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),

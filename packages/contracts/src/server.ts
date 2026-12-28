@@ -1208,6 +1208,8 @@ export const ServerFeatureFlags = Schema.Struct({
   leadPush: Schema.optionalKey(Schema.Boolean),
   /** Knows leadNotify.connect. A server with leadPush alone does not. */
   leadNotify: Schema.optionalKey(Schema.Boolean),
+  /** Takes a question's notification back while the user has put it away, and sends it again. */
+  questionSnooze: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 

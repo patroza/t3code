@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import { getMessages, msg } from "gt-react";
 
-import { openNeedsYou } from "../components/lead/NeedsYou";
+import { openNeedsYou } from "../components/lead/needsYouOpening";
 import { openAtQuestion } from "../components/lead/QuestionPlace";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { isElectron } from "../env";

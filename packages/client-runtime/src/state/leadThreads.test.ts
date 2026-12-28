@@ -483,6 +483,8 @@ it("lists threads on linked machines, and answers only where this app is connect
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) => Atom.make(select(null)),
       leadAsksAtom: asksOver(threads),
+      snoozedLeadAsksAtom: () => Atom.make([]),
+      snoozedRequestsAtom: () => Atom.make(null),
       workflowsLiveAcross: () => Atom.make([]),
       scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
       subagentsAtom: () =>
@@ -555,6 +557,8 @@ const leadAtoms = (
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) => Atom.make((get) => select(get(structure))),
       leadAsksAtom: asksOver(threads),
+      snoozedLeadAsksAtom: () => Atom.make([]),
+      snoozedRequestsAtom: () => Atom.make(null),
       workflowsLiveAcross: () => Atom.make([]),
       scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
       subagentsAtom: () => Atom.make({ subagents: [] }),

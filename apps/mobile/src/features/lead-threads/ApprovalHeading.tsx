@@ -9,13 +9,18 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
 import { PlaceHeading } from "./CardFold";
+import { SnoozeQuestionButton } from "./SnoozeQuestion";
 
-export function ApprovalHeading(props: { readonly title: string; readonly onPress: () => void }) {
+export function ApprovalHeading(props: {
+  readonly entry: ChildThreadApproval;
+  readonly onPress: () => void;
+}) {
   const gt = useGT();
-  const { title } = props;
+  const { title, thread, approval } = props.entry;
   return (
     <View className="flex-row">
       <PlaceHeading title={title} text={gt`Approval from ${{ title }}`} onPress={props.onPress} />
+      <SnoozeQuestionButton thread={thread} requestId={approval.requestId} />
     </View>
   );
 }
@@ -27,7 +32,7 @@ export function useApprovalHeading(threadRef: ScopedThreadRef | null) {
   return (entry: ChildThreadApproval): ReactNode =>
     isLead ? (
       <ApprovalHeading
-        title={entry.title}
+        entry={entry}
         onPress={() => {
           appAtomRegistry.set(placeRequestAtom, approvalPlace(entry, Date.now()));
           openThread(entry.thread);

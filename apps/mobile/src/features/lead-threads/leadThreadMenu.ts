@@ -13,11 +13,15 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { leadThreads } from "../../state/leadThreads";
 
 /** Whether the command went through. Says why when it did not. */
-export function leadCommandSucceeded(result: AtomCommandResult<unknown, unknown>, m: M): boolean {
+export function leadCommandSucceeded(
+  result: AtomCommandResult<unknown, unknown>,
+  m: M,
+  title = m(msg("Could not update the lead thread")),
+): boolean {
   if (result._tag !== "Failure") return true;
   if (!isAtomCommandInterrupted(result)) {
     Dialog.alert(
-      m(msg("Could not update the lead thread")),
+      title,
       errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
     );
   }

@@ -1,0 +1,159 @@
+/** Fork: puts a question away until later, and leads to the ones that are. */
+import { useAtomValue } from "@effect/atom-react";
+import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
+import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { T, useGT, useMessages } from "gt-react";
+import { AlarmClockIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { usePrimarySettings } from "../../hooks/useSettings";
+import { randomUUID } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { leadThreads } from "../../state/leadThreads";
+import { useEnvironmentScope } from "../../state/session";
+import { requestCustomSnooze, type SnoozeChoice } from "../customSnoozeDialogStore";
+import { pickSnoozePreset, resolveSnoozePresets, snoozeWakeLabel } from "../Sidebar.snooze";
+import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { leadCommandSucceeded } from "./leadThreadMenu";
+
+/** The card's one control for it, with the choices of snoozing a thread. */
+export function SnoozeQuestionButton({
+  thread,
+  requestId,
+}: {
+  thread: ScopedThreadRef;
+  requestId: string;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId } = thread;
+  const canSnooze = useAtomValue(leadThreads.canSnoozeQuestionAtom(thread, requestId));
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const [open, setOpen] = useState(false);
+  if (!canSnooze || !canOperate) return null;
+  const presets = open
+    ? // oxlint-disable-next-line react/purity -- resolved only while the menu is open, so each opening reads a fresh time
+      resolveSnoozePresets(new Date(), timestampFormat, environmentId, m)
+    : [];
+  const snooze = async ({ snoozedUntil }: SnoozeChoice) =>
+    leadCommandSucceeded(
+      await leadThreads.snoozeQuestion(
+        appAtomRegistry,
+        thread,
+        requestId,
+        snoozedUntil,
+        randomUUID,
+      ),
+      gt`Could not snooze the question`,
+    );
+  return (
+    <Menu open={open} onOpenChange={setOpen}>
+      <SharedTooltipTrigger
+        label={<T>Snooze question</T>}
+        render={
+          <MenuTrigger
+            render={<Button size="icon-xs" variant="ghost" aria-label={gt`Snooze question`} />}
+          />
+        }
+      >
+        <AlarmClockIcon className="size-3.5" />
+      </SharedTooltipTrigger>
+      <MenuPopup side="bottom" align="end">
+        {presets.map((preset) => (
+          <MenuItem
+            key={preset.id}
+            onClick={() => {
+              const picked = pickSnoozePreset(
+                presets,
+                preset.id,
+                timestampFormat,
+                environmentId,
+                m,
+              );
+              if (picked) void snooze(picked);
+            }}
+          >
+            {preset.label}
+            <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
+          </MenuItem>
+        ))}
+        {presets.length > 0 ? <MenuSeparator /> : null}
+        <MenuItem
+          onClick={async () => {
+            const choice = await requestCustomSnooze();
+            if (choice) void snooze(choice);
+          }}
+        >
+          <T>Custom…</T>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** Beside a snoozed question: how long it stays away, and the way to have it back now. */
+export function SnoozedUntil({
+  thread,
+  requestId,
+  until,
+}: {
+  thread: ScopedThreadRef;
+  requestId: string;
+  until: string;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const now = `${useNowMinute()}:00.000Z`;
+  const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+  const wake = async () => {
+    const result = await leadThreads.wakeQuestion(appAtomRegistry, thread, requestId, randomUUID);
+    if (result !== null) leadCommandSucceeded(result, gt`Could not bring the question back`);
+  };
+  return (
+    <span className="ms-auto flex shrink-0 items-center gap-1 ps-2">
+      <span>
+        {isIndefiniteSnooze(until)
+          ? gt({ context: "thread status" })`Snoozed`
+          : gt`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`}
+      </span>
+      <Button size="xs" variant="ghost" disabled={!canOperate} onClick={() => void wake()}>
+        <T>Wake now</T>
+      </Button>
+    </span>
+  );
+}
+
+/** Above a composer: how many questions of the thread are put away, and the way to them. */
+export function SnoozedQuestionsRow({
+  threadRef,
+  onOpen,
+}: {
+  threadRef: ScopedThreadRef;
+  onOpen: () => void;
+}) {
+  const m = useMessages();
+  const count = useAtomValue(leadThreads.snoozedCountOfAtom(threadRef));
+  if (count === 0) return null;
+  return (
+    <div className="mb-1 flex">
+      <Button
+        size="xs"
+        variant="ghost"
+        data-testid="snoozed-questions"
+        onClick={() => {
+          appAtomRegistry.set(snoozedShownAtom, true);
+          onOpen();
+        }}
+      >
+        <AlarmClockIcon aria-hidden className="size-3.5 text-muted-foreground" />
+        {m(snoozedLabel(count))}
+      </Button>
+    </div>
+  );
+}

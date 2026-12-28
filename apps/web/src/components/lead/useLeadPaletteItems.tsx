@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
+
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useGT, useMessages } from "gt-react";
 import { CircleHelpIcon, WaypointsIcon, ZapIcon } from "lucide-react";
@@ -11,7 +11,7 @@ import {
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "../CommandPalette.logic";
-import { openNeedsYou } from "./NeedsYou";
+import { openNeedsYou } from "./needsYouOpening";
 import { openLeadQuickAdd } from "./quickAddActions";
 import { buildLeadMenuItems, leadThreadMenu } from "./leadThreadMenu";
 import {
@@ -36,6 +36,7 @@ export function useLeadPaletteItems(): ReadonlyArray<
     AuthOrchestrationOperateScope,
   );
   const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
+  const waitingLabel = useAtomValue(leadThreads.needsYouLabelAtom);
   const needsYou =
     waiting === null
       ? []
@@ -43,8 +44,16 @@ export function useLeadPaletteItems(): ReadonlyArray<
           {
             kind: "action" as const,
             value: "action:needs-you",
-            searchTerms: ["lead", "questions", "approvals", "answer", "input", "waiting"],
-            title: m(needsYouLabel(waiting)),
+            searchTerms: [
+              "lead",
+              "questions",
+              "approvals",
+              "answer",
+              "input",
+              "waiting",
+              "snoozed",
+            ],
+            title: m(waitingLabel),
             icon: <CircleHelpIcon className={ITEM_ICON_CLASS} />,
             run: async () => openNeedsYou(),
           },

@@ -32,6 +32,7 @@ import {
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { leadToolShows } from "@t3tools/shared/leadView";
+import { snoozedUntil, snoozeTag, snoozeTagsOf } from "@t3tools/shared/questionSnooze";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -74,6 +75,7 @@ import {
   type ThreadPendingUserInput,
 } from "./threadRequests.ts";
 import type { LeadAsk } from "./leadAsks.ts";
+import { snoozedCount, snoozedRequestOf } from "./questionSnooze.ts";
 import { type LeadFreshStart, leadFreshStartAt, selectLeadFreshRuns } from "./leadFreshStart.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { cardAnswersAtom } from "./cardAnswerState.ts";
@@ -100,12 +102,7 @@ export {
   type LeadMenuId,
   withLeadRowEntries,
 } from "./leadThreadMenu.ts";
-export {
-  cardDraftsAtom,
-  type NeedsYouEntry,
-  needsYouLabel,
-  waitingSinceLabel,
-} from "./needsYou.ts";
+export { cardDraftsAtom, type NeedsYouEntry, waitingSinceLabel } from "./needsYou.ts";
 
 /**
  * "working" carries on by itself, now or once what it waits for ends; "open" ended its turn, and
@@ -360,6 +357,9 @@ export function leadChildReason(
   { state, mark }: LeadChildPresentation,
 ): LeadChildReason | null {
   const tasks = thread.pendingBackgroundTasks ?? [];
+  if (state !== "needs-you" && snoozedRequestOf(thread) !== null) {
+    return (resolve) => resolve(msg("Waits for an answer you snoozed"));
+  }
   if (mark === "waiting") {
     const watched = awaitedPullRequestLabel(tasks);
     if (watched !== null) return (resolve) => resolve(watched);
@@ -798,6 +798,9 @@ export function createLeadThreadAtoms<R, E>(
     ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
     /** Who under a lead needs the user, as its row in a thread list says it. */
     readonly leadAsksAtom: (lead: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadAsk>>;
+    /** The same for what the user put away until later. */
+    readonly snoozedLeadAsksAtom: (lead: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadAsk>>;
+    readonly snoozedRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
     /** What a machine's workflows wait for. Read only while a thread waits without a card. */
     readonly workflowsLiveAcross: (
       environmentIdsKey: string,
@@ -1258,10 +1261,46 @@ export function createLeadThreadAtoms<R, E>(
     threadShellAtom: input.threadShellAtom,
     pendingRequestsAtom: input.pendingRequestsAtom,
     leadAsksAtom: input.leadAsksAtom,
+    snoozedRequestsAtom: input.snoozedRequestsAtom,
+    snoozedLeadAsksAtom: input.snoozedLeadAsksAtom,
     enabledAtom,
     leadIdsAtom,
     askCard,
     isAnswered,
+  });
+
+  const rowOf = (read: <A>(atom: Atom.Atom<A>) => A, ref: ScopedThreadRef) =>
+    read(input.snapshotAtom(ref.environmentId))?.threads.find(({ id }) => id === ref.threadId);
+
+  /** How many questions of a thread, and on a lead of everything under it, the user put away. */
+  const snoozedCountFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): number => {
+      const own = rowOf(get, ref);
+      const below = get(isLeadFamily(key)) ? get(input.snoozedLeadAsksAtom(ref)) : [];
+      return below.reduce(
+        (count, { thread }) => count + snoozedCount(thread),
+        own === undefined ? 0 : snoozedCount(own),
+      );
+    });
+  });
+
+  /** Whether a question can be put away: its machine brings it back, and its row lists it. */
+  const canSnoozeFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.family((requestId: string) =>
+      Atom.make((get): boolean => {
+        const config = get(input.serverConfigsAtom).get(ref.environmentId);
+        const row = rowOf(get, ref);
+        return (
+          hasFeatureFlag(config, "questionSnooze") &&
+          row !== undefined &&
+          [row.pendingRuntimeRequest, snoozedRequestOf(row)].some(
+            (request) => request?.open?.some(({ id }) => id === requestId) === true,
+          )
+        );
+      }),
+    );
   });
 
   /** Whether a question of the thread's own holds the composer, which leaves no room for others. */
@@ -1362,12 +1401,14 @@ export function createLeadThreadAtoms<R, E>(
         // The server brings a lead back for its own machine's threads; only a client sees the rest.
         const { settledAt } = shell;
         if (counts["needs-you"] === 0 || settledAt === null) continue;
-        const asksSince = get(input.leadAsksAtom(ref)).some(
-          ({ thread: { pendingRuntimeRequest } }) =>
-            pendingRuntimeRequest === null
-              ? false
-              : DateTime.isGreaterThan(pendingRuntimeRequest.createdAt, settledAt),
-        );
+        const asksSince = get(input.leadAsksAtom(ref)).some(({ thread }) => {
+          const request = thread.pendingRuntimeRequest;
+          if (request === null) return false;
+          // One that was put away counts as asked when it came back.
+          const askedAt =
+            snoozedUntil(thread, request.id) ?? DateTime.toEpochMillis(request.createdAt);
+          return askedAt > DateTime.toEpochMillis(settledAt);
+        });
         if (asksSince) returning.add(key);
       }
     }
@@ -1540,6 +1581,31 @@ export function createLeadThreadAtoms<R, E>(
     return result;
   };
 
+  /** Puts a question away until a time. The server takes an earlier choice off. */
+  const snoozeQuestion = (
+    registry: AtomRegistry.AtomRegistry,
+    ref: ScopedThreadRef,
+    requestId: string,
+    until: string,
+    newId: () => string,
+  ) => setTag(snoozeTag(requestId, Date.parse(until)), registry, ref, true, newId);
+
+  /** Brings a question back before its time. Null when it is back already. */
+  const wakeQuestion = async (
+    registry: AtomRegistry.AtomRegistry,
+    ref: ScopedThreadRef,
+    requestId: string,
+    newId: () => string,
+  ) => {
+    const row = rowOf((atom) => registry.get(atom), ref);
+    const results = await Promise.all(
+      (row === undefined ? [] : snoozeTagsOf(row, requestId)).map((tag) =>
+        setTag(tag, registry, ref, false, newId),
+      ),
+    );
+    return results.find(({ _tag }) => _tag === "Failure") ?? results[0] ?? null;
+  };
+
   /** Puts a thread under a lead, or with null takes it out of the one it is under. */
   const putUnderLead = (
     registry: AtomRegistry.AtomRegistry,
@@ -1625,6 +1691,11 @@ export function createLeadThreadAtoms<R, E>(
     setCheckIn: checkIns.setCheckIn,
     createLead,
     putUnderLead,
+    snoozeQuestion,
+    wakeQuestion,
+    canSnoozeQuestionAtom: (ref: ScopedThreadRef, requestId: string) =>
+      canSnoozeFamily(threadKey(ref))(requestId),
+    snoozedCountOfAtom: (ref: ScopedThreadRef) => snoozedCountFamily(threadKey(ref)),
     deliverUpdates,
     askingLeadsAtom,
     placementsAtom,

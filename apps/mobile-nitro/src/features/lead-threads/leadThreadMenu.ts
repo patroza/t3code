@@ -22,11 +22,12 @@ import { showAlert } from "../../ui/uikit.ts";
 export function leadCommandSucceeded(
   result: AtomCommandResult<unknown, unknown>,
   m: MessageResolver,
+  title = m(msg("Could not update the lead thread")),
 ): boolean {
   if (result._tag !== "Failure") return true;
   if (!isAtomCommandInterrupted(result)) {
     void showAlert(
-      m(msg("Could not update the lead thread")),
+      title,
       errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
     );
   }

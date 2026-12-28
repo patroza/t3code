@@ -27,6 +27,7 @@ import {
 } from "../../threadPopoutStore";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { InlineButton } from "../ui/button";
+import { SnoozeQuestionButton } from "./SnoozeQuestion";
 
 /** The thread that asks opens at the question, however it is opened next. */
 export const askPlace = (card: LeadCard) =>
@@ -68,8 +69,13 @@ export function ApprovalHeading({
   onShow: () => void;
 }) {
   const gt = useGT();
-  const { title } = entry;
-  return <PlaceHeading title={title} text={gt`Approval from ${{ title }}`} onShow={onShow} />;
+  const { title, thread, approval } = entry;
+  return (
+    <span className="flex items-center justify-between gap-2">
+      <PlaceHeading title={title} text={gt`Approval from ${{ title }}`} onShow={onShow} />
+      <SnoozeQuestionButton thread={thread} requestId={approval.requestId} />
+    </span>
+  );
 }
 
 /** ChatView's hook for ChildThreadApprovals: in a lead, an approval's heading leads to where it came up. */

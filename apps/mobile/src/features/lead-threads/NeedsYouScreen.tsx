@@ -1,6 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
@@ -20,6 +21,7 @@ import { ApprovalHeading } from "./ApprovalHeading";
 import { useListCardMaxHeight } from "./cardHeight";
 import { LateAnswers } from "./LateAnswers";
 import { LeadCardView } from "./LeadThreadDock";
+import { SnoozedUntil } from "./SnoozeQuestion";
 
 function WaitingSince({ since }: { readonly since: string }) {
   const m = useMessages();
@@ -40,7 +42,8 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
   const { openThread, openQuestion } = useOpenFromList();
   const maxHeight = useListCardMaxHeight();
   const showPlace = () => openQuestion(entry);
-  const { lead, card, approval, since } = entry;
+  const { lead, card, approval, since, until } = entry;
+  const requestId = (approval ?? card.question)?.requestId;
   return (
     <View>
       <View className="flex-row items-center px-1">
@@ -66,7 +69,11 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
             />
           </Pressable>
         )}
-        {since === null ? null : <WaitingSince since={since} />}
+        {until !== null && requestId !== undefined ? (
+          <SnoozedUntil thread={card.thread} requestId={requestId} until={until} />
+        ) : since === null ? null : (
+          <WaitingSince since={since} />
+        )}
       </View>
       <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
         {approval === null ? (
@@ -76,10 +83,45 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
         ) : (
           <ChildApproval
             entry={{ thread: card.thread, title: card.title, approval }}
-            heading={<ApprovalHeading title={card.title} onPress={showPlace} />}
+            heading={
+              <ApprovalHeading
+                entry={{ thread: card.thread, title: card.title, approval }}
+                onPress={showPlace}
+              />
+            }
           />
         )}
       </View>
+    </View>
+  );
+}
+
+/** What the user put away, folded to its count, below what waits now. */
+function Snoozed() {
+  const m = useMessages();
+  const count = useAtomValue(leadThreads.snoozedCountAtom);
+  const entries = useAtomValue(leadThreads.snoozedAtom);
+  const [shown, setShown] = useAtom(snoozedShownAtom);
+  if (count === 0) return null;
+  return (
+    <View testID="snoozed-area" className="gap-4">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: shown }}
+        className="min-h-11 flex-row items-center gap-2 px-1 active:opacity-70"
+        onPress={() => setShown(!shown)}
+      >
+        <SymbolView name="clock" size={13} tintColorClassName="accent-foreground-muted" />
+        <Text className="min-w-0 flex-1 text-sm text-foreground-muted">
+          {m(snoozedLabel(count))}
+        </Text>
+        <SymbolView
+          name={shown ? "chevron.down" : "chevron.right"}
+          size={11}
+          tintColorClassName="accent-foreground-muted"
+        />
+      </Pressable>
+      {shown ? entries.map((entry) => <Entry key={entry.key} entry={entry} />) : null}
     </View>
   );
 }
@@ -121,6 +163,7 @@ export function NeedsYouScreen() {
         ) : (
           entries.map((entry) => <Entry key={entry.key} entry={entry} />)
         )}
+        <Snoozed />
       </ScreenScrollView>
     </View>
   );

@@ -4,15 +4,19 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import { snoozeTag } from "@t3tools/shared/questionSnooze";
 import { userCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
+import { requestsFromRow } from "./openRequests.ts";
+import { snoozedRequestOf, withSnoozedQuestions } from "./questionSnooze.ts";
 import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import { createLeadThreadAtoms } from "./leadThreads.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
@@ -102,8 +106,12 @@ const open = (
   const rows = Atom.make(initial);
   const threadsOf = (threads: Threads, id: EnvironmentId) => threads[id as "here" | "smart"] ?? [];
   const snapshotAtom = Atom.family((id: EnvironmentId) =>
-    Atom.make(
-      (get) => ({ threads: threadsOf(get(rows), id) }) as unknown as OrchestrationV2ShellSnapshot,
+    Atom.make((get) =>
+      withSnoozedQuestions(
+        get,
+        { threads: threadsOf(get(rows), id) } as unknown as OrchestrationV2ShellSnapshot,
+        get(cardAnswersAtom),
+      ),
     ),
   );
   const connectionPhaseAtom = Atom.family((id: EnvironmentId) =>
@@ -137,7 +145,7 @@ const open = (
           environments.map((id) => [
             id,
             {
-              featureFlags: { leadThreads: options.off !== true },
+              featureFlags: { leadThreads: options.off !== true, questionSnooze: true },
               environment: { label: id },
             },
           ]),
@@ -148,13 +156,22 @@ const open = (
       descendantSubagentsAtom: shells.descendantSubagentsAtom,
       threadShellAtom: shells.quietThreadShellAtom,
       leadAsksAtom: shells.leadAsksAtom,
+      snoozedLeadAsksAtom: shells.snoozedLeadAsksAtom,
+      snoozedRequestsAtom: (ref) =>
+        Atom.make((get) => {
+          const row = get(snapshotAtom(ref.environmentId))?.threads.find(
+            ({ id }) => id === ref.threadId,
+          );
+          const snoozed = row && snoozedRequestOf(row);
+          return snoozed?.open === undefined ? null : requestsFromRow(snoozed.open);
+        }),
       workflowsLiveAcross: () => Atom.make([]),
       pendingRequestsAtom: (ref) =>
         Atom.make((get) => {
           read.add(ref.threadId);
           const detail = options.details?.[ref.threadId];
           if (detail !== undefined) return detail;
-          const shell = threadsOf(get(rows), ref.environmentId).find(
+          const shell = get(snapshotAtom(ref.environmentId))?.threads.find(
             ({ id }) => id === ref.threadId,
           );
           return shell === undefined ? null : detailOf(shell);
@@ -178,6 +195,29 @@ const open = (
   return {
     read,
     list,
+    snoozed: () =>
+      registry.get(leads.snoozedAtom).map(({ card, until }) => [card.title, until] as const),
+    returning: () => registry.get(leads.placementsAtom).returning.size,
+    button: () => registry.get(leads.needsYouButtonAtom),
+    leadCount: (id: string) => {
+      const ref = { environmentId: here, threadId: ThreadId.make(id) };
+      return {
+        needsYou: registry.get(leads.countsAtom(ref))["needs-you"],
+        snoozed: registry.get(leads.snoozedCountOfAtom(ref)),
+      };
+    },
+    canSnooze: (id: string, requestId: string) =>
+      registry.get(
+        leads.canSnoozeQuestionAtom(
+          { environmentId: here, threadId: ThreadId.make(id) },
+          requestId,
+        ),
+      ),
+    refuse: (requestId: string) =>
+      registry.set(cardAnswersAtom, {
+        ...registry.get(cardAnswersAtom),
+        refused: new Map([[requestId, {} as CardAnswer]]),
+      }),
     count: () => registry.get(leads.needsYouCountAtom),
     place: (...about: Parameters<typeof leads.onlyPlaceAtom>) =>
       registry.get(leads.onlyPlaceAtom(...about)),
@@ -335,4 +375,77 @@ it("knows the one place a notification about a lead can open", () => {
   }
   expect(app.place(null, { ...asked, threadId: ThreadId.make("Quiet") })).toBeNull();
   expect([...app.read]).toEqual([]);
+});
+
+/** Asks `ask_user` cards, and lists them on its row as a server does. */
+const listed = (ids: ReadonlyArray<string>, snoozed: Record<string, number> = {}) => {
+  const open = ids.map((id) => ({
+    id: RuntimeRequestId.make(id),
+    kind: "user_input" as const,
+    createdAt: DateTime.formatIso(minute(1)),
+    responseCapability: { type: "message" as const },
+    questions: [{ id: "q", header: "Plan", question: `${id}?`, options: [] }],
+  }));
+  return {
+    pendingRuntimeRequest: {
+      id: open[0]!.id,
+      kind: "user_input",
+      createdAt: minute(1),
+      blocking: false,
+      open,
+    },
+    tags: Object.entries(snoozed).map(([id, at]) =>
+      snoozeTag(id, DateTime.toEpochMillis(minute(at))),
+    ),
+  } satisfies Partial<Shell>;
+};
+
+it("a snoozed question leaves the lead and the list, stays findable, and comes back by itself", () => {
+  vi.useFakeTimers({ now: DateTime.toEpochMillis(minute(10)) });
+  onTestFinished(() => void vi.useRealTimers());
+  const [first, second] = [userCardId("first"), userCardId("second")];
+  const child = (snoozed: Record<string, number>) =>
+    thread("Rates", { ...listed([first, second], snoozed), ...under("Checkout") });
+  const app = open({ here: [lead("Checkout"), child({ [first]: 30 })] });
+
+  // One of two: the other still asks.
+  expect(app.count()).toBe(1);
+  expect(app.leadCount("Checkout")).toEqual({ needsYou: 1, snoozed: 1 });
+  expect(app.leadCards("Checkout").map(({ id }) => id)).toEqual([second]);
+  expect(app.canSnooze("Rates", first)).toBe(true);
+
+  // With only snoozed ones left the lead needs nothing, and the button still leads to them.
+  app.update({ here: [lead("Checkout"), child({ [first]: 30, [second]: 20 })] });
+  expect(app.count()).toBe(0);
+  expect(app.leadCount("Checkout")).toEqual({ needsYou: 0, snoozed: 2 });
+  expect(app.leadCards("Checkout")).toEqual([]);
+  expect(app.list().entries).toEqual([]);
+  expect(app.button()).toBe(0);
+  expect(app.snoozed()).toEqual([
+    ["Rates", DateTime.formatIso(minute(20))],
+    ["Rates", DateTime.formatIso(minute(30))],
+  ]);
+
+  // An answer that did not count needs the user before the time is up.
+  app.refuse(second);
+  expect(app.leadCards("Checkout").map(({ id }) => id)).toEqual([second]);
+
+  vi.advanceTimersByTime(21 * 60_000);
+  expect(app.leadCount("Checkout")).toEqual({ needsYou: 1, snoozed: 0 });
+  expect(app.snoozed()).toEqual([]);
+});
+
+it("a settled lead returns when a question snoozed before that is due", () => {
+  vi.useFakeTimers({ now: DateTime.toEpochMillis(minute(10)) });
+  onTestFinished(() => void vi.useRealTimers());
+  const id = userCardId("later");
+  const app = open({
+    here: [
+      lead("Checkout", { settledOverride: "settled", settledAt: minute(5) }),
+      thread("Rates", { ...listed([id], { [id]: 30 }), ...under("Checkout") }),
+    ],
+  });
+  expect(app.returning()).toBe(0);
+  vi.advanceTimersByTime(21 * 60_000);
+  expect(app.returning()).toBe(1);
 });

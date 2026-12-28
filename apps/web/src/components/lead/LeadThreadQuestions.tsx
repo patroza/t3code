@@ -36,7 +36,9 @@ import { Input } from "../ui/input";
 import { LateAnswers } from "./LateAnswers";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadUpdates } from "./LeadUpdates";
+import { openNeedsYou } from "./needsYouOpening";
 import { askPlace, PlaceHeading, QuestionPlaceJump } from "./QuestionPlace";
+import { SnoozedQuestionsRow, SnoozeQuestionButton } from "./SnoozeQuestion";
 
 type OpenThread = (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 
@@ -117,6 +119,7 @@ export function QuestionCard({
           ) : null}
         </span>
         {pager}
+        <SnoozeQuestionButton thread={thread} requestId={request.requestId} />
         <Button
           size="icon-xs"
           variant="ghost"
@@ -369,6 +372,7 @@ export function LeadThreadQuestions({
         </>
       ) : null}
       <ThreadLateAnswers threadRef={threadRef} />
+      <SnoozedQuestionsRow threadRef={threadRef} onOpen={openNeedsYou} />
       <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
     </>
   );
