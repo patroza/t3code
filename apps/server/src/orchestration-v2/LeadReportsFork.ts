@@ -25,7 +25,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { unattendedSteerAllowed } from "./CommandPolicy.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
-import { hasRestartHeldUserRun } from "./RestartQueueReleaseFork.ts";
+import { restartHoldBlocksSteer, restartHoldDelaysReports } from "./RestartQueueReleaseFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
 import { getRecordsWithoutLinks } from "./ThreadWithoutLinksFork.ts";
@@ -168,6 +168,7 @@ export function leadReportRoute(
   const turn = leadTurn(projection);
   if (turn === null) return urgent ? null : "defer";
   if (turn.kind === "private" || (turn.kind === "user" && !urgent)) return "wait";
+  if (restartHoldBlocksSteer(projection.runs, [])) return "wait";
   return unattendedSteerAllowed(
     ignoringOpenCards(projection),
     turn.run.id,
@@ -220,7 +221,7 @@ export function nextForLead(
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): OrchestrationV2Run | undefined {
   if (!groupsReports(projection.thread)) return runs[0];
-  if (hasRestartHeldUserRun(projection.runs, projection.messages)) return undefined;
+  if (restartHoldDelaysReports(projection.runs, projection.messages, [])) return undefined;
   for (const run of runs) {
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
     if (message === undefined) break;

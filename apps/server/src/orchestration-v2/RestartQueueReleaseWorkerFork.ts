@@ -4,9 +4,13 @@
  */
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -21,12 +25,10 @@ import {
   LIVE_RUN_STATUSES,
 } from "./RestartQueueReleaseFork.ts";
 
+const CONTINUATION_WAIT_LIMIT = Duration.minutes(2);
+
 interface ThreadIdRow {
   readonly thread_id: string;
-}
-
-interface EffectIdRow {
-  readonly effect_id: string;
 }
 
 /** @public */
@@ -41,54 +43,43 @@ export const make = Effect.gen(function* () {
       const rows = yield* sql<ThreadIdRow>`
         SELECT DISTINCT thread_id
         FROM orchestration_v2_projection_runs
-        WHERE status = 'queued'
+        INDEXED BY orchestration_v2_projection_runs_recovery_idx
+        WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+          AND status = 'queued'
           AND json_valid(payload_json)
           AND json_extract(payload_json, '$.queueHeld') IS 1
           AND json_extract(payload_json, '$.queueHeldByRestart') IS 1
-      `;
+      `.pipe(NodeSqliteClient.readOnly);
       return rows.map((row) => row.thread_id as ThreadId);
     },
   );
 
-  const pendingContinuationEffectId = Effect.fn("RestartQueueRelease.pendingContinuation")(
-    function* (threadId: ThreadId) {
-      const rows = yield* sql<EffectIdRow>`
-        SELECT effect_id
-        FROM orchestration_v2_effect_outbox
-        WHERE thread_id = ${threadId}
-          AND status IN ('pending', 'running')
-          AND effect_type = 'provider-runtime.continue'
-        LIMIT 1
-      `;
-      return rows[0]?.effect_id;
-    },
-  );
-
   const step = Effect.fn("RestartQueueRelease.step")(function* (threadId: ThreadId) {
-    // At most two iterations: wait for a pending continuation effect to settle, then re-check.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const { thread, runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
-        runStatuses: LIVE_OR_QUEUED,
-        latestRunLimit: 2,
+    const { thread, runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+      runStatuses: LIVE_OR_QUEUED,
+      includeLatestExecutedRun: true,
+    });
+    if (thread.archivedAt !== null || thread.deletedAt !== null) return;
+    if (!runs.some((run) => run.status === "queued" && isRestartHeld(run))) return;
+    if (runs.some((run) => LIVE_RUN_STATUSES.has(run.status))) return;
+    if (runs.some((run) => run.status === "queued" && alreadyIntentionallyHeld(run))) return;
+
+    const settled = yield* outbox.awaitRestartContinuations(threadId).pipe(
+      Effect.timeoutOption(CONTINUATION_WAIT_LIMIT),
+      Effect.catchCause(() => Effect.succeedNone),
+    );
+    if (Option.isNone(settled)) {
+      yield* Effect.logWarning("timed out waiting for restart continuations to settle", {
+        threadId,
       });
-      if (thread.archivedAt !== null || thread.deletedAt !== null) return;
-      if (!runs.some((run) => run.status === "queued" && isRestartHeld(run))) return;
-      if (runs.some((run) => LIVE_RUN_STATUSES.has(run.status))) return;
-      if (runs.some((run) => run.status === "queued" && alreadyIntentionallyHeld(run))) return;
-      const pendingContinue = yield* pendingContinuationEffectId(threadId);
-      if (pendingContinue !== undefined) {
-        if (attempt > 0) return;
-        yield* outbox.awaitSettled(pendingContinue).pipe(Effect.ignore);
-        continue;
-      }
-      yield* engine.releaseRestartHeldRuns(threadId);
-      return;
     }
+    yield* Effect.uninterruptible(engine.releaseRestartHeldRuns(threadId));
   });
 
   const matters = (event: OrchestrationV2DomainEvent): boolean =>
     (event.type === "run.updated" &&
       (event.payload.status === "completed" ||
+        event.payload.status === "interrupted" ||
         (event.payload.status === "queued" && isRestartHeld(event.payload)))) ||
     (event.type === "run.created" &&
       event.payload.status === "queued" &&
@@ -106,20 +97,29 @@ export const make = Effect.gen(function* () {
           ),
         ),
       );
+    // Subscribe to lifecycle events before scanning startup rows so no completion is missed.
     yield* forkParked(
-      Stream.runForEach(engine.streamReactorEvents("lifecycle"), (event) =>
-        matters(event) ? look(event.threadId) : Effect.void,
+      Effect.scoped(
+        Effect.gen(function* () {
+          const events = yield* engine
+            .streamReactorEvents("lifecycle")
+            .pipe(Stream.toQueue({ capacity: "unbounded" }));
+          const threadIds = yield* findRestartHeldThreadIds().pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("looking for restart-held queues failed", { cause }).pipe(
+                Effect.as([] as ReadonlyArray<ThreadId>),
+              ),
+            ),
+          );
+          yield* Effect.forEach(threadIds, look, { discard: true });
+          for (;;) {
+            const event = yield* Queue.take(events);
+            if (matters(event)) yield* look(event.threadId);
+          }
+        }),
       ).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("restart queue release stream failed", { cause }),
-        ),
-      ),
-    );
-    yield* forkParked(
-      findRestartHeldThreadIds().pipe(
-        Effect.flatMap((threadIds) => Effect.forEach(threadIds, look, { discard: true })),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("looking for restart-held queues failed", { cause }),
+          Effect.logWarning("restart queue release loop failed", { cause }),
         ),
       ),
     );

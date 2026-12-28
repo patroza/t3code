@@ -27,14 +27,19 @@ const MINUTE = 60_000;
 
 const makeFixture = (
   name: string,
-  options: { continueThreadsAfterServerUpdate?: boolean } = {},
+  options: { continueThreadsAfterServerUpdate?: boolean; reportsSteerAcceptance?: true } = {},
 ) => {
   let projections: ProjectionStore.ProjectionStoreV2["Service"] | undefined;
   return {
     story: Story.make({
       name,
       continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate ?? true,
-      providers: { codex: { idleTimeoutMs: 24 * 60 * MINUTE } },
+      providers: {
+        codex: {
+          idleTimeoutMs: 24 * 60 * MINUTE,
+          ...(options.reportsSteerAcceptance ? { reportsSteerAcceptance: true } : {}),
+        },
+      },
       wrapProjectionStore: (store) => {
         projections = store;
         return store;
@@ -297,4 +302,212 @@ describe("Fork: Restart Queue Release", () => {
       }),
     );
   });
+
+  it.effect(
+    "does not deadlock lead reports after a failed continuation, then releases the restart-held user message once a later turn completes",
+    () => {
+      const fixture = makeFixture("restart-queue-finding-1-failed-lead");
+      const lead = Thread.ref("lead-fail");
+      return fixture.story(
+        Story.runningTurn(lead, "initial"),
+        Story.when(tagLead(lead)),
+        Story.when(Thread.queue(lead, "user follow-up")),
+
+        Story.reconcile("startup"),
+        Story.turnStarts(lead),
+        Story.emit(
+          Provider.turnFailed(lead, { message: "transient 502", class: "provider_error" }),
+        ),
+
+        // Release must not push the user message into the failed thread, yet keeps queueHeldByRestart.
+        Story.when(fixture.releaseRestartHolds(lead)),
+        Story.projection(lead, (p) => {
+          const userRun = p.runs.find(
+            (run) => p.messages.find((m) => m.id === run.userMessageId)?.text === "user follow-up",
+          );
+          assert.equal(userRun?.status, "queued");
+          assert.isTrue(userRun?.queueHeld);
+          assert.isTrue(userRun?.queueHeldByRestart);
+        }),
+
+        // An untried report arrives after the failure: lead reports worker must NOT deadlock.
+        Story.advance("1 second"),
+        Story.when(
+          Thread.send(lead, "fresh report", {
+            createdBy: "agent",
+            creationSource: "mcp",
+          }),
+        ),
+        // Lead reports worker is NOT deadlocked: its retry proceeds, and once that turn completes
+        // cleanly, the restart-held user message goes out before the later report.
+        Story.advance("2 minutes"),
+        Story.when(fixture.leadReportsWorker(lead)),
+        Story.turnStarts(lead, /last turn failed/),
+        Story.emit(Provider.turnCompleted(lead)),
+
+        Story.turnStarts(lead, /user follow-up/),
+        Story.emit(Provider.turnCompleted(lead)),
+        Story.turnStarts(lead, /fresh report/),
+        Story.emit(Provider.turnCompleted(lead)),
+      );
+    },
+  );
+
+  it.effect(
+    "does not push the queue through after a failed continuation even when 5 or more runs are queued",
+    () => {
+      const fixture = makeFixture("restart-queue-finding-2-five-queued");
+      const t1 = Thread.ref("five-queued");
+      return fixture.story(
+        Story.runningTurn(t1, "active"),
+        Story.when(Thread.queue(t1, "queued-1")),
+
+        Story.reconcile("startup"),
+        Story.turnStarts(t1),
+
+        // Queue 5 more runs while the continuation is running (6 queued total).
+        Story.when(
+          Thread.queue(t1, "queued-2", { createdBy: "agent", creationSource: "mcp" }),
+          Thread.queue(t1, "queued-3", { createdBy: "agent", creationSource: "mcp" }),
+          Thread.queue(t1, "queued-4", { createdBy: "agent", creationSource: "mcp" }),
+          Thread.queue(t1, "queued-5", { createdBy: "agent", creationSource: "mcp" }),
+          Thread.queue(t1, "queued-6", { createdBy: "agent", creationSource: "mcp" }),
+        ),
+
+        Story.emit(Provider.turnFailed(t1, { message: "provider error", class: "provider_error" })),
+
+        Story.when(fixture.releaseRestartHolds(t1)),
+        Story.projection(t1, (p) => {
+          const started = p.runs.filter(
+            (run) => run.status === "starting" || run.status === "running",
+          );
+          assert.lengthOf(started, 0);
+          const q1 = p.runs.find(
+            (run) => p.messages.find((m) => m.id === run.userMessageId)?.text === "queued-1",
+          );
+          assert.equal(q1?.status, "queued");
+          assert.isTrue(q1?.queueHeld);
+        }),
+      );
+    },
+  );
+
+  it.effect(
+    "does not let later reports steer into a running continuation ahead of a restart-held message",
+    () => {
+      const fixture = makeFixture("restart-queue-finding-4-steer-order");
+      const lead = Thread.ref("lead-steer");
+      return fixture.story(
+        Story.runningTurn(lead, "initial"),
+        Story.when(tagLead(lead)),
+        Story.when(Thread.queue(lead, "earlier user message")),
+
+        Story.reconcile("startup"),
+        Story.turnStarts(lead),
+
+        // A later report arrives while the continuation is running: must WAIT, not steer ahead.
+        Story.when(
+          Thread.send(lead, "later report", {
+            createdBy: "agent",
+            creationSource: "mcp",
+          }),
+        ),
+        Story.projection(lead, (p) => {
+          const later = p.runs.find(
+            (run) => p.messages.find((m) => m.id === run.userMessageId)?.text === "later report",
+          );
+          assert.equal(later?.status, "queued");
+        }),
+
+        // Continuation finishes -> release runs earlier user message FIRST, then later report.
+        Story.emit(Provider.turnCompleted(lead)),
+        Story.when(fixture.releaseRestartHolds(lead)),
+        Story.turnStarts(lead, /earlier user message/),
+        Story.emit(Provider.turnCompleted(lead)),
+        Story.turnStarts(lead, /later report/),
+        Story.emit(Provider.turnCompleted(lead)),
+      );
+    },
+  );
+
+  it.effect(
+    "releases an unread steer requeued after a restart cut its run (steerFollowUpOfRunId)",
+    () => {
+      const fixture = makeFixture("restart-queue-finding-4-steer-followup", {
+        continueThreadsAfterServerUpdate: false,
+        reportsSteerAcceptance: true,
+      });
+      const t1 = Thread.ref("steer-followup");
+      return fixture.story(
+        Story.runningTurn(t1, "active"),
+        // Send a steer that the provider never acknowledges before the server restarts.
+        Story.when(
+          Thread.send(t1, "agent follow-up", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            deliveryIntent: "steer",
+          }),
+        ),
+        Story.call(Provider.steerTurn, { threadId: t1 }),
+
+        // Restart cuts the active run while the steer is still unread -> resumeQueuedRuns requeues
+        // it via steerFollowUpOfRunId with queueHeldByRestart, and release starts it.
+        Story.reconcile("startup", { abortInFlightCalls: true }),
+        Story.resumeQueuedRuns(),
+        Story.when(fixture.releaseRestartHolds(t1)),
+        Story.turnStarts(t1, /agent follow-up/),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    },
+  );
+
+  it.effect(
+    "caps automatic resends of an unaccepted send at 3 and converts the 4th to an ordinary hold",
+    () => {
+      const fixture = makeFixture("restart-queue-finding-7-max-resends", {
+        continueThreadsAfterServerUpdate: false,
+      });
+      const t1 = Thread.ref("max-resends");
+      return fixture.story(
+        Story.runningTurn(t1, "initial"),
+        Story.emit(Provider.turnCompleted(t1)),
+
+        // User sends a follow-up that keeps getting cut before providerTurn arrives.
+        Story.when(Thread.send(t1, "crash-prone")),
+        Story.call(Provider.startTurn, { threadId: t1, text: "crash-prone" }),
+        Story.succeed(Provider.startTurn),
+
+        // 3 automatic resends succeed in re-starting.
+        Story.reconcile("startup"),
+        Story.when(fixture.releaseRestartHolds(t1)),
+        Story.call(Provider.startTurn, { threadId: t1, text: "crash-prone" }),
+        Story.succeed(Provider.startTurn),
+
+        Story.advance("1 second"),
+        Story.reconcile("startup"),
+        Story.when(fixture.releaseRestartHolds(t1)),
+        Story.call(Provider.startTurn, { threadId: t1, text: "crash-prone" }),
+        Story.succeed(Provider.startTurn),
+
+        Story.advance("1 second"),
+        Story.reconcile("startup"),
+        Story.when(fixture.releaseRestartHolds(t1)),
+        Story.call(Provider.startTurn, { threadId: t1, text: "crash-prone" }),
+        Story.succeed(Provider.startTurn),
+
+        // 4th rewind exceeds MAX_RESTART_RESENDS: becomes an ordinary hold (no queueHeldByRestart).
+        Story.advance("1 second"),
+        Story.reconcile("startup"),
+        Story.when(fixture.releaseRestartHolds(t1)),
+        Story.projection(t1, (p) => {
+          const run = p.runs.find(
+            (r) => p.messages.find((m) => m.id === r.userMessageId)?.text === "crash-prone",
+          );
+          assert.equal(run?.status, "queued");
+          assert.isTrue(run?.queueHeld);
+          assert.isUndefined(run?.queueHeldByRestart);
+        }),
+      );
+    },
+  );
 });

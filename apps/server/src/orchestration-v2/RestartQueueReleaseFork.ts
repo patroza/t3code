@@ -17,6 +17,18 @@ import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 
 export const LIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 export const LIVE_OR_QUEUED = ["queued", "preparing", "starting", "running", "waiting"] as const;
+const LIVE_QUEUED_OR_FAILED = [
+  "queued",
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+  "failed",
+  "interrupted",
+] as const;
+
+/** Caps automatic resends of an unaccepted send that keeps crashing the server during startup. */
+export const MAX_RESTART_RESENDS = 3;
 
 type EventWithoutId = Omit<OrchestrationV2DomainEvent, "id">;
 
@@ -47,36 +59,70 @@ const hasActiveInterrupt = (
   );
 
 /**
- * Tags runs newly placed on hold by runtime recovery so the fork worker can release them after the
- * restart. Never overrides an existing intentional hold or a run with an active Stop request.
+ * Builds the `run.updated` payload when runtime recovery holds a run. Always strips any stale
+ * `queueHeldByRestart` first, never overrides an intentional hold or active Stop, and caps
+ * automatic resends of unaccepted runs at `MAX_RESTART_RESENDS`.
  */
-export function markRestartHold(
-  run: Pick<OrchestrationV2Run, "id" | "ordinal" | "queueHeld" | "queueHeldByRestart">,
+export function withRestartHold(
+  run: OrchestrationV2Run,
   runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal" | "status">>,
   turnItems: ReadonlyArray<Pick<OrchestrationV2TurnItem, "type" | "runId" | "status">>,
-): { readonly queueHeldByRestart?: true } {
+): OrchestrationV2Run {
+  const clean = clearRestartHold(run);
+  const stoppedAhead =
+    hasActiveInterrupt(run.id, turnItems) ||
+    runs.some(
+      (candidate) =>
+        candidate.ordinal < run.ordinal &&
+        LIVE_RUN_STATUSES.has(candidate.status) &&
+        hasActiveInterrupt(candidate.id, turnItems),
+    );
   if (run.queueHeld === true) {
-    return run.queueHeldByRestart === true ? { queueHeldByRestart: true } : {};
+    return run.queueHeldByRestart === true && !stoppedAhead
+      ? { ...clean, status: "queued", queueHeld: true, queueHeldByRestart: true }
+      : { ...clean, status: "queued", queueHeld: true };
   }
-  if (hasActiveInterrupt(run.id, turnItems)) return {};
-  const stoppedAhead = runs.some(
-    (candidate) =>
-      candidate.ordinal < run.ordinal &&
-      LIVE_RUN_STATUSES.has(candidate.status) &&
-      hasActiveInterrupt(candidate.id, turnItems),
-  );
-  return stoppedAhead ? {} : { queueHeldByRestart: true };
+  if (stoppedAhead) {
+    return { ...clean, status: "queued", queueHeld: true };
+  }
+  if (run.status !== "queued") {
+    const nextCount = (run.restartResendCount ?? 0) + 1;
+    return nextCount > MAX_RESTART_RESENDS
+      ? { ...clean, status: "queued", queueHeld: true, restartResendCount: nextCount }
+      : {
+          ...clean,
+          status: "queued",
+          queueHeld: true,
+          queueHeldByRestart: true,
+          restartResendCount: nextCount,
+        };
+  }
+  return { ...clean, status: "queued", queueHeld: true, queueHeldByRestart: true };
 }
 
-/**
- * When a message queues behind an already-held queue during shutdown or before release, inherit
- * the restart-hold tag only if every currently held run is held solely by a restart.
- */
-export function inheritedRestartHold(
-  runs: ReadonlyArray<Pick<OrchestrationV2Run, "status" | "queueHeld" | "queueHeldByRestart">>,
-): { readonly queueHeldByRestart?: true } {
-  const held = runs.filter((run) => run.status === "queued" && run.queueHeld === true);
-  return held.length > 0 && held.every(isRestartHeld) ? { queueHeldByRestart: true } : {};
+/** Centralizes hold flags for a newly queued run in `Orchestrator.message.dispatch`. */
+export function queuedHoldFlags(input: {
+  readonly worktreeMissing: boolean;
+  readonly stoppedFollowUp: boolean;
+  readonly cancelledSteerFollowUp: boolean;
+  readonly inheritsHold: boolean;
+  readonly runs: ReadonlyArray<
+    Pick<OrchestrationV2Run, "status" | "queueHeld" | "queueHeldByRestart">
+  >;
+}): { readonly queueHeld?: true; readonly queueHeldByRestart?: true } {
+  if (input.worktreeMissing || input.stoppedFollowUp) {
+    return { queueHeld: true };
+  }
+  if (input.cancelledSteerFollowUp) {
+    return { queueHeld: true, queueHeldByRestart: true };
+  }
+  if (input.inheritsHold) {
+    const held = input.runs.filter((run) => run.status === "queued" && run.queueHeld === true);
+    return held.length > 0 && held.every(isRestartHeld)
+      ? { queueHeld: true, queueHeldByRestart: true }
+      : { queueHeld: true };
+  }
+  return {};
 }
 
 const isUserMessage = (
@@ -84,24 +130,81 @@ const isUserMessage = (
 ): boolean =>
   message !== undefined && message.createdBy === "user" && message.scheduledTaskId === undefined;
 
+const latestExecuted = (
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "startedAt">>,
+) => {
+  let latest: Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "startedAt"> | undefined;
+  for (const run of runs) {
+    if (run.status === "queued") continue;
+    if (run.status === "cancelled" && run.startedAt === null) continue;
+    if (latest === undefined || run.ordinal > latest.ordinal) latest = run;
+  }
+  return latest;
+};
+
+const latestBlocksAutoRelease = (
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "startedAt">>,
+  turnItems: ReadonlyArray<Pick<OrchestrationV2TurnItem, "type" | "runId" | "status">>,
+): boolean => {
+  const latest = latestExecuted(runs);
+  return (
+    latest !== undefined &&
+    (latest.status === "failed" ||
+      latest.status === "interrupted" ||
+      hasActiveInterrupt(latest.id, turnItems))
+  );
+};
+
 /**
- * Whether a held user message from a restart is still waiting, so reports/unattended runs must not
- * jump ahead of it.
+ * Whether a restart-held user message is about to be released and should delay lead reports.
+ * Returns false after a failure or Stop so reports and retries never deadlock.
  */
-export const hasRestartHeldUserRun = (
+export const restartHoldDelaysReports = (
   runs: ReadonlyArray<
-    Pick<OrchestrationV2Run, "status" | "queueHeld" | "queueHeldByRestart" | "userMessageId">
+    Pick<
+      OrchestrationV2Run,
+      | "id"
+      | "ordinal"
+      | "status"
+      | "startedAt"
+      | "queueHeld"
+      | "queueHeldByRestart"
+      | "userMessageId"
+    >
   >,
   messages: ReadonlyArray<
     Pick<OrchestrationV2ConversationMessage, "id" | "createdBy" | "scheduledTaskId">
   >,
-): boolean =>
-  runs.some(
+  turnItems: ReadonlyArray<Pick<OrchestrationV2TurnItem, "type" | "runId" | "status">>,
+): boolean => {
+  const queued = runs.filter((run) => run.status === "queued");
+  if (queued.some(alreadyIntentionallyHeld)) return false;
+  if (latestBlocksAutoRelease(runs, turnItems)) return false;
+  return queued.some(
     (run) =>
-      run.status === "queued" &&
       isRestartHeld(run) &&
       isUserMessage(messages.find((message) => message.id === run.userMessageId)),
   );
+};
+
+/**
+ * Whether any restart-held queued message (user or agent) should prevent later reports from
+ * steering into a running continuation turn ahead of it.
+ */
+export const restartHoldBlocksSteer = (
+  runs: ReadonlyArray<
+    Pick<
+      OrchestrationV2Run,
+      "id" | "ordinal" | "status" | "startedAt" | "queueHeld" | "queueHeldByRestart"
+    >
+  >,
+  turnItems: ReadonlyArray<Pick<OrchestrationV2TurnItem, "type" | "runId" | "status">>,
+): boolean => {
+  const queued = runs.filter((run) => run.status === "queued");
+  if (queued.some(alreadyIntentionallyHeld)) return false;
+  if (latestBlocksAutoRelease(runs, turnItems)) return false;
+  return queued.some(isRestartHeld);
+};
 
 /** Blocks `releaseCompletedRunHolds` from releasing reports ahead of a restart-held user message. */
 export const blocksUnattendedHoldRelease = (
@@ -118,68 +221,102 @@ export const blocksUnattendedHoldRelease = (
       isUserMessage(messages.find((message) => message.id === run.userMessageId)),
   );
 
-const latestExecuted = (
+export interface RestartHoldDecision {
+  readonly events: ReadonlyArray<EventWithoutId>;
+  readonly shouldStartQueue: boolean;
+}
+
+const demoteEvents = (
+  threadId: ThreadId,
   runs: ReadonlyArray<OrchestrationV2Run>,
-): OrchestrationV2Run | undefined => {
-  let latest: OrchestrationV2Run | undefined;
-  for (const run of runs) {
-    if (run.status === "queued") continue;
-    if (run.status === "cancelled" && run.startedAt === null) continue;
-    if (latest === undefined || run.ordinal > latest.ordinal) latest = run;
-  }
-  return latest;
-};
+  now: DateTime.Utc,
+): ReadonlyArray<EventWithoutId> =>
+  runs.map((run) => ({
+    type: "run.updated" as const,
+    threadId,
+    runId: run.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: { ...clearRestartHold(run), queueHeld: true },
+  }));
 
 /**
- * Decides which restart-held queued runs may be released right now under the thread lock.
- * Returns empty when the thread is busy, has an intentional hold, stopped/failed, or awaits worktree setup.
+ * Decides whether restart-held runs should be released, demoted to ordinary holds (Stop, missing
+ * worktree, accepted attempt, or active interrupt), or kept waiting (busy or failed continuation).
  */
-export function restartHoldReleaseEvents(
+export function restartHoldReleaseDecision(
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "runs" | "turnItems" | "providerTurns"
   >,
   worktreePending: boolean,
   now: DateTime.Utc,
-): ReadonlyArray<EventWithoutId> {
+): RestartHoldDecision {
   const { thread, runs, turnItems, providerTurns } = projection;
-  if (thread.archivedAt !== null || thread.deletedAt !== null || worktreePending) return [];
-  if (runs.some((run) => LIVE_RUN_STATUSES.has(run.status))) return [];
+  if (thread.archivedAt !== null || thread.deletedAt !== null) {
+    return { events: [], shouldStartQueue: false };
+  }
+  if (runs.some((run) => LIVE_RUN_STATUSES.has(run.status))) {
+    return { events: [], shouldStartQueue: false };
+  }
   const queued = runs.filter((run) => run.status === "queued");
-  if (queued.some(alreadyIntentionallyHeld)) return [];
   const restartHeld = queued.filter(isRestartHeld);
-  if (restartHeld.length === 0) return [];
+  if (restartHeld.length === 0) {
+    return { events: [], shouldStartQueue: false };
+  }
+  if (worktreePending) {
+    return { events: demoteEvents(thread.id, restartHeld, now), shouldStartQueue: false };
+  }
   const latest = latestExecuted(runs);
   if (
     latest !== undefined &&
-    (latest.status === "failed" ||
-      latest.status === "interrupted" ||
-      hasActiveInterrupt(latest.id, turnItems))
+    (latest.status === "interrupted" || hasActiveInterrupt(latest.id, turnItems))
   ) {
-    return [];
+    return { events: demoteEvents(thread.id, restartHeld, now), shouldStartQueue: false };
+  }
+  // Failed (not stopped): keep queueHeldByRestart so a later completed turn still releases it,
+  // but never push it into a failed thread.
+  if (latest !== undefined && latest.status === "failed") {
+    return { events: [], shouldStartQueue: false };
+  }
+  if (queued.some(alreadyIntentionallyHeld)) {
+    return { events: [], shouldStartQueue: false };
   }
   const acceptedAttempts = new Set(
     providerTurns.flatMap((turn) => (turn.runAttemptId === null ? [] : [turn.runAttemptId])),
   );
-  const releasable = restartHeld
-    .filter(
-      (run) =>
-        !hasActiveInterrupt(run.id, turnItems) &&
-        (run.activeAttemptId === null || !acceptedAttempts.has(run.activeAttemptId)),
-    )
-    .toSorted((a, b) => (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal));
-  return releasable.map((run) => ({
-    type: "run.updated" as const,
-    threadId: thread.id,
-    runId: run.id,
-    providerInstanceId: run.providerInstanceId,
-    occurredAt: now,
-    payload: { ...clearRestartHold(run), queueHeld: false },
-  }));
+  const demoted: Array<OrchestrationV2Run> = [];
+  const releasable: Array<OrchestrationV2Run> = [];
+  for (const run of restartHeld.toSorted(
+    (a, b) => (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal),
+  )) {
+    if (
+      hasActiveInterrupt(run.id, turnItems) ||
+      (run.activeAttemptId !== null && acceptedAttempts.has(run.activeAttemptId))
+    ) {
+      demoted.push(run);
+    } else {
+      releasable.push(run);
+    }
+  }
+  return {
+    events: [
+      ...demoteEvents(thread.id, demoted, now),
+      ...releasable.map((run) => ({
+        type: "run.updated" as const,
+        threadId: thread.id,
+        runId: run.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...clearRestartHold(run), queueHeld: false },
+      })),
+    ],
+    shouldStartQueue: releasable.length > 0,
+  };
 }
 
-/** Loads only the runs, stop markers, and attempt turns needed to decide a restart-hold release. */
-export const loadRestartHoldReleaseEvents = Effect.fn("RestartQueueRelease.loadReleaseEvents")(
+/** Loads the latest executed run, live/queued runs, stop markers, and attempt turns to decide release. */
+export const loadRestartHoldReleaseDecision = Effect.fn("RestartQueueRelease.loadReleaseDecision")(
   function* (
     projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
     threadId: ThreadId,
@@ -188,22 +325,27 @@ export const loadRestartHoldReleaseEvents = Effect.fn("RestartQueueRelease.loadR
     ) => boolean,
     now: DateTime.Utc,
   ) {
-    const { thread, runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+    const initial = yield* projections.getThreadRecords(threadId, ["runs"], {
       runStatuses: LIVE_OR_QUEUED,
-      latestRunLimit: 5,
+      includeLatestExecutedRun: true,
     });
-    if (
-      thread.archivedAt !== null ||
-      thread.deletedAt !== null ||
-      isWorktreePending({ thread, runs })
-    ) {
-      return [];
+    if (initial.thread.archivedAt !== null || initial.thread.deletedAt !== null) {
+      return { events: [], shouldStartQueue: false };
     }
-    if (runs.some((run) => LIVE_RUN_STATUSES.has(run.status))) return [];
-    const queued = runs.filter((run) => run.status === "queued");
-    if (queued.some(alreadyIntentionallyHeld)) return [];
-    const restartHeld = queued.filter(isRestartHeld);
-    if (restartHeld.length === 0) return [];
+    const { thread, runs } =
+      initial.thread.worktreePath === null
+        ? yield* projections.getThreadRecords(threadId, ["runs"], {
+            runStatuses: LIVE_QUEUED_OR_FAILED,
+            includeLatestExecutedRun: true,
+          })
+        : initial;
+    if (runs.some((run) => LIVE_RUN_STATUSES.has(run.status))) {
+      return { events: [], shouldStartQueue: false };
+    }
+    const restartHeld = runs.filter((run) => run.status === "queued" && isRestartHeld(run));
+    if (restartHeld.length === 0) {
+      return { events: [], shouldStartQueue: false };
+    }
     const latest = latestExecuted(runs);
     const interruptRunIds = [
       ...(latest === undefined ? [] : [latest.id]),
@@ -221,6 +363,10 @@ export const loadRestartHoldReleaseEvents = Effect.fn("RestartQueueRelease.loadR
         ...(attemptIds.length === 0 ? {} : { providerTurnAttemptIds: attemptIds }),
       },
     );
-    return restartHoldReleaseEvents({ thread, runs, turnItems, providerTurns }, false, now);
+    return restartHoldReleaseDecision(
+      { thread, runs, turnItems, providerTurns },
+      isWorktreePending({ thread, runs }),
+      now,
+    );
   },
 );

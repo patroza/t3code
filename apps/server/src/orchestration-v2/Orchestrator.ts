@@ -3,8 +3,8 @@ import {
   alreadyIntentionallyHeld,
   blocksUnattendedHoldRelease,
   clearRestartHold,
-  inheritedRestartHold,
-  loadRestartHoldReleaseEvents,
+  loadRestartHoldReleaseDecision,
+  queuedHoldFlags,
 } from "./RestartQueueReleaseFork.ts";
 import {
   deliveredChildResults,
@@ -10371,7 +10371,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: held.id,
         providerInstanceId: held.providerInstanceId,
         occurredAt: releasedAt,
-        payload: { ...held, queueHeld: false },
+        payload: clearRestartHold({ ...held, queueHeld: false }),
       });
     }
     if (shouldQueue) {
@@ -10544,16 +10544,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.explicitQueue === true ? { explicitQueue: true as const } : {}),
         ...(steerWhenReadyRunId === undefined ? {} : { steerWhenReadyRunId }),
         // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
-        ...(worktreeMissingRun !== undefined ||
-        stoppedFollowUp ||
-        steerFollowUpSource?.status === "cancelled"
-          ? { queueHeld: true }
-          : heldRunsToRelease.length === 0 &&
-              queueIsHeld &&
-              !skipsInheritedHold &&
-              queuedRunStop?.skipsHeldQueue !== true
-            ? { queueHeld: true, ...inheritedRestartHold(projection.runs) }
-            : {}),
+        ...queuedHoldFlags({
+          worktreeMissing: worktreeMissingRun !== undefined,
+          stoppedFollowUp,
+          cancelledSteerFollowUp: steerFollowUpSource?.status === "cancelled",
+          inheritsHold:
+            heldRunsToRelease.length === 0 &&
+            queueIsHeld &&
+            !skipsInheritedHold &&
+            queuedRunStop?.skipsHeldQueue !== true,
+          runs: projection.runs,
+        }),
         queuePosition:
           promotedRun?.queuePosition ??
           (command.steerFollowUpAfterRunOrdinal === undefined
@@ -15149,7 +15150,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "Retry worktree setup or choose a workspace before resuming the queue.",
         });
       }
-      return { ...queuedRun, queueHeld: false };
+      return clearRestartHold({ ...queuedRun, queueHeld: false });
     });
     // The ended turn's reaction already skipped this message, so nothing else would start it.
     const startsReleased =
@@ -16229,7 +16230,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, queueHeld: false },
+        payload: clearRestartHold({ ...run, queueHeld: false }),
       });
     }
   });
@@ -18575,7 +18576,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...run, queueHeld: false },
+          payload: clearRestartHold({ ...run, queueHeld: false }),
         });
       }
     },
@@ -20551,7 +20552,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             runId: run.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...(moved.find(({ id }) => id === run.id) ?? run), queueHeld: false },
+            payload: clearRestartHold({
+              ...(moved.find(({ id }) => id === run.id) ?? run),
+              queueHeld: false,
+            }),
           });
         }
         if (queued.length === 0) {
@@ -22209,17 +22213,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* threadDispatch
         .withLock(
           threadId,
-          Effect.gen(function* () {
-            const events = yield* loadRestartHoldReleaseEvents(
-              projectionStore,
-              threadId,
-              worktreeSetupPending,
-              yield* DateTime.now,
-            );
-            if (events.length === 0) return;
-            yield* writeSystemEvents(events);
-            yield* startNextQueuedRun(threadId);
-          }),
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const decision = yield* loadRestartHoldReleaseDecision(
+                projectionStore,
+                threadId,
+                worktreeSetupPending,
+                yield* DateTime.now,
+              );
+              if (decision.events.length === 0) return;
+              yield* writeSystemEvents(decision.events);
+              if (decision.shouldStartQueue) {
+                yield* startNextQueuedRun(threadId);
+              }
+            }),
+          ),
         )
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),

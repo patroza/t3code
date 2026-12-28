@@ -32,7 +32,7 @@ import {
   STEER_COMMAND_PREFIX,
 } from "./LeadReportsFork.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
-import { hasRestartHeldUserRun } from "./RestartQueueReleaseFork.ts";
+import { restartHoldBlocksSteer, restartHoldDelaysReports } from "./RestartQueueReleaseFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import {
@@ -168,7 +168,12 @@ function nextMove(records: Records): Move | null {
 
   const turn = leadTurn(records);
   if (turn !== null) {
-    if (waiting.length === 0 || turn.kind === "private" || turn.run.status !== "running")
+    if (
+      waiting.length === 0 ||
+      turn.kind === "private" ||
+      turn.run.status !== "running" ||
+      restartHoldBlocksSteer(runs, records.turnItems)
+    )
       return null;
     // Writing to the user ends no answer: a lead's first message only says what it understood.
     const now = turn.kind === "reports" || urgent;
@@ -185,7 +190,7 @@ function nextMove(records: Records): Move | null {
       : { type: "steer", target: turn.run, runs: steers, atMs: now ? 0 : oldest + ANSWER_WAIT_MS };
   }
   const held = queued.filter((run) => run.queueHeld === true);
-  if (hasRestartHeldUserRun(runs, messages)) return null;
+  if (restartHoldDelaysReports(runs, messages, records.turnItems)) return null;
   const ended = runs.filter(started).toSorted((a, b) => b.ordinal - a.ordinal);
   const last = ended[0];
   const retry =
