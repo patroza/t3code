@@ -7,7 +7,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { splitSnoozed } from "@t3tools/shared/questionSnooze";
+import { openSummary, splitSnoozed } from "@t3tools/shared/questionSnooze";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, type Msg } from "gt-i18n";
 
@@ -61,6 +61,16 @@ export function withSnoozedQuestions(
 export const snoozedRequestOf = (
   thread: OrchestrationV2ThreadShell,
 ): OrchestrationV2PendingRuntimeRequestSummary | null => (thread as Row).snoozedRequest ?? null;
+
+/** What the row lists as open, put away or not. */
+export function everyRequestOf(
+  thread: OrchestrationV2ThreadShell,
+): OrchestrationV2PendingRuntimeRequestSummary | null {
+  const snoozed = snoozedRequestOf(thread)?.open;
+  return snoozed === undefined
+    ? thread.pendingRuntimeRequest
+    : openSummary([...(thread.pendingRuntimeRequest?.open ?? []), ...snoozed]);
+}
 
 const snoozedRows = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
 

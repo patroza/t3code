@@ -16,7 +16,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { cardAnswersAtom, openCardRequests } from "./cardAnswerState.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import type { ThreadStructure } from "./models.ts";
-import { snoozedRequestOf } from "./questionSnooze.ts";
+import { everyRequestOf, snoozedRequestOf } from "./questionSnooze.ts";
 import { derivePendingThreadRequests, type PendingThreadRequests } from "./threadRequests.ts";
 
 type OpenRequests = NonNullable<OrchestrationV2PendingRuntimeRequestSummary["open"]>;
@@ -43,29 +43,6 @@ export const requestsFromRow = (open: OpenRequests): PendingThreadRequests =>
       type: request.kind === "user_input" ? "user_input_request" : "approval_request",
     })) as unknown as OrchestrationV2ThreadProjection["turnItems"],
   });
-
-/** Adds the questions of `more` that `isNew` and `requests` does not have. */
-function withRequests(
-  requests: PendingThreadRequests | null,
-  more: PendingThreadRequests,
-  isNew: (requestId: RuntimeRequestId) => boolean,
-): PendingThreadRequests | null {
-  const has = new Set(
-    [...(requests?.userInputs ?? []), ...(requests?.userCards ?? [])].map(
-      ({ requestId }) => requestId,
-    ),
-  );
-  const added = ({ requestId }: { readonly requestId: RuntimeRequestId }) =>
-    !has.has(requestId) && isNew(requestId);
-  const userInputs = more.userInputs.filter(added);
-  const userCards = (more.userCards ?? []).filter(added);
-  if (userInputs.length + userCards.length === 0) return requests;
-  return {
-    approvals: requests?.approvals ?? [],
-    userInputs: [...(requests?.userInputs ?? []), ...userInputs],
-    userCards: [...(requests?.userCards ?? []), ...userCards],
-  };
-}
 
 const selectRequestIds = (structure: ThreadStructure | null) => structure?.runtimeRequests ?? null;
 
@@ -194,25 +171,29 @@ export function withOpenRequests<
       return withoutSnoozed(get, key, open, true);
     }),
   );
+  // Awake and put away from one read of the row, so that a snooze never leaves a question out.
+  const wholeRowFamily = Atom.family(createRowFamily(everyRequestOf));
   const allFamily = Atom.family((key: string) =>
     Atom.make((get): PendingThreadRequests | null => {
       const ref = parseThreadKey(key);
-      const requests = get(earlyFamily(key)) ?? get(details.pendingRequestsAtom(ref));
-      const snoozed = get(snoozedFamily(key))?.requests;
-      const listed =
-        snoozed === undefined
-          ? requests
-          : withRequests(
-              requests,
-              snoozed,
-              (id) =>
-                // As above: once the thread knows it, its row says nothing more.
-                get(details.updatedAtAtom(ref)) === null ||
-                !(get(details.structureValueAtom(ref, selectRequestIds)) ?? []).some(
-                  (known) => known.id === id,
-                ),
-            );
-      return listed && openCardRequests(ref, listed, get(cardAnswersAtom), requestsFromRow);
+      const row = get(wholeRowFamily(key))?.requests;
+      const isBehind = () => {
+        const updatedAt = get(details.updatedAtAtom(ref));
+        if (updatedAt === null) return true;
+        const known = get(details.structureValueAtom(ref, selectRequestIds)) ?? [];
+        return [
+          ...(row?.approvals ?? []),
+          ...(row?.userInputs ?? []),
+          ...(row?.userCards ?? []),
+        ].some(
+          ({ requestId, createdAt }) =>
+            !known.some(({ id }) => id === requestId) &&
+            DateTime.toEpochMillis(updatedAt) < Date.parse(createdAt),
+        );
+      };
+      const requests =
+        row !== undefined && isBehind() ? row : get(details.pendingRequestsAtom(ref));
+      return requests && openCardRequests(ref, requests, get(cardAnswersAtom), requestsFromRow);
     }),
   );
   const awakeFamily = Atom.family((key: string) =>
