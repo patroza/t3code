@@ -103,6 +103,12 @@
   "b263624cb94bf0f4": "Answers waiting to be sent",
   "e95cd5ecc849799f": ["Waiting since ", ["time"]],
   "62580a33fad60aa7": [["count"], " snoozed"],
+  "6939b9c7ff78839a": "You postponed this question. The thread goes on without it.",
+  "3231c95cc113eb0d": [
+    "You postponed this question until ",
+    ["time"],
+    ". The thread goes on without it."
+  ],
   "93eddcd766ccd7c7": ["Answered by an agent: ", ["answer"]],
   "45e4e9049e9dc0ad": "Not sent: an image could not be uploaded. Retry or remove it.",
   "a579cd1f44bbc670": [["count"], " leads need you"],
@@ -208,6 +214,7 @@
   "1b9fa2cc86bdb137": "Could not bring the question back",
   "85ccdfc36db00153": "Snooze question",
   "7ff0a4d9ddfdac44": "Snooze and tell thread",
+  "6b46c763d420ac23": "Carries on with other work; not an answer",
   "e224270d31014405": "Thread told",
   "f7881d53cbdad141": "Wake now",
   "b998a797a70a7555": "Could not update the lead thread",

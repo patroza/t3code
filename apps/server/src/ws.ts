@@ -3763,7 +3763,11 @@ const layerWsRpc = (
         const identitySession = yield* makeIdentityWsSession(currentSessionId);
         const rawHandlers = RemainingWsRpcGroup.of({
           ...identitySession.handlers,
-          ...(yield* makeLeadThreadWsHandlers(threadManagement.getTurnItem, currentSessionId)),
+          ...(yield* makeLeadThreadWsHandlers(
+            threadManagement.getTurnItem,
+            currentSessionId,
+            identitySession.operateSource,
+          )),
           ...(yield* makePreviewAutomationHostWsHandlers()),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),

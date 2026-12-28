@@ -800,11 +800,7 @@ export function createLeadThreadAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | ThreadCommandQueue | R, E>,
   input: {
     readonly serverConfigsAtom: Atom.Atom<
-      ReadonlyMap<
-        EnvironmentId,
-        Pick<ServerConfig, "featureFlags" | "environment"> &
-          Partial<Pick<ServerConfig, "providers">>
-      >
+      ReadonlyMap<EnvironmentId, Pick<ServerConfig, "featureFlags" | "environment">>
     >;
     readonly snapshotAtom: (
       environmentId: EnvironmentId,
@@ -1339,10 +1335,7 @@ export function createLeadThreadAtoms<R, E>(
           ...(row.pendingRuntimeRequest?.open ?? []),
           ...(snoozedRequestOf(row)?.open ?? []),
         ].find(({ id }) => id === requestId);
-        const provider = config?.providers?.find(
-          (candidate) => candidate.instanceId === row.providerInstanceId,
-        )?.driver;
-        return open !== undefined && canTellSnoozedRequest(provider, open);
+        return open !== undefined && canTellSnoozedRequest(open);
       }),
     );
   });

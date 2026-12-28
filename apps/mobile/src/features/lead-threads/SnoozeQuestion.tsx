@@ -67,6 +67,7 @@ export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
                 {
                   id: "tell",
                   title: gt`Snooze and tell thread`,
+                  subtitle: gt`Carries on with other work; not an answer`,
                   subactions: [
                     ...choices.map(({ id, title, subtitle }) => ({
                       id: `${TELL_PREFIX}${id}`,

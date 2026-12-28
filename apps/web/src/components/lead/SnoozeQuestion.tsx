@@ -47,6 +47,7 @@ export function SnoozeQuestionButton({
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const [open, setOpen] = useState(false);
+  const [tellOpen, setTellOpen] = useState(false);
   if (!canSnooze || !canOperate) return null;
   const presets = open
     ? // oxlint-disable-next-line react/purity -- resolved only while the menu is open, so each opening reads a fresh time
@@ -89,7 +90,13 @@ export function SnoozeQuestionButton({
     </>
   );
   return (
-    <Menu open={open} onOpenChange={setOpen}>
+    <Menu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setTellOpen(false);
+      }}
+    >
       <SharedTooltipTrigger
         label={<T>Snooze question</T>}
         render={
@@ -105,11 +112,25 @@ export function SnoozeQuestionButton({
         {canTell ? (
           <>
             <MenuSeparator />
-            <MenuSub>
-              <MenuSubTrigger data-testid="snooze-and-tell-trigger">
-                <T>Snooze and tell thread</T>
+            <MenuSub open={tellOpen} onOpenChange={setTellOpen}>
+              <MenuSubTrigger
+                data-testid="snooze-and-tell-trigger"
+                onClick={(event) => {
+                  // Clicking after hover must keep the submenu open rather than toggling it shut.
+                  event.preventDefault();
+                  setTellOpen(true);
+                }}
+              >
+                <span className="flex flex-col text-left">
+                  <span>
+                    <T>Snooze and tell thread</T>
+                  </span>
+                  <span className="text-xs font-normal text-muted-foreground">
+                    <T>Carries on with other work; not an answer</T>
+                  </span>
+                </span>
               </MenuSubTrigger>
-              <MenuSubPopup>{renderChoices(true)}</MenuSubPopup>
+              <MenuSubPopup data-testid="snooze-and-tell-menu">{renderChoices(true)}</MenuSubPopup>
             </MenuSub>
           </>
         ) : null}

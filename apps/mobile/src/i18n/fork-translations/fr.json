@@ -36,8 +36,8 @@
   "a21c6e0d380fccac": "Rien ne vous attend.",
   "57788d155c9aa913": "Nouveau fil principal",
   "82e7fb284046b02f": "Impossible de reporter la question",
-  "be45e4752391a9c3": "Reporter et prévenir le fil…",
-  "f31784c61ddfecd0": "Reporter et prévenir le fil",
+  "ad5f537b2742ba1f": "Reporter et prévenir le fil · Pas une réponse",
+  "2599197bf5c7f520": "Continue le reste du travail ; ce n'est pas une réponse",
   "3acf49a03e021336": "Reporter la question",
   "1b9fa2cc86bdb137": "Impossible de faire revenir la question",
   "5d941e754e3b1b2f": "Reporté",
@@ -160,6 +160,12 @@
   "b263624cb94bf0f4": "Réponses en attente d’envoi",
   "e95cd5ecc849799f": ["En attente depuis : ", ["time"]],
   "62580a33fad60aa7": ["Reportées : ", ["count"]],
+  "6939b9c7ff78839a": "Vous avez reporté cette question. Le fil continue sans elle.",
+  "3231c95cc113eb0d": [
+    "Vous avez reporté cette question jusqu'à ",
+    ["time"],
+    ". Le fil continue sans elle."
+  ],
   "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
   "d0658380bc59b404": "Propriété",
   "54e490eb92751d43": "Les miens incluent",
@@ -227,6 +233,7 @@
   "1ea3b1694c2f2528": "Afficher le travail du fil principal",
   "85dce58cc95211df": "Show",
   "7ba7c1447d41ae5e": "Les questions et approbations de vos fils s'affichent ici.",
+  "f31784c61ddfecd0": "Reporter et prévenir le fil",
   "e224270d31014405": "Thread told",
   "f7881d53cbdad141": "Faire revenir maintenant",
   "030e370a1667e1cb": [

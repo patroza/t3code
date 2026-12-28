@@ -64,57 +64,49 @@ export const snoozedTold = (thread: Tagged, requestId: string): boolean => {
   return tag !== undefined && parseSnoozeTag(tag)!.told;
 };
 
-/** Providers whose blocking question tool cannot safely take an arbitrary free-text notice. */
-const UNSAFE_LIVE_TELL_PROVIDERS: ReadonlySet<string> = new Set(["pi"]);
-
-/** Extracts the provider driver from a standard `runtime-request:provider:<driver>:...` id. */
-export const driverFromRequestId = (requestId: string): string | null => {
-  const prefix = "runtime-request:provider:";
-  if (!requestId.startsWith(prefix)) return null;
-  const rest = requestId.slice(prefix.length);
-  const sep = rest.indexOf(":");
-  return sep === -1 ? null : rest.slice(0, sep);
-};
-
 /**
  * Whether a pending request can be snoozed while telling the thread to continue without the user.
- * Approvals, non-resumable waits, and blocking questions without free-text support stay snooze-only.
+ * Only non-blocking questions (`responseCapability.type === "message"`, e.g. `ask_user`) qualify;
+ * approvals, waits, and blocking tool calls stay snooze-only.
  */
-export function canTellSnoozedRequest(
-  provider: string | null | undefined,
-  request: {
-    readonly id?: string | undefined;
-    readonly kind: string;
-    readonly responseCapability: { readonly type: string };
-    readonly questions?:
-      | ReadonlyArray<{ readonly allowCustomAnswer?: boolean | undefined }>
-      | undefined;
-  },
-): boolean {
-  if (request.kind !== "user_input") return false;
-  if (request.responseCapability.type === "message") return true;
-  if (request.responseCapability.type !== "live") return false;
-  const driver = provider ?? (request.id === undefined ? null : driverFromRequestId(request.id));
-  if (driver !== null && UNSAFE_LIVE_TELL_PROVIDERS.has(driver)) return false;
-  const questions = request.questions ?? [];
-  return (
-    questions.length > 0 && questions.every((question) => question.allowCustomAnswer !== false)
-  );
+export function canTellSnoozedRequest(request: {
+  readonly kind: string;
+  readonly responseCapability: { readonly type: string };
+}): boolean {
+  return request.kind === "user_input" && request.responseCapability.type === "message";
 }
 
+const SNOOZE_TELL_MESSAGE_PREFIX = "snooze-tell:";
+
+export const snoozeTellMessageId = (requestId: string): string =>
+  `${SNOOZE_TELL_MESSAGE_PREFIX}${requestId}`;
+
+export const isSnoozeTellMessageId = (messageId: string | undefined): boolean =>
+  messageId !== undefined && messageId.startsWith(SNOOZE_TELL_MESSAGE_PREFIX);
+
 const INDEFINITE_SNOOZE_MIN_MS = Date.UTC(9999, 0, 1);
+const INDEFINITE_SNOOZE_PHRASE = "later (no set time)";
 
 const formatSnoozeTimeUtc = (untilMs: number): string => {
-  if (untilMs >= INDEFINITE_SNOOZE_MIN_MS) return "later (no set time)";
+  if (untilMs >= INDEFINITE_SNOOZE_MIN_MS) return INDEFINITE_SNOOZE_PHRASE;
   const iso = DateTime.formatIso(DateTime.makeUnsafe(untilMs));
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 };
 
-/**
- * The notice sent to a thread when the user snoozes a question and tells the thread to carry on.
- * Kept under 500 characters without `questionPreview` so providers with custom-text limits (Muse)
- * accept it as a blocking tool result.
- */
+const SNOOZE_TELL_UNTIL_RE =
+  /^\[T3 Code: The user postponed this question until (later \(no set time\)|(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC)\./;
+
+/** Parses the snooze target time from a stored snooze-tell notice so clients can format it locally. */
+export function parseSnoozeTellUntil(
+  text: string,
+): { readonly kind: "indefinite" } | { readonly kind: "until"; readonly untilIso: string } | null {
+  const match = SNOOZE_TELL_UNTIL_RE.exec(text);
+  if (match === null) return null;
+  if (match[1] === INDEFINITE_SNOOZE_PHRASE) return { kind: "indefinite" };
+  return { kind: "until", untilIso: `${match[2]!}T${match[3]!}:00.000Z` };
+}
+
+/** The notice sent to a thread when the user snoozes a question and tells the thread to carry on. */
 export function formatSnoozeTellMessage(input: {
   readonly untilMs: number;
   readonly questionPreview?: string | undefined;

@@ -47,11 +47,13 @@ export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
         selected: false,
       })),
       { title: m(msg({ context: "custom snooze time" })`Custom…`), selected: false },
-      ...(allowTellBranch ? [{ title: m(msg("Snooze and tell thread…")), selected: false }] : []),
+      ...(allowTellBranch
+        ? [{ title: m(msg("Snooze and tell thread · Not an answer")), selected: false }]
+        : []),
     ];
     const index = await chooseOption(title, items);
     if (allowTellBranch && index === choices.length + 1) {
-      return pickTime(m(msg("Snooze and tell thread")), false);
+      return pickTime(m(msg("Carries on with other work; not an answer")), false);
     }
     const preset = choices[index];
     const until = index === choices.length ? await chooseCustomSnooze() : preset?.pick();

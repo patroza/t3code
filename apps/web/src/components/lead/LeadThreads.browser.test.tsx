@@ -846,9 +846,13 @@ it("snoozes a question and tells the thread from the submenu", async () => {
     </RegistryContext>,
   );
   await screen.getByRole("button", { name: "Snooze question" }).click();
+  // Hovering and then clicking the submenu trigger must keep the submenu open.
   await page.getByTestId("snooze-and-tell-trigger").hover();
   await page.getByTestId("snooze-and-tell-trigger").click();
-  await page.getByRole("menuitem", { name: "Indefinitely" }).last().click();
+  await page
+    .getByTestId("snooze-and-tell-menu")
+    .getByRole("menuitem", { name: "Indefinitely" })
+    .click();
   await vi.waitFor(() => expect(state.snoozeQuestionAndTell).toHaveBeenCalledTimes(1));
   expect(state.snoozeQuestionAndTell.mock.calls[0]!.slice(1, 4)).toEqual([
     thread,

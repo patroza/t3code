@@ -96,8 +96,7 @@ To answer later, select the clock on a question or approval, in the lead or in t
 - Once it is answered or withdrawn, the snooze is gone as well.
 - **Snooze only (default):** picking a time directly puts the question away without telling the agent. It waits as before. An agent that asked with its own question tool stands still until you answer.
 - **Snooze and tell thread:** in the same clock menu, choose **Snooze and tell thread** and pick a time. T3 Code sends the thread one notice saying you postponed the question, that this is not an answer (neither yes, nor no, nor the recommended option), and to continue with work that does not depend on it. The question stays open in the Snoozed area, and your later answer still reaches the thread as a message, even if it carried on or finished meanwhile. Changing the time or waking it early sends no further notice.
-  - When an agent is blocked in its own question tool and accepts free-text answers (such as Claude, Codex, Antigravity's question form, OpenCode, Copilot, Muse, or free-text ACP forms), T3 Code ends the blocking call with that notice and keeps the same question as a snoozed card so your later answer still arrives as a message.
-  - Approvals, waits without a question, password or link cards, Pi's blocking prompts, and fixed-choice blocking forms that do not accept free text keep **Snooze only**.
+  - This choice is available for non-blocking question cards (`ask_user`). Approvals, waits without a question, password or link cards, and blocking questions from an agent's own tool keep **Snooze only**.
 - Opened by itself, a thread still shows a question its agent cannot go on without.
 - You cannot snooze a wait without a question, such as a sign-in or a workflow, or a card that asks for a password or key. A thread with more than eight open questions, or very long ones, shows all of them, and they cannot be snoozed.
 

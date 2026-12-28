@@ -7,9 +7,15 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { openSummary, splitSnoozed } from "@t3tools/shared/questionSnooze";
+import {
+  isSnoozeTellMessageId,
+  openSummary,
+  parseSnoozeTellUntil,
+  splitSnoozed,
+} from "@t3tools/shared/questionSnooze";
+import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
-import { msg, type Msg } from "gt-i18n";
+import { type M, msg, type Msg } from "gt-i18n";
 
 import type { CardAnswerState } from "./cardAnswerState.ts";
 
@@ -92,3 +98,39 @@ export const snoozedLabel = (count: number): Msg | string => msg`${{ count }} sn
 
 /** Whether the list of what needs the user shows what was put away. */
 export const snoozedShownAtom = Atom.make(false).pipe(Atom.keepAlive);
+
+const formatLocalSnoozeTime = (untilIso: string): string => {
+  const untilMs = DateTime.toEpochMillis(DateTime.makeUnsafe(untilIso));
+  // oxlint-disable-next-line effecttsgo/global-date -- local day comparison for display only
+  const now = new Date();
+  // oxlint-disable-next-line effecttsgo/global-date -- local day comparison for display only
+  const target = new Date(untilMs);
+  const sameDay =
+    now.getFullYear() === target.getFullYear() &&
+    now.getMonth() === target.getMonth() &&
+    now.getDate() === target.getDate();
+  return new Intl.DateTimeFormat(
+    undefined,
+    sameDay
+      ? { hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  ).format(untilMs);
+};
+
+/** Replaces the raw agent-facing snooze-tell text with a short translated local-time notice. */
+export function withSnoozeTellNotice<T extends { readonly text: string }>(
+  messageId: string | undefined,
+  presentation: T,
+  m: M,
+): T {
+  if (!isSnoozeTellMessageId(messageId)) return presentation;
+  const parsed = parseSnoozeTellUntil(presentation.text);
+  if (parsed === null) return presentation;
+  const text =
+    parsed.kind === "indefinite"
+      ? m(msg("You postponed this question. The thread goes on without it."))
+      : m(
+          msg`You postponed this question until ${{ time: formatLocalSnoozeTime(parsed.untilIso) }}. The thread goes on without it.`,
+        );
+  return { ...presentation, text };
+}

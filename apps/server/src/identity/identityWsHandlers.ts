@@ -205,5 +205,10 @@ export const makeIdentityWsSession = Effect.fn("identity.makeWsSession")(functio
         }),
       );
 
-  return { handlers, stampDispatch, stampLaunch };
+  const operateSource = () =>
+    operateIdentity().pipe(
+      Effect.map((operator) => resolveDispatchSource({ ...operator, hint: undefined })),
+    );
+
+  return { handlers, stampDispatch, stampLaunch, operateSource };
 });

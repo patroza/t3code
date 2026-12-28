@@ -832,11 +832,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   LeadThreadReturnFork.layer,
   LeadPushFork.layer,
-  QuestionSnoozeTellFork.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
-    ),
-  ),
+  QuestionSnoozeTellFork.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   LeadFreshStartFork.layer,
   LeadReportsWorkerFork.layer,
   ServerMemoryLogFork.layer,

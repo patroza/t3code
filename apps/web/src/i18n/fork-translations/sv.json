@@ -103,6 +103,12 @@
   "b263624cb94bf0f4": "Svar som väntar på att skickas",
   "e95cd5ecc849799f": ["Väntar sedan ", ["time"]],
   "62580a33fad60aa7": [["count"], " snoozade"],
+  "6939b9c7ff78839a": "Du sköt upp den här frågan. Tråden fortsätter utan den.",
+  "3231c95cc113eb0d": [
+    "Du sköt upp den här frågan till ",
+    ["time"],
+    ". Tråden fortsätter utan den."
+  ],
   "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]],
   "45e4e9049e9dc0ad": "Skickades inte: en bild kunde inte laddas upp. Försök igen eller ta bort den.",
   "a579cd1f44bbc670": [["count"], " ledartrådar behöver dig"],
@@ -208,6 +214,7 @@
   "1b9fa2cc86bdb137": "Det gick inte att ta tillbaka frågan",
   "85ccdfc36db00153": "Snooza frågan",
   "7ff0a4d9ddfdac44": "Skjut upp och meddela tråden",
+  "6b46c763d420ac23": "Fortsätter med annat arbete; inte ett svar",
   "e224270d31014405": "Tråden meddelad",
   "f7881d53cbdad141": "Ta tillbaka nu",
   "b998a797a70a7555": "Det gick inte att uppdatera ledartråden",

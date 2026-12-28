@@ -103,6 +103,12 @@
   "b263624cb94bf0f4": "Antworten, die noch gesendet werden",
   "e95cd5ecc849799f": ["Wartet seit ", ["time"]],
   "62580a33fad60aa7": [["count"], " zurückgestellt"],
+  "6939b9c7ff78839a": "Du hast diese Frage zurückgestellt. Der Thread macht ohne sie weiter.",
+  "3231c95cc113eb0d": [
+    "Du hast diese Frage bis ",
+    ["time"],
+    " zurückgestellt. Der Thread macht ohne sie weiter."
+  ],
   "93eddcd766ccd7c7": ["Von einem Agenten beantwortet: ", ["answer"]],
   "45e4e9049e9dc0ad": "Nicht gesendet: Ein Bild konnte nicht hochgeladen werden. Versuche es erneut oder entferne es.",
   "a579cd1f44bbc670": [["count"], " Leads brauchen dich"],
@@ -214,6 +220,7 @@
   "1b9fa2cc86bdb137": "Die Frage konnte nicht zurückgeholt werden",
   "85ccdfc36db00153": "Frage zurückstellen",
   "7ff0a4d9ddfdac44": "Zurückstellen und Thread informieren",
+  "6b46c763d420ac23": "Macht mit anderer Arbeit weiter; keine Antwort",
   "e224270d31014405": "Thread informiert",
   "f7881d53cbdad141": "Jetzt zurückholen",
   "b998a797a70a7555": "Lead-Thread konnte nicht aktualisiert werden",

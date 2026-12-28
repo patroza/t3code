@@ -4,7 +4,13 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
-import { snoozeTag } from "@t3tools/shared/questionSnooze";
+import {
+  formatSnoozeTellMessage,
+  snoozeTag,
+  snoozeTellMessageId,
+} from "@t3tools/shared/questionSnooze";
+import { withSnoozeTellNotice } from "./questionSnooze.ts";
+import { resolveUserMessagePresentation } from "../userMessage.ts";
 import { userCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
@@ -471,4 +477,22 @@ it("marks snoozed questions that the thread was told about", () => {
     [quiet, false],
     [told, true],
   ]);
+});
+
+it("formats snooze-tell messages as T3 Code notices instead of raw agent text", () => {
+  const id = snoozeTellMessageId("ask-user:1");
+  const raw = formatSnoozeTellMessage({
+    untilMs: Date.parse("9999-12-31T23:59:59.000Z"),
+    questionPreview: "Deploy now?",
+  });
+  const base = resolveUserMessagePresentation({
+    id,
+    role: "user",
+    text: raw,
+    createdBy: "user",
+    creationSource: "server",
+  });
+  expect(base.attribution).toBe("t3code");
+  const shown = withSnoozeTellNotice(id, base, ((value: unknown) => String(value)) as never);
+  expect(shown.text).toBe("You postponed this question. The thread goes on without it.");
 });
