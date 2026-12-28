@@ -39,6 +39,7 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children }: BoxProps) => <section>{children}</section>,
   View: ({ children }: BoxProps) => <div>{children}</div>,
 }));
+vi.mock("react-native-keyboard-controller", () => ({ KeyboardController: { dismiss: vi.fn() } }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: ({ children }: BoxProps) => <div>{children}</div> },
   useAnimatedStyle: () => undefined,

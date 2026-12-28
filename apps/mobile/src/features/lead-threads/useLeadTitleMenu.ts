@@ -5,6 +5,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useGT, useMessages } from "gt-react-native";
 import * as Atom from "effect/reactivity/Atom";
+import { Platform } from "react-native";
 
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
@@ -68,9 +69,10 @@ export function useLeadTitleMenu(
             items: subactions.map((entry) => ({
               id: entry.id,
               title: entry.title,
-              // The iOS title menu reads UIKit's `state`, the Android one `selected`.
-              state: entry.state,
-              selected: entry.state === "on",
+              // The iOS title menu takes only UIKit's `state` and aborts a dev build on other keys.
+              ...(Platform.OS === "ios"
+                ? { state: entry.state }
+                : { selected: entry.state === "on" }),
               onPress: () => void leadThreadMenu.run(threadRef, entry.id, m),
             })),
           }),

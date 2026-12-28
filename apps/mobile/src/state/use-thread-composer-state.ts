@@ -1138,7 +1138,7 @@ export function useThreadComposerState(input: {
     onNativePasteText,
     onAttachPreviewFile,
   } = useComposerAttachmentActions({
-    draftKey: selectedThreadShell ? activeComposerDraftKey(selectedThreadShell) : null,
+    draftKey: selectedThreadShell ? composerDraftKey : null,
     serverConfig: selectedEnvironmentRuntime?.serverConfig,
     queuedEditThreadKey: queuedRunEdit === null ? null : selectedThreadKey,
   });

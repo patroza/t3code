@@ -197,7 +197,8 @@ function Entries({
     const { thread } = card;
     const { requestId } = request;
     const refused = appAtomRegistry.get(cardRefusalAtom(requestId)) !== null;
-    const box = answerBoxOf({ thread, lead: lead?.ref ?? null, requestId, refused });
+    const leadAsks = lead !== null && appAtomRegistry.get(leadThreads.composerAsksAtom(lead.ref));
+    const box = answerBoxOf({ thread, lead: lead?.ref ?? null, leadAsks, requestId, refused });
     if (box !== null) cardAnswers.openBox(box, { thread, request, questionId, fromList: true });
     leave(entry.key, () => {
       rememberList(router);

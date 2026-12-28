@@ -82,7 +82,7 @@ apps/mobile/src/state/queued-edit-draft-key.ts  # card-answer-box: a card answer
 apps/mobile/src/state/queued-run-edit.ts  # card-answer-box: withCardAnswerBoxes lets the message box answer a question card as if it edited a queued message; leaveCardAnswerBox ends that
 apps/mobile/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts); instant-answers: withInstantAnswers closes a question or approval at the press and sends through client-runtime's state/cardAnswers.ts
 apps/mobile/src/state/use-selected-thread-requests.ts  # instant-answers: exports the answer drafts, so that an answer taken back finds its text again (state/cardAnswers.ts)
-apps/mobile/src/state/use-thread-composer-state.ts  # card-answer-box: saving such an edit sends the answer (state/sendAnswerFromBox.ts)
+apps/mobile/src/state/use-thread-composer-state.ts  # card-answer-box: saving such an edit sends the answer (state/sendAnswerFromBox.ts); picked images go to the draft in the box, not to one the React compiler cached (upstream candidate)
 apps/mobile/tsconfig.json  # shared-store: paths to types that packages in pnpm's shared store use but do not declare
 apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare; lead-threads: reactTests lists LeadQuickAdd.test.tsx and leadActionsPlacement.test.tsx, which need a DOM
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through

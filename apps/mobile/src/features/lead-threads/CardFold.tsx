@@ -20,7 +20,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useEffect, useRef } from "react";
-import { Keyboard, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -31,6 +32,9 @@ import { findQuestionPlace, leadThreads } from "../../state/leadThreads";
 import { composerDraftsLoadedAtom, useComposerDraft } from "../../state/use-composer-drafts";
 
 const keyOf = (ref: ScopedThreadRef) => scopedThreadKey(ref.environmentId, ref.threadId);
+
+/** React Native's own `Keyboard.dismiss` does not reach the composer, a native editor of ours. */
+const hideKeyboard = () => void KeyboardController.dismiss();
 
 /** The thread that asks opens at the question, with the card open. */
 export function askPlace(card: LeadCard) {
@@ -53,7 +57,7 @@ export function useCardFold(threadRef: ScopedThreadRef) {
     select: (id: string | null) => setState(openCard(id)),
     showPlace: () => {
       if (page === null) return;
-      Keyboard.dismiss();
+      hideKeyboard();
       fold();
       appAtomRegistry.set(placeRequestAtom, cardPlace(page.card, Date.now()));
     },
@@ -83,14 +87,15 @@ export function useOpenFromList() {
       const { thread } = card;
       const { requestId } = request;
       const refused = appAtomRegistry.get(cardRefusalAtom(requestId)) !== null;
-      const box = answerBoxOf({ thread, lead: lead?.ref ?? null, requestId, refused });
+      const leadAsks = lead !== null && appAtomRegistry.get(leadThreads.composerAsksAtom(lead.ref));
+      const box = answerBoxOf({ thread, lead: lead?.ref ?? null, leadAsks, requestId, refused });
       if (box !== null) cardAnswers.openBox(box, { thread, request, questionId, fromList: true });
-      if (box === null || keyOf(box) === keyOf(thread)) {
-        openQuestion(entry);
-        return;
-      }
-      appAtomRegistry.set(cardFoldAtom(keyOf(box)), openCard(card.id));
-      openThread(box);
+      if (box === null || keyOf(box) === keyOf(thread)) openQuestion(entry);
+      else openThread(box);
+      if (box === null) return;
+      // The keyboard takes the card's room. The line above the box says which question it is.
+      const cards = appAtomRegistry.get(leadThreads.cardsAtom(box));
+      appAtomRegistry.set(cardFoldAtom(keyOf(box)), foldCards(cards, card.id));
     },
   };
 }
@@ -142,7 +147,11 @@ export function FoldedCard(props: {
       accessibilityState={{ expanded: false }}
       accessibilityLabel={gt`Open the question: ${{ line }}`}
       className="min-h-11 flex-row items-center gap-2 px-4 active:opacity-70"
-      onPress={props.onOpen}
+      onPress={() => {
+        // On a small phone the keyboard leaves no room for the question and its options.
+        hideKeyboard();
+        props.onOpen();
+      }}
     >
       <SymbolView
         name="questionmark.circle.fill"

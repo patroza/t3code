@@ -78,11 +78,13 @@ export const cardAnswerBoxAtom = (box: ScopedThreadRef | null) =>
 export function answerBoxOf(input: {
   readonly thread: ScopedThreadRef;
   readonly lead: ScopedThreadRef | null;
+  /** The lead's own question has the place of its message box. */
+  readonly leadAsks: boolean;
   readonly requestId: string;
   /** Its answer was refused, so its thread shows it on a card too. */
   readonly refused: boolean;
 }): ScopedThreadRef | null {
-  const box = input.lead ?? input.thread;
+  const box = input.lead === null || input.leadAsks ? input.thread : input.lead;
   const asksItself = threadKey(box) === threadKey(input.thread);
   return asksItself && !input.refused && !isUserCardId(input.requestId) ? null : box;
 }

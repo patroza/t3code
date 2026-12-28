@@ -56,6 +56,7 @@ it.each([
   // "Answer manually": the message box of every client answers a card.
   ["../../state/queued-run-edit.ts", "withCardAnswerBoxes("],
   ["../../state/use-thread-composer-state.ts", "sendAnswerFromBox("],
+  ["../../state/use-thread-composer-state.ts", "? composerDraftKey : null"],
   ["../threads/ThreadComposer.tsx", "useAnsweringComposer("],
   ["../../../../mobile-nitro/src/state/threadRun.ts", "withCardAnswerBoxes("],
   ["../../../../mobile-nitro/src/state/threadRun.ts", "return sendCardAnswerBox(ref)"],
