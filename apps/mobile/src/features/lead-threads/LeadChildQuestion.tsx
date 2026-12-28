@@ -1,10 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  boxAnswering,
+  cardAnswerBoxesAtom,
+  leftInBoxAtom,
+  takesTypedAnswer,
+  writtenLine,
+} from "@t3tools/client-runtime/state/card-answer-box";
 import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
-  setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import {
@@ -14,12 +20,12 @@ import {
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { markdownFieldsDirection } from "@t3tools/shared/textDirection";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
+import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
 import { cardAnswers } from "../../state/cardAnswers";
@@ -38,10 +44,15 @@ export function LeadChildQuestion(props: {
   readonly request: ThreadPendingUserInput;
   readonly drafts: LeadQuestionDrafts;
   readonly onDraftsChange: (drafts: LeadQuestionDrafts) => void;
-  readonly onInputFocusChange?: ((focused: boolean) => void) | undefined;
+  readonly onAnswerManually: (questionId: string) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { thread, request } = props;
+  const inBox = useAtomValue(
+    cardAnswerBoxesAtom,
+    (boxes) => boxAnswering(boxes, request.requestId)?.questionId ?? null,
+  );
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   // Also why the card is back: it closes at the press, before the server has the answer.
   const error = useAtomValue(cardRefusalAtom(request.requestId));
@@ -67,9 +78,10 @@ export function LeadChildQuestion(props: {
     ),
     preserveSoftBreaks: true,
   };
-
+  const left = useAtomValue(leftInBoxAtom(request.requestId, question?.id ?? ""));
   if (question === undefined) return null;
   const draft = drafts[question.id];
+  const written = writtenLine({ ...draft, ...props.drafts[question.id] }, left, m);
   const change = (next: PendingUserInputDraftAnswer) =>
     props.onDraftsChange({ ...props.drafts, [question.id]: next });
   const isLast = index === request.questions.length - 1;
@@ -156,20 +168,14 @@ export function LeadChildQuestion(props: {
             <SymbolView name="chevron.left" size={13} tintColorClassName="accent-foreground" />
           </Pressable>
         )}
-        {question.allowCustomAnswer === false ? null : (
-          <TextInput
-            key={question.id}
-            accessibilityLabel={gt`Answer for ${{ title: props.title }}`}
-            editable={!disabled}
-            value={draft?.customAnswer ?? ""}
-            onChangeText={(text) => change(setPendingUserInputCustomAnswer(question, draft, text))}
-            onFocus={() => props.onInputFocusChange?.(true)}
-            onBlur={() => props.onInputFocusChange?.(false)}
-            placeholder={gt`Type your answer`}
-            className="min-h-11 grow basis-36 rounded-2xl border border-input-border bg-input px-3.5 py-2.5 text-base"
+        {takesTypedAnswer(question) ? (
+          <Button
+            label={gt`Answer manually`}
+            disabled={disabled || inBox === question.id}
+            onPress={() => props.onAnswerManually(question.id)}
           />
-        )}
-        <View className={question.allowCustomAnswer === false ? "grow" : undefined}>
+        ) : null}
+        <View className="grow">
           <Button
             label={
               isLast
@@ -185,6 +191,11 @@ export function LeadChildQuestion(props: {
           />
         </View>
       </View>
+      {written === "" ? null : (
+        <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
+          {written}
+        </Text>
+      )}
       {request.questions.length === 1 ? null : (
         <Text className="text-center text-xs text-foreground-muted">
           {gt`${{ index: index + 1 }} of ${{ count: request.questions.length }}`}

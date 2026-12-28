@@ -20,6 +20,7 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { isCardAnswerDraft } from "../../state/cardAnswerDraftsFork";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -2448,9 +2449,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     persistentDraft: questionAttachmentTarget
       ? questionVoicePersistentDraft
       : {
-          readStoredText: () => readComposerDraftPrompt(composerDraftTarget),
+          readStoredText: () =>
+            readComposerDraftPrompt(composerDraftTarget) ??
+            (isCardAnswerDraft(composerDraftTarget) ? "" : null),
           commitStoredText: (text) => {
-            const live = resolveLiveComposerDraftTarget(composerDraftTarget);
+            const live = isCardAnswerDraft(composerDraftTarget)
+              ? composerDraftTarget
+              : resolveLiveComposerDraftTarget(composerDraftTarget);
             if (live !== null) setComposerDraftPrompt(live, text);
           },
           // The route, not the draft target: a queued-message edit has a draft id but no route.
@@ -2523,7 +2528,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
   // Fork: an answer waits on the device until the server can be reached (state/cardAnswersFork.ts).
-  const sendNeedsConnection = environmentUnavailable !== null && !activePendingProgress;
+  const sendNeedsConnection =
+    environmentUnavailable !== null &&
+    !activePendingProgress &&
+    !isCardAnswerDraft(composerDraftTarget);
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
     noProviderAvailable,
@@ -5455,7 +5463,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : isCardAnswerDraft(composerDraftTarget)
+                                ? gt`Type your answer`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -5607,6 +5617,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
+                    isAnsweringCard={isCardAnswerDraft(composerDraftTarget)}
                     onSubmitMessage={handleSubmitMessageStable}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}

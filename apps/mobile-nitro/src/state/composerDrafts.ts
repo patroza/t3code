@@ -1,3 +1,7 @@
+import {
+  cardAnswerDraftKey,
+  isCardAnswerRunId,
+} from "@t3tools/client-runtime/state/card-answer-box";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ForwardCompatibleArray,
@@ -74,9 +78,12 @@ const EMPTY_DRAFT: ComposerDraft = { text: "", records: [] };
 
 const QUEUED_EDIT_MARKER = "~queued-edit~";
 
+const editDraftKey = (threadKey: string, runId: string) =>
+  `${threadKey}${QUEUED_EDIT_MARKER}${runId}`;
+
 /** A queued message is edited in a draft of its own, so the thread's unsent draft survives it. */
 export function queuedEditDraftKey(threadKey: string, runId: string): string {
-  return `${threadKey}${QUEUED_EDIT_MARKER}${runId}`;
+  return cardAnswerDraftKey(runId, editDraftKey) ?? editDraftKey(threadKey, runId);
 }
 
 /** Records only back mention chips inside `text`, so whitespace-only text has no live draft. */
@@ -169,6 +176,8 @@ function load() {
       for (const [key, draft] of Object.entries(saved)) {
         const marker = key.indexOf(QUEUED_EDIT_MARKER);
         if (marker === -1 || key in current) continue;
+        // An answer stays with its question.
+        if (isCardAnswerRunId(key.slice(marker + QUEUED_EDIT_MARKER.length))) continue;
         delete drafts[key];
         const threadKey = key.slice(0, marker);
         // Attachment chips with no record are the queued message's own, which stay with it.

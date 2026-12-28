@@ -1,4 +1,5 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the replaced modules need a device or a live server; this test guards the fork surface against upstream merges
+import { setCardAnswerBox } from "@t3tools/client-runtime/state/card-answer-box";
 import { RegistryContext } from "@effect/atom-react";
 import { cardFoldAtom, foldCards, openCard } from "@t3tools/client-runtime/state/lead-card-fold";
 import type { LeadCard, LeadChild } from "@t3tools/client-runtime/state/lead-threads";
@@ -38,6 +39,7 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children }: BoxProps) => <section>{children}</section>,
   View: ({ children }: BoxProps) => <div>{children}</div>,
 }));
+vi.mock("react-native-keyboard-controller", () => ({ KeyboardController: { dismiss: vi.fn() } }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: ({ children }: BoxProps) => <div>{children}</div> },
   useAnimatedStyle: () => undefined,
@@ -88,6 +90,8 @@ vi.mock("../../state/threads", () => ({
 }));
 vi.mock("../../state/cardAnswers", () => ({
   cardAnswers: {
+    isBoxClosedAtom: () => composerAsks,
+    boxPicksAtom: () => noPicks,
     answer: (
       thread: { environmentId: string; threadId: string },
       request: { requestId: string },
@@ -141,6 +145,7 @@ const card = (child: LeadChild, over: Partial<LeadCard> = {}): LeadCard => ({
   ...over,
 });
 const composerAsks = Atom.make(false);
+const noPicks = Atom.make("");
 const noAnswers = Atom.make([]);
 const lateAnswersAtom = () => noAnswers;
 const freshStart = Atom.make(null);
@@ -198,7 +203,6 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain("Catch me up");
@@ -222,7 +226,6 @@ it("shows a thread's own ask_user card, also when the thread leads nothing", () 
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain("Question for you");
@@ -244,7 +247,6 @@ it("gives a card's texts to the message renderer, and a long press on an option 
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain('<article data-tap="false">Type **yes**</article>');
@@ -254,7 +256,7 @@ it("gives a card's texts to the message renderer, and a long press on an option 
   expect(state.option?.onLongPress).toBeDefined();
 });
 
-it("keeps the answer's field and button outside the part of a card that scrolls", () => {
+it("keeps the card's buttons outside the part of a card that scrolls", () => {
   const cards = Atom.make([card(asking("own", "Launch"), { own: true })]);
   state.isLead = false;
   state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks, lateAnswersAtom };
@@ -262,7 +264,6 @@ it("keeps the answer's field and button outside the part of a card that scrolls"
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   const scrolls = /<section>.*<\/section>/s.exec(markup)?.[0] ?? "";
@@ -270,7 +271,7 @@ it("keeps the answer's field and button outside the part of a card that scrolls"
   expect(scrolls).toContain("$50");
   const stays = markup.replace(scrolls, "");
   expect(stays).toContain("Submit answer");
-  expect(stays).toContain("Answer for Launch");
+  expect(stays).toContain("Answer manually");
 });
 
 it("folds a card to a line that says how its question starts", () => {
@@ -289,7 +290,6 @@ it("folds a card to a line that says how its question starts", () => {
         <LeadThreadDock
           threadRef={{ environmentId, threadId: ThreadId.make("own") }}
           maxHeight={{ value: 600 } as DerivedValue<number>}
-          onInputFocusChange={() => {}}
         />
       </RegistryContext>,
     );
@@ -317,10 +317,34 @@ it("shows a wait without a question, with the workflow that asks", () => {
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain("Install on Smart");
   expect(markup).toContain("DRY RUN of T3 release");
   expect(markup).toContain("Show in conversation: Install on Smart");
+});
+
+it("says which card the message box answers, also while the lead asks something itself", () => {
+  const { question, thread } = card(asking("own", "Launch"));
+  const lead = { environmentId, threadId: ThreadId.make("lead") };
+  const registry = AtomRegistry.make();
+  setCardAnswerBox(registry, lead, {
+    thread,
+    request: question!,
+    requestId: question!.requestId,
+    questionId: "q",
+    fromList: false,
+  });
+  state.isLead = false;
+  state.atoms = {
+    cardsAtom: () => Atom.make([]),
+    composerAsksAtom: () => Atom.make(true),
+    lateAnswersAtom,
+  };
+  const markup = renderToStaticMarkup(
+    <RegistryContext value={registry}>
+      <LeadThreadDock threadRef={lead} maxHeight={{ value: 600 } as DerivedValue<number>} />
+    </RegistryContext>,
+  );
+  expect(markup).toContain("Which one for Launch?");
 });

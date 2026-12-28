@@ -67,6 +67,7 @@ interface ComposerPrimaryActionsProps {
   canResume?: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
+  isAnsweringCard?: boolean | undefined;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
@@ -291,6 +292,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   canResume = false,
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
+  isAnsweringCard = false,
   onSubmitMessage,
   onResume,
   onPreviousPendingQuestion,
@@ -467,7 +469,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const submitLabel = showResume
     ? gt`Resume thread`
     : isEditingQueuedMessage
-      ? gt`Update queued message`
+      ? isAnsweringCard
+        ? gt`Send answer`
+        : gt`Update queued message`
       : compactsBeforeSend
         ? gt`Compact and send`
         : isQueuing
