@@ -24,6 +24,9 @@ fragment PullRequestSummaryFieldsBase on PullRequest {
       name
     }
   }
+}
+
+fragment PullRequestCommitRollup on PullRequest {
   commits(last: 1) {
     nodes {
       commit {
@@ -72,6 +75,7 @@ query PullRequestSummary(
     pullRequest(number: $number) {
       ...PullRequestSummaryFields
       ...PullRequestMergeVerdict
+      ...PullRequestCommitRollup
     }
   }
 }
@@ -80,6 +84,7 @@ query PullRequestSummaryLegacy($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       ...PullRequestSummaryFieldsBase
+      ...PullRequestCommitRollup
       latestReviews(first: 20) {
         nodes {
           state
@@ -97,17 +102,50 @@ query PullRequestSummaryLegacy($owner: String!, $name: String!, $number: Int!) {
   }
 }
 
+fragment SummaryChecks on StatusCheckRollup {
+  state
+  contexts(first: 100) @include(if: $detailedChecks) {
+    nodes {
+      ... on CheckRun {
+        name
+      }
+      ... on StatusContext {
+        context
+      }
+    }
+    pageInfo {
+      hasNextPage
+    }
+  }
+}
+
 # github.com only: Enterprise Server has no pull request stacks.
 query PullRequestSummaryWithStacks(
   $owner: String!
   $name: String!
   $number: Int!
   $mergeState: Boolean = true
+  $detailedChecks: Boolean!
 ) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       ...PullRequestSummaryFields
       ...PullRequestMergeVerdict
+      headRefOid
+      baseRef {
+        ...PullRequestRefUpdateRule
+        rules(first: 100) {
+          ...PullRequestMergeRules
+        }
+      }
+      statusCheckRollup {
+        ...SummaryChecks
+      }
+      potentialMergeCommit {
+        statusCheckRollup {
+          ...SummaryChecks
+        }
+      }
       stack {
         number
         size
