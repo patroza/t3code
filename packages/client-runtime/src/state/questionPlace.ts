@@ -16,6 +16,7 @@ import { scopedThreadKey } from "../environment/scoped.ts";
 import { requestThreadMessageJump } from "../threadMessageJump.ts";
 import { type LeadCard, leadTurnItems } from "./leadThreads.ts";
 import type { NeedsYouEntry } from "./needsYou.ts";
+import { openCardText } from "./openCardRow.ts";
 import type { ThreadHistoryLoadEarlierResult } from "./threadHistoryController.ts";
 import type { ChildThreadApproval } from "./threadRequests.ts";
 import type { EnvironmentThreadState } from "./threadState.ts";
@@ -29,7 +30,10 @@ export interface PlaceRequest {
   readonly at: number;
 }
 
-/** What to show: the agent's last message before the question, which holds the details. */
+/**
+ * What to show: an open card's own row, as an agent with many topics often wrote about another one
+ * last. Any other question has its panel in the thread, so its place is the message before it.
+ */
 export interface QuestionPlace {
   /** A message's id, or the id of the tool item that sent it. */
   readonly id: string;
@@ -116,11 +120,19 @@ export function questionPlaceStep(
   // What a lead sent is all here without its work, so time alone finds the one before. A plain
   // reply is not sure: it leaves the lead's view once a question of the same turn is loaded.
   const isSent = hidesWork && last?.item.type !== "assistant_message";
-  const isSure = asked !== -1 || (!hasGaps && (requestId === null || isSent));
+  const isOpenCard =
+    requestId !== null &&
+    items.some((item) => askedBy(requestId)({ item }) && openCardText(item) !== null);
+  const card = rows[asked]?.item;
+  const own = card === undefined ? null : openCardText(card);
+  const isSure = asked !== -1 || (!isOpenCard && !hasGaps && (requestId === null || isSent));
   if ((place !== null && isSure) || !canLoad || !source.hasUnloaded) {
     return {
       _tag: "show",
-      place: place ?? rows.map(agentMessage).find((message) => message !== null) ?? null,
+      place:
+        card !== undefined && own !== null
+          ? { id: card.id, text: own }
+          : (place ?? rows.map(agentMessage).find((message) => message !== null) ?? null),
     };
   }
   if (requestId === null || asked !== -1) return { _tag: "load" };

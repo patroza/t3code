@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import { userCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -13,6 +14,7 @@ import {
   type PlaceSource,
   questionPlaceStep,
 } from "./questionPlace.ts";
+import { openCardText, withOpenCards } from "./openCardRow.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
 
 type Row = PlaceSource["rows"][number];
@@ -97,6 +99,51 @@ it("finds a lead's message without loading the work around it", () => {
   expect(placeIn(asked, source(rows, { ...lead, hasGaps: true }), true)).toMatchObject({
     _tag: "load",
   });
+});
+
+const openCard = (minute: number, text: string) =>
+  row(minute, {
+    type: "user_input_request",
+    id: `turn-item:${CARD}`,
+    requestId: CARD,
+    status: "waiting",
+    questions: [{ id: "answer", header: "Question", question: text, options: [] }],
+  });
+
+it("leads to the question itself when the lead last wrote about another topic", () => {
+  // The user asked about one thing, the lead answered that, then put up a card about another.
+  const rows = [sent("The plan for the week", 9), openCard(10, "Repair the old printer?")];
+  const lead = { hidesWork: true };
+  expect(questionPlaceStep(asked, source(rows, lead), true)).toEqual({
+    _tag: "show",
+    place: { id: `turn-item:${CARD}`, text: "Repair the old printer?" },
+  });
+  // It is open but its row is not loaded: the loaded message is not taken for it.
+  const items = rows.map(({ item }) => item);
+  expect(placeIn(asked, source([rows[0]!], { ...lead, hasUnloaded: true, items }), true)).toEqual({
+    _tag: "load",
+    throughEntryId: `turn-item:${CARD}`,
+  });
+  // What led to it loads as well.
+  expect(placeIn(asked, source([rows[1]!], { ...lead, hasUnloaded: true }), true)).toEqual({
+    _tag: "load",
+  });
+});
+
+it("shows an open card as a message the clients can find, until it is answered", () => {
+  const rows = [sent("details", 9), openCard(10, "Repair the old printer?")] as never;
+  const [before, shown] = withOpenCards(rows);
+  expect(before).toBe(rows[0]);
+  expect(shown!.item.id).toBe(`turn-item:${CARD}`);
+  expect(shown!.item.type === "dynamic_tool" && sentMessageFromToolItem(shown!.item)).toBe(
+    "Repair the old printer?",
+  );
+  // The timelines keep what they drew for a row that did not change.
+  expect(withOpenCards(rows)[1]).toBe(shown);
+  const answered = { ...openCard(10, "Repair the old printer?").item, status: "completed" };
+  expect(openCardText(answered as never)).toBeNull();
+  const none = [sent("details", 9)] as never;
+  expect(withOpenCards(none)).toBe(none);
 });
 
 const thread = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("child") };

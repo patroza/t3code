@@ -1,3 +1,4 @@
+import { roomAbove } from "@t3tools/client-runtime/state/open-card-row";
 import type { LegendListRef } from "@legendapp/list/react";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
@@ -197,7 +198,11 @@ function observeAssistantCitationSource(
         0,
         Math.min(
           scrollNode.scrollHeight - scrollNode.clientHeight,
-          state.scroll + rect.top - scrollRect.top - Math.min(120, scrollNode.clientHeight / 3),
+          state.scroll +
+            rect.top -
+            scrollRect.top -
+            scrollNode.clientHeight *
+              roomAbove(request.citation.messageId, Math.min(120 / scrollNode.clientHeight, 1 / 3)),
         ),
       );
       if (Math.abs(offset - state.scroll) > 1) {

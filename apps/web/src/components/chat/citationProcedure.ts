@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { openCardText } from "@t3tools/client-runtime/state/open-card-row";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import type * as Effect from "effect/Effect";
@@ -156,6 +157,7 @@ export function citedThreadSnapshot(input: {
   // Older pages merge into the visible turn items, not the message list.
   const item = input.thread.projection.visibleTurnItems.find(
     ({ item }) =>
+      (openCardText(item) !== null && item.id === input.messageId) ||
       (item.type === "proposed_plan" && item.id === input.messageId) ||
       ((item.type === "assistant_message" || item.type === "user_message") &&
         item.messageId === input.messageId) ||
