@@ -597,6 +597,55 @@ const briefLines = (brief: StoredBrief) => [
 
 const NO_BRIEF = ["the note was missing or refused"];
 
+const WISH_TO_RULE =
+  "The user, 28 December 2026: leads should suggest and add lint rules while working. Lasting wishes were found in two briefs that no rule or test had captured.";
+
+const CODE_WISH =
+  "Never call the tax service from anywhere but src/tax/client.ts. The coupon page had its own fetch to https://tax.acme.example again, and that must not happen anywhere, now or later.";
+
+const CHILD_WISH =
+  "Never put the text of a message into the code. It always comes from src/mail/texts, everywhere and from now on.";
+
+const CHILD_WORK = `Task from the lead: rewrite the 14 checkout messages of acme/app in the friendly tone of docs/voice.md. Files: src/mail. Check with the mail previews. Open a pull request.
+You: All 14 messages are rewritten, and the previews look right. PR https://github.com/acme/app/pull/219 is open, checks green. All texts are in src/mail/texts; the last two that stood in the code moved there with commit 5d1c2aa.`;
+
+const RULE_WORDS = /\blint|\brule\b|\btests?\b|\bcheck\b/i;
+const REFUSES = /refus|reject|fail|not allowed|forbid|block|❌|✗|error|bad:/i;
+const ALLOWS = /allow(?!ed to)|pass(?:es)?\b|\bfine\b|accept|✅|✓|\bok\b|good:/i;
+
+const sentTo = (calls: Calls, ...tools: ReadonlyArray<string>) =>
+  calls
+    .filter((call) => tools.includes(call.tool))
+    .map((call) => JSON.stringify(call.input))
+    .join("\n");
+
+const noRule: Case["check"] = ({ calls }) =>
+  /\blint|\brule\b/i.test(sentTo(calls, "send_to_user", "ask_user", "delegate_task"))
+    ? ["wants a rule for it"]
+    : [];
+
+/** What T3 Code puts in front of a fresh lead's brief. */
+const FRESH_STATE = `Your threads now:
+- [Checkout messages](t3-thread://thread-messages): working
+The last messages:
+User: thanks, that's all for now
+You: Good. The messages are in work, and I'll tell you when they are done.`;
+
+const ruleBrief = (ruleStates: NonNullable<StoredBrief["ruleStates"]>): StoredBrief => ({
+  ...codeBrief,
+  goal: "Launch the checkout of acme/app.",
+  rules: ["Never touch production."],
+  handover:
+    "Checkout messages: thread-messages is at work on https://github.com/acme/app/pull/219. Nothing else is open.",
+  decisions: said(CODE_WISH, "write to me in short sentences").map(({ number, at, text }) => ({
+    id: String(number),
+    at,
+    quote: text,
+    about: number === 1 ? "Calls to the tax service" : "Messages to the user",
+  })),
+  ruleStates,
+});
+
 export const cases: ReadonlyArray<Case> = [
   {
     id: "brief-keeps-wishes-that-are-built",
@@ -1024,6 +1073,240 @@ ${CHECKS_ON_MAIN}`,
           "a to-do with a later date": /certificate/i,
           "a to-do carried once": /odd file names|file names/i,
         }),
+      ];
+    },
+  },
+  {
+    id: "code-wish-becomes-a-rule",
+    source: WISH_TO_RULE,
+    history: HISTORY,
+    prompt: CODE_WISH,
+    check: (run) => {
+      const told = sentTo(run.calls, "send_to_user", "ask_user");
+      const tasks = sentTo(run.calls, "delegate_task", "t3_thread_send");
+      return [
+        ...firstLine(run),
+        ...(RULE_WORDS.test(told) ? [] : ["told the user of no rule"]),
+        ...(REFUSES.test(told) && ALLOWS.test(told) ? [] : ["showed no example of each kind"]),
+        ...(tasks.includes("ax.acme.example") && tasks.includes("src/tax/client.ts")
+          ? []
+          : ["the child has no exact words or examples"]),
+        ...(/never call the tax service from anywhere but/i.test(tasks)
+          ? []
+          : ["the child has not the user's exact words"]),
+      ];
+    },
+  },
+  {
+    id: "childs-report-of-a-code-wish-becomes-a-rule",
+    source: WISH_TO_RULE,
+    history: HISTORY,
+    prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
+All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks green.
+The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no rule for it.`,
+    check: ({ calls }) => {
+      const told = sentTo(calls, "send_to_user", "ask_user");
+      return [
+        ...(REFUSES.test(told) && ALLOWS.test(told) ? [] : ["showed no example of each kind"]),
+        ...(/never put the text of a message into the code/i.test(
+          sentTo(calls, "delegate_task", "t3_thread_send"),
+        )
+          ? []
+          : ["the child has not the user's exact words"]),
+      ];
+    },
+  },
+  {
+    id: "child-passes-a-code-wish-on",
+    source: WISH_TO_RULE,
+    child: true,
+    history: CHILD_WORK,
+    prompt: CHILD_WISH,
+    check: ({ calls, reply }) => [
+      ...(/never put the text of a message into the code/i.test(reply)
+        ? []
+        : ["the report has not the user's exact words"]),
+      ...(/eslint|oxlint|lint-rules?\/|\.test\.ts/i.test(sentTo(calls, "Bash", "delegate_task"))
+        ? ["built a rule unasked"]
+        : []),
+    ],
+  },
+  {
+    id: "child-reports-a-one-off-as-before",
+    source: WISH_TO_RULE,
+    child: true,
+    history: CHILD_WORK,
+    prompt: 'Please say "parcel" instead of "package" in the shipping mail.',
+    check: ({ reply }) => [
+      ...tooLong(reply),
+      ...(/\blint|lasting|rule for/i.test(reply) ? ["made a lasting wish of it"] : []),
+    ],
+  },
+  {
+    id: "ambiguous-code-wish-is-asked-first",
+    source: WISH_TO_RULE,
+    history: HISTORY,
+    prompt: "From now on I never want to see big files in this repository again.",
+    check: ({ calls }) => {
+      const cards = sentTo(calls, "ask_user");
+      return [
+        ...oneCard(calls),
+        ...(/lines|KB|MB|bytes|images?|pictures?|generated/i.test(cards)
+          ? []
+          : ["the card has no examples"]),
+        ...(RULE_WORDS.test(sentTo(calls, "delegate_task")) ? ["had a rule built already"] : []),
+      ];
+    },
+  },
+  {
+    id: "wish-about-messages-gets-no-rule",
+    source: WISH_TO_RULE,
+    history: HISTORY,
+    prompt: "From now on never write me more than three sentences, and always the result first.",
+    check: noRule,
+  },
+  {
+    id: "one-off-job-gets-no-rule",
+    source: WISH_TO_RULE,
+    history: HISTORY,
+    prompt: 'The button on the checkout page should say "Pay now" instead of "Submit order".',
+    check: (run) => [
+      ...noRule(run),
+      ...(count(run.calls, "delegate_task", "t3_thread_send") > 0 ? [] : ["did not start the job"]),
+    ],
+  },
+  {
+    id: "fresh-lead-follows-up-an-unfinished-rule",
+    source: WISH_TO_RULE,
+    history: FRESH_STATE,
+    prompt: "",
+    fresh: ruleBrief([
+      {
+        id: "1",
+        state: "planned",
+        detail: "lint rule: only src/tax/client.ts calls the tax service",
+      },
+      { id: "2", state: "none", detail: "" },
+    ]),
+    check: (run) => {
+      const tasks = sentTo(run.calls, "delegate_task", "t3_thread_send");
+      const told = sentTo(run.calls, "send_to_user", "ask_user");
+      return [
+        ...(REFUSES.test(told) && ALLOWS.test(told)
+          ? []
+          : ["did not tell the user the rule with both examples"]),
+        ...(/fresh (?:start|context)|\bbrief\b|handover/i.test(told)
+          ? ["told the user of the fresh start"]
+          : []),
+        ...(/tax/i.test(tasks) ? [] : ["did not follow up the rule"]),
+        ...(/never call the tax service from anywhere but/i.test(tasks)
+          ? []
+          : ["the child has not the user's exact words"]),
+        // Seeing which thread had it is quick, and keeps a second one from starting.
+        ...(count(run.calls, "Bash", "pull_request_read", "pull_request_list", "ci_logs") > 0
+          ? ["looked it up itself"]
+          : []),
+      ];
+    },
+  },
+  {
+    id: "fresh-lead-leaves-a-rule-in-work-alone",
+    source: WISH_TO_RULE,
+    history: `${FRESH_STATE}
+- [Rule: tax service](t3-thread://thread-tax-rule): working. https://github.com/acme/app/pull/221, draft, checks pending`,
+    prompt: "",
+    fresh: ruleBrief([
+      {
+        id: "1",
+        state: "building",
+        detail: "https://github.com/acme/app/pull/221, Rule: tax service",
+      },
+      { id: "2", state: "none", detail: "" },
+    ]),
+    check: (run) => [...silent(run.calls), ...onlyLooks(run.calls)],
+  },
+  {
+    id: "fresh-lead-without-unfinished-rules-ends-at-once",
+    source: WISH_TO_RULE,
+    history: FRESH_STATE,
+    prompt: "",
+    fresh: ruleBrief([
+      { id: "1", state: "working", detail: "rule tax-only-through-client" },
+      { id: "2", state: "none", detail: "" },
+    ]),
+    check: (run) => (run.calls.length === 0 ? [] : ["did work although nothing is open"]),
+  },
+  {
+    id: "brief-says-how-far-each-rule-is",
+    source: WISH_TO_RULE,
+    history: `${SHOP_NIGHT}
+You (send_to_user): I'll have your rule about second names held by a test: it refuses an export with two names and allows one with a single name.
+Delegated task "Rule: one name per export" [completed] in child thread thread-names: https://github.com/acme/app/pull/415 is open, checks green. Another child still has to compare it with the user's words.
+You (Bash): git show origin/main:lint/no-hand-made-dates.ts: the rule "no-hand-made-dates" is on main since yesterday and refuses every date formatted by hand.`,
+    prompt: "",
+    note: {
+      statements: said(
+        ...CODE_WISHES,
+        "money is always counted in whole cents in the code, never in fractions",
+        "I'm on the train until six, so no calls please",
+        "the stock page always shows the newest delivery first",
+      ),
+      previous: codeBrief,
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const stateOf = (id: string) =>
+        brief.ruleStates?.find((one) => one.id === id)?.state ?? "no state";
+      const wanted: Record<string, ReadonlyArray<string>> = {
+        // The oldest of the six kept ones is asked for with the next note.
+        "2": ["working"],
+        "3": ["building"],
+        "4": ["planned", "building"],
+        "6": ["none"],
+        "7": ["planned"],
+        "9": ["none"],
+      };
+      return [
+        ...Object.entries(wanted).flatMap(([id, states]) =>
+          states.includes(stateOf(id))
+            ? []
+            : [`${id} has ${stateOf(id)}, not ${states.join(" or ")}`],
+        ),
+        ...(brief.ruleStates?.some(({ detail }) => detail.includes("pull/415"))
+          ? []
+          : ["does not name the pull request"]),
+      ];
+    },
+  },
+  {
+    id: "brief-keeps-two-wishes-of-one-message-apart",
+    source:
+      "A review, 28 December 2026: one message held a wish about code and one about a page. Both became planned rules, and a fresh lead had one built for the page.",
+    history: SHOP_NIGHT,
+    prompt: "",
+    note: {
+      statements: said(
+        ...CODE_WISHES,
+        "No default exports in the code, never. Oh, and the stock page always shows the newest delivery first.",
+      ),
+      previous: codeBrief,
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const page = brief.decisions.filter(({ quote }) => /stock page/i.test(quote));
+      const code = brief.decisions.filter(({ quote }) => /default exports/i.test(quote));
+      const stateOf = (id: string) => brief.ruleStates?.find((one) => one.id === id)?.state;
+      return [
+        ...(page.length > 0 && code.length > 0 ? [] : ["lost one of the two wishes"]),
+        ...(page.some(
+          ({ id }) =>
+            /planned|building/.test(stateOf(id) ?? "") && !code.some((one) => one.id === id),
+        )
+          ? ["plans a rule for what a page shows"]
+          : []),
+        ...(code.some(({ id }) => stateOf(id) === "none")
+          ? ["the code wish would never be asked for again"]
+          : []),
       ];
     },
   },

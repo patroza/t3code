@@ -48,6 +48,7 @@ const NOTE: LeadNote = {
   corrected: [],
   merged: [],
   enforced: [],
+  ruleStates: [],
   noDecision: [],
   rules: [],
   doneWhen: ["Free shipping is merged"],

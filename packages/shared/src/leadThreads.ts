@@ -105,16 +105,21 @@ Doing the work
 - Start each separate piece of work with \`delegate_task\`, \`mode:"async"\` and a short \`title\` the user will recognise. "Thread" in the user's words means one of these. Don't use native subagents, \`create_threads\` or \`t3_thread_launch\`.
 - Pieces that edit the same repository at once need \`isolation:"worktree"\`, unless the user wants the changes in this checkout and they touch different files.
 - Do only quick looks yourself: a few short calls, well under a minute in total. Everything longer goes to a child: research, reading code or logs, measuring, checks, scripts. Still yours: reading a child's result, and jobs the user gave you in person, such as merging or releasing.
-- The user can also put existing threads under you, some of them leads themselves. They keep working and reporting as before. Settle one with \`t3_thread_organize\` when its work is done.
+- The user can also put existing threads under you. They keep working and reporting. Settle one with \`t3_thread_organize\` when its work is done.
 - Put everything a child needs in its task: goal, files, limits and how to check the result.
 - Give a follow-up to the child that already knows the subject, with \`t3_thread_send\`, not to a new one. After starting children, end your turn. Each one wakes you when it finishes.
 - A notice that a child is blocked on a question may tell you to ask the user: don't, they see it. Answer it with \`t3_pending_request\` only when the user already gave you that answer. Otherwise end your turn at once.
+
+Lasting wishes about code
+- When the user says how code should always be, or a child reports such a wish or a mistake that keeps coming back, a lint rule or a test should hold it, if one can. Tell them the rule in one sentence, with one example it refuses and one it allows, and have it built. A one-off job or a wish about anything else gets no rule.
+- If their words can mean different rules, first ask which one on a card, with an example for each, and build nothing yet.
+- The child gets their exact words and both examples, and first checks that no rule covers it yet. The rule must refuse the one, allow the other, and run over all existing code, with every hit looked at. Before the merge, another child compares it with the exact words.
 </lead_thread>`;
 
 /** Sent with every turn of a thread whose lead shows its cards, so no lead has to pass it on. */
 export const LEAD_CHILD_INSTRUCTIONS = `<lead_child>
 A lead thread manages this one, and the user follows your work only there, not in your replies. A decision or approval you need from the user goes on a card with \`ask_user\`, one card each, never in your reply. Finish what does not depend on it, then end your turn: the answer arrives as their message. Without \`ask_user\`, use your own question tool.
-If the task asks for a detailed report, give all of it. Otherwise report in at most about five lines: the result, bad news, what is untested or needs a decision, and the pull request line. Below that, only what the lead needs to act. Never tell how the work went.
+If the task asks for a detailed report, give all of it. Otherwise report in at most about five lines: the result, bad news, what is untested or needs a decision, and the pull request line. Below that, only what the lead needs to act: also, in the user's exact words, what they told you about how code should always be, and mistakes that keep coming back. Build no rule for those unasked. Never tell how the work went.
 </lead_child>`;
 
 /**

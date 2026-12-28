@@ -35,6 +35,13 @@ const checks = (values: LeadBrief["checks"] = []): ReadonlyArray<LeadBriefItem> 
     about: yesPassedOnBy,
   }));
 
+const rules = (values: LeadBrief["ruleStates"] = []): ReadonlyArray<LeadBriefItem> =>
+  values.map(({ id, quote, detail }) => ({
+    key: id,
+    text: `“${quote}”`,
+    about: detail === "" ? null : detail,
+  }));
+
 const writtenAgo = (writtenMs: number, nowMs: number): string | Msg => {
   const minutes = Math.max(0, Math.floor((nowMs - writtenMs) / 60_000));
   if (minutes < 60) return msg`Written ${{ count: minutes }}m ago`;
@@ -64,8 +71,17 @@ export function leadBriefView(
       })),
     },
     {
+      label: msg("Becoming a lint rule or test"),
+      items: rules(
+        brief.ruleStates?.filter(({ state }) => state === "planned" || state === "building"),
+      ),
+    },
+    {
       label: msg("Your wishes that a check enforces"),
-      items: checks(brief.checks?.filter(({ yesPassedOnBy }) => yesPassedOnBy === null)),
+      items: [
+        ...checks(brief.checks?.filter(({ yesPassedOnBy }) => yesPassedOnBy === null)),
+        ...rules(brief.ruleStates?.filter(({ state }) => state === "working")),
+      ],
     },
     {
       label: msg("Enforced by a check, with your yes passed on by others"),

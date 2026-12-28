@@ -46,6 +46,17 @@ export const LeadBrief = Schema.Struct({
     ),
   ),
   promises: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Wishes about code whose lint rule or test is planned, being built or working. */
+  ruleStates: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        quote: Schema.String,
+        state: Schema.String,
+        detail: Schema.String,
+      }),
+    ),
+  ),
   /** Lint rules and tests that enforce wishes which left the brief. */
   checks: Schema.optionalKey(
     Schema.Array(
