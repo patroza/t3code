@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   submit: null as (() => void) | null,
   atoms: null as unknown,
   canSnooze: null as unknown,
+  canTell: null as unknown,
   snoozedCount: null as unknown,
   isLead: true,
   option: null as { accessibilityLabel?: string; onLongPress?: () => void } | null,
@@ -84,8 +85,17 @@ vi.mock("../../state/server", () => {
 });
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
 vi.mock("../../components/ui/Menu", () => ({
-  Menu: ({ children, accessibilityLabel }: OptionProps) => (
-    <div aria-label={accessibilityLabel}>{children}</div>
+  Menu: ({
+    children,
+    accessibilityLabel,
+    actions,
+  }: OptionProps & { readonly actions?: ReadonlyArray<{ readonly title: string }> }) => (
+    <div
+      aria-label={accessibilityLabel}
+      data-actions={actions?.map(({ title }) => title).join("|")}
+    >
+      {children}
+    </div>
   ),
 }));
 vi.mock("../threads/CustomSnoozeSheet", () => ({ CustomSnoozeSheet: () => null }));
@@ -123,6 +133,7 @@ vi.mock("../../state/leadThreads", () => ({
   get leadThreads() {
     return {
       canSnoozeQuestionAtom: () => state.canSnooze,
+      canTellSnoozedQuestionAtom: () => state.canTell,
       snoozedCountOfAtom: () => state.snoozedCount,
       ...(state.atoms as object),
     };
@@ -162,6 +173,7 @@ const card = (child: LeadChild, over: Partial<LeadCard> = {}): LeadCard => ({
 });
 const composerAsks = Atom.make(false);
 state.canSnooze = Atom.make(true);
+state.canTell = Atom.make(true);
 state.snoozedCount = Atom.make(2);
 const noPicks = Atom.make("");
 const noAnswers = Atom.make([]);
@@ -229,6 +241,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
   expect(markup).toContain("1 thread needs you");
   expect(markup).toContain("Which one for Free shipping?");
   expect(markup).toContain("Snooze question");
+  expect(markup).toContain("Snooze and tell thread");
   expect(markup).toContain("2 snoozed");
 
   state.submit?.();

@@ -116,6 +116,7 @@ import {
   splitUserMessageFileQuotes,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
+import { withSnoozeTellNotice } from "@t3tools/client-runtime/state/question-snooze";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { roomAbove } from "@t3tools/client-runtime/state/open-card-row";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
@@ -2731,7 +2732,11 @@ function renderFeedEntry(
   if (entry.type === "message") {
     const { message } = entry;
     const isUser = message.role === "user";
-    const presentation = resolveUserMessagePresentation(message);
+    const presentation = withSnoozeTellNotice(
+      message.id,
+      resolveUserMessagePresentation(message),
+      m,
+    );
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const attachments = message.attachments ?? [];
     const pendingAttachments = entry.pendingMessage?.attachments ?? [];

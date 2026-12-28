@@ -28,20 +28,23 @@ interface QuestionRef {
   readonly requestId: string;
 }
 
+const TELL_PREFIX = "tell:";
+
 /** The card's one control for it, with the choices of snoozing a thread. */
 export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
   const gt = useGT();
   const m = useMessages();
   // The menu is native and built before it opens, so its times follow the clock.
   const nowMs = useNowMinuteMs();
-  const [customOpen, setCustomOpen] = useState(false);
+  const [customMode, setCustomMode] = useState<"only" | "tell" | null>(null);
   const canSnooze = useAtomValue(leadThreads.canSnoozeQuestionAtom(thread, requestId));
+  const canTell = useAtomValue(leadThreads.canTellSnoozedQuestionAtom(thread, requestId));
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(thread.environmentId));
   if (!canSnooze || !canOperate || settings === null) return null;
   const choices = threadTitleSnoozes(new Date(nowMs), settings.snoozePresets, m);
-  const snooze = async (until: string) => {
-    const result = await leadThreads.snoozeQuestion(
+  const snooze = async (until: string, tell: boolean) => {
+    const result = await (tell ? leadThreads.snoozeQuestionAndTell : leadThreads.snoozeQuestion)(
       appAtomRegistry,
       thread,
       requestId,
@@ -50,6 +53,7 @@ export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
     );
     leadCommandSucceeded(result, m, gt`Could not snooze the question`);
   };
+  const customTitle = gt({ context: "custom snooze time" })`Custom…`;
   return (
     <>
       <Menu
@@ -57,15 +61,34 @@ export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
         accessibilityLabel={gt`Snooze question`}
         actions={[
           ...choices.map(({ id, title, subtitle }) => ({ id, title, subtitle })),
-          { id: "custom", title: gt({ context: "custom snooze time" })`Custom…` },
+          { id: "custom", title: customTitle },
+          ...(canTell
+            ? [
+                {
+                  id: "tell",
+                  title: gt`Snooze and tell thread`,
+                  subtitle: gt`Carries on with other work; not an answer`,
+                  subactions: [
+                    ...choices.map(({ id, title, subtitle }) => ({
+                      id: `${TELL_PREFIX}${id}`,
+                      title,
+                      subtitle,
+                    })),
+                    { id: `${TELL_PREFIX}custom`, title: customTitle },
+                  ],
+                },
+              ]
+            : []),
         ]}
         onPressAction={({ nativeEvent }) => {
-          if (nativeEvent.event === "custom") {
-            setCustomOpen(true);
+          const tell = nativeEvent.event.startsWith(TELL_PREFIX);
+          const actionId = tell ? nativeEvent.event.slice(TELL_PREFIX.length) : nativeEvent.event;
+          if (actionId === "custom") {
+            setCustomMode(tell ? "tell" : "only");
             return;
           }
-          const until = choices.find(({ id }) => id === nativeEvent.event)?.pick();
-          if (until !== undefined) void snooze(until);
+          const until = choices.find(({ id }) => id === actionId)?.pick();
+          if (until !== undefined) void snooze(until, tell);
           else {
             Dialog.alert(
               gt`Could not snooze the question`,
@@ -78,10 +101,10 @@ export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
           <SymbolView name="clock" size={15} tintColorClassName="accent-foreground-muted" />
         </View>
       </Menu>
-      {customOpen ? (
+      {customMode !== null ? (
         <CustomSnoozeSheet
-          onClose={() => setCustomOpen(false)}
-          onSnooze={(until) => void snooze(until)}
+          onClose={() => setCustomMode(null)}
+          onSnooze={(until) => void snooze(until, customMode === "tell")}
         />
       ) : null}
     </>
@@ -93,7 +116,8 @@ export function SnoozedUntil({
   thread,
   requestId,
   until,
-}: QuestionRef & { readonly until: string }) {
+  told = false,
+}: QuestionRef & { readonly until: string; readonly told?: boolean }) {
   const gt = useGT();
   const m = useMessages();
   const now = new Date(useNowMinuteMs()).toISOString();
@@ -109,6 +133,12 @@ export function SnoozedUntil({
           ? gt({ context: "thread status" })`Snoozed`
           : gt`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`}
       </Text>
+      {told ? (
+        <Text testID="snoozed-thread-told" className="text-xs text-foreground-muted">
+          {" "}
+          · <T>Thread told</T>
+        </Text>
+      ) : null}
       <Pressable
         testID="wake-question"
         accessibilityRole="button"

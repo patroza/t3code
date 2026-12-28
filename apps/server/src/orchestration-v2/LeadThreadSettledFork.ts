@@ -4,6 +4,7 @@
  */
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { isLeadThread } from "@t3tools/shared/leadThreads";
+import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import * as Effect from "effect/Effect";
 
 import { leadThreadsOn } from "./LeadThreadTurnFork.ts";
@@ -15,6 +16,7 @@ export const worksWhileSettled = (thread: Lead): boolean => leadThreadsOn() && i
 
 type Message = Pick<
   Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  | "messageId"
   | "createdBy"
   | "scheduledTaskId"
   | "notification"
@@ -35,6 +37,7 @@ export const staysSettled = (
   thread.settledOverride !== null &&
   worksWhileSettled(thread) &&
   (message.createdBy !== "user" ||
+    isSnoozeTellMessageId(message.messageId) ||
     message.scheduledTaskId !== undefined ||
     message.notification !== undefined ||
     message.delegatedCompletion !== undefined ||

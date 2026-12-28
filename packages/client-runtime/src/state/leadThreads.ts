@@ -1,6 +1,11 @@
 /** Fork: what a lead thread shows its user. See packages/shared/src/leadThreads.ts. */
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { CommandId, type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  type EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { LEAD_THREAD_WS_METHODS } from "@t3tools/contracts/leadThreadRpc";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -32,7 +37,13 @@ import {
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { leadToolShows } from "@t3tools/shared/leadView";
-import { dueSince, snoozeTag, snoozeTagsOf } from "@t3tools/shared/questionSnooze";
+import {
+  canTellSnoozedRequest,
+  dueSince,
+  snoozedTold,
+  snoozeTag,
+  snoozeTagsOf,
+} from "@t3tools/shared/questionSnooze";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -1308,6 +1319,27 @@ export function createLeadThreadAtoms<R, E>(
     );
   });
 
+  /**
+   * Whether a question can be snoozed while telling the thread to continue without the user.
+   * Disabled once the thread was already told about this question, or for approvals/unsupported tools.
+   */
+  const canTellSnoozedFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.family((requestId: string) =>
+      Atom.make((get): boolean => {
+        const config = get(input.serverConfigsAtom).get(ref.environmentId);
+        const row = rowOf(get, ref);
+        if (!hasFeatureFlag(config, "questionSnoozeTell") || row === undefined) return false;
+        if (snoozedTold(row, requestId)) return false;
+        const open = [
+          ...(row.pendingRuntimeRequest?.open ?? []),
+          ...(snoozedRequestOf(row)?.open ?? []),
+        ].find(({ id }) => id === requestId);
+        return open !== undefined && canTellSnoozedRequest(open);
+      }),
+    );
+  });
+
   /** Whether a question of the thread's own holds the composer, which leaves no room for others. */
   const composerAsksFamily = Atom.family((key: string) =>
     Atom.make(
@@ -1587,14 +1619,52 @@ export function createLeadThreadAtoms<R, E>(
     return result;
   };
 
-  /** Puts a question away until a time. The server takes an earlier choice off. */
+  /** Puts a question away until a time. Preserves whether the thread was already told. */
   const snoozeQuestion = (
     registry: AtomRegistry.AtomRegistry,
     ref: ScopedThreadRef,
     requestId: string,
     until: string,
     newId: () => string,
-  ) => setTag(snoozeTag(requestId, Date.parse(until), newId()), registry, ref, true, newId);
+  ) => {
+    const row = rowOf((atom) => registry.get(atom), ref);
+    const told = row !== undefined && snoozedTold(row, requestId);
+    return setTag(
+      snoozeTag(requestId, Date.parse(until), newId(), told),
+      registry,
+      ref,
+      true,
+      newId,
+    );
+  };
+
+  const tellSnoozeCommand = createEnvironmentRpcCommand(runtime, {
+    label: "leadThreads.snoozeQuestionAndTell",
+    tag: LEAD_THREAD_WS_METHODS.questionSnoozeTell,
+  });
+
+  /** Snoozes a question and tells the thread to carry on without the user's answer. */
+  const snoozeQuestionAndTell = (
+    registry: AtomRegistry.AtomRegistry,
+    ref: ScopedThreadRef,
+    requestId: string,
+    until: string,
+    newId: () => string,
+  ) =>
+    runAtomCommand(
+      registry,
+      tellSnoozeCommand,
+      {
+        environmentId: ref.environmentId,
+        input: {
+          threadId: ref.threadId,
+          requestId: RuntimeRequestId.make(requestId),
+          until,
+          choice: newId(),
+        },
+      },
+      { reportFailure: false },
+    );
 
   /** Brings a question back before its time. Null when it is back already. */
   const wakeQuestion = async (
@@ -1698,9 +1768,12 @@ export function createLeadThreadAtoms<R, E>(
     createLead,
     putUnderLead,
     snoozeQuestion,
+    snoozeQuestionAndTell,
     wakeQuestion,
     canSnoozeQuestionAtom: (ref: ScopedThreadRef, requestId: string) =>
       canSnoozeFamily(threadKey(ref))(requestId),
+    canTellSnoozedQuestionAtom: (ref: ScopedThreadRef, requestId: string) =>
+      canTellSnoozedFamily(threadKey(ref))(requestId),
     snoozedCountOfAtom: (ref: ScopedThreadRef) => snoozedCountFamily(threadKey(ref)),
     deliverUpdates,
     askingLeadsAtom,

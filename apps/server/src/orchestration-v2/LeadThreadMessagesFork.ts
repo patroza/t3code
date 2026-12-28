@@ -3,21 +3,25 @@
  * more often than the user writes, so the newest history window can hold none of their messages.
  */
 import type { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { SourceRef } from "@t3tools/contracts/identity";
 import {
   LEAD_THREAD_WS_METHODS,
   LeadThreadBriefError,
   LeadThreadMessagesError,
+  QuestionSnoozeTellError,
 } from "@t3tools/contracts/leadThreadRpc";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { checkInTaskId } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readLeadBrief } from "./LeadBriefStoreFork.ts";
 import { makeLeadPushWsHandlers } from "./LeadPushFork.ts";
 import { mayShowUser, showsUser } from "./LeadThreadShellFork.ts";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
+import { QuestionSnoozeTell, type QuestionSnoozeTellInput } from "./QuestionSnoozeTellFork.ts";
 import type { ThreadManagementService } from "./ThreadManagementService.ts";
 
 const MAX_MESSAGES = 20;
@@ -33,6 +37,7 @@ export const leadThreadRpcAggregates = {
   [LEAD_THREAD_WS_METHODS.leadNotifyConnect]: "server",
   [LEAD_THREAD_WS_METHODS.leadNotifyReply]: "server",
   [LEAD_THREAD_WS_METHODS.leadNotifyOver]: "server",
+  [LEAD_THREAD_WS_METHODS.questionSnoozeTell]: "orchestration-v2",
 } as const;
 
 interface MessageRow {
@@ -112,10 +117,38 @@ export const readLeadMessages = Effect.fn("LeadThread.readMessages")(function* (
 export const makeLeadThreadWsHandlers = Effect.fnUntraced(function* (
   getTurnItem: ThreadManagementService["Service"]["getTurnItem"],
   sessionId: string,
+  operateSource?: () => Effect.Effect<SourceRef | undefined, { readonly message: string }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const snoozeTell = Option.getOrNull(yield* Effect.serviceOption(QuestionSnoozeTell));
   return {
     ...(yield* makeLeadPushWsHandlers(sessionId)),
+    [LEAD_THREAD_WS_METHODS.questionSnoozeTell]: (input: Omit<QuestionSnoozeTellInput, "source">) =>
+      snoozeTell === null
+        ? Effect.fail(
+            new QuestionSnoozeTellError({
+              threadId: input.threadId,
+              requestId: input.requestId,
+              message: "Snoozing while telling the thread is not available on this server.",
+            }),
+          )
+        : (operateSource === undefined ? Effect.undefined : operateSource()).pipe(
+            Effect.mapError(
+              (cause) =>
+                new QuestionSnoozeTellError({
+                  threadId: input.threadId,
+                  requestId: input.requestId,
+                  message: cause.message,
+                  cause,
+                }),
+            ),
+            Effect.flatMap((source) =>
+              snoozeTell.tell({
+                ...input,
+                ...(source === undefined ? {} : { source }),
+              }),
+            ),
+          ),
     [LEAD_THREAD_WS_METHODS.leadThreadMessages]: (input: Parameters<typeof readLeadMessages>[1]) =>
       readLeadMessages(getTurnItem, input).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),

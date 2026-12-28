@@ -4,7 +4,13 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
-import { snoozeTag } from "@t3tools/shared/questionSnooze";
+import {
+  formatSnoozeTellMessage,
+  snoozeTag,
+  snoozeTellMessageId,
+} from "@t3tools/shared/questionSnooze";
+import { withSnoozeTellNotice } from "./questionSnooze.ts";
+import { resolveUserMessagePresentation } from "../userMessage.ts";
 import { userCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
@@ -197,6 +203,7 @@ const open = (
     list,
     snoozed: () =>
       registry.get(leads.snoozedAtom).map(({ card, until }) => [card.title, until] as const),
+    snoozedEntries: () => registry.get(leads.snoozedAtom),
     returning: () => registry.get(leads.placementsAtom).returning.size,
     button: () => registry.get(leads.needsYouButtonAtom),
     leadCount: (id: string) => {
@@ -448,4 +455,44 @@ it("a settled lead returns when a question snoozed before that is due", () => {
   expect(app.returning()).toBe(0);
   vi.advanceTimersByTime(21 * 60_000);
   expect(app.returning()).toBe(1);
+});
+
+it("marks snoozed questions that the thread was told about", () => {
+  vi.useFakeTimers({ now: DateTime.toEpochMillis(minute(10)) });
+  onTestFinished(() => void vi.useRealTimers());
+  const [quiet, told] = [userCardId("quiet"), userCardId("told")];
+  const base = listed([quiet, told]);
+  const child = thread("Rates", {
+    ...base,
+    tags: [
+      snoozeTag(quiet, DateTime.toEpochMillis(minute(20)), "q1", false),
+      snoozeTag(told, DateTime.toEpochMillis(minute(30)), "t1", true),
+    ],
+    ...under("Checkout"),
+  });
+  const app = open({ here: [lead("Checkout"), child] });
+  expect(
+    app.snoozedEntries().map(({ card, told: wasTold }) => [card.question?.requestId, wasTold]),
+  ).toEqual([
+    [quiet, false],
+    [told, true],
+  ]);
+});
+
+it("formats snooze-tell messages as T3 Code notices instead of raw agent text", () => {
+  const id = snoozeTellMessageId("ask-user:1");
+  const raw = formatSnoozeTellMessage({
+    untilMs: Date.parse("9999-12-31T23:59:59.000Z"),
+    questionPreview: "Deploy now?",
+  });
+  const base = resolveUserMessagePresentation({
+    id,
+    role: "user",
+    text: raw,
+    createdBy: "user",
+    creationSource: "server",
+  });
+  expect(base.attribution).toBe("t3code");
+  const shown = withSnoozeTellNotice(id, base, ((value: unknown) => String(value)) as never);
+  expect(shown.text).toBe("You postponed this question. The thread goes on without it.");
 });

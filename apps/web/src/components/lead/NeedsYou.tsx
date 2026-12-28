@@ -142,7 +142,12 @@ function Entry({
           </>
         )}
         {until !== null && requestId !== undefined ? (
-          <SnoozedUntil thread={card.thread} requestId={requestId} until={until} />
+          <SnoozedUntil
+            thread={card.thread}
+            requestId={requestId}
+            until={until}
+            told={entry.told}
+          />
         ) : since === null ? null : (
           <WaitingSince since={since} />
         )}

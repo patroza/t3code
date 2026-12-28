@@ -83,6 +83,7 @@ export const LEAD_THREAD_WS_METHODS = {
   leadNotifyConnect: "leadNotify.connect",
   leadNotifyReply: "leadNotify.reply",
   leadNotifyOver: "leadNotify.over",
+  questionSnoozeTell: "questionSnooze.tell",
 } as const;
 
 export class LeadThreadMessagesError extends Schema.TaggedError<LeadThreadMessagesError>()(
@@ -123,6 +124,16 @@ export class LeadPushError extends Schema.TaggedError<LeadPushError>()("LeadPush
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {}
+
+export class QuestionSnoozeTellError extends Schema.TaggedError<QuestionSnoozeTellError>()(
+  "QuestionSnoozeTellError",
+  {
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 /** What a server sends an app that can show system notifications. */
 export const LeadNotifyEvent = Schema.Union([
@@ -214,6 +225,17 @@ export const LeadThreadRpcGroup = RpcGroup.make(
     success: Schema.Struct({}),
     error: EnvironmentAuthorizationError,
   }),
+  /** Snoozes a question and tells the thread to carry on without the user's answer. */
+  Rpc.make(LEAD_THREAD_WS_METHODS.questionSnoozeTell, {
+    payload: Schema.Struct({
+      threadId: ThreadId,
+      requestId: RuntimeRequestId,
+      until: Schema.String.check(Schema.isMaxLength(64)),
+      choice: Schema.String.check(Schema.isMaxLength(64)),
+    }),
+    success: Schema.Struct({ requestId: RuntimeRequestId }),
+    error: Schema.Union([QuestionSnoozeTellError, EnvironmentAuthorizationError]),
+  }),
 );
 
 /** Spread into the server's `RPC_REQUIRED_SCOPES`. */
@@ -230,4 +252,5 @@ export const LEAD_THREAD_GUARDED_RPC_SCOPES = {
   [LEAD_THREAD_WS_METHODS.leadPushTest]: AuthOrchestrationOperateScope,
   [LEAD_THREAD_WS_METHODS.leadNotifyReply]: AuthOrchestrationOperateScope,
   [LEAD_THREAD_WS_METHODS.leadNotifyOver]: AuthOrchestrationOperateScope,
+  [LEAD_THREAD_WS_METHODS.questionSnoozeTell]: AuthOrchestrationOperateScope,
 } as const;
