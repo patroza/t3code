@@ -253,6 +253,12 @@
   "202fa9f9f96f2462": "Öppna detta på din iPhone.",
   "b6da199eb8d94a0c": "Det gick inte att skicka svaret. Öppna det på din iPhone.",
   "572194cf9563f720": "Svaret har inte bekräftats. Kontrollera på din iPhone.",
+  "35a8e5fe2c173d70": "Läser in hela kortet…",
+  "378900e654104cae": "Endast förkortad förhandsgranskning. Anslut din iPhone för att läsa in hela kortet.",
+  "3a0b3810dc9cb962": "Meddelanden före detta",
+  "200717d7b03faca4": "Kunde inte läsa in meddelanden. Kontrollera anslutningen till din iPhone.",
+  "0ae32ae5b49bc042": "Innehåller en bild. Öppna på iPhone för att visa.",
+  "466831d08dffd01e": "Innehåller bilder. Öppna på iPhone för att visa.",
   "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
   "1cbfaef1298f4455": ["Visa bara ", ["project"]]
 }

@@ -101,3 +101,23 @@ it("strips the watch icon alpha channel and rejects RGBA or wrong-size icons", a
   wrongSize.writeUInt32BE(512, 16);
   expect(() => assertOpaqueWatchIcon(wrongSize, "wrong-size")).toThrow(/1024x1024/);
 });
+
+it("keeps the watch app view free of text truncation and renders full option descriptions", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const swiftPath = path.resolve(
+    import.meta.dirname,
+    "modules/t3-lead-push/ios/watchFork/QuestionsApp.swift",
+  );
+  const swift = fs.readFileSync(swiftPath, "utf8");
+
+  // Refuses finite line limits, truncation modes, or fixed heights that clip card text.
+  expect(swift).not.toMatch(/\.lineLimit\(\s*(?!nil\b)[^)]+\)/);
+  expect(swift).not.toMatch(/\.truncationMode\(/);
+  expect(swift).not.toMatch(/\.frame\([^)]*\bheight\s*:/);
+  // Allows full scrolling and renders option descriptions in full.
+  expect(swift).toContain("ScrollView");
+  expect(swift).toContain(".lineLimit(nil)");
+  expect(swift).toContain(".fixedSize(horizontal: false, vertical: true)");
+  expect(swift).toContain("option.description");
+});

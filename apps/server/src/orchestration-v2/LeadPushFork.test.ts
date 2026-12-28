@@ -119,6 +119,25 @@ const makeServer = Effect.fnUntraced(function* (
   const clients: Array<ClientActivityLease> = [];
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const asked = new Map<string, { readonly questions?: ReadonlyArray<unknown> | undefined }>();
+  const threadRecords = new Map<
+    string,
+    {
+      readonly messages: ReadonlyArray<unknown>;
+      readonly turnItems: ReadonlyArray<unknown>;
+    }
+  >();
+  const setRecords = (
+    threadId: string,
+    records: {
+      readonly messages?: ReadonlyArray<unknown>;
+      readonly turnItems?: ReadonlyArray<unknown>;
+    },
+  ) => {
+    threadRecords.set(threadId, {
+      messages: records.messages ?? [],
+      turnItems: records.turnItems ?? [],
+    });
+  };
   const find = (id: ThreadId) => Effect.sync(() => threads.get(id) ?? null);
 
   const context = yield* Layer.build(
@@ -140,9 +159,22 @@ const makeServer = Effect.fnUntraced(function* (
                 return known === undefined
                   ? { request: undefined, item: undefined }
                   : {
-                      request: { status: pending === undefined ? "resolved" : "pending" },
+                      request: {
+                        status: pending === undefined ? "resolved" : "pending",
+                        createdAt: DateTime.makeUnsafe(1_000_000),
+                      },
                       item: { type: "user_input_request", questions: known.questions },
                     };
+              }),
+            getThreadRecords: (threadId: ThreadId) =>
+              Effect.sync(() => {
+                const found = threads.get(threadId);
+                const extra = threadRecords.get(threadId) ?? { messages: [], turnItems: [] };
+                return {
+                  thread: found ?? thread(threadId),
+                  messages: extra.messages,
+                  turnItems: extra.turnItems,
+                };
               }),
             getShellSnapshot: () => Effect.sync(() => ({ threads: [...threads.values()] })),
           } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
@@ -194,6 +226,7 @@ const makeServer = Effect.fnUntraced(function* (
     sent,
     clients,
     put,
+    setRecords,
     turnOn: (includeQuestion = false) =>
       push.set("session", { token: PHONE, on: true, includeQuestion }),
     isWaiting: (threadId: string, requestId: string) =>
@@ -1299,7 +1332,8 @@ it.effect(
         );
         assert.deepEqual([...commands.values()], [{ answer: "E" }, { answer: "My own answer" }]);
 
-        // A multi-select card gets no watch reference, yet the phone can still reply to it.
+        // A multi-select card gets a watch reference for v2 watch apps, while an older v1 watch
+        // lookup (without `full: true`) is refused cleanly and the phone can still reply to it.
         server.sent.length = 0;
         const multi = thread("watch", {
           ...under("lead"),
@@ -1307,8 +1341,10 @@ it.effect(
         });
         yield* server.ask(multi);
         yield* TestClock.adjust("10 seconds");
-        assert.isUndefined(server.sent[0]![0]!.data.leadWatch);
+        const multiRef = server.sent[0]![0]!.data.leadWatch;
+        assert.isString(multiRef);
         assert.strictEqual(server.sent[0]![0]!.categoryId, "lead-answer-0");
+        assert.strictEqual((yield* send(multiRef!)).result?.outcome, "refused");
 
         // A fixed-choice card allows picking options on the watch, but refuses custom text.
         server.sent.length = 0;
@@ -1374,6 +1410,528 @@ it.effect(
           answers: true,
         });
         assert.isNull((yield* send(watch!)).result);
+      }),
+    ),
+);
+
+it.effect(
+  "delivers the full card to the watch without shortening while keeping the notification short",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const server = yield* makeServer();
+        const { phoneId, key } = yield* makeAnswering(server);
+        const secret = Buffer.from(key, "base64");
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          UPDATE auth_sessions
+          SET scopes = '["orchestration:operate","orchestration:read"]', expires_at = '2099-01-01'
+          WHERE session_id = 'session'
+        `;
+        const longProse = Array.from(
+          { length: 40 },
+          (_, index) =>
+            `Section ${index + 1}: compare the rollout constraints, rollback speed, and memory headroom before deciding.`,
+        ).join(" ");
+        const codeBlock = "const rollout = {\n  retries: 3,\n  keepFullCard: true,\n};";
+        const linkUrl = "https://example.invalid/design/rollout-plan";
+        const longQuestion = [
+          longProse,
+          `See [the rollout spec](${linkUrl}) and ![architecture diagram](https://example.invalid/diagram.png).`,
+          `\`\`\`ts\n${codeBlock}\n\`\`\``,
+          "Which migration strategy should we choose?",
+        ].join("\n\n");
+        const longOptions = [
+          {
+            label: "Option One: Phased dual-write cutover with shadow verification",
+            description:
+              "Runs both storage writers side by side for forty-eight hours, compares every read checksum against the baseline, keeps automatic fallback ready if latency rises above twenty milliseconds, and preserves every detail without cutting any operator context. ".repeat(
+                2,
+              ),
+          },
+          {
+            label: "Option Two: Scheduled maintenance window with direct schema swap",
+            description:
+              "Pauses background workers for fifteen minutes during the quiet window, snapshots the SQLite projection, applies the index migration in a single transaction, and validates row counts before reopening traffic. ".repeat(
+                2,
+              ),
+          },
+          {
+            label: "Option Three: Per-workspace opt-in migration flag",
+            description:
+              "Enables the new layout for one workspace at a time via configuration, gathers metrics on real traffic patterns, and lets each environment stay on the previous storage format until verified. ".repeat(
+                2,
+              ),
+          },
+          {
+            label: "Option Four: Keep current storage and defer until next release",
+            description:
+              "Leaves the database schema untouched for this cycle, records the benchmark baseline in the release checklist, and revisits the migration after the next scheduled server update. ".repeat(
+                2,
+              ),
+          },
+        ];
+        const multiQuestions: ReadonlyArray<OrchestrationV2UserInputQuestion> = [
+          {
+            id: "strategy",
+            header: "Migration",
+            question: longQuestion,
+            options: longOptions,
+          },
+          {
+            id: "checks",
+            header: "Verification",
+            question: "Which verification steps should run before opening traffic?",
+            multiSelect: true,
+            minSelections: 2,
+            options: [
+              option("Checksum parity", "Compare every migrated row against the source snapshot."),
+              option("Latency soak", "Measure p99 query latency under steady synthetic load."),
+              option("Rollback drill", "Verify switching back completes under thirty seconds."),
+            ],
+          },
+        ];
+
+        const asker = thread("full-card", {
+          ...under("lead"),
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("full-card-req"),
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(10_000),
+            open: [
+              {
+                id: "full-card-req",
+                kind: "user_input",
+                questions: multiQuestions,
+              },
+            ],
+          },
+        } as unknown as Partial<OrchestrationV2ThreadShell>);
+
+        yield* server.ask(asker);
+        yield* TestClock.adjust("10 seconds");
+        const notice = server.sent[0]![0]!;
+        assert.isBelow(Buffer.byteLength(JSON.stringify(notice), "utf8"), 4_096);
+        assert.isBelow(notice.body.length, 500);
+        const ref = notice.data.leadWatch;
+        assert.isString(ref);
+
+        const commands = new Map<string, unknown>();
+        const watchCall = Effect.fnUntraced(function* (payload: Record<string, unknown>) {
+          const body = JSON.stringify({ watch: ref, nonce: "n1", ...payload });
+          const signature = NodeCrypto.createHmac("sha256", secret).update(body).digest("hex");
+          const result = yield* server.push.answer(
+            { phoneId, signature, body },
+            (_session, command) =>
+              Effect.sync(() => {
+                if (command.type === "runtime-request.respond") {
+                  commands.set(command.commandId, command.answers);
+                }
+              }),
+          );
+          return { result, signature };
+        });
+        const decrypt = (sealedB64: string, signature: string, info: string) => {
+          const sealed = Buffer.from(sealedB64, "base64");
+          const decipher = NodeCrypto.createDecipheriv(
+            "aes-256-gcm",
+            Buffer.from(NodeCrypto.hkdfSync("sha256", secret, "", info, 32)),
+            sealed.subarray(0, 12),
+          );
+          decipher.setAAD(Buffer.from(signature));
+          decipher.setAuthTag(sealed.subarray(-16));
+          return JSON.parse(
+            Buffer.concat([decipher.update(sealed.subarray(12, -16)), decipher.final()]).toString(
+              "utf8",
+            ),
+          );
+        };
+
+        const { result, signature } = yield* watchCall({ full: true });
+        assert.strictEqual(result?.outcome, "question");
+        const card = decrypt(result!.sealed!, signature, "t3-watch-question") as {
+          version: number;
+          hasContext: boolean;
+          contextCount: number;
+          questions: Array<{
+            id: string;
+            header?: string;
+            question: string;
+            blocks: Array<{ kind: string; text: string; language?: string }>;
+            imageCount?: number;
+            multiSelect?: boolean;
+            minSelections?: number;
+            options: Array<{ label: string; value: string; description?: string }>;
+          }>;
+        };
+
+        assert.strictEqual(card.version, 2);
+        assert.isFalse(card.hasContext);
+        assert.strictEqual(card.contextCount, 0);
+        assert.lengthOf(card.questions, 2);
+
+        const [first, second] = card.questions;
+        assert.isFalse(first!.question.endsWith("…"));
+        assert.include(first!.question, "Section 1:");
+        assert.include(first!.question, "Section 40:");
+        assert.include(first!.question, "Which migration strategy should we choose?");
+        assert.include(first!.question, linkUrl);
+        assert.strictEqual(first!.imageCount, 1);
+        assert.isTrue(
+          first!.blocks.some(
+            (block) => block.kind === "code" && block.language === "ts" && block.text === codeBlock,
+          ),
+        );
+        assert.lengthOf(first!.options, 4);
+        for (let i = 0; i < longOptions.length; i += 1) {
+          const expected = longOptions[i]!;
+          const actual = first!.options[i]!;
+          assert.strictEqual(actual.label, expected.label);
+          assert.isDefined(actual.description);
+          assert.isFalse(actual.description!.endsWith("…"));
+          assert.strictEqual(actual.description, expected.description.trim());
+        }
+
+        assert.isTrue(second!.multiSelect);
+        assert.strictEqual(second!.minSelections, 2);
+        assert.lengthOf(second!.options, 3);
+        assert.isTrue(second!.options.every((opt) => (opt.description?.length ?? 0) > 20));
+
+        // Even a >64 KiB card (which exceeds single-message WatchConnectivity limits) is delivered
+        // completely intact without any "…" clipping (the bridge transfers it in chunks).
+        server.sent.length = 0;
+        const oversizedBody = "Long untruncated detail paragraph. ".repeat(2_200);
+        assert.isAbove(Buffer.byteLength(oversizedBody, "utf8"), 65_536);
+        const oversizedAsker = thread("oversized-watch", {
+          ...under("lead"),
+          ...asksCard("oversized-req", {
+            question: oversizedBody,
+            options: [
+              option(
+                "Keep full text",
+                "Every single word of this description stays intact. ".repeat(80),
+              ),
+              option("Fallback", "Second option description also stays complete."),
+            ],
+          }),
+        });
+        yield* server.ask(oversizedAsker);
+        yield* TestClock.adjust("10 seconds");
+        const oversizedRef = server.sent[0]![0]!.data.leadWatch!;
+        const overBody = JSON.stringify({ watch: oversizedRef, nonce: "n2", full: true });
+        const overSig = NodeCrypto.createHmac("sha256", secret).update(overBody).digest("hex");
+        const overRes = yield* server.push.answer(
+          { phoneId, signature: overSig, body: overBody },
+          () => Effect.void,
+        );
+        assert.strictEqual(overRes?.outcome, "question");
+        const overCard = decrypt(overRes!.sealed!, overSig, "t3-watch-question") as typeof card;
+        assert.strictEqual(overCard.questions[0]!.question, oversizedBody.trim());
+        assert.isFalse(overCard.questions[0]!.question.endsWith("…"));
+        assert.strictEqual(
+          overCard.questions[0]!.options[0]!.description,
+          "Every single word of this description stays intact. ".repeat(80).trim(),
+        );
+
+        // Multi-question + multi-select submission enforces minSelections and deduplicates retries.
+        assert.strictEqual(
+          (yield* watchCall({
+            answers: {
+              strategy: longOptions[0]!.label,
+              checks: ["Checksum parity"],
+            },
+          })).result?.outcome,
+          "refused",
+        );
+        for (let tries = 0; tries < 2; tries += 1) {
+          assert.strictEqual(
+            (yield* watchCall({
+              answers: {
+                strategy: longOptions[1]!.label,
+                checks: ["Checksum parity", "Rollback drill"],
+              },
+            })).result?.outcome,
+            "accepted",
+          );
+        }
+        assert.deepEqual(
+          [...commands.values()],
+          [
+            {
+              strategy: longOptions[1]!.label,
+              checks: ["Checksum parity", "Rollback drill"],
+            },
+          ],
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "delivers full visible context messages before a question and never leaks hidden lead notes",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const server = yield* makeServer();
+        const { phoneId, key } = yield* makeAnswering(server);
+        const secret = Buffer.from(key, "base64");
+        const sql = yield* SqlClient.SqlClient;
+        const makeItem = (ordinal: number, item: Record<string, unknown>) => ({
+          id: `turn-item:${ordinal}`,
+          threadId: "t",
+          runId: `run:${ordinal}`,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          title: null,
+          startedAt: DateTime.makeUnsafe(ordinal * 1_000),
+          completedAt: DateTime.makeUnsafe(ordinal * 1_000),
+          updatedAt: DateTime.makeUnsafe(ordinal * 1_000),
+          status: "completed",
+          ...item,
+        });
+        const sendToUser = (ordinal: number, sentMessage: string) =>
+          makeItem(ordinal, {
+            type: "dynamic_tool",
+            toolName: "mcp__t3-code__send_to_user",
+            input: null,
+            output: { structuredContent: { sentMessage } },
+          });
+        const userItem = (ordinal: number, text: string, extra: Record<string, unknown> = {}) =>
+          makeItem(ordinal, {
+            type: "user_message",
+            messageId: `msg:${ordinal}`,
+            createdBy: "user",
+            inputIntent: "turn",
+            text,
+            attachments: [],
+            ...extra,
+          });
+        const assistantItem = (
+          ordinal: number,
+          text: string,
+          extra: Record<string, unknown> = {},
+        ) =>
+          makeItem(ordinal, {
+            type: "assistant_message",
+            messageId: `msg:${ordinal}`,
+            text,
+            streaming: false,
+            ...extra,
+          });
+        const cardItem = (ordinal: number, requestId: string) =>
+          makeItem(ordinal, {
+            type: "user_input_request",
+            requestId,
+            status: "waiting",
+            questions: [
+              { id: "answer", header: "Question", question: "Proceed?", options: [option("Yes")] },
+            ],
+          });
+        const callWatch = Effect.fnUntraced(function* (
+          ref: string,
+          payload: Record<string, unknown>,
+        ) {
+          const body = JSON.stringify({ watch: ref, nonce: "ctx", ...payload });
+          const signature = NodeCrypto.createHmac("sha256", secret).update(body).digest("hex");
+          const result = yield* server.push.answer({ phoneId, signature, body }, () => Effect.void);
+          return { result, signature };
+        });
+        const decrypt = (sealedB64: string, signature: string, info: string) => {
+          const sealed = Buffer.from(sealedB64, "base64");
+          const decipher = NodeCrypto.createDecipheriv(
+            "aes-256-gcm",
+            Buffer.from(NodeCrypto.hkdfSync("sha256", secret, "", info, 32)),
+            sealed.subarray(0, 12),
+          );
+          decipher.setAAD(Buffer.from(signature));
+          decipher.setAuthTag(sealed.subarray(-16));
+          return JSON.parse(
+            Buffer.concat([decipher.update(sealed.subarray(12, -16)), decipher.final()]).toString(
+              "utf8",
+            ),
+          );
+        };
+
+        // 1. Lead with 3 send_to_user messages AND hidden notes, reasoning, and tool calls in between.
+        const leadThread = {
+          ...lead("lead-ctx"),
+          leadSince: DateTime.makeUnsafe(500),
+          ...asksCard("lead-ctx-req"),
+        } as unknown as OrchestrationV2ThreadShell;
+        server.setRecords("lead-ctx", {
+          turnItems: [
+            userItem(1, "Can you prepare the deployment summary?"),
+            makeItem(2, { type: "reasoning", text: "HIDDEN REASONING SECRET", streaming: false }),
+            assistantItem(3, "HIDDEN NOTE TO SELF ONE"),
+            sendToUser(4, "First visible update from the lead."),
+            makeItem(5, { type: "command_execution", input: "HIDDEN COMMAND", output: "SECRET" }),
+            sendToUser(
+              6,
+              "Second visible update with `code` and [docs](https://example.invalid/docs).",
+            ),
+            assistantItem(7, "HIDDEN NOTE TO SELF TWO"),
+            sendToUser(8, "Third visible update right before the card."),
+            cardItem(9, "lead-ctx-req"),
+          ],
+        });
+        yield* server.ask(leadThread);
+        yield* TestClock.adjust("10 seconds");
+        const leadRef = server.sent[0]![0]!.data.leadWatch!;
+
+        // Without orchestration:read scope, context is withheld (never widens permissions).
+        const noReadCard = yield* callWatch(leadRef, { full: true });
+        assert.strictEqual(
+          (
+            decrypt(noReadCard.result!.sealed!, noReadCard.signature, "t3-watch-question") as {
+              hasContext: boolean;
+            }
+          ).hasContext,
+          false,
+        );
+        assert.isNull((yield* callWatch(leadRef, { action: "messages" })).result);
+
+        // Grant orchestration:read (as a signed-in iPhone session has).
+        yield* sql`
+          UPDATE auth_sessions
+          SET scopes = '["orchestration:operate","orchestration:read"]', expires_at = '2099-01-01'
+          WHERE session_id = 'session'
+        `;
+        const leadCardRes = yield* callWatch(leadRef, { full: true });
+        const leadCard = decrypt(
+          leadCardRes.result!.sealed!,
+          leadCardRes.signature,
+          "t3-watch-question",
+        ) as { hasContext: boolean; contextCount: number };
+        assert.isTrue(leadCard.hasContext);
+        assert.strictEqual(leadCard.contextCount, 3);
+
+        const leadMsgsRes = yield* callWatch(leadRef, { action: "messages" });
+        assert.strictEqual(leadMsgsRes.result?.outcome, "messages");
+        const leadMsgs = decrypt(
+          leadMsgsRes.result!.sealed!,
+          leadMsgsRes.signature,
+          "t3-watch-messages",
+        ) as { messages: Array<{ role: string; text: string }> };
+        assert.deepEqual(
+          leadMsgs.messages.map((m) => m.text),
+          [
+            "First visible update from the lead.",
+            "Second visible update with code and docs (https://example.invalid/docs).",
+            "Third visible update right before the card.",
+          ],
+        );
+        const joinedLead = JSON.stringify(leadMsgs);
+        assert.notInclude(joinedLead, "HIDDEN NOTE");
+        assert.notInclude(joinedLead, "HIDDEN REASONING");
+        assert.notInclude(joinedLead, "HIDDEN COMMAND");
+
+        // 2. Child thread with a very long (>64 KiB) message whose turn item has textOmitted,
+        //    plus a code block and an image attachment, and a delegated prompt from the lead.
+        server.sent.length = 0;
+        const hugeChildText = `${"Child analysis detail without cutting. ".repeat(1_800)}\n\n\`\`\`sql\nSELECT count(*) FROM jobs;\n\`\`\``;
+        assert.isAbove(Buffer.byteLength(hugeChildText, "utf8"), 65_536);
+        const childThread = thread("child-ctx", {
+          ...under("lead"),
+          ...asksCard("child-ctx-req"),
+        });
+        server.setRecords("child-ctx", {
+          messages: [
+            {
+              id: "msg:2",
+              text: hugeChildText,
+              attachments: [
+                {
+                  type: "image",
+                  id: "img-1",
+                  name: "chart.png",
+                  mimeType: "image/png",
+                  sizeBytes: 1234,
+                },
+              ],
+            },
+          ],
+          turnItems: [
+            userItem(1, "Internal delegated brief from lead", {
+              createdBy: "agent",
+              senderThreadId: "lead",
+            }),
+            makeItem(2, {
+              type: "assistant_message",
+              messageId: "msg:2",
+              text: "",
+              textOmitted: true,
+              streaming: false,
+            }),
+            cardItem(3, "child-ctx-req"),
+          ],
+        });
+        yield* server.ask(childThread);
+        yield* TestClock.adjust("10 seconds");
+        const childRef = server.sent[0]![0]!.data.leadWatch!;
+        const childMsgsRes = yield* callWatch(childRef, { action: "messages" });
+        const childMsgs = decrypt(
+          childMsgsRes.result!.sealed!,
+          childMsgsRes.signature,
+          "t3-watch-messages",
+        ) as {
+          messages: Array<{
+            role: string;
+            text: string;
+            imageCount?: number;
+            blocks: Array<{ kind: string; text: string; language?: string }>;
+          }>;
+        };
+        assert.lengthOf(childMsgs.messages, 1);
+        assert.strictEqual(childMsgs.messages[0]!.role, "assistant");
+        assert.strictEqual(childMsgs.messages[0]!.imageCount, 1);
+        assert.isFalse(childMsgs.messages[0]!.text.endsWith("…"));
+        assert.include(childMsgs.messages[0]!.text, "SELECT count(*) FROM jobs;");
+        assert.isAbove(Buffer.byteLength(childMsgs.messages[0]!.text, "utf8"), 65_536);
+
+        // 3. User wrote last and nothing came in between (only a hidden note in a lead):
+        //    shows the last message to them before it plus the user's message, oldest first.
+        server.sent.length = 0;
+        const userLastLead = {
+          ...lead("lead-user-last"),
+          leadSince: DateTime.makeUnsafe(500),
+          ...asksCard("user-last-req"),
+        } as unknown as OrchestrationV2ThreadShell;
+        server.setRecords("lead-user-last", {
+          turnItems: [
+            userItem(1, "Old prompt"),
+            sendToUser(2, "Earlier status sent to user."),
+            userItem(3, "Please go ahead with the staging deploy."),
+            assistantItem(4, "HIDDEN NOTE AFTER USER"),
+            cardItem(5, "user-last-req"),
+          ],
+        });
+        yield* server.ask(userLastLead);
+        yield* TestClock.adjust("10 seconds");
+        const userLastRef = server.sent[0]![0]!.data.leadWatch!;
+        const userLastMsgsRes = yield* callWatch(userLastRef, { action: "messages" });
+        const userLastMsgs = decrypt(
+          userLastMsgsRes.result!.sealed!,
+          userLastMsgsRes.signature,
+          "t3-watch-messages",
+        ) as { messages: Array<{ role: string; text: string }> };
+        assert.deepEqual(
+          userLastMsgs.messages.map(({ role, text }) => ({ role, text })),
+          [
+            { role: "assistant", text: "Earlier status sent to user." },
+            { role: "user", text: "Please go ahead with the staging deploy." },
+          ],
+        );
+
+        // Closed card returns "over" and never leaks context messages.
+        yield* server.change(quietUnder(childThread.id));
+        assert.strictEqual(
+          (yield* callWatch(childRef, { action: "messages" })).result?.outcome,
+          "over",
+        );
       }),
     ),
 );

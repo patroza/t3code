@@ -136,8 +136,9 @@ struct T3LeadAnswer {
     // Another machine may have this address by now, so only the holder of the key is believed.
     let expected = HMAC<SHA256>.authenticationCode(for: Data("\(signature):\(reply.outcome)".utf8), using: key)
     guard reply.proof == hex(expected) else { return nil }
-    if reply.outcome == "question" {
-      let secret = HKDF<SHA256>.deriveKey(inputKeyMaterial: key, info: Data("t3-watch-question".utf8), outputByteCount: 32)
+    if reply.outcome == "question" || reply.outcome == "messages" {
+      let info = reply.outcome == "messages" ? "t3-watch-messages" : "t3-watch-question"
+      let secret = HKDF<SHA256>.deriveKey(inputKeyMaterial: key, info: Data(info.utf8), outputByteCount: 32)
       guard let sealed = reply.sealed, let box = try? AES.GCM.SealedBox(combined: sealed),
         let data = try? AES.GCM.open(box, using: secret, authenticating: Data(signature.utf8))
       else { return nil }

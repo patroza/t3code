@@ -7,18 +7,23 @@
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
   isOrchestrationV2WorkActive,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
 
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
+  toolOutputImages,
 } from "./toolOutput.ts";
+import { isCheckInTask } from "./leadThreads.ts";
 
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 
@@ -126,3 +131,333 @@ export const leadViewStreamItem = (
     : item.kind === "snapshot"
       ? { ...item, projection: leadViewProjection(item.projection) }
       : item;
+
+export interface LeadView {
+  readonly isWorking: boolean;
+  /** When the thread became a lead, in epoch milliseconds. Null when the server does not say. */
+  readonly leadSince: number | null;
+}
+
+export type LeadRowKind = "user" | "reply" | "sent" | "addressed" | "notice" | "hidden";
+
+const ADDRESSED_ITEM_TYPES: ReadonlySet<string> = new Set([
+  "proposed_plan",
+  "user_input_request",
+  "secret_request",
+  "feedback_request",
+  "handoff_request",
+  "link_request",
+]);
+
+/** Agents end a turn that has nothing to say with a lone mark, such as "·". */
+export const leadReplyKind = (text: string | undefined): LeadRowKind =>
+  text === undefined || /[\p{L}\p{N}]/u.test(text) ? "reply" : "hidden";
+
+/** A check-in carries the user's name too, but T3 Code sent it. */
+export const leadFromUserKind = (message: {
+  readonly createdBy?: string | undefined;
+  readonly scheduledTaskId?: string | undefined;
+}): LeadRowKind =>
+  (message.createdBy === undefined || message.createdBy === "user") &&
+  !isCheckInTask(message.scheduledTaskId)
+    ? "user"
+    : "hidden";
+
+export const leadItemTypeKind = (type: string | undefined): LeadRowKind =>
+  type === "error"
+    ? "notice"
+    : type !== undefined && ADDRESSED_ITEM_TYPES.has(type)
+      ? "addressed"
+      : "hidden";
+
+/**
+ * A lead's rows without its own work. A turn that answers the user with a normal reply only still
+ * shows it, and so does every turn from before it was a lead. The time tells those apart, as the
+ * loaded part can lack every message; without it, the first `send_to_user` is the best guess.
+ */
+export function filterLeadRows<Row>(
+  rows: ReadonlyArray<Row>,
+  view: LeadView,
+  kindOf: (row: Row) => LeadRowKind,
+  runOf: (row: Row) => string | null | undefined,
+  atOf: (row: Row) => number,
+): ReadonlyArray<Row> {
+  const shown: Array<Row> = [];
+  let spokeAsLead = false;
+  let asked: { readonly run: string | null | undefined } | null = null;
+  let lastReply: { readonly row: Row } | null = null;
+  const isLeadBy = (row: Row) =>
+    view.leadSince === null ? spokeAsLead : atOf(row) >= view.leadSince;
+  const settleReply = () => {
+    if (lastReply === null) return;
+    const { row } = lastReply;
+    // The note of a later turn does not answer a turn that ended without a word.
+    const answers = asked !== null && (asked.run == null || asked.run === runOf(row));
+    if (answers || !isLeadBy(row)) shown.push(row);
+    asked = null;
+    lastReply = null;
+  };
+  const settleEarlierRun = (row: Row) => {
+    if (lastReply !== null && runOf(lastReply.row) !== runOf(row)) settleReply();
+  };
+  for (const row of rows) {
+    const kind = kindOf(row);
+    if (kind === "reply") {
+      settleEarlierRun(row);
+      lastReply = { row };
+    } else if (kind === "user") {
+      settleReply();
+      shown.push(row);
+      asked = { run: runOf(row) };
+    } else if (kind === "notice") {
+      shown.push(row);
+    } else if (kind === "sent" || kind === "addressed") {
+      settleEarlierRun(row);
+      if (kind === "sent") spokeAsLead = true;
+      if (isLeadBy(row)) lastReply = null;
+      else settleReply();
+      shown.push(row);
+      asked = null;
+    }
+  }
+  if (!view.isWorking) settleReply();
+  return shown;
+}
+
+export const filterLeadTurnItems = <Row extends Pick<OrchestrationV2ProjectedTurnItem, "item">>(
+  rows: ReadonlyArray<Row>,
+  view: LeadView,
+): ReadonlyArray<Row> =>
+  filterLeadRows(
+    rows,
+    view,
+    ({ item }) => {
+      if (item.type === "assistant_message") return leadReplyKind(item.text);
+      if (item.type === "user_message") return leadFromUserKind(item);
+      if (item.type !== "dynamic_tool") return leadItemTypeKind(item.type);
+      return leadToolShows(item) ?? "hidden";
+    },
+    ({ item }) => item.runId,
+    ({ item }) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
+  );
+
+type ItemRow = Pick<OrchestrationV2ProjectedTurnItem, "item">;
+
+export const askedByRequestId =
+  (requestId: string) =>
+  (row: ItemRow): boolean =>
+    "requestId" in row.item && row.item.requestId === requestId;
+
+const rowStartedAt = ({ item }: ItemRow): number =>
+  DateTime.toEpochMillis(item.startedAt ?? item.updatedAt);
+
+/** Finds the question's row by requestId, or every row up to askedAt when it is not loaded. */
+export function rowsBeforeQuestion<Row extends ItemRow>(
+  rows: ReadonlyArray<Row>,
+  requestId: string | null,
+  askedAt: number | null,
+): { readonly askedIndex: number; readonly before: ReadonlyArray<Row> } {
+  const askedIndex = requestId === null ? -1 : rows.findIndex(askedByRequestId(requestId));
+  if (askedIndex !== -1) return { askedIndex, before: rows.slice(0, askedIndex) };
+  const cutoff = askedAt ?? Number.POSITIVE_INFINITY;
+  return {
+    askedIndex: -1,
+    before: rows.filter((row) => rowStartedAt(row) <= cutoff),
+  };
+}
+
+export interface WatchTextBlock {
+  readonly kind: "text" | "code";
+  readonly text: string;
+  readonly language?: string;
+}
+
+export interface WatchFormattedContent {
+  readonly text: string;
+  readonly blocks: ReadonlyArray<WatchTextBlock>;
+  readonly imageCount: number;
+}
+
+const FENCED_CODE_BLOCK = /^[ \t]*(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm;
+const MARKDOWN_IMAGE = /!\[([^\]]*)\]\(([^)]*)\)/g;
+const MARKDOWN_LINK = /\[([^\]]*)\]\(([^)]+)\)/g;
+
+function formatProseForWatch(markdown: string): {
+  readonly text: string;
+  readonly imageCount: number;
+} {
+  let imageCount = 0;
+  const withImages = markdown.replace(MARKDOWN_IMAGE, (_match, alt: string) => {
+    imageCount += 1;
+    const label = alt.trim();
+    return label === "" ? "" : `[${label}]`;
+  });
+  const withLinks = withImages.replace(
+    MARKDOWN_LINK,
+    (_match, rawLabel: string, rawUrl: string) => {
+      const label = rawLabel.trim();
+      const url = rawUrl.trim();
+      if (label === "" || label === url) return url;
+      return `${label} (${url})`;
+    },
+  );
+  const cleaned = withLinks
+    .replace(/^[ \t]*(?:#{1,6}|>)[ \t]+/gm, "")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+    .replace(/\*\*|__/g, "")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return { text: cleaned, imageCount };
+}
+
+/**
+ * Lossless Markdown-to-watch formatting: preserves full prose, code blocks as dedicated blocks,
+ * links as readable "label (url)" text, and counts embedded images. Never truncates.
+ */
+export function watchFormattedContent(markdown: string): WatchFormattedContent {
+  const blocks: Array<WatchTextBlock> = [];
+  let imageCount = 0;
+  let cursor = 0;
+  FENCED_CODE_BLOCK.lastIndex = 0;
+  for (
+    let match = FENCED_CODE_BLOCK.exec(markdown);
+    match !== null;
+    match = FENCED_CODE_BLOCK.exec(markdown)
+  ) {
+    const before = markdown.slice(cursor, match.index);
+    if (before.trim() !== "") {
+      const prose = formatProseForWatch(before);
+      imageCount += prose.imageCount;
+      if (prose.text !== "") blocks.push({ kind: "text", text: prose.text });
+    }
+    const language = match[2]?.trim() ?? "";
+    const code = (match[3] ?? "").replace(/\n$/, "");
+    if (code !== "") {
+      blocks.push({
+        kind: "code",
+        text: code,
+        ...(language === "" ? {} : { language }),
+      });
+    }
+    cursor = match.index + match[0].length;
+  }
+  const tail = markdown.slice(cursor);
+  if (tail.trim() !== "") {
+    const prose = formatProseForWatch(tail);
+    imageCount += prose.imageCount;
+    if (prose.text !== "") blocks.push({ kind: "text", text: prose.text });
+  }
+  return {
+    text: blocks.map((block) => block.text).join("\n\n"),
+    blocks,
+    imageCount,
+  };
+}
+
+export interface WatchContextMessage {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly blocks: ReadonlyArray<WatchTextBlock>;
+  readonly imageCount?: number;
+}
+
+const attachmentImageCount = (
+  attachments: ReadonlyArray<{ readonly type: string; readonly mimeType?: string }> | undefined,
+): number =>
+  (attachments ?? []).filter(
+    (attachment) =>
+      attachment.type === "image" ||
+      (typeof attachment.mimeType === "string" &&
+        attachment.mimeType.toLowerCase().startsWith("image/")),
+  ).length;
+
+const isDirectUserMessage = (
+  item: Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }>,
+): boolean =>
+  leadFromUserKind(item) === "user" &&
+  item.senderThreadId === undefined &&
+  item.linkedSender === undefined;
+
+/** Context messages shown to the user before a pending card, oldest first, in full. */
+export function watchContextMessagesBeforeQuestion(input: {
+  readonly isLead: boolean;
+  readonly leadSince: number | null;
+  readonly requestId: string;
+  readonly askedAt: number | null;
+  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly messages?: ReadonlyArray<OrchestrationV2ConversationMessage>;
+}): ReadonlyArray<WatchContextMessage> {
+  const messageById = new Map((input.messages ?? []).map((message) => [message.id, message]));
+  const ordered = [...input.turnItems]
+    .sort((left, right) => left.ordinal - right.ordinal || left.id.localeCompare(right.id))
+    .map((item) => ({ item }));
+  const { before } = rowsBeforeQuestion(ordered, input.requestId, input.askedAt);
+
+  const visible: Array<WatchContextMessage> = [];
+  for (const { item } of before) {
+    if (item.type === "user_message") {
+      if (!isDirectUserMessage(item)) continue;
+      const stored = messageById.get(item.messageId);
+      const rawText = stored !== undefined && item.textOmitted ? stored.text : item.text;
+      const formatted = watchFormattedContent(rawText);
+      const images =
+        formatted.imageCount +
+        attachmentImageCount(stored?.attachments?.length ? stored.attachments : item.attachments);
+      if (formatted.blocks.length === 0 && images === 0) continue;
+      visible.push({
+        role: "user",
+        text: formatted.text,
+        blocks: formatted.blocks,
+        ...(images > 0 ? { imageCount: images } : {}),
+      });
+      continue;
+    }
+    if (item.type === "dynamic_tool") {
+      if (item.status !== "completed") continue;
+      const sent = sentMessageFromToolItem(item);
+      if (sent === undefined) continue;
+      const formatted = watchFormattedContent(sent);
+      const images = formatted.imageCount + toolOutputImages(item.output).length;
+      if (formatted.blocks.length === 0 && images === 0) continue;
+      visible.push({
+        role: "assistant",
+        text: formatted.text,
+        blocks: formatted.blocks,
+        ...(images > 0 ? { imageCount: images } : {}),
+      });
+      continue;
+    }
+    if (item.type === "assistant_message") {
+      // In a lead, normal assistant replies after becoming a lead are hidden notes, never user-facing.
+      if (input.isLead) {
+        const at = rowStartedAt({ item });
+        if (input.leadSince === null || at >= input.leadSince) continue;
+      }
+      const stored = messageById.get(item.messageId);
+      const rawText = stored !== undefined && item.textOmitted ? stored.text : item.text;
+      const formatted = watchFormattedContent(rawText);
+      const images =
+        formatted.imageCount +
+        attachmentImageCount(stored?.attachments?.length ? stored.attachments : item.attachments);
+      if (formatted.blocks.length === 0 && images === 0) continue;
+      visible.push({
+        role: "assistant",
+        text: formatted.text,
+        blocks: formatted.blocks,
+        ...(images > 0 ? { imageCount: images } : {}),
+      });
+    }
+  }
+
+  if (visible.length === 0) return [];
+  const lastUserIndex = visible.findLastIndex((entry) => entry.role === "user");
+  const afterUser = lastUserIndex === -1 ? visible : visible.slice(lastUserIndex + 1);
+  if (afterUser.length > 0) return afterUser;
+  const prevAssistant = visible
+    .slice(0, lastUserIndex)
+    .findLast((entry) => entry.role === "assistant");
+  const lastUser = visible[lastUserIndex]!;
+  return prevAssistant === undefined ? [lastUser] : [prevAssistant, lastUser];
+}

@@ -257,6 +257,12 @@
   "202fa9f9f96f2462": "Open this on your iPhone.",
   "b6da199eb8d94a0c": "Could not send that answer. Open it on your iPhone.",
   "572194cf9563f720": "Answer unconfirmed. Check on your iPhone.",
+  "35a8e5fe2c173d70": "Loading full card…",
+  "378900e654104cae": "Shortened preview only. Connect your iPhone to load the full card.",
+  "3a0b3810dc9cb962": "Messages before this",
+  "200717d7b03faca4": "Messages couldn't be loaded. Check your iPhone connection.",
+  "0ae32ae5b49bc042": "Includes an image. Open on iPhone to view.",
+  "466831d08dffd01e": "Includes images. Open on iPhone to view.",
   "38c44edd0ea80fb8": ["Show only ", ["project"], ", needs you"],
   "1cbfaef1298f4455": ["Show only ", ["project"]]
 }
