@@ -17,7 +17,17 @@ import { useEnvironmentScope } from "../../state/session";
 import { requestCustomSnooze, type SnoozeChoice } from "../customSnoozeDialogStore";
 import { pickSnoozePreset, resolveSnoozePresets, snoozeWakeLabel } from "../Sidebar.snooze";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuItemDetail,
+  MenuPopup,
+  MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { leadCommandSucceeded } from "./leadThreadMenu";
 
@@ -33,6 +43,7 @@ export function SnoozeQuestionButton({
   const m = useMessages();
   const { environmentId } = thread;
   const canSnooze = useAtomValue(leadThreads.canSnoozeQuestionAtom(thread, requestId));
+  const canTell = useAtomValue(leadThreads.canTellSnoozedQuestionAtom(thread, requestId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const [open, setOpen] = useState(false);
@@ -41,9 +52,9 @@ export function SnoozeQuestionButton({
     ? // oxlint-disable-next-line react/purity -- resolved only while the menu is open, so each opening reads a fresh time
       resolveSnoozePresets(new Date(), timestampFormat, environmentId, m)
     : [];
-  const snooze = async ({ snoozedUntil }: SnoozeChoice) =>
+  const snooze = async ({ snoozedUntil }: SnoozeChoice, tell: boolean) =>
     leadCommandSucceeded(
-      await leadThreads.snoozeQuestion(
+      await (tell ? leadThreads.snoozeQuestionAndTell : leadThreads.snoozeQuestion)(
         appAtomRegistry,
         thread,
         requestId,
@@ -52,6 +63,31 @@ export function SnoozeQuestionButton({
       ),
       gt`Could not snooze the question`,
     );
+  const renderChoices = (tell: boolean) => (
+    <>
+      {presets.map((preset) => (
+        <MenuItem
+          key={preset.id}
+          onClick={() => {
+            const picked = pickSnoozePreset(presets, preset.id, timestampFormat, environmentId, m);
+            if (picked) void snooze(picked, tell);
+          }}
+        >
+          {preset.label}
+          <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
+        </MenuItem>
+      ))}
+      {presets.length > 0 ? <MenuSeparator /> : null}
+      <MenuItem
+        onClick={async () => {
+          const choice = await requestCustomSnooze();
+          if (choice) void snooze(choice, tell);
+        }}
+      >
+        <T>Custom…</T>
+      </MenuItem>
+    </>
+  );
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <SharedTooltipTrigger
@@ -65,33 +101,18 @@ export function SnoozeQuestionButton({
         <AlarmClockIcon className="size-3.5" />
       </SharedTooltipTrigger>
       <MenuPopup side="bottom" align="end">
-        {presets.map((preset) => (
-          <MenuItem
-            key={preset.id}
-            onClick={() => {
-              const picked = pickSnoozePreset(
-                presets,
-                preset.id,
-                timestampFormat,
-                environmentId,
-                m,
-              );
-              if (picked) void snooze(picked);
-            }}
-          >
-            {preset.label}
-            <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
-          </MenuItem>
-        ))}
-        {presets.length > 0 ? <MenuSeparator /> : null}
-        <MenuItem
-          onClick={async () => {
-            const choice = await requestCustomSnooze();
-            if (choice) void snooze(choice);
-          }}
-        >
-          <T>Custom…</T>
-        </MenuItem>
+        {renderChoices(false)}
+        {canTell ? (
+          <>
+            <MenuSeparator />
+            <MenuSub>
+              <MenuSubTrigger data-testid="snooze-and-tell-trigger">
+                <T>Snooze and tell thread</T>
+              </MenuSubTrigger>
+              <MenuSubPopup>{renderChoices(true)}</MenuSubPopup>
+            </MenuSub>
+          </>
+        ) : null}
       </MenuPopup>
     </Menu>
   );
@@ -102,10 +123,12 @@ export function SnoozedUntil({
   thread,
   requestId,
   until,
+  told = false,
 }: {
   thread: ScopedThreadRef;
   requestId: string;
   until: string;
+  told?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -122,6 +145,11 @@ export function SnoozedUntil({
           ? gt({ context: "thread status" })`Snoozed`
           : gt`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`}
       </span>
+      {told ? (
+        <span data-testid="snoozed-thread-told" className="text-muted-foreground">
+          · <T>Thread told</T>
+        </span>
+      ) : null}
       <Button size="xs" variant="ghost" disabled={!canOperate} onClick={() => void wake()}>
         <T>Wake now</T>
       </Button>

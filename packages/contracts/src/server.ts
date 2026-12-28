@@ -1210,6 +1210,8 @@ export const ServerFeatureFlags = Schema.Struct({
   leadNotify: Schema.optionalKey(Schema.Boolean),
   /** Takes a question's notification back while the user has put it away, and sends it again. */
   questionSnooze: Schema.optionalKey(Schema.Boolean),
+  /** Can snooze a question while telling the thread to continue without the user. */
+  questionSnoozeTell: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 

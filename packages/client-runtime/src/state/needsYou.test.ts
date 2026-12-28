@@ -197,6 +197,7 @@ const open = (
     list,
     snoozed: () =>
       registry.get(leads.snoozedAtom).map(({ card, until }) => [card.title, until] as const),
+    snoozedEntries: () => registry.get(leads.snoozedAtom),
     returning: () => registry.get(leads.placementsAtom).returning.size,
     button: () => registry.get(leads.needsYouButtonAtom),
     leadCount: (id: string) => {
@@ -448,4 +449,26 @@ it("a settled lead returns when a question snoozed before that is due", () => {
   expect(app.returning()).toBe(0);
   vi.advanceTimersByTime(21 * 60_000);
   expect(app.returning()).toBe(1);
+});
+
+it("marks snoozed questions that the thread was told about", () => {
+  vi.useFakeTimers({ now: DateTime.toEpochMillis(minute(10)) });
+  onTestFinished(() => void vi.useRealTimers());
+  const [quiet, told] = [userCardId("quiet"), userCardId("told")];
+  const base = listed([quiet, told]);
+  const child = thread("Rates", {
+    ...base,
+    tags: [
+      snoozeTag(quiet, DateTime.toEpochMillis(minute(20)), "q1", false),
+      snoozeTag(told, DateTime.toEpochMillis(minute(30)), "t1", true),
+    ],
+    ...under("Checkout"),
+  });
+  const app = open({ here: [lead("Checkout"), child] });
+  expect(
+    app.snoozedEntries().map(({ card, told: wasTold }) => [card.question?.requestId, wasTold]),
+  ).toEqual([
+    [quiet, false],
+    [told, true],
+  ]);
 });

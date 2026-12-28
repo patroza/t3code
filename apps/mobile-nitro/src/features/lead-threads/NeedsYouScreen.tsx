@@ -41,7 +41,7 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
   const m = useMessages();
   const openThread = useOpenThread();
   const showPlace = useOpenQuestion(props.entry, openThread);
-  const { lead, card, approval, since, until } = props.entry;
+  const { lead, card, approval, since, until, told } = props.entry;
   const requestId = (approval ?? card.question)?.requestId;
   return (
     <View>
@@ -79,7 +79,7 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
           </Pressable>
         )}
         {until !== null && requestId !== undefined ? (
-          <SnoozedUntil thread={card.thread} requestId={requestId} until={until} />
+          <SnoozedUntil thread={card.thread} requestId={requestId} until={until} told={told} />
         ) : since === null ? null : (
           <WaitingSince since={since} />
         )}

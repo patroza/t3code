@@ -34,27 +34,45 @@ export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
   const theme = useTheme();
   const m = useMessages();
   const canSnooze = useAtomValue(leadThreads.canSnoozeQuestionAtom(thread, requestId));
+  const canTell = useAtomValue(leadThreads.canTellSnoozedQuestionAtom(thread, requestId));
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const config = useAtomValue(serverEnvironment.configValueAtom(thread.environmentId));
   if (!canSnooze || !canOperate || config === null) return null;
-  const choose = async () => {
+  const pickTime = async (title: string, allowTellBranch: boolean) => {
     const failed = m(msg("Could not snooze the question"));
     const choices = threadTitleSnoozes(new Date(), config.settings.snoozePresets, m);
-    const index = await chooseOption(m(msg("Snooze until")), [
-      ...choices.map(({ title, subtitle }) => ({
-        title: [title, subtitle].filter(Boolean).join(" · "),
+    const items = [
+      ...choices.map(({ title: label, subtitle }) => ({
+        title: [label, subtitle].filter(Boolean).join(" · "),
         selected: false,
       })),
       { title: m(msg({ context: "custom snooze time" })`Custom…`), selected: false },
-    ]);
+      ...(allowTellBranch ? [{ title: m(msg("Snooze and tell thread…")), selected: false }] : []),
+    ];
+    const index = await chooseOption(title, items);
+    if (allowTellBranch && index === choices.length + 1) {
+      return pickTime(m(msg("Snooze and tell thread")), false);
+    }
     const preset = choices[index];
     const until = index === choices.length ? await chooseCustomSnooze() : preset?.pick();
     if (!until) {
       if (preset) alert(failed, m(msg("That snooze time has passed. Choose another time.")));
-      return;
+      return null;
     }
+    return { until, tell: !allowTellBranch && canTell };
+  };
+  const choose = async () => {
+    const failed = m(msg("Could not snooze the question"));
+    const picked = await pickTime(m(msg("Snooze until")), canTell);
+    if (picked === null) return;
     leadCommandSucceeded(
-      await leadThreads.snoozeQuestion(appAtomRegistry, thread, requestId, until, randomUUID),
+      await (picked.tell ? leadThreads.snoozeQuestionAndTell : leadThreads.snoozeQuestion)(
+        appAtomRegistry,
+        thread,
+        requestId,
+        picked.until,
+        randomUUID,
+      ),
       m,
       failed,
     );
@@ -75,7 +93,8 @@ export function SnoozedUntil({
   thread,
   requestId,
   until,
-}: QuestionRef & { readonly until: string }) {
+  told = false,
+}: QuestionRef & { readonly until: string; readonly told?: boolean }) {
   const theme = useTheme();
   const m = useMessages();
   const now = new Date(useNowMinuteMs()).toISOString();
@@ -86,12 +105,13 @@ export function SnoozedUntil({
       leadCommandSucceeded(result, m, m(msg("Could not bring the question back")));
     }
   };
+  const status = isIndefiniteSnooze(until)
+    ? m(msg({ context: "thread status" })`Snoozed`)
+    : m(msg`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`);
   return (
     <>
       <Text fontSize={12} color={theme.muted} numberOfLines={1} layout={{ flexShrink: 0 }}>
-        {isIndefiniteSnooze(until)
-          ? m(msg({ context: "thread status" })`Snoozed`)
-          : m(msg`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`)}
+        {told ? `${status} · ${m(msg("Thread told"))}` : status}
       </Text>
       {canOperate ? (
         <Button label={m(msg("Wake now"))} tone="text" onPress={() => void wake()} />

@@ -45,7 +45,9 @@ const state = vi.hoisted(() => ({
   snoozedAtom: null as unknown,
   snoozedCountAtom: null as unknown,
   canSnoozeAtom: null as unknown,
+  canTellAtom: null as unknown,
   snoozeQuestion: vi.fn(),
+  snoozeQuestionAndTell: vi.fn(),
   wakeQuestion: vi.fn(),
   lateAnswersAtom: null as unknown,
   start: vi.fn(),
@@ -101,8 +103,10 @@ vi.mock("../../state/leadThreads", async (original) => ({
     },
     lateAnswersAtom: () => state.lateAnswersAtom,
     canSnoozeQuestionAtom: () => state.canSnoozeAtom,
+    canTellSnoozedQuestionAtom: () => state.canTellAtom,
     snoozedCountOfAtom: () => state.snoozedCountAtom,
     snoozeQuestion: state.snoozeQuestion,
+    snoozeQuestionAndTell: state.snoozeQuestionAndTell,
     wakeQuestion: state.wakeQuestion,
     get onlySnoozedCountAtom() {
       return state.onlySnoozedCountAtom;
@@ -141,6 +145,7 @@ state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
 state.lateAnswersAtom = Atom.make([]);
 state.canSnoozeAtom = Atom.make(true);
+state.canTellAtom = Atom.make(true);
 state.snoozedAtom = Atom.make([]);
 state.snoozedCountAtom = Atom.make(0);
 state.onlySnoozedCountAtom = Atom.make(0);
@@ -404,6 +409,7 @@ it("lists what needs the user, answers, and leads to the message box", async () 
     approval: null,
     since: id === "third" ? null : "2026-12-25T12:00:00.000Z",
     until: null,
+    told: false,
   });
   const count = Atom.make<number | null>(null);
   state.needsYouButtonAtom = count;
@@ -476,6 +482,7 @@ it("goes from the list to the thread that asks, at its question, and back to the
     approval: null,
     since: "2026-12-25T12:00:00.000Z",
     until: null,
+    told: false,
     ...over,
   });
   const count = Atom.make(3);
@@ -787,6 +794,7 @@ it("snoozes a question from its card, and finds and wakes it from the lead", asy
       approval: null,
       since: "2026-12-25T12:00:00.000Z",
       until: "9999-12-31T23:59:59.000Z",
+      told: true,
     },
   ]);
   state.needsYouAtom = Atom.make({ entries: [], loading: false });
@@ -814,8 +822,37 @@ it("snoozes a question from its card, and finds and wakes it from the lead", asy
   await expect
     .element(area.getByRole("region", { name: "Question from Checkout copy" }))
     .toBeVisible();
+  await expect.element(area.getByTestId("snoozed-thread-told")).toBeVisible();
   await area.getByRole("button", { name: "Wake now" }).click();
   await vi.waitFor(() =>
     expect(state.wakeQuestion.mock.calls[0]?.slice(1, 3)).toEqual([thread, "request-tone"]),
   );
+});
+
+it("snoozes a question and tells the thread from the submenu", async () => {
+  state.snoozeQuestionAndTell.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  const child = asking("deploy", "Release", "Deploy now?");
+  const thread = { environmentId, threadId: "deploy" };
+  const put = { cards: state.cardsAtom, tell: state.canTellAtom };
+  onTestFinished(() => {
+    state.cardsAtom = put.cards;
+    state.canTellAtom = put.tell;
+  });
+  state.cardsAtom = Atom.make([card(child)]);
+  state.canTellAtom = Atom.make(true);
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <LeadThreadQuestions threadRef={lead} onOpenThread={() => {}} />
+    </RegistryContext>,
+  );
+  await screen.getByRole("button", { name: "Snooze question" }).click();
+  await page.getByTestId("snooze-and-tell-trigger").hover();
+  await page.getByTestId("snooze-and-tell-trigger").click();
+  await page.getByRole("menuitem", { name: "Indefinitely" }).last().click();
+  await vi.waitFor(() => expect(state.snoozeQuestionAndTell).toHaveBeenCalledTimes(1));
+  expect(state.snoozeQuestionAndTell.mock.calls[0]!.slice(1, 4)).toEqual([
+    thread,
+    "request-deploy",
+    "9999-12-31T23:59:59.000Z",
+  ]);
 });

@@ -6,7 +6,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
-import { snoozedUntil } from "@t3tools/shared/questionSnooze";
+import { snoozedTold, snoozedUntil } from "@t3tools/shared/questionSnooze";
 import { isUserCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
@@ -48,6 +48,8 @@ export interface NeedsYouEntry {
   readonly since: string | null;
   /** Until when the user put it away. Null for what waits now. */
   readonly until: string | null;
+  /** Whether the thread was told that the user postponed this question. */
+  readonly told: boolean;
 }
 
 export interface NeedsYou {
@@ -249,6 +251,7 @@ export function createNeedsYou(input: {
         const request = question ?? approval;
         const until =
           snoozed && request !== null ? snoozedUntil(ask.thread, request.requestId) : null;
+        const told = snoozed && request !== null && snoozedTold(ask.thread, request.requestId);
         entries.push({
           key: `${key}:${request?.requestId ?? "wait"}`,
           lead,
@@ -256,6 +259,7 @@ export function createNeedsYou(input: {
           approval,
           since: request?.createdAt || askedSince(ask),
           until: until === null ? null : DateTime.formatIso(DateTime.makeUnsafe(until)),
+          told,
           at: until ?? ((request && Date.parse(request.createdAt)) || at),
         });
       };
