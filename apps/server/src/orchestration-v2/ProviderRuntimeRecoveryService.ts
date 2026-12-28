@@ -27,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import { waitsForLead } from "./LeadReportsFork.ts";
+import { withRestartHold } from "./RestartQueueReleaseFork.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -759,9 +760,7 @@ export const make = Effect.gen(function* () {
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
           payload: {
-            ...run,
-            status: "queued",
-            queueHeld: true,
+            ...withRestartHold(run, projection.runs, projection.turnItems),
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
         });
