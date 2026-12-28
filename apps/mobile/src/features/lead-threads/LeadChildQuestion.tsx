@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  answerImagesLabel,
   boxAnswering,
   cardAnswerBoxesAtom,
+  leftInBoxAtom,
   takesTypedAnswer,
+  writtenLine,
 } from "@t3tools/client-runtime/state/card-answer-box";
 import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import {
@@ -77,13 +78,10 @@ export function LeadChildQuestion(props: {
     ),
     preserveSoftBreaks: true,
   };
-
+  const left = useAtomValue(leftInBoxAtom(request.requestId, question?.id ?? ""));
   if (question === undefined) return null;
   const draft = drafts[question.id];
-  const images = props.drafts[question.id]?.attachmentCount ?? 0;
-  const written = [draft?.customAnswer?.trim(), images === 0 ? "" : m(answerImagesLabel(images))]
-    .filter(Boolean)
-    .join(" · ");
+  const written = writtenLine({ ...draft, ...props.drafts[question.id] }, left, m);
   const change = (next: PendingUserInputDraftAnswer) =>
     props.onDraftsChange({ ...props.drafts, [question.id]: next });
   const isLast = index === request.questions.length - 1;

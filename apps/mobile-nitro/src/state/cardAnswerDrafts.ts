@@ -45,6 +45,7 @@ const read: AnswerDrafts["read"] = (runId) => {
 
 export const answerDrafts: AnswerDrafts = {
   read,
+  fieldHasText: true,
   isPreparing: (runId) => draftImportsPending(keyOf(runId)),
   setText: (runId, text) => setComposerDraftText(keyOf(runId), text),
   clear: (runId) => {

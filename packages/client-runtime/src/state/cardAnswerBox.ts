@@ -36,14 +36,12 @@ export const cardAnswerRunId = ({ thread, requestId, questionId }: CardQuestion)
 export const isCardAnswerRunId = (runId: string): boolean => runId.startsWith(PREFIX);
 
 /** The request a draft of this kind belongs to, or null for any other key. */
-export const cardAnswerRequest = (
-  runId: string,
-): { readonly thread: ScopedThreadRef; readonly requestId: string } | null => {
+export const cardAnswerRequest = (runId: string): CardQuestion | null => {
   if (!isCardAnswerRunId(runId)) return null;
-  const [environmentId, threadId, requestId] = JSON.parse(
+  const [environmentId, threadId, requestId, questionId] = JSON.parse(
     decodeURIComponent(runId.slice(PREFIX.length)),
-  ) as [ScopedThreadRef["environmentId"], ScopedThreadRef["threadId"], string];
-  return { thread: { environmentId, threadId }, requestId };
+  ) as [ScopedThreadRef["environmentId"], ScopedThreadRef["threadId"], string, string];
+  return { thread: { environmentId, threadId }, requestId, questionId };
 };
 
 export interface CardAnswerBox extends CardQuestion {
@@ -207,12 +205,61 @@ export interface AnswerDrafts {
     | { readonly _tag: "Ready"; readonly attachments: UserInputAttachments[string] }
     | { readonly _tag: "Failed"; readonly reason: string }
   >;
+  /** Upstream's own question field keeps its drafts where the cards do, and moves that text itself. */
+  readonly fieldHasText?: true;
   /** Leaves the box's thread for the list it was opened from, if it is still on screen. */
   readonly backToList: (box: ScopedThreadRef) => void;
 }
 
-export const answerImagesLabel = (count: number): Msg | string =>
+const answerImagesLabel = (count: number): Msg | string =>
   count === 1 ? msg("1 file") : msg`${{ count }} files`;
+
+type Written = Pick<PendingUserInputDraftAnswer, "customAnswer" | "attachmentCount">;
+/** What boxes that were left still hold. Picking an option takes it off the card's own draft. */
+const leftInBoxesAtom = Atom.make<Readonly<Record<string, Written>>>({}).pipe(Atom.keepAlive);
+const writtenKey = (requestId: string, questionId: string) =>
+  JSON.stringify([requestId, questionId]);
+export const setLeftInBox = (
+  registry: AtomRegistry.AtomRegistry,
+  { requestId, questionId }: Pick<CardQuestion, "requestId" | "questionId">,
+  written: Written,
+): void =>
+  registry.update(leftInBoxesAtom, (all) => ({
+    ...all,
+    [writtenKey(requestId, questionId)]: written,
+  }));
+const leftInBoxFamily = Atom.family((key: string) =>
+  Atom.make((get): Written | undefined => get(leftInBoxesAtom)[key]),
+);
+export const leftInBoxAtom = (requestId: string, questionId: string) =>
+  leftInBoxFamily(writtenKey(requestId, questionId));
+
+/** The line under a question: what is written for it and goes along with its answer. */
+export function writtenLine(
+  draft: Written | undefined,
+  left: Written | undefined,
+  m: (message: Msg | string) => string,
+): string {
+  const isOnCard = !!draft?.customAnswer?.trim() || (draft?.attachmentCount ?? 0) > 0;
+  const { customAnswer, attachmentCount = 0 } = (isOnCard ? draft : left) ?? {};
+  return [customAnswer?.trim(), attachmentCount === 0 ? "" : m(answerImagesLabel(attachmentCount))]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** A returned answer for upstream's own question field, without what the box still holds. */
+export const draftsForField = <Draft>(
+  box: AnswerDrafts,
+  thread: ScopedThreadRef,
+  requestId: string,
+  drafts: Readonly<Record<string, Draft>>,
+): Record<string, Draft> =>
+  Object.fromEntries(
+    Object.entries(drafts).filter(([questionId]) => {
+      const { text, files } = box.read(cardAnswerRunId({ thread, requestId, questionId }));
+      return text.trim() === "" && files.length === 0;
+    }),
+  );
 
 /** The question the box answers, as plain text for one line. */
 export const boxQuestionLine = ({ request, questionId }: CardAnswerBox): string =>
@@ -232,10 +279,13 @@ export function withBoxContent(
 ): PendingUserInputDraftAnswer {
   const text = content.text.trim();
   const picked = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
+  const onCard = draft?.customAnswer ?? "";
   return {
-    ...(text === ""
-      ? { selectedOptionValues: picked }
-      : { customAnswer: [picked.join(", "), text].filter(Boolean).join("\n\n") }),
+    ...(onCard.trim() !== "" && onCard.includes(text)
+      ? { customAnswer: onCard }
+      : text === ""
+        ? { selectedOptionValues: picked }
+        : { customAnswer: [picked.join(", "), text].filter(Boolean).join("\n\n") }),
     ...(content.fileCount === 0 ? {} : { attachmentCount: content.fileCount }),
   };
 }

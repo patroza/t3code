@@ -1,11 +1,12 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   boxAnswering,
-  answerImagesLabel,
   boxQuestionLine,
   cardAnswerBoxAtom,
   cardAnswerBoxesAtom,
+  leftInBoxAtom,
   takesTypedAnswer,
+  writtenLine,
 } from "@t3tools/client-runtime/state/card-answer-box";
 import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -97,10 +98,9 @@ export function QuestionCard({
     (boxes) => boxAnswering(boxes, request.requestId)?.questionId ?? null,
   );
   const activeDraft = active === null ? undefined : drafts[active.id];
-  const images = activeDraft?.attachmentCount ?? 0;
-  const written = progress.customAnswer.trim();
-  const needsSending =
-    progress.canAdvance && (active?.multiSelect === true || written !== "" || images > 0);
+  const left = useAtomValue(leftInBoxAtom(request.requestId, active?.id ?? ""));
+  const written = writtenLine(activeDraft, left, m);
+  const needsSending = progress.canAdvance && (active?.multiSelect === true || written !== "");
   const collapseLabel = collapsed
     ? gt`Show the question and its options`
     : gt`Hide the question and its options`;
@@ -216,9 +216,7 @@ export function QuestionCard({
                 </Button>
               )}
               <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                {[written, images === 0 ? "" : m(answerImagesLabel(images))]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {written}
               </span>
               {needsSending ? (
                 <Button type="submit" size="sm" disabled={locked}>
@@ -250,8 +248,11 @@ function Questions({
   // A question that blocks the thread already docks here and owns the number keys.
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(threadRef));
   const box = useAtomValue(cardAnswerBoxAtom(threadRef));
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const page = leadCardPage(cards, selectedId ?? box?.requestId ?? null);
+  const inBox = box?.requestId ?? null;
+  // A card that the message box starts to answer comes up, whatever was selected before.
+  const [selected, setSelected] = useState({ id: inBox, inBox });
+  const setSelectedId = (id: string | null) => setSelected({ id, inBox });
+  const page = leadCardPage(cards, selected.inBox === inBox ? selected.id : inBox);
   if (composerAsks || page === null) return null;
   const { card } = page;
   const showPlace = () => {

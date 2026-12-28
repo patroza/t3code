@@ -1,4 +1,5 @@
 /** Fork: answers to question cards on web and desktop, see client-runtime's cardAnswers.ts. */
+import { draftsForField } from "@t3tools/client-runtime/state/card-answer-box";
 import {
   cardAnswerKeys,
   createCardAnswers,
@@ -38,7 +39,12 @@ export const cardAnswers = createCardAnswers({
   restore: ({ environmentId, threadId, requestId, drafts }) => {
     putBackCardDrafts(appAtomRegistry, requestId, drafts);
     usePendingUserInputAnswers.setState((all) => ({
-      [userInputDraftKey(environmentId, threadId, requestId)]: drafts,
+      [userInputDraftKey(environmentId, threadId, requestId)]: draftsForField(
+        answerDrafts,
+        { environmentId, threadId },
+        requestId,
+        drafts,
+      ),
       ...all,
     }));
   },

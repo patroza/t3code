@@ -24,7 +24,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
 import { expect, it, vi } from "vite-plus/test";
 
-import { cardAnswerBoxAtom, cardAnswerRunId } from "./cardAnswerBox.ts";
+import { cardAnswerBoxAtom, cardAnswerRunId, leftInBoxAtom, writtenLine } from "./cardAnswerBox.ts";
 import {
   type CardAnswer,
   cardAnswersAtom,
@@ -46,7 +46,10 @@ import { withInstantAnswers } from "./instantAnswers.ts";
 import { requestsFromRow } from "./openRequests.ts";
 import { v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { runAtomCommand } from "./runtime.ts";
-import type { PendingThreadRequests } from "./threadRequests.ts";
+import {
+  makeThreadRequestsResolvedAnnouncer,
+  type PendingThreadRequests,
+} from "./threadRequests.ts";
 
 const environmentId = EnvironmentId.make("env");
 const thread = { environmentId, threadId: v2ThreadId };
@@ -865,15 +868,62 @@ it("never sends what is in the box anywhere else once its question is closed", a
   expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead);
 });
 
+it("leaves what was written for a dismissed card in the message box", () => {
+  const test = inBox(accepted);
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+  test.cards.answer(thread, test.request, null, {});
+  expect([test.box(), test.isAsked()]).toEqual([null, false]);
+  expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead);
+  expect(test.upload).not.toHaveBeenCalled();
+});
+
+it("keeps what was written for a question that ended unanswered, and drops it for an answered one", () => {
+  for (const isAnswered of [false, true]) {
+    const test = inBox(accepted);
+    test.openBox();
+    test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+    test.cards.leaveBox(lead);
+    const request = { id: "asked", status: "resolved", ...(isAnswered ? { answers: {} } : {}) };
+    makeThreadRequestsResolvedAnnouncer(environmentId, thread.threadId)([request] as never);
+    expect(test.moveToMessage.mock.calls).toEqual(isAnswered ? [] : [[test.runId, thread]]);
+    expect(test.written.has(test.runId)).toBe(false);
+  }
+});
+
 it("keeps a half-written answer with its question when the box is left", () => {
   const test = inBox(accepted, true);
   test.registry.set(cardDraftsAtom("asked"), { answer: { customAnswer: "From the card" } });
   test.openBox();
   expect(test.written.get(test.runId)?.text).toBe("From the card");
+  test.written.set(test.runId, { text: "From the card", files: ["logo.png"] });
   test.cards.leaveBox(lead);
+  // The card says what is there, and an option picked on it takes the image along.
+  expect(test.registry.get(cardDraftsAtom("asked")).answer).toEqual({
+    customAnswer: "From the card",
+    attachmentCount: 1,
+  });
   expect([test.box(), test.isAsked()]).toEqual([null, true]);
   expect(test.moveToMessage).not.toHaveBeenCalled();
   expect(test.backToList).toHaveBeenCalledTimes(1);
   test.openBox();
   expect(test.written.get(test.runId)?.text).toBe("From the card");
+});
+
+it("sends what a box that was left still holds with an option picked on the card", async () => {
+  const test = inBox(accepted);
+  test.upload.mockResolvedValue({ _tag: "Ready", attachments: picture });
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+  test.cards.leaveBox(lead);
+  // What the clients make of a press on an option.
+  const picked = { answer: { customAnswer: "", selectedOptionValues: ["Keep both"] } };
+  const left = test.registry.get(leftInBoxAtom("asked", "answer"));
+  expect(writtenLine(picked.answer, left, String)).toContain("Like this");
+  test.cards.answer(thread, test.request, { answer: "Keep both" }, picked);
+  await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+  expect(test.sent.mock.calls[0]![0].input).toMatchObject({
+    answers: { answer: "Keep both\n\nLike this" },
+    attachmentsByQuestionId: { answer: picture },
+  });
 });

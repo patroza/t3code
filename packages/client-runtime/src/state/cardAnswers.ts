@@ -9,7 +9,12 @@ import {
   type AuthSessionState,
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
-import { CommandId, type EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  type EnvironmentId,
+  MessageId,
+  type RunId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   ProviderApprovalDecision,
@@ -42,6 +47,7 @@ import {
   cardAnswerRunId,
   handleBoxes,
   setCardAnswerBox,
+  setLeftInBox,
   withBoxContent,
 } from "./cardAnswerBox.ts";
 import type { CardAnswerStorage } from "./cardAnswerStorage.ts";
@@ -555,28 +561,59 @@ export function createCardAnswers(deps: {
   );
   const isBoxClosedAtom = (thread: ScopedThreadRef) => isBoxClosedFamily(threadKey(thread));
   const presented = new Map<string, number>();
-  /** The card's drafts with what the box holds, or null while an image is still being prepared. */
-  const withBox = (box: CardAnswerBox, drafts: CardDrafts): CardDrafts | null => {
-    const { runId } = box.edit;
-    const question = box.request.questions.find(({ id }) => id === box.questionId);
-    if (question === undefined) return drafts;
-    if (deps.box.isPreparing(runId)) {
-      void deps
-        .messages()
-        .then((m) =>
-          deps.notify(m(msg("An image is still being prepared. Try again.")), "", () => undefined),
-        );
-      return null;
+  /** The card's drafts with what its boxes hold, or null while an image is still being prepared. */
+  const withBoxes = (
+    thread: ScopedThreadRef,
+    { requestId, questions }: ThreadPendingUserInput,
+    drafts: CardDrafts,
+  ): CardDrafts | null => {
+    const inBoxes: Record<string, PendingUserInputDraftAnswer> = {};
+    for (const question of questions) {
+      const runId = cardAnswerRunId({ thread, requestId, questionId: question.id });
+      if (deps.box.isPreparing(runId)) {
+        void deps
+          .messages()
+          .then((m) =>
+            deps.notify(
+              m(msg("An image is still being prepared. Try again.")),
+              "",
+              () => undefined,
+            ),
+          );
+        return null;
+      }
+      const { text, files } = deps.box.read(runId);
+      if (text.trim() === "" && files.length === 0) continue;
+      const content = { text, fileCount: files.length };
+      inBoxes[question.id] = withBoxContent(question, drafts[question.id], content);
     }
+    return { ...drafts, ...inBoxes };
+  };
+  /** What a box that is left still holds shows on its card, and goes along with an option there. */
+  const putOnCard = (runId: RunId) => {
+    const asked = cardAnswerRequest(runId);
+    if (asked === null) return;
+    const { thread, requestId, questionId } = asked;
     const { text, files } = deps.box.read(runId);
-    if (text.trim() === "" && files.length === 0) return drafts;
-    return {
+    if (text.trim() === "" && files.length === 0) return;
+    const drafts = cardDrafts.read(thread, requestId);
+    const written = { customAnswer: text, attachmentCount: files.length };
+    setLeftInBox(registry, asked, written);
+    cardDrafts.write(thread, requestId, {
       ...drafts,
-      [question.id]: withBoxContent(question, drafts[question.id], {
-        text,
-        fileCount: files.length,
-      }),
-    };
+      [questionId]: { ...drafts[questionId], ...written },
+    });
+  };
+  /** The question is over: what was written for it becomes the unsent message of `to`. */
+  const moveToMessage = (runId: RunId, to: ScopedThreadRef): boolean => {
+    const { text, files } = deps.box.read(runId);
+    if (text.trim() === "" && files.length === 0) return false;
+    if (registry.get(cardAnswerBoxAtom(to))?.edit.runId === runId) {
+      deps.box.stopVoice(runId, to);
+      setCardAnswerBox(registry, to, null);
+    }
+    deps.box.moveToMessage(runId, to);
+    return true;
   };
   const closeBox = (box: CardAnswerBox) => {
     deps.box.stopVoice(box.edit.runId, box.box);
@@ -751,7 +788,8 @@ export function createCardAnswers(deps: {
     }
     const { text, files } = deps.box.read(box.edit.runId);
     if (text.trim() === "" && files.length === 0) return null;
-    const drafts = withBox(box, cardDrafts.read(box.thread, box.requestId));
+    const onCard = cardDrafts.read(box.thread, box.requestId);
+    const drafts = withBoxes(box.thread, box.request, onCard);
     if (drafts === null) return null;
     cardDrafts.write(box.thread, box.requestId, drafts);
     const answers = buildPendingUserInputAnswers(box.request.questions, drafts);
@@ -764,15 +802,9 @@ export function createCardAnswers(deps: {
   const leaveBox = (thread: ScopedThreadRef): boolean => {
     const box = registry.get(cardAnswerBoxAtom(thread));
     if (box === null) return false;
-    const { runId } = box.edit;
-    const { text, files } = deps.box.read(runId);
-    const isStranded =
-      registry.get(isBoxClosedAtom(thread)) && (text.trim() !== "" || files.length > 0);
-    if (isStranded) {
-      deps.box.stopVoice(runId, thread);
-      setCardAnswerBox(registry, thread, null);
-      deps.box.moveToMessage(runId, thread);
-    } else closeBox(box);
+    if (registry.get(isBoxClosedAtom(thread)) && moveToMessage(box.edit.runId, thread)) return true;
+    putOnCard(box.edit.runId);
+    closeBox(box);
     return true;
   };
   handleBoxes({ send: sendBox, leave: leaveBox });
@@ -783,8 +815,10 @@ export function createCardAnswers(deps: {
       ...registry.get(outbox.waitingAtom),
       ...[...uploads.values()].map(({ answer }) => answer),
     ].some((answer) => answer.requestId === requestId);
-  // A question that ended elsewhere leaves its draft behind, unless its box is still open.
-  onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) => {
+  // A question that ended elsewhere, while its box is not open. As upstream does with its own
+  // field, what was written goes with an answered one and becomes a message for any other.
+  onThreadRequestsResolved((ended) => {
+    const { environmentId, threadId, pendingRequestIds, unansweredRequestIds } = ended;
     for (const runId of deps.box.runIds()) {
       const asked = cardAnswerRequest(runId);
       if (
@@ -794,6 +828,10 @@ export function createCardAnswers(deps: {
         !holds(asked.requestId) &&
         boxAnswering(registry.get(cardAnswerBoxesAtom), asked.requestId) === null
       ) {
+        if (unansweredRequestIds.some((id) => id === asked.requestId)) {
+          if (deps.box.fieldHasText) deps.box.setText(runId, "");
+          moveToMessage(runId, asked.thread);
+        }
         deps.box.clear(runId);
       }
     }
@@ -801,7 +839,10 @@ export function createCardAnswers(deps: {
 
   return {
     /** Sends what still waited when the app was closed. */
-    start: () => void outbox.start(),
+    start: () => {
+      for (const runId of deps.box.runIds()) putOnCard(runId);
+      void outbox.start();
+    },
     /** Opens the card of an answer that has not left yet again, with what it held. */
     takeBack: async (answer: CardAnswer): Promise<void> => {
       const upload = uploads.get(answer.messageId);
@@ -825,11 +866,19 @@ export function createCardAnswers(deps: {
       const { requestId } = request;
       if (current().answered.has(requestId)) return;
       const box = boxAnswering(registry.get(cardAnswerBoxesAtom), requestId);
-      if (answers === null) add(thread, request, { answers, drafts: savedDrafts(drafts) });
-      else {
-        const all = box === null ? drafts : withBox(box, drafts);
+      if (answers === null) {
+        // Like upstream's own question field: what was written for a dismissed question stays.
+        const moved = request.questions.filter(({ id }) => {
+          const runId = cardAnswerRunId({ thread, requestId, questionId: id });
+          return moveToMessage(runId, box?.questionId === id ? box.box : thread);
+        });
+        if (moved.length > 0) cardDrafts.write(thread, requestId, {});
+        add(thread, request, { answers, drafts: moved.length > 0 ? {} : savedDrafts(drafts) });
+        if (moved.some(({ id }) => id === box?.questionId)) return;
+      } else {
+        const all = withBoxes(thread, request, drafts);
         if (all === null) return;
-        if (box !== null) cardDrafts.write(thread, requestId, all);
+        cardDrafts.write(thread, requestId, all);
         send(thread, request, buildPendingUserInputAnswers(request.questions, all) ?? answers, all);
       }
       if (box !== null) closeBox(box);
@@ -844,7 +893,10 @@ export function createCardAnswers(deps: {
     ): void => {
       const { thread, request, questionId } = question;
       const before = registry.get(cardAnswerBoxAtom(box));
-      if (before !== null) deps.box.stopVoice(before.edit.runId, box);
+      if (before !== null) {
+        deps.box.stopVoice(before.edit.runId, box);
+        putOnCard(before.edit.runId);
+      }
       const { requestId } = request;
       const runId = cardAnswerRunId({ thread, requestId, questionId });
       const drafts = cardDrafts.read(thread, requestId);
@@ -856,6 +908,7 @@ export function createCardAnswers(deps: {
       // From here on the box has it, or it would be shown and sent twice.
       const { attachmentCount: _inBox, ...onCard } = picked;
       cardDrafts.write(thread, requestId, { ...drafts, [questionId]: onCard });
+      setLeftInBox(registry, { requestId, questionId }, {});
       setCardAnswerBox(registry, box, { ...question, requestId });
     },
     sendBox,
@@ -874,6 +927,7 @@ export function createCardAnswers(deps: {
           const box = registry.get(cardAnswerBoxAtom(thread));
           if (presented.get(key) !== 0 || box === null || !box.fromList) return;
           deps.box.stopVoice(box.edit.runId, thread);
+          putOnCard(box.edit.runId);
           setCardAnswerBox(registry, thread, null);
         }, 0);
       };
