@@ -44,6 +44,9 @@ infra/task-cache/*
 !infra/state-key
 infra/state-key/*
 !infra/state-key/package.json
+!infra/status
+infra/status/*
+!infra/status/package.json
 artifacts/
 .showcase/
 apps/mobile/.showcase/
