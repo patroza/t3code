@@ -51,7 +51,7 @@ export function applyForkMobileConfig(
     next = {
       ...next,
       ios: withSilentPush(replaceStrings(next.ios, rebrand)),
-      plugins: replaceStrings(next.plugins, rebrand),
+      plugins: [...replaceStrings(next.plugins ?? [], rebrand), "./plugins/withWatchFork.cjs"],
     };
   }
   if (teamId && next.ios?.appleTeamId)
