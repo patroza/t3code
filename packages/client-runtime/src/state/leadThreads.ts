@@ -32,7 +32,7 @@ import {
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { leadToolShows } from "@t3tools/shared/leadView";
-import { snoozedUntil, snoozeTag, snoozeTagsOf } from "@t3tools/shared/questionSnooze";
+import { dueSince, snoozeTag, snoozeTagsOf } from "@t3tools/shared/questionSnooze";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -1406,7 +1406,8 @@ export function createLeadThreadAtoms<R, E>(
           if (request === null) return false;
           // One that was put away counts as asked when it came back.
           const askedAt =
-            snoozedUntil(thread, request.id) ?? DateTime.toEpochMillis(request.createdAt);
+            // oxlint-disable-next-line effecttsgo/global-date -- compared with a time the user chose
+            dueSince(thread, request.id, Date.now()) ?? DateTime.toEpochMillis(request.createdAt);
           return askedAt > DateTime.toEpochMillis(settledAt);
         });
         if (asksSince) returning.add(key);
@@ -1588,7 +1589,7 @@ export function createLeadThreadAtoms<R, E>(
     requestId: string,
     until: string,
     newId: () => string,
-  ) => setTag(snoozeTag(requestId, Date.parse(until)), registry, ref, true, newId);
+  ) => setTag(snoozeTag(requestId, Date.parse(until), newId()), registry, ref, true, newId);
 
   /** Brings a question back before its time. Null when it is back already. */
   const wakeQuestion = async (

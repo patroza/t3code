@@ -1186,7 +1186,7 @@ it.effect("a snoozed question goes off the phone and notifies again once, when i
       yield* server.turnOn();
       const snoozed = (minutes: number): OrchestrationV2ThreadShell => ({
         ...childAsks("later"),
-        tags: [snoozeTag("later", minutes * 60_000)],
+        tags: [snoozeTag("later", minutes * 60_000, "once")],
       });
       const news = (from: { readonly sent: ReadonlyArray<ReadonlyArray<Sent>> }) =>
         from.sent.filter(([message]) => message!.data.leadHandled === undefined).length;
@@ -1208,13 +1208,22 @@ it.effect("a snoozed question goes off the phone and notifies again once, when i
       yield* TestClock.adjust("2 hours");
       assert.strictEqual(news(server), 2);
 
+      // The row lists nothing for a while, so the question shows although it was put away.
+      const { open: _open, ...unlisted } = snoozed(170).pendingRuntimeRequest!;
+      yield* server.ask({ ...snoozed(170), pendingRuntimeRequest: unlisted });
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(news(server), 2);
+      yield* server.change(snoozed(170), "thread.tags-updated");
+      yield* TestClock.adjust("15 minutes");
+      assert.strictEqual(news(server), 3);
+
       // Due while the server was off.
-      yield* server.change(snoozed(200), "thread.tags-updated");
+      yield* server.change(snoozed(230), "thread.tags-updated");
       yield* TestClock.adjust("1 minute");
       const secrets = new Map(server.secrets);
       yield* TestClock.adjust("60 minutes");
       const next = yield* makeServer({ secrets, justStarted: true });
-      next.put(snoozed(200));
+      next.put(snoozed(230));
       yield* TestClock.adjust("2 minutes");
       assert.strictEqual(news(next), 1);
     }),

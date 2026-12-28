@@ -17,19 +17,22 @@ interface Tagged {
   readonly tags?: ReadonlyArray<string> | undefined;
 }
 
-/** A tag holds 64 characters, so this keeps the end of the id, which is its random part. */
-const idInTag = (requestId: string): string => requestId.slice(-40);
+/** A tag holds 64 characters, so this keeps the UUID every request id ends with. */
+const idInTag = (requestId: string): string => requestId.slice(-36);
 
-/** Whole seconds, in base 36 to leave room for the id. */
-export const snoozeTag = (requestId: string, untilMs: number): string =>
-  `${SNOOZE_TAG_PREFIX}${Math.ceil(untilMs / 1_000).toString(36)}:${idInTag(requestId)}`;
+/**
+ * Whole seconds, in base 36 to leave room for the id. `choice` is random and differs each time:
+ * setting a tag that is still there does nothing, so going back to an earlier time needs a new one.
+ */
+export const snoozeTag = (requestId: string, untilMs: number, choice: string): string =>
+  `${SNOOZE_TAG_PREFIX}${Math.ceil(untilMs / 1_000).toString(36)}.${choice.slice(0, 4)}:${idInTag(requestId)}`;
 
 export const isSnoozeTag = (tag: string): boolean => tag.startsWith(SNOOZE_TAG_PREFIX);
 
 const parseSnoozeTag = (tag: string): { readonly id: string; readonly until: number } | null => {
   if (!isSnoozeTag(tag)) return null;
   const [seconds = "", ...id] = tag.slice(SNOOZE_TAG_PREFIX.length).split(":");
-  const until = Number.parseInt(seconds, 36) * 1_000;
+  const until = Number.parseInt(seconds.split(".")[0]!, 36) * 1_000;
   return Number.isSafeInteger(until) ? { id: id.join(":"), until } : null;
 };
 
@@ -44,6 +47,12 @@ export const snoozeTagsOf = ({ tags = [] }: Tagged, requestId: string): Readonly
 export const snoozedUntil = (thread: Tagged, requestId: string): number | null => {
   const tag = snoozeTagsOf(thread, requestId).at(-1);
   return tag === undefined ? null : parseSnoozeTag(tag)!.until;
+};
+
+/** When a question that was put away came due. Null while it is away, and for one that never was. */
+export const dueSince = (thread: Tagged, requestId: string, nowMs: number): number | null => {
+  const until = snoozedUntil(thread, requestId);
+  return until === null || until > nowMs ? null : until;
 };
 
 /** What no longer says anything: of a question that is over, or replaced by a later choice. */

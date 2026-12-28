@@ -24,37 +24,47 @@ export const makeSnoozeClock = <E, R>(
   projections: Pick<ProjectionStoreV2["Service"], "getShellSnapshot">,
   onDue: (threadId: ThreadId, untilMs: number) => Effect.Effect<unknown, E, R>,
 ) => {
+  /** As the thread's tags say it. A time stays among them after it has come. */
   const ends = new Map<ThreadId, ReadonlyArray<number>>();
+  /** Up to when each thread was looked at. What came due since is still to be said. */
+  const saidUntil = new Map<ThreadId, number>();
   const put = (threadId: ThreadId, times: ReadonlyArray<number>) => {
-    if (times.length === 0) ends.delete(threadId);
-    else ends.set(threadId, times);
+    if (times.length > 0) {
+      ends.set(threadId, times);
+      return;
+    }
+    ends.delete(threadId);
+    saidUntil.delete(threadId);
   };
+  /** Whether the threads from before this start are in. Until then the next look reads them. */
+  let isRead = false;
+  const readAll = projections.getShellSnapshot({ location: "active" }).pipe(
+    Effect.map(({ threads }) => {
+      for (const thread of threads) if (!ends.has(thread.id)) put(thread.id, snoozeEnds(thread));
+      isRead = true;
+    }),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("reading the snoozed questions failed", { cause }),
+    ),
+  );
   return {
     note: (event: OrchestrationV2DomainEvent) =>
-      event.type !== "thread.tags-updated"
-        ? Effect.void
-        : Effect.map(Clock.currentTimeMillis, (now) =>
-            put(
-              event.threadId,
-              snoozeEnds(event.payload).filter((until) => until > now),
-            ),
-          ),
+      Effect.sync(() => {
+        if (event.type === "thread.tags-updated") put(event.threadId, snoozeEnds(event.payload));
+      }),
     run: Effect.gen(function* () {
-      const { threads } = yield* projections.getShellSnapshot({ location: "active" });
-      for (const thread of threads) if (!ends.has(thread.id)) put(thread.id, snoozeEnds(thread));
       for (;;) {
+        if (!isRead) yield* readAll;
         const now = yield* Clock.currentTimeMillis;
         for (const [threadId, times] of ends) {
-          const due = times.filter((until) => until <= now);
+          const said = saidUntil.get(threadId) ?? Number.NEGATIVE_INFINITY;
+          const due = times.filter((until) => until > said && until <= now);
           if (due.length === 0) continue;
-          put(
-            threadId,
-            times.filter((until) => until > now),
-          );
           yield* onDue(threadId, Math.max(...due));
+          saidUntil.set(threadId, now);
         }
-        const next = Math.min(...[...ends.values()].flat());
-        yield* Effect.sleep(Math.min(LONGEST_SLEEP_MS, Math.max(next - now, 0)));
+        const next = Math.min(...[...ends.values()].flat().filter((until) => until > now));
+        yield* Effect.sleep(Math.min(LONGEST_SLEEP_MS, next - now));
       }
     }),
   };

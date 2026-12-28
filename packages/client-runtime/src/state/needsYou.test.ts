@@ -395,7 +395,7 @@ const listed = (ids: ReadonlyArray<string>, snoozed: Record<string, number> = {}
       open,
     },
     tags: Object.entries(snoozed).map(([id, at]) =>
-      snoozeTag(id, DateTime.toEpochMillis(minute(at))),
+      snoozeTag(id, DateTime.toEpochMillis(minute(at)), "once"),
     ),
   } satisfies Partial<Shell>;
 };
