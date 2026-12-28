@@ -1,5 +1,9 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
+import {
+  type NeedsYouEntry,
+  needsYouLabel,
+  waitingSinceLabel,
+} from "@t3tools/client-runtime/state/lead-threads";
 import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { answerBoxOf } from "@t3tools/client-runtime/state/card-answer-box";
@@ -51,11 +55,10 @@ declare module "@tanstack/react-router" {
 export function NeedsYouButton() {
   const m = useMessages();
   const count = useAtomValue(leadThreads.needsYouButtonAtom);
-  const label = m(useAtomValue(leadThreads.needsYouLabelAtom));
-  const late = useAtomValue(cardAnswersAtom, lateOf);
-  const snoozed = useAtomValue(leadThreads.snoozedCountAtom);
+  const onlySnoozed = useAtomValue(leadThreads.onlySnoozedCountAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   if (count === null) return null;
+  const label = m(needsYouLabel(count, onlySnoozed));
   return (
     <SharedTooltipTrigger
       label={label}
@@ -73,18 +76,18 @@ export function NeedsYouButton() {
       }
     >
       {count === 0 ? (
-        late.length > 0 ? (
-          <Clock3Icon className="text-muted-foreground" />
-        ) : (
+        onlySnoozed > 0 ? (
           <AlarmClockIcon className="text-muted-foreground" />
+        ) : (
+          <Clock3Icon className="text-muted-foreground" />
         )
       ) : (
         <CircleHelpIcon className="fill-warning text-sidebar" />
       )}
       {count > 0 ? (
         <span className="tabular-nums">{count}</span>
-      ) : snoozed > 0 && late.length === 0 ? (
-        <span className="text-muted-foreground tabular-nums">{snoozed}</span>
+      ) : onlySnoozed > 0 ? (
+        <span className="text-muted-foreground tabular-nums">{onlySnoozed}</span>
       ) : null}
     </SharedTooltipTrigger>
   );
