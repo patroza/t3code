@@ -52,6 +52,9 @@ import {
   answerCategory,
   answerCommand,
   decodeLeadAnswer,
+  decodeWatchRequest,
+  sealWatchQuestion,
+  watchReference,
   isSignedWith,
   type LeadAnswer,
   type LeadAnswerOutcome,
@@ -103,6 +106,11 @@ export const leadPushEnabled = Effect.map(
   (env) => leadThreadsOn() && isFlagOn(env),
 );
 
+const WatchReference = Schema.Struct({
+  ref: Schema.String,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+});
 const PushState = Schema.Struct({
   phones: Schema.Array(
     Schema.Struct({
@@ -112,6 +120,7 @@ const PushState = Schema.Struct({
       /** Only for a build that can answer from the notification. */
       answers: Schema.optional(Schema.Struct({ phoneId: Schema.String, key: Schema.String })),
       /** What this phone got buttons for. Its key answers nothing else. */
+      watch: Schema.optional(Schema.Array(WatchReference)),
       asked: Schema.optional(Schema.Array(Schema.String)),
     }),
   ),
@@ -181,6 +190,7 @@ interface PushMessage {
   /** No sound and no banner: it only corrects one the user has seen. */
   readonly quiet?: boolean;
   /** What its buttons answer. */
+  readonly watch?: typeof WatchReference.Type;
   readonly answerable?:
     | {
         readonly category: string;
@@ -296,6 +306,15 @@ function pushMessage(
     title: title ?? "T3 Code",
     body: question?.text ?? (title === null ? "A lead needs you" : "Needs you"),
     path,
+    ...(answers && question && ask?.requestId
+      ? {
+          watch: {
+            ref: watchReference(ask.threadId, ask.requestId),
+            threadId: ask.threadId,
+            requestId: ask.requestId,
+          },
+        }
+      : {}),
     ...(answers === undefined || question?.choices == null || ask?.requestId == null
       ? {}
       : {
@@ -404,7 +423,11 @@ export class LeadPush extends Context.Service<
         command: OrchestrationV2Command,
       ) => Effect.Effect<unknown, E, R>,
     ) => Effect.Effect<
-      { readonly outcome: LeadAnswerOutcome; readonly proof: string } | null,
+      {
+        readonly outcome: LeadAnswerOutcome | "question";
+        readonly sealed?: string;
+        readonly proof: string;
+      } | null,
       | E
       | ProjectionStore.ProjectionStoreV2Error
       | ServerSecretStore.SecretStoreError
@@ -566,7 +589,7 @@ export const make = Effect.gen(function* () {
     messages: ReadonlyArray<{ readonly token: string; readonly message: PushMessage }>,
   ) =>
     postMessages(
-      messages.map(({ token, message: { title, body, path, id, quiet, answerable } }) => ({
+      messages.map(({ token, message: { title, body, path, id, quiet, answerable, watch } }) => ({
         to: token,
         title,
         body,
@@ -576,6 +599,7 @@ export const make = Effect.gen(function* () {
         ...(answerable === undefined ? {} : { categoryId: answerable.category }),
         data: {
           deepLink: path,
+          ...(watch ? { leadWatch: watch.ref } : {}),
           ...(id === undefined ? {} : { leadNotify: { id, environmentId } }),
           ...(answerable === undefined
             ? {}
@@ -714,19 +738,29 @@ export const make = Effect.gen(function* () {
     }));
     const asked = new Map(
       messages.flatMap(({ token, message }) =>
-        message.answerable === undefined ? [] : [[token, message.answerable.requestId]],
+        message.watch === undefined ? [] : [[token, message]],
       ),
     );
     if (asked.size > 0) {
       yield* updateState((state) => ({
         ...state,
         phones: state.phones.map((phone) => {
-          const requestId = asked.get(phone.token);
-          return requestId === undefined
+          const message = asked.get(phone.token);
+          const watch = message?.watch;
+          const requestId = message?.answerable?.requestId;
+          return !watch ||
+            !phone.includeQuestion ||
+            phone.answers?.phoneId !== phones.find((p) => p.token === phone.token)?.answers?.phoneId
             ? phone
             : {
                 ...phone,
-                asked: [...new Set([...(phone.asked ?? []), requestId])].slice(-MAX_ASKED),
+                watch: [...(phone.watch ?? []).filter((w) => w.ref !== watch.ref), watch].slice(
+                  -MAX_ASKED,
+                ),
+                asked:
+                  requestId === undefined
+                    ? phone.asked
+                    : [...new Set([...(phone.asked ?? []), requestId])].slice(-MAX_ASKED),
               };
         }),
       }));
@@ -1090,7 +1124,14 @@ export const make = Effect.gen(function* () {
             ...state,
             phones: [
               ...state.phones.filter((phone) => phone.token !== token),
-              { token, sessionId, includeQuestion, ...result, asked: known?.asked },
+              {
+                token,
+                sessionId,
+                includeQuestion,
+                ...result,
+                asked: known?.asked,
+                watch: sameSession && includeQuestion && answers ? known?.watch : undefined,
+              },
             ],
           },
           waiting,
@@ -1143,13 +1184,14 @@ export const make = Effect.gen(function* () {
   const giveAnswer = Effect.fnUntraced(function* <E, R>(
     answer: LeadAnswer,
     dispatch: (command: OrchestrationV2Command) => Effect.Effect<unknown, E, R>,
+    watch = false,
   ): Effect.fn.Return<LeadAnswerOutcome, E | ProjectionStore.ProjectionStoreV2Error, R> {
     const { threadId, requestId } = answer;
     const read = projections.getRuntimeResponseContext(threadId, requestId);
     const { request, item } = yield* read;
     if (request === undefined) return "over";
     const command =
-      item?.type === "user_input_request" ? answerCommand(answer, item.questions) : null;
+      item?.type === "user_input_request" ? answerCommand(answer, item.questions, watch) : null;
     if (command === null) return request.status === "pending" ? "refused" : "over";
     /** Null when it is taken, now or before. */
     const failureOf = (attempt: OrchestrationV2Command) =>
@@ -1187,6 +1229,34 @@ export const make = Effect.gen(function* () {
     }
     const [session] = yield* sessionsOf([phone.sessionId]);
     if (!mayAnswer(session, yield* Clock.currentTimeMillis)) return null;
+    const watch = Option.getOrNull(decodeWatchRequest(body));
+    if (watch) {
+      const match = phone.watch?.find((one) => one.ref === watch.watch);
+      if (!match || !phone.includeQuestion) return null;
+      const { threadId, requestId } = match;
+      if (!watch.answer) {
+        const { request, item } = yield* projections.getRuntimeResponseContext(threadId, requestId);
+        const pending = request?.status === "pending";
+        const sealed =
+          pending && item?.type === "user_input_request"
+            ? sealWatchQuestion(key, signature, yield* random.randomBytes(12), item.questions)
+            : undefined;
+        if (sealed)
+          return {
+            outcome: "question" as const,
+            sealed,
+            proof: outcomeProof(key, signature, "question"),
+          };
+        const outcome = pending ? ("refused" as const) : ("over" as const);
+        return { outcome, proof: outcomeProof(key, signature, outcome) };
+      }
+      const outcome = yield* giveAnswer(
+        { threadId, requestId, answer: watch.answer },
+        (command) => dispatch(AuthSessionId.make(phone.sessionId), command),
+        true,
+      );
+      return { outcome, proof: outcomeProof(key, signature, outcome) };
+    }
     const given = Option.getOrNull(decodeLeadAnswer(body));
     const outcome =
       given === null || phone.asked?.includes(given.requestId) !== true

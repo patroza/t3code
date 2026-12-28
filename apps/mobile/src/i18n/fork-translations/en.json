@@ -218,5 +218,10 @@
   "f58ff73750aa6f7f": ["Option ", ["number"]],
   "2a75a0477e58f02c": ["Projects: ", ["projects"]],
   "38c44edd0ea80fb8": ["Show only ", ["project"], ", needs you"],
-  "1cbfaef1298f4455": ["Show only ", ["project"]]
+  "1cbfaef1298f4455": ["Show only ", ["project"]],
+  "456391911a213df0": "Open a question notification on your watch.",
+  "e760329c0e9dbb9c": "Already answered or withdrawn.",
+  "4c83162efcd1b256": "Answer received.",
+  "1ddfed2822bafe43": "Question unavailable. Check your iPhone connection.",
+  "572194cf9563f720": "Answer unconfirmed. Check on your iPhone."
 }

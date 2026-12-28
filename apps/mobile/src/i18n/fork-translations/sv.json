@@ -214,5 +214,10 @@
   "f58ff73750aa6f7f": ["Alternativ ", ["number"]],
   "2a75a0477e58f02c": ["Projekt: ", ["projects"]],
   "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
-  "1cbfaef1298f4455": ["Visa bara ", ["project"]]
+  "1cbfaef1298f4455": ["Visa bara ", ["project"]],
+  "456391911a213df0": "Öppna en frågenotis på klockan.",
+  "e760329c0e9dbb9c": "Redan besvarad eller återkallad.",
+  "4c83162efcd1b256": "Svaret har tagits emot.",
+  "1ddfed2822bafe43": "Frågan är inte tillgänglig. Kontrollera anslutningen till din iPhone.",
+  "572194cf9563f720": "Svaret har inte bekräftats. Kontrollera på din iPhone."
 }

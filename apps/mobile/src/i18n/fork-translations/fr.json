@@ -218,5 +218,10 @@
   "f58ff73750aa6f7f": ["Option ", ["number"]],
   "2a75a0477e58f02c": ["Projets : ", ["projects"]],
   "38c44edd0ea80fb8": ["Afficher uniquement ", ["project"], ", a besoin de vous"],
-  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]]
+  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]],
+  "456391911a213df0": "Ouvrez une notification de question sur votre montre.",
+  "e760329c0e9dbb9c": "Question déjà traitée ou retirée.",
+  "4c83162efcd1b256": "Réponse reçue.",
+  "1ddfed2822bafe43": "Question indisponible. Vérifiez la connexion à votre iPhone.",
+  "572194cf9563f720": "Réponse non confirmée. Vérifiez sur votre iPhone."
 }

@@ -15,6 +15,7 @@ if (!majorVersion) {
 module.exports = {
   nativeModuleSourceType: "files",
   extraSources: [
+    { type: "dir", filePath: "watchFork", reasons: ["watchCompanion"] },
     { type: "contents", id: "appMajorVersion", contents: majorVersion },
     // Expo skips symlinks when hashing local modules.
     {

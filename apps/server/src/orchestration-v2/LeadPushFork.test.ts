@@ -54,6 +54,7 @@ interface Sent {
     readonly deepLink: string;
     readonly leadNotify?: { readonly id: string; readonly environmentId: string };
     readonly leadHandled?: ReadonlyArray<string>;
+    readonly leadWatch?: string;
     readonly leadAnswer?: { readonly threadId: string; readonly requestId: string };
   };
   readonly categoryId?: string;
@@ -1174,4 +1175,79 @@ it.effect("answers nothing but the question it was for, and only for this phone"
       assert.strictEqual(taken.size + back.taken.size, 0);
     }),
   ),
+);
+
+it.effect(
+  "only the notified phone can read the full watch question and choose a later option",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const server = yield* makeServer();
+        const { phoneId, key } = yield* makeAnswering(server);
+        const question = "More detail. ".repeat(250);
+        const options = ["A", "B", "C", "D", "E"].map((label) => option(label));
+        const asker = thread("watch", {
+          ...under("lead"),
+          ...asksCard("watch-request", { question, options }),
+        });
+        yield* server.ask(asker);
+        yield* TestClock.adjust("10 seconds");
+        const notice = server.sent[0]![0]!;
+        assert.isUndefined(notice.categoryId);
+        const watch = notice.data.leadWatch;
+        assert.isString(watch);
+        const secret = Buffer.from(key, "base64");
+        const commands = new Map<string, unknown>();
+        const send = Effect.fnUntraced(function* (
+          ref: string,
+          answer?: { choice: number } | { text: string },
+        ) {
+          const body = JSON.stringify({ watch: ref, nonce: "lookup", answer });
+          const signature = NodeCrypto.createHmac("sha256", secret).update(body).digest("hex");
+          const result = yield* server.push.answer(
+            { phoneId, signature, body },
+            (_session, command) =>
+              Effect.sync(() => {
+                if (command.type === "runtime-request.respond")
+                  assert.strictEqual(command.threadId, asker.id);
+                if (command.type === "runtime-request.respond")
+                  commands.set(command.commandId, command.answers);
+              }),
+          );
+          return { result, signature };
+        });
+        assert.isNull((yield* send("unannounced")).result);
+        const { result, signature } = yield* send(watch!);
+        assert.strictEqual(result?.outcome, "question");
+        const sealed = Buffer.from(result!.sealed!, "base64");
+        const decipher = NodeCrypto.createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(NodeCrypto.hkdfSync("sha256", secret, "", "t3-watch-question", 32)),
+          sealed.subarray(0, 12),
+        );
+        decipher.setAAD(Buffer.from(signature));
+        decipher.setAuthTag(sealed.subarray(-16));
+        const content = Buffer.concat([
+          decipher.update(sealed.subarray(12, -16)),
+          decipher.final(),
+        ]).toString();
+        assert.deepEqual(JSON.parse(content), {
+          question,
+          options: options.map(({ label, description }) => ({ label, description })),
+        });
+        assert.strictEqual((yield* send(watch!, { choice: 6 })).result?.outcome, "refused");
+        for (const choice of [5, 5])
+          assert.strictEqual((yield* send(watch!, { choice })).result?.outcome, "accepted");
+        assert.deepEqual([...commands.values()], [{ answer: "E" }]);
+        yield* server.change(quietUnder(asker.id));
+        assert.strictEqual((yield* send(watch!)).result?.outcome, "over");
+        yield* server.push.set("session", {
+          token: PHONE,
+          on: true,
+          includeQuestion: false,
+          answers: true,
+        });
+        assert.isNull((yield* send(watch!)).result);
+      }),
+    ),
 );

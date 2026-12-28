@@ -8,6 +8,7 @@ public final class T3LeadPushSubscriber: ExpoAppDelegateSubscriber {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     NotificationCenterManager.shared.addDelegate(T3LeadAnswerDelegate.shared)
+    T3WatchBridge.start()
     return true
   }
 

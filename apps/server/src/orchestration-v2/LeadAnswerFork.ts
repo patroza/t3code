@@ -1,6 +1,6 @@
 /**
  * Fork: the user's answer to a lead's question, given on the notification itself. The phone signs
- * it with a key that can do nothing else, because its own sign-in is out of reach while locked.
+ * it with a key scoped to notified questions, because its own sign-in is out of reach while locked.
  */
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac or timingSafeEqual.
 import * as NodeCrypto from "node:crypto";
@@ -100,10 +100,15 @@ export const answerCategory = (choices: number): string => `lead-answer-${choice
 export function answerCommand(
   { threadId, requestId, answer }: LeadAnswer,
   questions: ReadonlyArray<Question>,
+  watch = false,
 ): OrchestrationV2Command | null {
   const question = answerableQuestion(questions);
   if (question === null) return null;
-  const option = "choice" in answer ? choicesOf(question)[answer.choice - 1] : undefined;
+  if (watch && question.multiSelect) return null;
+  const option =
+    "choice" in answer
+      ? (watch ? question.options : choicesOf(question))[answer.choice - 1]
+      : undefined;
   const value = "choice" in answer ? (option?.value ?? option?.label) : answer.text.trim();
   if (value === undefined || value === "" || value.length > MAX_REPLY_LENGTH) return null;
   // The same answer given twice is one command, so the second one gets the first one's outcome.
@@ -130,5 +135,51 @@ export const isSignedWith = (key: string, body: string, signature: string): bool
 };
 
 /** Shows the phone that the outcome is this server's word on this very answer. */
-export const outcomeProof = (key: string, signature: string, outcome: LeadAnswerOutcome): string =>
-  sign(key, `${signature}:${outcome}`).toString("hex");
+export const outcomeProof = (
+  key: string,
+  signature: string,
+  outcome: LeadAnswerOutcome | "question",
+): string => sign(key, `${signature}:${outcome}`).toString("hex");
+
+export const decodeWatchRequest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      watch: Schema.String,
+      nonce: Schema.String,
+      answer: Schema.optional(LeadAnswer.fields.answer),
+    }),
+  ),
+);
+
+export function watchReference(threadId: string, requestId: string) {
+  return NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([threadId, requestId]))
+    .digest("base64url");
+}
+
+// A saved address can be plain HTTP. Bind the encrypted reply to this signed, nonce-bearing request.
+export function sealWatchQuestion(
+  key: string,
+  signature: string,
+  iv: Uint8Array,
+  questions: ReadonlyArray<Question>,
+) {
+  const question = answerableQuestion(questions);
+  if (!question || question.multiSelect) return undefined;
+  const secret = NodeCrypto.hkdfSync(
+    "sha256",
+    Buffer.from(key, "base64"),
+    "",
+    "t3-watch-question",
+    32,
+  );
+  const cipher = NodeCrypto.createCipheriv("aes-256-gcm", Buffer.from(secret), iv);
+  cipher.setAAD(Buffer.from(signature));
+  const content = JSON.stringify({
+    question: question.question,
+    options: question.options.map(({ label, description }) => ({ label, description })),
+  });
+  return Buffer.concat([iv, cipher.update(content), cipher.final(), cipher.getAuthTag()]).toString(
+    "base64",
+  );
+}

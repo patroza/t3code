@@ -49,7 +49,19 @@ struct T3LeadAnswer {
   /// Repeats the same signed answer until the server gives its word or time is up. The server takes
   /// it once, however often and over however many addresses it arrives. Nil when nobody confirmed it.
   func send(to server: T3AnswerServer, until deadline: Date) async -> T3LeadAnswerOutcome? {
-    guard let body = try? body(), let keyData = Data(base64Encoded: server.key) else { return nil }
+    guard let body = try? body(),
+      let reply = await Self.exchange(body, server: server, until: deadline)
+    else { return nil }
+    return T3LeadAnswerOutcome(rawValue: reply.outcome)
+  }
+
+  struct Response: Sendable {
+    let outcome: String
+    let question: Data?
+  }
+
+  static func exchange(_ body: Data, server: T3AnswerServer, until deadline: Date) async -> Response? {
+    guard let keyData = Data(base64Encoded: server.key) else { return nil }
     let key = SymmetricKey(data: keyData)
     let signature = Self.hex(HMAC<SHA256>.authenticationCode(for: body, using: key))
     let configuration = URLSessionConfiguration.ephemeral
@@ -69,7 +81,7 @@ struct T3LeadAnswer {
     // By the clock on the wall: the system may freeze the app, and a late answer must not go out
     // after the user was told that it did not.
     while Date() < deadline, !requests.isEmpty {
-      let outcome = await withTaskGroup(of: T3LeadAnswerOutcome?.self) { group in
+      let outcome = await withTaskGroup(of: Response?.self) { group in
         for request in requests {
           group.addTask { await Self.outcome(of: request, in: session, key: key, signature: signature) }
         }
@@ -87,10 +99,11 @@ struct T3LeadAnswer {
 
   private static func outcome(
     of request: URLRequest, in session: URLSession, key: SymmetricKey, signature: String
-  ) async -> T3LeadAnswerOutcome? {
+  ) async -> Response? {
     struct Reply: Decodable {
       let outcome: String
       let proof: String
+      let sealed: Data?
     }
     guard let (data, response) = try? await session.data(for: request),
       (response as? HTTPURLResponse)?.statusCode == 200,
@@ -98,7 +111,15 @@ struct T3LeadAnswer {
     else { return nil }
     // Another machine may have this address by now, so only the holder of the key is believed.
     let expected = HMAC<SHA256>.authenticationCode(for: Data("\(signature):\(reply.outcome)".utf8), using: key)
-    return reply.proof == hex(expected) ? T3LeadAnswerOutcome(rawValue: reply.outcome) : nil
+    guard reply.proof == hex(expected) else { return nil }
+    if reply.outcome == "question" {
+      let secret = HKDF<SHA256>.deriveKey(inputKeyMaterial: key, info: Data("t3-watch-question".utf8), outputByteCount: 32)
+      guard let sealed = reply.sealed, let box = try? AES.GCM.SealedBox(combined: sealed),
+        let data = try? AES.GCM.open(box, using: secret, authenticating: Data(signature.utf8))
+      else { return nil }
+      return Response(outcome: reply.outcome, question: data)
+    }
+    return Response(outcome: reply.outcome, question: nil)
   }
 
   private static func hex(_ code: HMAC<SHA256>.MAC) -> String {

@@ -220,5 +220,10 @@
   "f58ff73750aa6f7f": ["Opcja ", ["number"]],
   "2a75a0477e58f02c": ["Projekty: ", ["projects"]],
   "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
-  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]]
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]],
+  "456391911a213df0": "Otwórz powiadomienie z pytaniem na zegarku.",
+  "e760329c0e9dbb9c": "Już odpowiedziano lub wycofano pytanie.",
+  "4c83162efcd1b256": "Odebrano odpowiedź.",
+  "1ddfed2822bafe43": "Pytanie niedostępne. Sprawdź połączenie z iPhonem.",
+  "572194cf9563f720": "Odpowiedź niepotwierdzona. Sprawdź na iPhonie."
 }
