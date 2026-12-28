@@ -245,25 +245,26 @@ export function useLeadTitleMenu(
       ...(entry.destructive === true ? { destructive: true } : {}),
     })),
     onSelect: async (id) => {
-      const entry = topEntries.find((candidate) => candidate.id === id);
-      if (entry === undefined) return menu?.onSelect(id);
-      if (entry.disabled) return;
-      if (entry.children === undefined) {
-        await runEntry(entry);
-        return;
+      const found = topEntries.find((candidate) => candidate.id === id);
+      if (found === undefined) return menu?.onSelect(id);
+      if (found.disabled) return;
+      let current: MobileThreadMenuEntry = found;
+      // The native title menu is flat on iOS, so nested submenus ask step by step.
+      while (current.children !== undefined) {
+        const enabledChildren = current.children.filter((child) => !child.disabled);
+        if (enabledChildren.length === 0) return;
+        const index = await chooseOption(
+          current.title,
+          enabledChildren.map((child) => ({
+            title: [child.title, child.subtitle].filter(Boolean).join(" · "),
+            selected: child.state === "on",
+          })),
+        );
+        const choice = enabledChildren[index];
+        if (!choice) return;
+        current = choice;
       }
-      // The native title menu is flat on iOS, so an entry with choices asks in a second step.
-      const enabledChildren = entry.children.filter((child) => !child.disabled);
-      if (enabledChildren.length === 0) return;
-      const index = await chooseOption(
-        entry.title,
-        enabledChildren.map((child) => ({
-          title: [child.title, child.subtitle].filter(Boolean).join(" · "),
-          selected: child.state === "on",
-        })),
-      );
-      const choice = enabledChildren[index];
-      if (choice) await runEntry(choice);
+      await runEntry(current);
     },
   };
 }

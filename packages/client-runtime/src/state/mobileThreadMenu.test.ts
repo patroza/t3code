@@ -93,9 +93,9 @@ function makeInput(overrides: Partial<MobileThreadMenuInput> = {}): MobileThread
 }
 
 describe("buildMobileThreadTitleMenu", () => {
-  it("groups frequent actions first, copy in a submenu, lead in the middle, and destructive last", () => {
+  it("keeps frequent actions on top level, rare ones in Organize/Hand off, and destructive last", () => {
     const sections = buildMobileThreadTitleMenu(makeInput(), mSource);
-    expect(sections.map((s) => s.group)).toEqual(["triage", "edit", "lead", "organize", "danger"]);
+    expect(sections.map((s) => s.group)).toEqual(["triage", "edit", "organize", "danger"]);
 
     expect(sections[0]!.items.map((i) => i.id)).toEqual([
       "lead-catch-me-up",
@@ -106,7 +106,7 @@ describe("buildMobileThreadTitleMenu", () => {
     ]);
 
     const editItems = sections[1]!.items;
-    expect(editItems.map((i) => i.id)).toEqual(["rename", "regenerate-title", "copy"]);
+    expect(editItems.map((i) => i.id)).toEqual(["rename", "copy"]);
     const copy = editItems.find((i) => i.id === "copy")!;
     expect(copy.children?.map((c) => c.id)).toEqual([
       "copy-thread",
@@ -115,15 +115,36 @@ describe("buildMobileThreadTitleMenu", () => {
       "copy-path",
     ]);
 
+    const organizeSection = sections[2]!.items;
+    expect(organizeSection.map((i) => i.id)).toEqual(["organize-menu", "hand-off-menu"]);
+    const organize = organizeSection[0]!;
+    expect(organize.children?.map((c) => c.id)).toEqual([
+      "group-menu",
+      "move-workspace",
+      "turn-into-project",
+      "new-thread-on-branch",
+      "regenerate-title",
+      "auto-settle",
+      "lead:toggle",
+      "lead:fresh-start",
+      "lead:check-ins",
+      "lead:put-under",
+      "lead:take-out",
+    ]);
+
     const danger = sections.at(-1)!.items;
     expect(danger.map((i) => i.id)).toEqual(["archive", "delete"]);
     expect(danger[1]!.destructive).toBe(true);
   });
 
-  it("gives every top-level action and every lead entry a unique icon", () => {
+  it("gives every top-level action, every Organize entry, and every lead entry a unique icon", () => {
     const sections = buildMobileThreadTitleMenu(makeInput(), mSource);
     const topIcons = sections.flatMap((s) => s.items.map((i) => i.icon));
     expect(new Set(topIcons).size).toBe(topIcons.length);
+
+    const organizeChildren = sections.find((s) => s.group === "organize")?.items[0]?.children ?? [];
+    const organizeIcons = organizeChildren.map((i) => i.icon);
+    expect(new Set(organizeIcons).size).toBe(organizeIcons.length);
 
     const leadIcons = leadMenuEntries(fullLeadActions, mSource).map((e) => e.image);
     expect(new Set(leadIcons).size).toBe(leadIcons.length);
@@ -226,9 +247,18 @@ describe("buildMobileThreadTitleMenu", () => {
       }),
       mSource,
     );
-    const flat = sections.flatMap((s) =>
-      s.items.flatMap((i) => (i.children ? [i, ...i.children] : [i])),
-    );
+    const flatten = (entries: ReadonlyArray<(typeof sections)[number]["items"][number]>) => {
+      const result: Array<(typeof sections)[number]["items"][number]> = [];
+      const walk = (list: ReadonlyArray<(typeof sections)[number]["items"][number]>) => {
+        for (const item of list) {
+          result.push(item);
+          if (item.children) walk(item.children);
+        }
+      };
+      walk(entries);
+      return result;
+    };
+    const flat = sections.flatMap((s) => flatten(s.items));
     const byId = new Map(flat.map((i) => [i.id, i]));
     expect(byId.get("archive")?.disabled).toBe(true);
     expect(byId.get("move-workspace")?.disabled).toBe(true);

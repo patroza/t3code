@@ -18,7 +18,7 @@ import { canMarkThreadUnread } from "./threadSelection.ts";
 /** Actions that belong only to the thread list (multi-select and row ordering). */
 export const MOBILE_LIST_ONLY_ACTION_IDS = ["select", "arrange", "move-up", "move-down"] as const;
 
-export type MobileThreadMenuGroup = "triage" | "edit" | "lead" | "organize" | "danger";
+export type MobileThreadMenuGroup = "triage" | "edit" | "organize" | "danger";
 
 export type MobileThreadMenuActionId =
   | "lead-catch-me-up"
@@ -102,7 +102,7 @@ function submenuOrSingle(
   return [{ ...parent, children }];
 }
 
-/** Builds the open-thread title menu sections in display order: triage, edit/copy, lead, organize, danger. */
+/** Builds the open-thread title menu sections in display order: triage, edit/copy, organize/hand-off, danger. */
 export function buildMobileThreadTitleMenu(
   input: MobileThreadMenuInput,
   resolve: M = mSource,
@@ -210,15 +210,6 @@ export function buildMobileThreadTitleMenu(
       icon: "pencil",
       group: "edit",
     });
-    if (serverConfigLoaded) {
-      edit.push({
-        id: "regenerate-title",
-        title: regenerating ? resolve(msg("Regenerating…")) : resolve(msg("Regenerate title")),
-        icon: "arrow.clockwise",
-        group: "edit",
-        ...(regenerating ? { disabled: true } : {}),
-      });
-    }
   }
   const copyChildren: MobileThreadMenuEntry[] = [
     {
@@ -266,33 +257,12 @@ export function buildMobileThreadTitleMenu(
     ),
   );
 
-  const lead: MobileThreadMenuEntry[] =
-    canOperate && input.leadActions !== null && !isSubagent
-      ? leadMenuEntries(input.leadActions, resolve).map(({ id, title, image, subactions }) => ({
-          id,
-          title,
-          icon: image,
-          group: "lead" as const,
-          ...(subactions === undefined
-            ? {}
-            : {
-                children: subactions.map((sub) => ({
-                  id: sub.id,
-                  title: sub.title,
-                  icon: image,
-                  group: "lead" as const,
-                  ...(sub.state === undefined ? {} : { state: sub.state }),
-                })),
-              }),
-        }))
-      : [];
-
-  const organize: MobileThreadMenuEntry[] = [];
+  const organizeItems: MobileThreadMenuEntry[] = [];
   if (canOperate && input.canGroupThreads) {
     const joinable = input.threadGroups.filter((group) => group.id !== thread.group?.id);
     const grouped = thread.group != null;
     if (grouped) {
-      organize.push({
+      organizeItems.push({
         id: "group-menu",
         title: resolve(msg({ context: "submenu, a thread's group actions" })`Group`),
         icon: "list.bullet.indent",
@@ -319,7 +289,7 @@ export function buildMobileThreadTitleMenu(
         ],
       });
     } else if (joinable.length > 0) {
-      organize.push({
+      organizeItems.push({
         id: "group-menu",
         title: resolve(msg({ context: "submenu, adds a thread to a thread group" })`Add to group`),
         icon: "list.bullet.indent",
@@ -340,7 +310,7 @@ export function buildMobileThreadTitleMenu(
         ],
       });
     } else {
-      organize.push({
+      organizeItems.push({
         id: "group:new",
         title: `${resolve(msg({ context: "submenu, adds a thread to a thread group" })`Add to group`)}…`,
         icon: "list.bullet.indent",
@@ -348,55 +318,43 @@ export function buildMobileThreadTitleMenu(
       });
     }
   }
-  const organizeItems: MobileThreadMenuEntry[] = [
-    ...(canOperate && input.canMoveWorkspace
-      ? [
-          {
-            id: "move-workspace" as const,
-            title: resolve(msg("Move to project…")),
-            icon: "folder",
-            group: "organize" as const,
-            ...(!canArchive ? { disabled: true } : {}),
-          },
-        ]
-      : []),
-    ...(canOperate && input.canTurnIntoProject
-      ? [
-          {
-            id: "turn-into-project" as const,
-            title: resolve(msg("Turn into project")),
-            icon: "folder.badge.plus",
-            group: "organize" as const,
-            ...(!canArchive ? { disabled: true } : {}),
-          },
-        ]
-      : []),
-    ...(canOperate && thread.branch
-      ? [
-          {
-            id: "new-thread-on-branch" as const,
-            title: resolve(msg("New thread on branch")),
-            icon: "plus.bubble",
-            group: "organize" as const,
-          },
-        ]
-      : []),
-  ];
-  organize.push(
-    ...submenuOrSingle(
-      {
-        id: "organize-menu",
-        title: resolve(
-          msg({ context: "submenu of thread actions that move or arrange a thread" })`Organize`,
-        ),
-        icon: "slider.horizontal.3",
-        group: "organize",
-      },
-      organizeItems,
-    ),
-  );
+  if (canOperate && input.canMoveWorkspace) {
+    organizeItems.push({
+      id: "move-workspace",
+      title: resolve(msg("Move to project…")),
+      icon: "folder",
+      group: "organize",
+      ...(!canArchive ? { disabled: true } : {}),
+    });
+  }
+  if (canOperate && input.canTurnIntoProject) {
+    organizeItems.push({
+      id: "turn-into-project",
+      title: resolve(msg("Turn into project")),
+      icon: "folder.badge.plus",
+      group: "organize",
+      ...(!canArchive ? { disabled: true } : {}),
+    });
+  }
+  if (canOperate && thread.branch) {
+    organizeItems.push({
+      id: "new-thread-on-branch",
+      title: resolve(msg("New thread on branch")),
+      icon: "plus.bubble",
+      group: "organize",
+    });
+  }
+  if (canOperate && serverConfigLoaded) {
+    organizeItems.push({
+      id: "regenerate-title",
+      title: regenerating ? resolve(msg("Regenerating…")) : resolve(msg("Regenerate title")),
+      icon: "arrow.clockwise",
+      group: "organize",
+      ...(regenerating ? { disabled: true } : {}),
+    });
+  }
   if (canOperate && input.autoSettleOptOutSupported) {
-    organize.push({
+    organizeItems.push({
       id: "auto-settle",
       title: resolve(msg("Auto-settle behavior")),
       icon: "timer",
@@ -419,6 +377,41 @@ export function buildMobileThreadTitleMenu(
       ],
     });
   }
+  if (canOperate && input.leadActions !== null && !isSubagent) {
+    for (const { id, title, image, subactions } of leadMenuEntries(input.leadActions, resolve)) {
+      organizeItems.push({
+        id,
+        title,
+        icon: image,
+        group: "organize",
+        ...(subactions === undefined
+          ? {}
+          : {
+              children: subactions.map((sub) => ({
+                id: sub.id,
+                title: sub.title,
+                icon: image,
+                group: "organize" as const,
+                ...(sub.state === undefined ? {} : { state: sub.state }),
+              })),
+            }),
+      });
+    }
+  }
+
+  const organize: MobileThreadMenuEntry[] = [
+    ...submenuOrSingle(
+      {
+        id: "organize-menu",
+        title: resolve(
+          msg({ context: "submenu of thread actions that move or arrange a thread" })`Organize`,
+        ),
+        icon: "slider.horizontal.3",
+        group: "organize",
+      },
+      organizeItems,
+    ),
+  ];
   const handOffItems: MobileThreadMenuEntry[] = [
     ...(canOperate && input.canContinueElsewhere
       ? [
@@ -479,7 +472,6 @@ export function buildMobileThreadTitleMenu(
   const sections: MobileThreadMenuSection[] = [
     { group: "triage", items: triage },
     { group: "edit", items: edit },
-    { group: "lead", items: lead },
     { group: "organize", items: organize },
     { group: "danger", items: danger },
   ];

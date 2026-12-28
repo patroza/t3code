@@ -313,7 +313,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("a lead's title menu has triage, edit & copy, lead settings, and separated archive/delete outside Git controls", async () => {
+it("a lead's title menu keeps frequent actions at top level, lead settings under Organize, and archive/delete separated outside Git controls", async () => {
   server.isLead = true;
   server.actions = {
     ...actions,
@@ -333,10 +333,14 @@ it("a lead's title menu has triage, edit & copy, lead settings, and separated ar
   expect(menu).toContain("Pin");
   expect(menu).toContain("Rename");
   expect(menu).toContain("Copy");
-  expect(menu).toContain("Stop leading: make this a normal thread");
-  expect(menu).toContain("Start fresh when it gets long");
-  expect(menu).toContain("Check-ins");
+  expect(menu).toContain("Organize");
   expect(menu.slice(-2)).toEqual(["Archive", "Delete"]);
+
+  const organizeItems = titleEntry("Organize").children!;
+  const organizeTitles = titles(organizeItems);
+  expect(organizeTitles).toContain("Stop leading: make this a normal thread");
+  expect(organizeTitles).toContain("Start fresh when it gets long");
+  expect(organizeTitles).toContain("Check-ins");
 
   const dangerSection = sections().at(-1)!;
   expect(dangerSection.displayInline).toBe(true);
@@ -349,7 +353,7 @@ it("a lead's title menu has triage, edit & copy, lead settings, and separated ar
   await act(async () => copyItems[2]!.onPress!());
   expect(server.copyTextWithHaptic).toHaveBeenCalledWith("feat/shop", { target: "branch" });
 
-  const paces = titleEntry("Check-ins").children!;
+  const paces = organizeItems.find((entry) => entry.title === "Check-ins")!.children!;
   expect(paces.map(({ title, state }) => [title, state])).toEqual([
     ["Off", "off"],
     ["Every hour", "on"],
@@ -375,15 +379,18 @@ it("a lead's title menu has triage, edit & copy, lead settings, and separated ar
   expect(server.goBack).toHaveBeenCalledTimes(2);
 });
 
-it("a normal thread's title menu includes copy, rename, lead options, and archive/delete", async () => {
+it("a normal thread's title menu includes copy, rename, organize (with lead options), and archive/delete", async () => {
   await open(OpenThread);
   const menu = titles(topEntries());
   expect(menu).toContain("Rename");
   expect(menu).toContain("Copy");
-  expect(menu).toContain("Make this a lead thread");
-  expect(menu).toContain("Put under a lead");
+  expect(menu).toContain("Organize");
   expect(menu.slice(-2)).toEqual(["Archive", "Delete"]);
-  expect(titles(titleEntry("Put under a lead").children!)).toEqual(["Checkout"]);
+  const organizeItems = titleEntry("Organize").children!;
+  expect(titles(organizeItems)).toContain("Make this a lead thread");
+  expect(
+    titles(organizeItems.find((entry) => entry.title === "Put under a lead")!.children!),
+  ).toEqual(["Checkout"]);
   expect(menu).not.toContain("Catch me up");
 });
 
@@ -401,5 +408,5 @@ it("the new-thread screen starts a lead with its project and model, and opens it
     projectId: "shop",
     modelSelection: { model: "gpt" },
   });
-  expect(titles(topEntries())).toContain("Make this a lead thread");
+  expect(titles(titleEntry("Organize").children!)).toContain("Make this a lead thread");
 });

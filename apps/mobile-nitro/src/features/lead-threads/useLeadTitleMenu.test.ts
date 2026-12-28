@@ -120,12 +120,8 @@ it("builds the full open-thread menu with unique icons, copy sheet, lead choices
     "Snooze until",
     "Settle",
     "Rename",
-    "Regenerate title",
     "Copy",
-    "Stop leading: make this a normal thread",
-    "Start fresh when it gets long",
-    "Check-ins",
-    "New thread on branch",
+    "Organize",
     "Archive",
     "Delete",
   ]);
@@ -150,8 +146,9 @@ it("builds the full open-thread menu with unique icons, copy sheet, lead choices
   ]);
   expect(calls.copyText).toHaveBeenCalledWith("lead");
 
-  calls.chooseOption.mockResolvedValueOnce(1);
-  await menu.onSelect("lead:check-ins");
+  // Organize -> Check-ins (index 4) -> Every hour (index 1)
+  calls.chooseOption.mockResolvedValueOnce(4).mockResolvedValueOnce(1);
+  await menu.onSelect("organize-menu");
   expect(calls.run).toHaveBeenLastCalledWith(ref, "lead:check-ins:hourly", mSource);
 
   await menu.onSelect("archive");
