@@ -32,6 +32,7 @@ import {
   STEER_COMMAND_PREFIX,
 } from "./LeadReportsFork.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
+import { hasRestartHeldUserRun } from "./RestartQueueReleaseFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import {
@@ -184,6 +185,7 @@ function nextMove(records: Records): Move | null {
       : { type: "steer", target: turn.run, runs: steers, atMs: now ? 0 : oldest + ANSWER_WAIT_MS };
   }
   const held = queued.filter((run) => run.queueHeld === true);
+  if (hasRestartHeldUserRun(runs, messages)) return null;
   const ended = runs.filter(started).toSorted((a, b) => b.ordinal - a.ordinal);
   const last = ended[0];
   const retry =

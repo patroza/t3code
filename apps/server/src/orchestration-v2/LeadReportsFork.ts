@@ -25,6 +25,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { unattendedSteerAllowed } from "./CommandPolicy.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
+import { hasRestartHeldUserRun } from "./RestartQueueReleaseFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
 import { getRecordsWithoutLinks } from "./ThreadWithoutLinksFork.ts";
@@ -215,10 +216,11 @@ const mayJoin = (run: OrchestrationV2Run, message: OrchestrationV2ConversationMe
  * earlier, which follow together. Nothing passes a turn of T3 Code's own, such as a continuation.
  */
 export function nextForLead(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): OrchestrationV2Run | undefined {
   if (!groupsReports(projection.thread)) return runs[0];
+  if (hasRestartHeldUserRun(projection.runs, projection.messages)) return undefined;
   for (const run of runs) {
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
     if (message === undefined) break;

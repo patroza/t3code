@@ -1,5 +1,12 @@
 import { makeLeadAwayTags } from "./LeadThreadCatchUpFork.ts";
 import {
+  alreadyIntentionallyHeld,
+  blocksUnattendedHoldRelease,
+  clearRestartHold,
+  inheritedRestartHold,
+  loadRestartHoldReleaseEvents,
+} from "./RestartQueueReleaseFork.ts";
+import {
   deliveredChildResults,
   groupsReports,
   ignoringOpenCards,
@@ -647,6 +654,8 @@ export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   /** Fork: starts the thread's queue if it is idle, for lead reports whose wait is over. */
   readonly startQueuedRuns: (threadId: ThreadId) => Effect.Effect<void, OrchestratorV2Error>;
+  /** Fork: releases runs held only by a server restart and starts the queue if idle. */
+  readonly releaseRestartHeldRuns: (threadId: ThreadId) => Effect.Effect<void, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -3473,7 +3482,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId: run.id,
               providerInstanceId: run.providerInstanceId,
               occurredAt: now,
-              payload: { ...run, queueHeld: true },
+              payload: clearRestartHold({ ...run, queueHeld: true }),
             })),
         );
         return unheld.length > 0;
@@ -3738,7 +3747,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId: run.id,
               providerInstanceId: run.providerInstanceId,
               occurredAt: now,
-              payload: { ...run, queueHeld: true },
+              payload: clearRestartHold({ ...run, queueHeld: true }),
             })),
         );
         return;
@@ -4532,8 +4541,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? []
         : yield* runsHeldByCompactionRestart(threadId, completed);
     const now = yield* DateTime.now;
+    const blockUnattended = blocksUnattendedHoldRelease(held, messages);
     const released = held.filter(
-      (run) => unattended.has(run.userMessageId) || heldByRestart.includes(run.id),
+      (run) =>
+        (!blockUnattended && unattended.has(run.userMessageId)) || heldByRestart.includes(run.id),
     );
     if (released.length === 0) return;
     yield* writeSystemEvents(
@@ -4543,7 +4554,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, queueHeld: false },
+        payload: clearRestartHold({ ...run, queueHeld: false }),
       })),
     );
   });
@@ -10535,13 +10546,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
         ...(worktreeMissingRun !== undefined ||
         stoppedFollowUp ||
-        steerFollowUpSource?.status === "cancelled" ||
-        (heldRunsToRelease.length === 0 &&
-          queueIsHeld &&
-          !skipsInheritedHold &&
-          queuedRunStop?.skipsHeldQueue !== true)
+        steerFollowUpSource?.status === "cancelled"
           ? { queueHeld: true }
-          : {}),
+          : heldRunsToRelease.length === 0 &&
+              queueIsHeld &&
+              !skipsInheritedHold &&
+              queuedRunStop?.skipsHeldQueue !== true
+            ? { queueHeld: true, ...inheritedRestartHold(projection.runs) }
+            : {}),
         queuePosition:
           promotedRun?.queuePosition ??
           (command.steerFollowUpAfterRunOrdinal === undefined
@@ -16917,14 +16929,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
         continue;
       }
-      if (run.queueHeld === true) continue;
+      if (alreadyIntentionallyHeld(run)) continue;
       yield* emitEvent({
         type: "run.updated",
         threadId: thread.id,
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: input.now,
-        payload: { ...run, queueHeld: true },
+        payload: clearRestartHold({ ...run, queueHeld: true }),
       });
     }
     const pullRequests = thread.pullRequests ?? [];
@@ -18454,7 +18466,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId: run.id,
               providerInstanceId: run.providerInstanceId,
               occurredAt: now,
-              payload: { ...run, queueHeld: true },
+              payload: clearRestartHold({ ...run, queueHeld: true }),
             });
           }
         }
@@ -22191,6 +22203,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     startQueuedRuns: Effect.fn("Orchestrator.startQueuedRuns")(function* (threadId) {
       yield* threadDispatch
         .withLock(threadId, startNextQueuedRun(threadId))
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    }),
+    releaseRestartHeldRuns: Effect.fn("Orchestrator.releaseRestartHeldRuns")(function* (threadId) {
+      yield* threadDispatch
+        .withLock(
+          threadId,
+          Effect.gen(function* () {
+            const events = yield* loadRestartHoldReleaseEvents(
+              projectionStore,
+              threadId,
+              worktreeSetupPending,
+              yield* DateTime.now,
+            );
+            if (events.length === 0) return;
+            yield* writeSystemEvents(events);
+            yield* startNextQueuedRun(threadId);
+          }),
+        )
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
     recoverDelegatedTasks,
