@@ -208,7 +208,11 @@
     ["answer"],
     ". Responde de nuevo o compruébalo en la app."
   ],
-  "61f3734d7bf06255": "No enviada: esta respuesta no encaja con la pregunta. Ábrela para responder.",
+  "b351a6e19f4449f1": [
+    "El servidor no aceptó tu respuesta: ",
+    ["answer"],
+    ". Responde de nuevo o abre la app."
+  ],
   "9a726dafca1759f6": "Responder",
   "2809aeaf6482b9b8": "Tu respuesta",
   "f58ff73750aa6f7f": ["Opción ", ["number"]],

@@ -6,6 +6,7 @@ import type { ClientActivityLease } from "@t3tools/contracts/background";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
   AuthSessionId,
+  CommandId,
   type EnvironmentId,
   RuntimeRequestId,
   ThreadId,
@@ -83,6 +84,9 @@ const CHECK_EVERY = "15 seconds";
 const PHONE_USED_MS = 30_000;
 const MAX_SENT_KEYS = 500;
 const MAX_ON_PHONES = 200;
+const MAX_ASKED = 200;
+/** Answers refused before. Each press of the same one asks the engine anew. */
+const MAX_ANSWER_TRIES = 50;
 /** What ends together is taken off the phone in one go, because Apple limits silent messages. */
 const CLEAR_AFTER_MS = 2_000;
 /** A silent message may overtake the notification it is about, so it does not leave sooner. */
@@ -107,6 +111,8 @@ const PushState = Schema.Struct({
       includeQuestion: Schema.Boolean,
       /** Only for a build that can answer from the notification. */
       answers: Schema.optional(Schema.Struct({ phoneId: Schema.String, key: Schema.String })),
+      /** What this phone got buttons for. Its key answers nothing else. */
+      asked: Schema.optional(Schema.Array(Schema.String)),
     }),
   ),
   /** What was notified already, so a restart does not send it again. */
@@ -165,8 +171,6 @@ class ExpoRefused extends Schema.TaggedError<ExpoRefused>()("ExpoRefused", {
 const isExpoRefused = Schema.is(ExpoRefused);
 const isRefusedNow = Schema.is(Orchestrator.OrchestratorDispatchError);
 const isRefusedBefore = Schema.is(Orchestrator.OrchestratorCommandPreviouslyRejectedError);
-/** The server's word on the answer. Anything else may pass, so the phone tries again. */
-const isRefusal = (error: unknown) => isRefusedNow(error) || isRefusedBefore(error);
 
 interface PushMessage {
   readonly title: string;
@@ -657,20 +661,77 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  /** A phone whose access was taken away gets nothing more. */
+  const sessionsOf = (sessionIds: ReadonlyArray<string>) =>
+    sql<{
+      readonly id: string;
+      readonly expires_at: string;
+      readonly revoked_at: string | null;
+      readonly scopes: string;
+    }>`
+      SELECT session_id AS id, expires_at, revoked_at, scopes FROM auth_sessions
+      WHERE ${sql.in("session_id", sessionIds)}
+    `;
+  /**
+   * An expired session takes no answers either. One of T3 Connect ends within the hour on purpose:
+   * nobody tells this server when that account is closed or changed.
+   */
+  const mayAnswer = (
+    session: Effect.Success<ReturnType<typeof sessionsOf>>[number] | undefined,
+    now: number,
+  ) =>
+    session !== undefined &&
+    session.revoked_at === null &&
+    Date.parse(session.expires_at) > now &&
+    session.scopes.includes(`"${AuthOrchestrationOperateScope}"`);
+
+  /** A phone whose access was taken away gets nothing more, and one that expired no buttons. */
   const allowedPhones = Effect.fnUntraced(function* ({ phones }: PushState) {
     if (phones.length === 0) return phones;
-    const revoked = yield* sql<{ readonly id: string }>`
-      SELECT session_id AS id FROM auth_sessions
-      WHERE revoked_at IS NOT NULL AND ${sql.in(
-        "session_id",
-        phones.map(({ sessionId }) => sessionId),
-      )}
-    `;
-    if (revoked.length === 0) return phones;
-    const ids = new Set(revoked.map(({ id }) => id));
-    yield* forget(phones.filter(({ sessionId }) => ids.has(sessionId)).map(({ token }) => token));
-    return phones.filter(({ sessionId }) => !ids.has(sessionId));
+    const sessions = new Map(
+      (yield* sessionsOf(phones.map(({ sessionId }) => sessionId))).map((one) => [one.id, one]),
+    );
+    const isRevoked = ({ sessionId }: (typeof phones)[number]) =>
+      (sessions.get(sessionId)?.revoked_at ?? null) !== null;
+    const revoked = phones.filter(isRevoked);
+    if (revoked.length > 0) yield* forget(revoked.map(({ token }) => token));
+    const now = yield* Clock.currentTimeMillis;
+    return phones
+      .filter((phone) => !isRevoked(phone))
+      .map((phone) =>
+        mayAnswer(sessions.get(phone.sessionId), now) ? phone : { ...phone, answers: undefined },
+      );
+  });
+
+  /** The messages for the phones, once it is noted what each of them may answer. */
+  const messagesFor = Effect.fnUntraced(function* (
+    phones: PushState["phones"],
+    asks: ReadonlyArray<WaitingAsk>,
+    over: Pick<PushMessage, "id" | "quiet">,
+  ) {
+    const messages = phones.map((phone) => ({
+      token: phone.token,
+      message: { ...pushMessage(asks, phone), ...over },
+    }));
+    const asked = new Map(
+      messages.flatMap(({ token, message }) =>
+        message.answerable === undefined ? [] : [[token, message.answerable.requestId]],
+      ),
+    );
+    if (asked.size > 0) {
+      yield* updateState((state) => ({
+        ...state,
+        phones: state.phones.map((phone) => {
+          const requestId = asked.get(phone.token);
+          return requestId === undefined
+            ? phone
+            : {
+                ...phone,
+                asked: [...new Set([...(phone.asked ?? []), requestId])].slice(-MAX_ASKED),
+              };
+        }),
+      }));
+    }
+    return messages;
   });
 
   const clearing = new Set<string>();
@@ -728,14 +789,9 @@ export const make = Effect.gen(function* () {
       }));
       const phones = yield* allowedPhones(yield* readState);
       if (phones.length === 0) continue;
+      const messages = yield* messagesFor(phones, asks, { id, quiet: true });
       leaving.add(id);
-      yield* deliver(
-        id,
-        phones.map((phone) => ({
-          token: phone.token,
-          message: { ...pushMessage(asks, phone), id, quiet: true },
-        })),
-      ).pipe(Effect.forkIn(scope));
+      yield* deliver(id, messages).pipe(Effect.forkIn(scope));
     }
     if (over.length > 0) {
       const ids = over.map(({ id }) => id);
@@ -880,14 +936,9 @@ export const make = Effect.gen(function* () {
             waiting: kept,
             onPhones: [...(current.onPhones ?? []), ...onPhones].slice(-MAX_ON_PHONES),
           }));
+          const messages = yield* messagesFor(phones, asks, { id });
           leaving.add(id);
-          yield* deliver(
-            id,
-            phones.map((phone) => ({
-              token: phone.token,
-              message: { ...pushMessage(asks, phone), id },
-            })),
-          ).pipe(Effect.forkIn(scope));
+          yield* deliver(id, messages).pipe(Effect.forkIn(scope));
         }
       }
     }
@@ -1039,7 +1090,7 @@ export const make = Effect.gen(function* () {
             ...state,
             phones: [
               ...state.phones.filter((phone) => phone.token !== token),
-              { token, sessionId, includeQuestion, ...result },
+              { token, sessionId, includeQuestion, ...result, asked: known?.asked },
             ],
           },
           waiting,
@@ -1089,21 +1140,6 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  /** The phone's session, while it may still act for the user. */
-  const mayAnswer = Effect.fnUntraced(function* (sessionId: string) {
-    const [session] = yield* sql<{
-      readonly expires_at: string;
-      readonly revoked_at: string | null;
-      readonly scopes: string;
-    }>`SELECT expires_at, revoked_at, scopes FROM auth_sessions WHERE session_id = ${sessionId}`;
-    return (
-      session !== undefined &&
-      session.revoked_at === null &&
-      Date.parse(session.expires_at) > (yield* Clock.currentTimeMillis) &&
-      session.scopes.includes(`"${AuthOrchestrationOperateScope}"`)
-    );
-  });
-
   const giveAnswer = Effect.fnUntraced(function* <E, R>(
     answer: LeadAnswer,
     dispatch: (command: OrchestrationV2Command) => Effect.Effect<unknown, E, R>,
@@ -1115,11 +1151,27 @@ export const make = Effect.gen(function* () {
     const command =
       item?.type === "user_input_request" ? answerCommand(answer, item.questions) : null;
     if (command === null) return request.status === "pending" ? "refused" : "over";
-    // Also when it no longer waits: the command store then says whether this very answer ended it.
-    const failure = yield* dispatch(command).pipe(Effect.as(null), Effect.catch(Effect.succeed));
-    if (failure === null) return "accepted";
-    if ((yield* read).request?.status !== "pending") return "over";
-    if (!isRefusal(failure)) return yield* Effect.fail(failure);
+    /** Null when it is taken, now or before. */
+    const failureOf = (attempt: OrchestrationV2Command) =>
+      dispatch(attempt).pipe(Effect.as(null), Effect.catch(Effect.succeed));
+    for (let tries = 0; tries < MAX_ANSWER_TRIES; tries += 1) {
+      const attempt =
+        tries === 0
+          ? command
+          : { ...command, commandId: CommandId.make(`${command.commandId}:${tries}`) };
+      const failure = yield* failureOf(attempt);
+      if (failure === null) return "accepted";
+      // The engine repeats a refusal for good, though its reason may be gone. The next id is only
+      // tried after this one was refused, and a question ends once, so two never both count.
+      if (isRefusedBefore(failure)) continue;
+      if ((yield* read).request?.status === "pending") {
+        return isRefusedNow(failure) ? "refused" : yield* Effect.fail(failure);
+      }
+      // It may have been this very answer, stored before something after it failed.
+      const again = yield* failureOf(attempt);
+      if (again === null) return "accepted";
+      return isRefusedBefore(again) ? "over" : yield* Effect.fail(again);
+    }
     return "refused";
   });
 
@@ -1133,11 +1185,11 @@ export const make = Effect.gen(function* () {
     if (phone === undefined || key === undefined || !isSignedWith(key, body, signature)) {
       return null;
     }
-    if (!(yield* mayAnswer(phone.sessionId))) return null;
+    const [session] = yield* sessionsOf([phone.sessionId]);
+    if (!mayAnswer(session, yield* Clock.currentTimeMillis)) return null;
     const given = Option.getOrNull(decodeLeadAnswer(body));
     const outcome =
-      // The key is only for what was announced.
-      given === null || !state.sent.includes(given.requestId)
+      given === null || phone.asked?.includes(given.requestId) !== true
         ? "refused"
         : yield* giveAnswer(given, (command) =>
             dispatch(AuthSessionId.make(phone.sessionId), command),

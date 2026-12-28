@@ -111,10 +111,12 @@ On an iPhone with **Show the question** turned on, a question shows in full with
 - **On an Apple Watch** you find the same buttons below the text when your iPhone passes the notification on, and Reply takes dictation. No T3 Code app is needed on the watch, but the iPhone has to be in reach. A double tap opens Reply and never picks an option.
 - **You need to be able to unlock the device.** iOS asks for Face ID or your code before any button works, because T3 Code cannot tell a harmless question from one like “Delete it?”.
 - **In the app only:** options after the third, picking several options, questions with a code block or very long ones, questions that take no answer of your own, several questions at once, and approvals an agent's own tool asks for. The notification then says so, or has no buttons.
-- **If the answer may not have arrived,** a new notification says so within a minute, with the same buttons. The server takes an answer only once, so giving it again is safe. If someone answered before you, it tells you that yours was not used.
+- **If the answer may not have arrived,** a new notification says so within a minute, with the same buttons. The server takes an answer only once, so giving it again is safe. If someone answered before you, it tells you that yours was not used. If the server cannot take the answer right now, it says that too, and you can answer again.
 - Tapping the notification still opens the question, and dismissing it answers nothing.
 
-Your answer goes straight from the iPhone to your server, over the addresses the app knows for it. For this the iPhone keeps a key that can only answer questions it was notified of. It ends when you turn the switch off or revoke the iPhone's access.
+Your answer goes straight from the iPhone to your server, over the addresses the app knows for it. For this the iPhone keeps a key that can only answer questions this iPhone got with buttons. It ends when you turn the switch off, revoke the iPhone's access or remove the server from the app.
+
+If the iPhone is signed in through T3 Connect, its access lasts an hour and is renewed when you open the app. After that, notifications come without buttons until you open it.
 
 ### When it is handled
 
