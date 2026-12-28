@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { useNavigation } from "@react-navigation/native";
 import { useMessages } from "gt-react-native";
 import { Pressable } from "react-native";
@@ -12,6 +13,8 @@ export function NeedsYouChip({ count }: { readonly count: number }) {
   const m = useMessages();
   const navigation = useNavigation();
   const label = m(useAtomValue(leadThreads.needsYouLabelAtom));
+  const snoozed = useAtomValue(leadThreads.snoozedCountAtom);
+  const late = useAtomValue(cardAnswersAtom, lateOf);
   return (
     <Pressable
       testID="needs-you"
@@ -25,7 +28,11 @@ export function NeedsYouChip({ count }: { readonly count: number }) {
         size={20}
         tintColorClassName={count === 0 ? "accent-foreground-muted" : "accent-warning-foreground"}
       />
-      {count === 0 ? null : <Text className="font-t3-bold text-base text-foreground">{count}</Text>}
+      {count > 0 ? (
+        <Text className="font-t3-bold text-base text-foreground">{count}</Text>
+      ) : snoozed > 0 && late.length === 0 ? (
+        <Text className="font-t3-bold text-base text-foreground-muted">{snoozed}</Text>
+      ) : null}
     </Pressable>
   );
 }

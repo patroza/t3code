@@ -49,6 +49,7 @@ export function NeedsYouButton() {
   const count = useAtomValue(leadThreads.needsYouButtonAtom);
   const label = m(useAtomValue(leadThreads.needsYouLabelAtom));
   const late = useAtomValue(cardAnswersAtom, lateOf);
+  const snoozed = useAtomValue(leadThreads.snoozedCountAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   if (count === null) return null;
   return (
@@ -76,7 +77,11 @@ export function NeedsYouButton() {
       ) : (
         <CircleHelpIcon className="fill-warning text-sidebar" />
       )}
-      {count === 0 ? null : <span className="tabular-nums">{count}</span>}
+      {count > 0 ? (
+        <span className="tabular-nums">{count}</span>
+      ) : snoozed > 0 && late.length === 0 ? (
+        <span className="text-muted-foreground tabular-nums">{snoozed}</span>
+      ) : null}
     </SharedTooltipTrigger>
   );
 }
