@@ -22,8 +22,10 @@ export interface LeadMenuEntry {
   /** The SF Symbol the mobile apps draw. */
   readonly image:
     | "point.3.connected.trianglepath.dotted"
+    | "arrow.triangle.2.circlepath"
+    | "calendar.badge.clock"
     | "arrow.turn.down.right"
-    | "arrow.uturn.backward";
+    | "arrow.turn.left.up";
   /** The leads or paces to pick from. Never empty. */
   readonly subactions?: Array<{
     readonly id: LeadMenuId;
@@ -42,7 +44,6 @@ export function leadMenuEntries(
   resolve: M,
 ): ReadonlyArray<LeadMenuEntry> {
   const entries: LeadMenuEntry[] = [];
-  const image = "point.3.connected.trianglepath.dotted";
   if (toggle !== null) {
     entries.push({
       id: "lead:toggle",
@@ -50,7 +51,7 @@ export function leadMenuEntries(
         toggle === "stop"
           ? resolve(msg("Stop leading: make this a normal thread"))
           : resolve(msg("Make this a lead thread")),
-      image,
+      image: "point.3.connected.trianglepath.dotted",
     });
   }
   if (startsFresh !== null) {
@@ -63,14 +64,14 @@ export function leadMenuEntries(
         : savesStartsFresh
           ? resolve(msg("Start fresh when it gets long (saving…)"))
           : resolve(msg("Start fresh when it gets long")),
-      image,
+      image: "arrow.triangle.2.circlepath",
     });
   }
   if (checkIns.length > 0) {
     entries.push({
       id: "lead:check-ins",
       title: resolve(msg("Check-ins")),
-      image,
+      image: "calendar.badge.clock",
       subactions: checkIns.map(({ id, label, current }) => ({
         id: checkInMenuId(id),
         title: resolve(label),
@@ -90,7 +91,7 @@ export function leadMenuEntries(
     entries.push({
       id: "lead:take-out",
       title: resolve(msg("Take out of its lead")),
-      image: "arrow.uturn.backward",
+      image: "arrow.turn.left.up",
     });
   }
   return entries;
