@@ -1,10 +1,93 @@
-const { withXcodeProject } = require("expo/config-plugins");
+const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
 const fs = require("node:fs");
+const { createRequire } = require("node:module");
+const os = require("node:os");
 const path = require("node:path");
 
 const name = "QuestionsWatch";
+const WATCH_ICON_SIZE = 1024;
+const PNG_COLOR_TYPE_RGB = 2;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 // Lives under the Apple-only Expo module so Swift/plist edits only change the iOS fingerprint.
 const watchSourceDir = path.join(__dirname, "../modules/t3-lead-push/ios/watchFork");
+
+function loadImageUtils() {
+  try {
+    return require("@expo/image-utils");
+  } catch {
+    const fromExpo = createRequire(require.resolve("expo/package.json"));
+    const fromCli = createRequire(fromExpo.resolve("@expo/cli/package.json"));
+    return fromCli("@expo/image-utils");
+  }
+}
+
+function assertOpaqueWatchIcon(buffer, label = "watch icon") {
+  if (
+    !Buffer.isBuffer(buffer) ||
+    buffer.length < 33 ||
+    !buffer.subarray(0, 8).equals(PNG_SIGNATURE)
+  ) {
+    throw new Error(`Invalid watch app icon (${label}): expected a PNG file.`);
+  }
+  const ihdrLength = buffer.readUInt32BE(8);
+  const ihdrType = buffer.toString("ascii", 12, 16);
+  if (ihdrLength !== 13 || ihdrType !== "IHDR") {
+    throw new Error(`Invalid watch app icon (${label}): missing PNG IHDR chunk.`);
+  }
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  const colorType = buffer[25];
+  if (width !== WATCH_ICON_SIZE || height !== WATCH_ICON_SIZE) {
+    throw new Error(
+      `Invalid watch app icon (${label}): expected ${WATCH_ICON_SIZE}x${WATCH_ICON_SIZE}, got ${width}x${height}.`,
+    );
+  }
+  if (colorType !== PNG_COLOR_TYPE_RGB) {
+    throw new Error(
+      `Invalid watch app icon (${label}): expected RGB PNG without alpha (colorType 2), got colorType ${colorType}.`,
+    );
+  }
+  for (let offset = 8; offset + 12 <= buffer.length;) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString("ascii", offset + 4, offset + 8);
+    if (type === "tRNS") {
+      throw new Error(`Invalid watch app icon (${label}): PNG contains a tRNS transparency chunk.`);
+    }
+    if (type === "IEND") break;
+    offset += 12 + length;
+  }
+}
+
+async function generateWatchIcon({ projectRoot, iconPath, backgroundColor = "#000000" }) {
+  const { generateImageAsync } = loadImageUtils();
+  const resolvedSrc = path.resolve(projectRoot, iconPath);
+  const options = {
+    src: resolvedSrc,
+    name: "Icon.png",
+    width: WATCH_ICON_SIZE,
+    height: WATCH_ICON_SIZE,
+    resizeMode: "cover",
+    removeTransparency: true,
+    backgroundColor,
+  };
+  let { source } = await generateImageAsync({ projectRoot }, options);
+  // @expo/image-utils' sharp branch composites onto backgroundColor without dropping the alpha
+  // channel; a second pass without backgroundColor hits sharp.flatten() and emits RGB.
+  if (source.length >= 26 && source[25] !== PNG_COLOR_TYPE_RGB) {
+    const tmpPath = path.join(os.tmpdir(), `t3-watch-icon-${process.pid}-${Date.now()}.png`);
+    fs.writeFileSync(tmpPath, source);
+    try {
+      ({ source } = await generateImageAsync(
+        { projectRoot },
+        { ...options, src: tmpPath, backgroundColor: undefined },
+      ));
+    } finally {
+      fs.rmSync(tmpPath, { force: true });
+    }
+  }
+  assertOpaqueWatchIcon(source, resolvedSrc);
+  return source;
+}
 
 function renderWatchCopy() {
   const keys = JSON.parse(fs.readFileSync(path.join(watchSourceDir, "strings.json"), "utf8"));
@@ -36,11 +119,19 @@ function renderWatchCopy() {
   ].join("\n");
 }
 
-function writeWatchResources(directory, icon) {
-  fs.writeFileSync(path.join(directory, "WatchCopy.swift"), renderWatchCopy());
-  const icons = path.join(directory, "Assets.xcassets/AppIcon.appiconset");
+async function writeWatchIconCatalog(directory, { projectRoot, iconPath, backgroundColor }) {
+  if (!iconPath) {
+    throw new Error("Invalid watch app icon: config.icon is not set.");
+  }
+  const catalog = path.join(directory, "Assets.xcassets");
+  const icons = path.join(catalog, "AppIcon.appiconset");
+  const iconBuffer = await generateWatchIcon({ projectRoot, iconPath, backgroundColor });
   fs.mkdirSync(icons, { recursive: true });
-  fs.copyFileSync(path.resolve(__dirname, "..", icon), path.join(icons, "Icon.png"));
+  fs.writeFileSync(
+    path.join(catalog, "Contents.json"),
+    JSON.stringify({ info: { author: "xcode", version: 1 } }),
+  );
+  fs.writeFileSync(path.join(icons, "Icon.png"), iconBuffer);
   fs.writeFileSync(
     path.join(icons, "Contents.json"),
     JSON.stringify({
@@ -59,6 +150,21 @@ function watchFingerprintSources() {
   ];
 }
 
+function withWatchIcon(config) {
+  return withDangerousMod(config, [
+    "ios",
+    async (modConfig) => {
+      const dir = path.join(modConfig.modRequest.platformProjectRoot, name);
+      await writeWatchIconCatalog(dir, {
+        projectRoot: modConfig.modRequest.projectRoot,
+        iconPath: modConfig.icon,
+        backgroundColor: modConfig.android?.adaptiveIcon?.backgroundColor ?? "#000000",
+      });
+      return modConfig;
+    },
+  ]);
+}
+
 function withWatchFork(config) {
   const ios = (((((config.extra ??= {}).eas ??= {}).build ??= {}).experimental ??= {}).ios ??= {});
   const targets = (ios.appExtensions ??= []);
@@ -67,13 +173,13 @@ function withWatchFork(config) {
       targetName: name,
       bundleIdentifier: config.ios.bundleIdentifier + ".watchkitapp",
     });
-  return withXcodeProject(config, (config) => {
+  return withXcodeProject(withWatchIcon(config), (config) => {
     const project = config.modResults;
 
     const bundle = config.ios.bundleIdentifier;
     const dir = path.join(config.modRequest.platformProjectRoot, name);
     fs.cpSync(watchSourceDir, dir, { recursive: true });
-    writeWatchResources(dir, config.icon);
+    fs.writeFileSync(path.join(dir, "WatchCopy.swift"), renderWatchCopy());
     if (
       Object.values(project.pbxNativeTargetSection()).some(
         (target) => target.name === '"QuestionsWatch"' || target.name === name,
@@ -125,5 +231,7 @@ function withWatchFork(config) {
   });
 }
 
+withWatchFork.assertOpaqueWatchIcon = assertOpaqueWatchIcon;
+withWatchFork.generateWatchIcon = generateWatchIcon;
 withWatchFork.watchFingerprintSources = watchFingerprintSources;
 module.exports = withWatchFork;

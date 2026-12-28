@@ -80,3 +80,24 @@ it("builds the watch copy from the same messages as the phone catalogs", async (
     ),
   ).toEqual(watchStrings);
 });
+
+it("strips the watch icon alpha channel and rejects RGBA or wrong-size icons", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { assertOpaqueWatchIcon, generateWatchIcon } = await import("./plugins/withWatchFork.cjs");
+  const sourcePath = path.resolve(import.meta.dirname, "../../assets/prod/black-ios-1024.png");
+  const sourcePng = fs.readFileSync(sourcePath);
+
+  expect(() => assertOpaqueWatchIcon(sourcePng, sourcePath)).toThrow(/colorType 6/);
+
+  const flattened = await generateWatchIcon({
+    projectRoot: import.meta.dirname,
+    iconPath: "../../assets/prod/black-ios-1024.png",
+    backgroundColor: "#000000",
+  });
+  expect(() => assertOpaqueWatchIcon(flattened, "generated")).not.toThrow();
+
+  const wrongSize = Buffer.from(flattened);
+  wrongSize.writeUInt32BE(512, 16);
+  expect(() => assertOpaqueWatchIcon(wrongSize, "wrong-size")).toThrow(/1024x1024/);
+});
