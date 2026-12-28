@@ -49,13 +49,75 @@ const answerableQuestion = (questions: ReadonlyArray<Question>): Question | null
 const choicesOf = ({ multiSelect, options }: Question) =>
   multiSelect === true ? [] : options.slice(0, MAX_CHOICES);
 
+/**
+ * What iOS 27 shows of a notification: one line of the subtitle and two of the body in a banner,
+ * one and four in the list, and two and eight held open. It neither scrolls there nor says that
+ * there is more. Only an Apple Watch scrolls. So the options come first.
+ */
+const LINE_WIDTH = 38;
+const LINES_HELD_OPEN = 8;
+const OPTIONS_WIDTH = 2 * LINE_WIDTH - 4;
+const SUBTITLE_WIDTH = 2 * LINE_WIDTH;
+const MAX_SUBTITLE_LENGTH = 160;
+
+/** Chinese, Japanese and Korean characters take the room of two. */
+const widthOf = (text: string) =>
+  [...text].reduce((width, char) => width + (char >= "\u2E80" ? 2 : 1), 0);
+const linesOf = (text: string) =>
+  text
+    .split("\n")
+    .reduce((count, line) => count + Math.max(1, Math.ceil(widthOf(line) / LINE_WIDTH)), 0);
+
+const clip = (text: string, width: number) => {
+  if (widthOf(text) <= width) return text;
+  let kept = "";
+  for (const char of text) {
+    if (widthOf(kept + char) >= width) break;
+    kept += char;
+  }
+  return `${kept.trimEnd()}…`;
+};
+
+/** Every option in the first two lines. When they are too long, the longest give way first. */
+const optionsLine = (labels: ReadonlyArray<string>) => {
+  const room = OPTIONS_WIDTH - labels.length * 5;
+  let width = Math.max(...labels.map(widthOf));
+  while (width > 6 && labels.reduce((sum, each) => sum + Math.min(widthOf(each), width), 0) > room)
+    width -= 1;
+  return labels.map((label, index) => `${index + 1} ${clip(label, width)}`).join(" · ");
+};
+
+/** The sentence that asks, or the first one when none does. */
+const askingSentence = (text: string) => {
+  const sentences = text.split(/(?<=[.!?…])\s+|(?<=[。！？])|\n+/).filter((one) => one !== "");
+  return sentences.find((one) => /[?？]$/.test(one)) ?? sentences[0] ?? "";
+};
+
+const without = (text: string, sentence: string) =>
+  text.startsWith(sentence)
+    ? text.slice(sentence.length).trim()
+    : text.endsWith(sentence)
+      ? text.slice(0, -sentence.length).trim()
+      : text;
+
 export interface PhoneQuestion {
+  /** What is asked, when the text starts with the options. */
+  readonly subtitle?: string;
   readonly text: string;
   /** How many options have a button. Null when it can only be answered in the app. */
   readonly choices: number | null;
 }
 
-/** The whole question with its options. Only what is all there to read can be answered there. */
+const openFor = (choices: number, all: number) =>
+  choices === all
+    ? null
+    : choices === 0
+      ? "Open it to pick from these."
+      : choices + 1 === all
+        ? `Open it to pick ${all}.`
+        : `Open it to pick ${choices + 1} to ${all}.`;
+
+/** The whole question, its options first. One that is not all in it can only be answered in the app. */
 export function phoneQuestion(
   threadId: string,
   requestId: string,
@@ -63,34 +125,60 @@ export function phoneQuestion(
   /** For one that does not fit. */
   short: string,
 ): PhoneQuestion {
-  const question = answerableQuestion(questions);
-  const inApp = { text: `${short}\n\nOpen it to read all of it and answer.`, choices: null };
-  if (question === null || hasCodeBlock(question.question)) return inApp;
-  if (threadId.length + requestId.length > MAX_ID_LENGTH) return inApp;
+  const toRead = "Open it to read all of it and answer.";
+  const [question] = questions;
+  if (question === undefined || questions.length > 1) {
+    return { text: `${short}\n\n${toRead}`, choices: null };
+  }
   const { options } = question;
+  const whole = questionText(question.question);
+  const asked = askingSentence(whole);
+  const subtitle = clip(asked.replace(/^• /, ""), MAX_SUBTITLE_LENGTH);
+  const labels = options.map(({ label }) => label.replace(/\s+/g, " ").trim());
+  const overview = labels.length === 0 ? [] : [optionsLine(labels)];
+  const inApp: PhoneQuestion =
+    overview.length === 0
+      ? { text: `${short}\n\n${toRead}`, choices: null }
+      : { subtitle, text: [...overview, toRead, short].join("\n"), choices: null };
+  if (Buffer.byteLength(inApp.text) > MAX_TEXT_BYTES) {
+    return { text: `${short}\n\n${toRead}`, choices: null };
+  }
+  if (answerableQuestion(questions) === null || hasCodeBlock(question.question)) return inApp;
+  if (threadId.length + requestId.length > MAX_ID_LENGTH) return inApp;
+
   const choices = choicesOf(question).length;
-  const lines = options.map(({ label, description }, index) =>
+  if (overview.length === 0 && linesOf(whole) <= LINES_HELD_OPEN) return { text: whole, choices };
+  const lines = options.map(({ description }, index) =>
     [
-      `${index + 1}. ${label}`,
-      ...(description === label ? [] : [questionText(description).replace(/\s+/g, " ")]),
+      `${index + 1}. ${labels[index]}`,
+      ...(description === options[index]?.label
+        ? []
+        : [questionText(description).replace(/\s+/g, " ")]),
     ].join(" – "),
   );
-  const rest =
-    choices === options.length
-      ? []
-      : [
-          choices === 0
-            ? "Open it to pick from these."
-            : choices + 1 === options.length
-              ? `Open it to pick ${options.length}.`
-              : `Open it to pick ${choices + 1} to ${options.length}.`,
-        ];
-  const text = [
-    questionText(question.question),
-    ...(lines.length === 0 ? [] : [lines.join("\n")]),
-    ...rest,
-  ].join("\n\n");
-  return Buffer.byteLength(text) > MAX_TEXT_BYTES ? inApp : { text, choices };
+  const saysMore =
+    options.some(({ label, description }) => description !== label) ||
+    overview.some((line) => line.includes("…"));
+  const rest = [
+    // Said twice, it would only push the rest out of sight.
+    widthOf(asked) <= SUBTITLE_WIDTH ? without(whole, asked) : whole,
+    ...(saysMore ? [lines.join("\n")] : []),
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
+  const inTheApp = openFor(choices, options.length);
+  const textWith = (hint: string | null) =>
+    [[...overview, ...(hint === null ? [] : [hint])].join("\n"), rest]
+      .filter((part) => part !== "")
+      .join(hint === null ? "\n\n" : "\n");
+  const text = textWith(inTheApp);
+  const full =
+    inTheApp === null && linesOf(text) > LINES_HELD_OPEN
+      ? textWith("Cut off below? Open it to read on.")
+      : text;
+  return Buffer.byteLength(subtitle + full) > MAX_TEXT_BYTES
+    ? inApp
+    : { subtitle, text: full, choices };
 }
 
 /** The iOS category the app registers for this many options. See apps/mobile leadAnswer.ts. */

@@ -183,6 +183,7 @@ const isRefusedBefore = Schema.is(Orchestrator.OrchestratorCommandPreviouslyReje
 
 interface PushMessage {
   readonly title: string;
+  readonly subtitle?: string;
   readonly body: string;
   readonly path: string;
   /** Names it on the phone. One with the same id takes the place of an earlier one. */
@@ -304,6 +305,7 @@ function pushMessage(
   const question = ask?.question?.phone;
   return {
     title: title ?? "T3 Code",
+    ...(question?.subtitle === undefined ? {} : { subtitle: question.subtitle }),
     body: question?.text ?? (title === null ? "A lead needs you" : "Needs you"),
     path,
     ...(answers && question && ask?.requestId
@@ -589,28 +591,31 @@ export const make = Effect.gen(function* () {
     messages: ReadonlyArray<{ readonly token: string; readonly message: PushMessage }>,
   ) =>
     postMessages(
-      messages.map(({ token, message: { title, body, path, id, quiet, answerable, watch } }) => ({
-        to: token,
-        title,
-        body,
-        ...(quiet ? { interruptionLevel: "passive" } : { sound: "default" }),
-        priority: "high",
-        ...(id === undefined ? {} : { collapseId: id }),
-        ...(answerable === undefined ? {} : { categoryId: answerable.category }),
-        data: {
-          deepLink: path,
-          ...(watch ? { leadWatch: watch.ref } : {}),
-          ...(id === undefined ? {} : { leadNotify: { id, environmentId } }),
-          ...(answerable === undefined
-            ? {}
-            : {
-                leadAnswer: {
-                  threadId: answerable.threadId,
-                  requestId: answerable.requestId,
-                },
-              }),
-        },
-      })),
+      messages.map(
+        ({ token, message: { title, subtitle, body, path, id, quiet, answerable, watch } }) => ({
+          to: token,
+          title,
+          ...(subtitle === undefined ? {} : { subtitle }),
+          body,
+          ...(quiet ? { interruptionLevel: "passive" } : { sound: "default" }),
+          priority: "high",
+          ...(id === undefined ? {} : { collapseId: id }),
+          ...(answerable === undefined ? {} : { categoryId: answerable.category }),
+          data: {
+            deepLink: path,
+            ...(watch ? { leadWatch: watch.ref } : {}),
+            ...(id === undefined ? {} : { leadNotify: { id, environmentId } }),
+            ...(answerable === undefined
+              ? {}
+              : {
+                  leadAnswer: {
+                    threadId: answerable.threadId,
+                    requestId: answerable.requestId,
+                  },
+                }),
+          },
+        }),
+      ),
     );
 
   const receiptsOf = (tickets: ReadonlyArray<ExpoTicket>) => {
@@ -1129,8 +1134,12 @@ export const make = Effect.gen(function* () {
                 sessionId,
                 includeQuestion,
                 ...result,
-                asked: known?.asked,
-                watch: sameSession && includeQuestion && answers ? known?.watch : undefined,
+                asked: state.phones.find((phone) => phone.token === token)?.asked,
+                watch:
+                  sameSession && includeQuestion && answers
+                    ? state.phones.find((phone) => phone.answers?.phoneId === answers.phoneId)
+                        ?.watch
+                    : undefined,
               },
             ],
           },
