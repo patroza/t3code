@@ -10,6 +10,11 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2UserInputQuestion,
 } from "@t3tools/contracts/orchestrationV2";
+import {
+  watchFormattedContent,
+  type WatchContextMessage,
+  type WatchTextBlock,
+} from "@t3tools/shared/leadView";
 import { hasCodeBlock, questionText } from "@t3tools/shared/userCards";
 import * as Schema from "effect/Schema";
 
@@ -46,7 +51,7 @@ const answerableQuestion = (questions: ReadonlyArray<Question>): Question | null
     : null;
 };
 
-/** One single-choice question the Apple Watch app can show in full and answer. */
+/** One single-choice question an older v1 watch app can show and answer. */
 const watchQuestion = (questions: ReadonlyArray<Question>): Question | null => {
   const [question, ...others] = questions;
   return question !== undefined &&
@@ -56,6 +61,13 @@ const watchQuestion = (questions: ReadonlyArray<Question>): Question | null => {
     ? question
     : null;
 };
+
+/** Any pending question card (single or multi-question, single or multi-select) the watch can open. */
+const watchQuestions = (questions: ReadonlyArray<Question>): ReadonlyArray<Question> | null =>
+  questions.length > 0 &&
+  questions.every((question) => question.options.length > 0 || question.allowCustomAnswer !== false)
+    ? questions
+    : null;
 
 /** WatchConnectivity sendMessage caps dictionaries at 64 KiB; leave headroom for plist framing. */
 const MAX_WATCH_PAYLOAD_BYTES = 48 * 1_024;
@@ -256,7 +268,7 @@ export function phoneQuestion(
   /** For one that does not fit. */
   short: string,
 ): PhoneQuestion {
-  const watchable = watchQuestion(questions) !== null;
+  const watchable = watchQuestions(questions) !== null;
   const toRead = "Open it to read all of it and answer.";
   const [question] = questions;
   if (question === undefined || questions.length > 1) {
@@ -348,6 +360,111 @@ export function answerCommand(
   };
 }
 
+export type WatchAnswersMap = Readonly<Record<string, string | ReadonlyArray<string>>>;
+
+/** The command that submits answers for any single- or multi-question / multi-select watch card. */
+export function watchAnswersCommand(
+  {
+    threadId,
+    requestId,
+    answers,
+  }: {
+    readonly threadId: ThreadId;
+    readonly requestId: RuntimeRequestId;
+    readonly answers: WatchAnswersMap;
+  },
+  questions: ReadonlyArray<Question>,
+): OrchestrationV2Command | null {
+  const validQuestions = watchQuestions(questions);
+  if (validQuestions === null) return null;
+  const questionIds = new Set(validQuestions.map((question) => question.id));
+  if (!Object.keys(answers).every((id) => questionIds.has(id))) return null;
+
+  const normalized: Record<string, string | Array<string>> = {};
+  for (const question of validQuestions) {
+    const raw = answers[question.id];
+    const optionValues = question.options.map((option) => option.value ?? option.label.trim());
+    const matchOption = (candidate: string): string | null => {
+      if (question.options.some((option) => option.value === candidate)) return candidate;
+      const trimmed = candidate.trim();
+      return trimmed.length > 0 &&
+        question.options.some(
+          (option) => option.value === undefined && option.label.trim() === trimmed,
+        )
+        ? trimmed
+        : null;
+    };
+
+    if (raw === undefined) {
+      if (question.required === false) continue;
+      return null;
+    }
+
+    if (question.multiSelect === true) {
+      if (Array.isArray(raw)) {
+        const picked = Array.from(
+          new Set(raw.map(matchOption).filter((value): value is string => value !== null)),
+        );
+        if (picked.length !== raw.length) return null;
+        if (picked.length === 0) {
+          if (question.required === true) return null;
+          normalized[question.id] = [];
+          continue;
+        }
+        if (picked.length < (question.minSelections ?? 1)) return null;
+        normalized[question.id] = picked;
+        continue;
+      }
+      if (
+        typeof raw !== "string" ||
+        question.allowCustomAnswer === false ||
+        (question.required === true && question.minSelections !== undefined)
+      ) {
+        return null;
+      }
+      const text = raw.trim();
+      if (text === "" || text.length > MAX_REPLY_LENGTH) return null;
+      normalized[question.id] = text;
+      continue;
+    }
+
+    if (typeof raw !== "string") return null;
+    const matched = matchOption(raw);
+    if (matched !== null) {
+      normalized[question.id] = matched;
+      continue;
+    }
+    const text = raw.trim();
+    if (text === "") {
+      if (question.required === false) {
+        if (question.options.length === 0) normalized[question.id] = "";
+        continue;
+      }
+      return null;
+    }
+    if (question.allowCustomAnswer === false || text.length > MAX_REPLY_LENGTH) return null;
+    if (optionValues.includes(text)) {
+      normalized[question.id] = text;
+      continue;
+    }
+    normalized[question.id] = text;
+  }
+
+  if (Object.keys(normalized).length === 0) return null;
+  const digest = NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([threadId, requestId, "watch-v2", normalized]))
+    .digest("hex");
+  return {
+    type: "runtime-request.respond",
+    commandId: CommandId.make(`lead-notify-answer:${digest}`),
+    threadId,
+    requestId,
+    answers: normalized,
+    createdBy: "user",
+    creationSource: "mobile",
+  };
+}
+
 const sign = (key: string, text: string) =>
   NodeCrypto.createHmac("sha256", Buffer.from(key, "base64")).update(text).digest();
 
@@ -360,7 +477,7 @@ export const isSignedWith = (key: string, body: string, signature: string): bool
 export const outcomeProof = (
   key: string,
   signature: string,
-  outcome: LeadAnswerOutcome | "question",
+  outcome: LeadAnswerOutcome | "question" | "messages",
 ): string => sign(key, `${signature}:${outcome}`).toString("hex");
 
 export const decodeWatchRequest = Schema.decodeUnknownOption(
@@ -368,7 +485,12 @@ export const decodeWatchRequest = Schema.decodeUnknownOption(
     Schema.Struct({
       watch: Schema.String,
       nonce: Schema.String,
+      full: Schema.optional(Schema.Boolean),
+      action: Schema.optional(Schema.Literal("messages")),
       answer: Schema.optional(LeadAnswer.fields.answer),
+      answers: Schema.optional(
+        Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+      ),
     }),
   ),
 );
@@ -379,24 +501,135 @@ export function watchReference(threadId: string, requestId: string) {
     .digest("base64url");
 }
 
+export interface WatchCardOption {
+  readonly label: string;
+  readonly value: string;
+  readonly description?: string;
+  readonly descriptionBlocks?: ReadonlyArray<WatchTextBlock>;
+  readonly preview?: string;
+  readonly previewBlocks?: ReadonlyArray<WatchTextBlock>;
+  readonly imageCount?: number;
+}
+
+export interface WatchCardQuestion {
+  readonly id: string;
+  readonly header?: string;
+  readonly question: string;
+  readonly blocks: ReadonlyArray<WatchTextBlock>;
+  readonly imageCount?: number;
+  readonly options: ReadonlyArray<WatchCardOption>;
+  readonly multiSelect?: boolean;
+  readonly minSelections?: number;
+  readonly allowCustomAnswer?: boolean;
+  readonly initialAnswer?: string;
+  readonly required?: boolean;
+}
+
+export interface WatchCardPayloadV2 {
+  readonly version: 2;
+  readonly questions: ReadonlyArray<WatchCardQuestion>;
+  readonly hasContext: boolean;
+  readonly contextCount: number;
+}
+
+/**
+ * Full watch card representation: preserves every question, option label, option description,
+ * preview, code block, link URL, and image count without truncating any text.
+ */
+function buildWatchCardPayload(
+  questions: ReadonlyArray<Question>,
+  contextCount = 0,
+): WatchCardPayloadV2 | undefined {
+  const valid = watchQuestions(questions);
+  if (valid === null) return undefined;
+  return {
+    version: 2,
+    hasContext: contextCount > 0,
+    contextCount,
+    questions: valid.map((question) => {
+      const formattedQuestion = watchFormattedContent(question.question);
+      return {
+        id: question.id,
+        ...(question.header.trim() === "" ? {} : { header: question.header.trim() }),
+        question: formattedQuestion.text,
+        blocks: formattedQuestion.blocks,
+        ...(formattedQuestion.imageCount > 0 ? { imageCount: formattedQuestion.imageCount } : {}),
+        options: question.options.map((option) => {
+          const label = option.label.replace(/\s+/g, " ").trim();
+          const value = option.value ?? option.label.trim();
+          const hasDistinctDescription =
+            option.description !== undefined &&
+            option.description.trim() !== "" &&
+            option.description.trim() !== option.label.trim();
+          const formattedDesc = hasDistinctDescription
+            ? watchFormattedContent(option.description)
+            : null;
+          const formattedPreview =
+            option.preview !== undefined && option.preview.trim() !== ""
+              ? watchFormattedContent(option.preview)
+              : null;
+          const optionImages =
+            (formattedDesc?.imageCount ?? 0) + (formattedPreview?.imageCount ?? 0);
+          return {
+            label,
+            value,
+            ...(formattedDesc !== null &&
+            (formattedDesc.text !== "" || formattedDesc.imageCount > 0)
+              ? {
+                  description: formattedDesc.text,
+                  descriptionBlocks: formattedDesc.blocks,
+                }
+              : {}),
+            ...(formattedPreview !== null &&
+            (formattedPreview.text !== "" || formattedPreview.imageCount > 0)
+              ? {
+                  preview: formattedPreview.text,
+                  previewBlocks: formattedPreview.blocks,
+                }
+              : {}),
+            ...(optionImages > 0 ? { imageCount: optionImages } : {}),
+          };
+        }),
+        ...(question.multiSelect === true ? { multiSelect: true } : {}),
+        ...(question.minSelections === undefined ? {} : { minSelections: question.minSelections }),
+        ...(question.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
+        ...(question.initialAnswer === undefined ? {} : { initialAnswer: question.initialAnswer }),
+        ...(question.required === undefined ? {} : { required: question.required }),
+      };
+    }),
+  };
+}
+
+function sealWatchBytes(
+  key: string,
+  signature: string,
+  iv: Uint8Array,
+  info: string,
+  content: string,
+): string {
+  const secret = NodeCrypto.hkdfSync("sha256", Buffer.from(key, "base64"), "", info, 32);
+  const cipher = NodeCrypto.createCipheriv("aes-256-gcm", Buffer.from(secret), iv);
+  cipher.setAAD(Buffer.from(signature));
+  return Buffer.concat([iv, cipher.update(content), cipher.final(), cipher.getAuthTag()]).toString(
+    "base64",
+  );
+}
+
 // A saved address can be plain HTTP. Bind the encrypted reply to this signed, nonce-bearing request.
 export function sealWatchQuestion(
   key: string,
   signature: string,
   iv: Uint8Array,
   questions: ReadonlyArray<Question>,
+  options?: { readonly full?: boolean; readonly contextCount?: number },
 ) {
+  if (options?.full === true) {
+    const payload = buildWatchCardPayload(questions, options.contextCount ?? 0);
+    if (!payload) return undefined;
+    return sealWatchBytes(key, signature, iv, "t3-watch-question", JSON.stringify(payload));
+  }
   const question = watchQuestion(questions);
   if (!question) return undefined;
-  const secret = NodeCrypto.hkdfSync(
-    "sha256",
-    Buffer.from(key, "base64"),
-    "",
-    "t3-watch-question",
-    32,
-  );
-  const cipher = NodeCrypto.createCipheriv("aes-256-gcm", Buffer.from(secret), iv);
-  cipher.setAAD(Buffer.from(signature));
   const payload = fitWatchPayload({
     question: questionText(question.question),
     options: question.options.map(({ label, description }) => ({
@@ -408,8 +641,14 @@ export function sealWatchQuestion(
     })),
     ...(question.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
   });
-  const content = JSON.stringify(payload);
-  return Buffer.concat([iv, cipher.update(content), cipher.final(), cipher.getAuthTag()]).toString(
-    "base64",
-  );
+  return sealWatchBytes(key, signature, iv, "t3-watch-question", JSON.stringify(payload));
+}
+
+export function sealWatchMessages(
+  key: string,
+  signature: string,
+  iv: Uint8Array,
+  messages: ReadonlyArray<WatchContextMessage>,
+): string {
+  return sealWatchBytes(key, signature, iv, "t3-watch-messages", JSON.stringify({ messages }));
 }

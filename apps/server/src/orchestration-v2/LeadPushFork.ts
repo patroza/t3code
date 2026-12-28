@@ -3,7 +3,7 @@
  * longer does. A phone is reached through Expo's push service, which holds the app's Apple key.
  */
 import type { ClientActivityLease } from "@t3tools/contracts/background";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
   AuthSessionId,
   CommandId,
@@ -26,6 +26,7 @@ import type {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { watchContextMessagesBeforeQuestion } from "@t3tools/shared/leadView";
 import { dueSince, withoutSnoozed } from "@t3tools/shared/questionSnooze";
 import { questionPreview } from "@t3tools/shared/userCards";
 import * as Clock from "effect/Clock";
@@ -54,7 +55,9 @@ import {
   answerCommand,
   decodeLeadAnswer,
   decodeWatchRequest,
+  sealWatchMessages,
   sealWatchQuestion,
+  watchAnswersCommand,
   watchReference,
   isSignedWith,
   type LeadAnswer,
@@ -62,6 +65,7 @@ import {
   outcomeProof,
   type PhoneQuestion,
   phoneQuestion,
+  type WatchAnswersMap,
 } from "./LeadAnswerFork.ts";
 import { isLinkedLead } from "./LeadFamilyFork.ts";
 import * as LeadNotifyDevices from "./LeadNotifyDevicesFork.ts";
@@ -436,7 +440,7 @@ export class LeadPush extends Context.Service<
       ) => Effect.Effect<unknown, E, R>,
     ) => Effect.Effect<
       {
-        readonly outcome: LeadAnswerOutcome | "question";
+        readonly outcome: LeadAnswerOutcome | "question" | "messages";
         readonly sealed?: string;
         readonly proof: string;
       } | null,
@@ -727,6 +731,28 @@ export const make = Effect.gen(function* () {
     session.revoked_at === null &&
     Date.parse(session.expires_at) > now &&
     session.scopes.includes(`"${AuthOrchestrationOperateScope}"`);
+
+  /** Reading a thread's context messages requires the same read scope the signed-in phone needs. */
+  const mayReadContext = (
+    session: Effect.Success<ReturnType<typeof sessionsOf>>[number] | undefined,
+  ) => session !== undefined && session.scopes.includes(`"${AuthOrchestrationReadScope}"`);
+
+  const loadWatchContext = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    askedAt: number | null,
+  ) {
+    const records = yield* projections.getThreadRecords(threadId, ["messages", "turnItems"]);
+    return watchContextMessagesBeforeQuestion({
+      isLead: isLeadThread(records.thread),
+      leadSince:
+        records.thread.leadSince == null ? null : DateTime.toEpochMillis(records.thread.leadSince),
+      requestId,
+      askedAt,
+      turnItems: records.turnItems,
+      messages: records.messages,
+    });
+  });
 
   /** A phone whose access was taken away gets nothing more, and one that expired no buttons. */
   const allowedPhones = Effect.fnUntraced(function* ({ phones }: PushState) {
@@ -1225,16 +1251,26 @@ export const make = Effect.gen(function* () {
   );
 
   const giveAnswer = Effect.fnUntraced(function* <E, R>(
-    answer: LeadAnswer,
+    target:
+      | LeadAnswer
+      | {
+          readonly threadId: ThreadId;
+          readonly requestId: RuntimeRequestId;
+          readonly answers: WatchAnswersMap;
+        },
     dispatch: (command: OrchestrationV2Command) => Effect.Effect<unknown, E, R>,
     watch = false,
   ): Effect.fn.Return<LeadAnswerOutcome, E | ProjectionStore.ProjectionStoreV2Error, R> {
-    const { threadId, requestId } = answer;
+    const { threadId, requestId } = target;
     const read = projections.getRuntimeResponseContext(threadId, requestId);
     const { request, item } = yield* read;
     if (request === undefined) return "over";
     const command =
-      item?.type === "user_input_request" ? answerCommand(answer, item.questions, watch) : null;
+      item?.type === "user_input_request"
+        ? "answers" in target
+          ? watchAnswersCommand(target, item.questions)
+          : answerCommand(target, item.questions, watch)
+        : null;
     if (command === null) return request.status === "pending" ? "refused" : "over";
     /** Null when it is taken, now or before. */
     const failureOf = (attempt: OrchestrationV2Command) =>
@@ -1277,12 +1313,43 @@ export const make = Effect.gen(function* () {
       const match = phone.watch?.find((one) => one.ref === watch.watch);
       if (!match || !phone.includeQuestion) return null;
       const { threadId, requestId } = match;
-      if (!watch.answer) {
+      if (watch.action === "messages") {
+        if (!mayReadContext(session)) return null;
+        const { request, item } = yield* projections.getRuntimeResponseContext(threadId, requestId);
+        if (request?.status !== "pending" || item?.type !== "user_input_request") {
+          const outcome = request?.status === "pending" ? ("refused" as const) : ("over" as const);
+          return { outcome, proof: outcomeProof(key, signature, outcome) };
+        }
+        const askedAt =
+          request.createdAt == null ? null : DateTime.toEpochMillis(request.createdAt);
+        const contextMessages = yield* loadWatchContext(threadId, requestId, askedAt);
+        const sealed = sealWatchMessages(
+          key,
+          signature,
+          yield* random.randomBytes(12),
+          contextMessages,
+        );
+        return {
+          outcome: "messages" as const,
+          sealed,
+          proof: outcomeProof(key, signature, "messages"),
+        };
+      }
+      if (!watch.answer && !watch.answers) {
         const { request, item } = yield* projections.getRuntimeResponseContext(threadId, requestId);
         const pending = request?.status === "pending";
+        let contextCount = 0;
+        if (pending && watch.full === true && mayReadContext(session)) {
+          const askedAt =
+            request.createdAt == null ? null : DateTime.toEpochMillis(request.createdAt);
+          contextCount = (yield* loadWatchContext(threadId, requestId, askedAt)).length;
+        }
         const sealed =
           pending && item?.type === "user_input_request"
-            ? sealWatchQuestion(key, signature, yield* random.randomBytes(12), item.questions)
+            ? sealWatchQuestion(key, signature, yield* random.randomBytes(12), item.questions, {
+                full: watch.full === true,
+                contextCount,
+              })
             : undefined;
         if (sealed)
           return {
@@ -1294,7 +1361,9 @@ export const make = Effect.gen(function* () {
         return { outcome, proof: outcomeProof(key, signature, outcome) };
       }
       const outcome = yield* giveAnswer(
-        { threadId, requestId, answer: watch.answer },
+        watch.answers !== undefined
+          ? { threadId, requestId, answers: watch.answers }
+          : { threadId, requestId, answer: watch.answer! },
         (command) => dispatch(AuthSessionId.make(phone.sessionId), command),
         true,
       );

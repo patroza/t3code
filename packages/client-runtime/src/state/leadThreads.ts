@@ -25,7 +25,6 @@ import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import {
   FRESH_START_TAG,
-  isCheckInTask,
   isLeadThread,
   LEAD_THREAD_TAG,
   ledByTag,
@@ -36,7 +35,14 @@ import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { leadToolShows } from "@t3tools/shared/leadView";
+import {
+  filterLeadRows,
+  filterLeadTurnItems,
+  leadFromUserKind,
+  leadItemTypeKind,
+  leadReplyKind,
+  type LeadView,
+} from "@t3tools/shared/leadView";
 import {
   canTellSnoozedRequest,
   dueSince,
@@ -1833,115 +1839,26 @@ const ADDRESSED_KINDS: ReadonlySet<string> = new Set([
   "mcp-app",
   "proposed-plan",
 ]);
-const ADDRESSED_ITEM_TYPES: ReadonlySet<string> = new Set([
-  "proposed_plan",
-  "user_input_request",
-  "secret_request",
-  "feedback_request",
-  "handoff_request",
-  "link_request",
-]);
 
-export interface LeadView {
-  readonly isWorking: boolean;
-  /** When the thread became a lead, in epoch milliseconds. Null when the server does not say. */
-  readonly leadSince: number | null;
-}
-
-type LeadRowKind = "user" | "reply" | "sent" | "addressed" | "notice" | "hidden";
-
-/**
- * A lead's rows without its own work. A turn that answers the user with a normal reply only still
- * shows it, and so does every turn from before it was a lead. The time tells those apart, as the
- * loaded part can lack every message; without it, the first `send_to_user` is the best guess.
- */
-function leadRows<Row>(
-  rows: ReadonlyArray<Row>,
-  view: LeadView,
-  kindOf: (row: Row) => LeadRowKind,
-  runOf: (row: Row) => string | null | undefined,
-  atOf: (row: Row) => number,
-): ReadonlyArray<Row> {
-  const shown: Array<Row> = [];
-  let spokeAsLead = false;
-  let asked: { readonly run: string | null | undefined } | null = null;
-  let lastReply: { readonly row: Row } | null = null;
-  const isLeadBy = (row: Row) =>
-    view.leadSince === null ? spokeAsLead : atOf(row) >= view.leadSince;
-  const settleReply = () => {
-    if (lastReply === null) return;
-    const { row } = lastReply;
-    // The note of a later turn does not answer a turn that ended without a word.
-    const answers = asked !== null && (asked.run == null || asked.run === runOf(row));
-    if (answers || !isLeadBy(row)) shown.push(row);
-    asked = null;
-    lastReply = null;
-  };
-  const settleEarlierRun = (row: Row) => {
-    if (lastReply !== null && runOf(lastReply.row) !== runOf(row)) settleReply();
-  };
-  for (const row of rows) {
-    const kind = kindOf(row);
-    if (kind === "reply") {
-      settleEarlierRun(row);
-      lastReply = { row };
-    } else if (kind === "user") {
-      settleReply();
-      shown.push(row);
-      asked = { run: runOf(row) };
-    } else if (kind === "notice") {
-      shown.push(row);
-    } else if (kind === "sent" || kind === "addressed") {
-      settleEarlierRun(row);
-      if (kind === "sent") spokeAsLead = true;
-      if (isLeadBy(row)) lastReply = null;
-      else settleReply();
-      shown.push(row);
-      asked = null;
-    }
-  }
-  if (!view.isWorking) settleReply();
-  return shown;
-}
-
-/** Agents end a turn that has nothing to say with a lone mark, such as "·". */
-const replyKind = (text: string | undefined): LeadRowKind =>
-  text === undefined || /[\p{L}\p{N}]/u.test(text) ? "reply" : "hidden";
-
-/** A check-in carries the user's name too, but T3 Code sent it. */
-const fromUser = (message: {
-  readonly createdBy?: string | undefined;
-  readonly scheduledTaskId?: string | undefined;
-}): LeadRowKind =>
-  (message.createdBy === undefined || message.createdBy === "user") &&
-  !isCheckInTask(message.scheduledTaskId)
-    ? "user"
-    : "hidden";
-
-const itemTypeKind = (type: string | undefined): LeadRowKind =>
-  type === "error"
-    ? "notice"
-    : type !== undefined && ADDRESSED_ITEM_TYPES.has(type)
-      ? "addressed"
-      : "hidden";
+export type { LeadView };
 
 /** The web timeline, which filters its derived entries. */
 export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
   entries: ReadonlyArray<Entry>,
   view: LeadView,
 ): ReadonlyArray<Entry> =>
-  leadRows(
+  filterLeadRows(
     entries,
     view,
     (entry) => {
       if (entry.kind === "message" && entry.message !== undefined) {
         return entry.message.role === "assistant"
-          ? replyKind(entry.message.text)
-          : fromUser(entry.message);
+          ? leadReplyKind(entry.message.text)
+          : leadFromUserKind(entry.message);
       }
       if (entry.kind === "sent-message") return "sent";
       if (ADDRESSED_KINDS.has(entry.kind)) return "addressed";
-      return itemTypeKind(entry.projectedItem?.item.type ?? entry.entry?.itemType);
+      return leadItemTypeKind(entry.projectedItem?.item.type ?? entry.entry?.itemType);
     },
     (entry) => entry.message?.runId ?? entry.runId ?? entry.entry?.runId,
     (entry) => Date.parse(entry.createdAt),
@@ -1951,16 +1868,4 @@ export const leadTimelineEntries = <Entry extends LeadTimelineEntry>(
 export const leadTurnItems = (
   rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   view: LeadView,
-): ReadonlyArray<OrchestrationV2ProjectedTurnItem> =>
-  leadRows(
-    rows,
-    view,
-    ({ item }) => {
-      if (item.type === "assistant_message") return replyKind(item.text);
-      if (item.type === "user_message") return fromUser(item);
-      if (item.type !== "dynamic_tool") return itemTypeKind(item.type);
-      return leadToolShows(item) ?? "hidden";
-    },
-    ({ item }) => item.runId,
-    ({ item }) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
-  );
+): ReadonlyArray<OrchestrationV2ProjectedTurnItem> => filterLeadTurnItems(rows, view);

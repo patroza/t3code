@@ -5,9 +5,9 @@
  */
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import { askedByRequestId, rowsBeforeQuestion } from "@t3tools/shared/leadView";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import { isUserCardId } from "@t3tools/shared/userCards";
-import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -82,11 +82,6 @@ function agentMessage({ item }: Row): QuestionPlace | null {
   return sent === undefined ? null : { id: item.id, text: sent };
 }
 
-const askedBy = (requestId: string) => (row: Row) =>
-  "requestId" in row.item && row.item.requestId === requestId;
-
-const startedAt = ({ item }: Row) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt);
-
 export interface PlaceSource {
   /** What the thread shows: for a lead, without its own work. */
   readonly rows: ReadonlyArray<Row>;
@@ -111,10 +106,7 @@ export function questionPlaceStep(
 ): PlaceStep {
   const { rows, hidesWork, items, hasGaps } = source;
   const { requestId } = request;
-  const askedAt = request.askedAt ?? Number.POSITIVE_INFINITY;
-  const asked = requestId === null ? -1 : rows.findIndex(askedBy(requestId));
-  const before =
-    asked === -1 ? rows.filter((row) => startedAt(row) <= askedAt) : rows.slice(0, asked);
+  const { askedIndex: asked, before } = rowsBeforeQuestion(rows, requestId, request.askedAt);
   const last = before.findLast((row) => agentMessage(row) !== null);
   const place = last === undefined ? null : agentMessage(last);
   // What a lead sent is all here without its work, so time alone finds the one before. A plain
@@ -122,7 +114,7 @@ export function questionPlaceStep(
   const isSent = hidesWork && last?.item.type !== "assistant_message";
   const isOpenCard =
     requestId !== null &&
-    items.some((item) => askedBy(requestId)({ item }) && openCardText(item) !== null);
+    items.some((item) => askedByRequestId(requestId)({ item }) && openCardText(item) !== null);
   const card = rows[asked]?.item;
   const own = card === undefined ? null : openCardText(card);
   const isSure = asked !== -1 || (!isOpenCard && !hasGaps && (requestId === null || isSent));
@@ -137,7 +129,7 @@ export function questionPlaceStep(
   }
   if (requestId === null || asked !== -1) return { _tag: "load" };
   const entry =
-    items.find((item) => askedBy(requestId)({ item }))?.id ??
+    items.find((item) => askedByRequestId(requestId)({ item }))?.id ??
     // Answered meanwhile, so nothing keeps it loaded. AskUserTool names a card's item so.
     (isUserCardId(requestId) ? `turn-item:${requestId}` : null);
   return entry === null ? { _tag: "load" } : { _tag: "load", throughEntryId: entry };
