@@ -204,7 +204,11 @@
     ["answer"],
     ". Svara igen eller kontrollera i appen."
   ],
-  "61f3734d7bf06255": "Inte skickat: svaret passar inte frågan. Öppna den för att svara.",
+  "b351a6e19f4449f1": [
+    "Servern tog inte emot ditt svar: ",
+    ["answer"],
+    ". Svara igen eller öppna appen."
+  ],
   "9a726dafca1759f6": "Svara",
   "2809aeaf6482b9b8": "Ditt svar",
   "f58ff73750aa6f7f": ["Alternativ ", ["number"]],

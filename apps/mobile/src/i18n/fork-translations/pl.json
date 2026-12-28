@@ -210,7 +210,11 @@
     ["answer"],
     ". Odpowiedz ponownie lub sprawdź w aplikacji."
   ],
-  "61f3734d7bf06255": "Nie wysłano: ta odpowiedź nie pasuje do pytania. Otwórz je, aby odpowiedzieć.",
+  "b351a6e19f4449f1": [
+    "Serwer nie przyjął Twojej odpowiedzi: ",
+    ["answer"],
+    ". Odpowiedz ponownie lub otwórz aplikację."
+  ],
   "9a726dafca1759f6": "Odpowiedz",
   "2809aeaf6482b9b8": "Twoja odpowiedź",
   "f58ff73750aa6f7f": ["Opcja ", ["number"]],

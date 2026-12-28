@@ -208,7 +208,11 @@
     ["answer"],
     ". Answer again, or open the app to check."
   ],
-  "61f3734d7bf06255": "Not sent: this answer does not fit the question. Open it to answer.",
+  "b351a6e19f4449f1": [
+    "The server did not take your answer: ",
+    ["answer"],
+    ". Answer again, or open the app."
+  ],
   "9a726dafca1759f6": "Reply",
   "2809aeaf6482b9b8": "Your answer",
   "f58ff73750aa6f7f": ["Option ", ["number"]],

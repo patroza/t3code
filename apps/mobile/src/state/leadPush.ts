@@ -5,7 +5,9 @@ import {
   createLeadPush,
   startLeadPush,
 } from "@t3tools/client-runtime/state/lead-push";
+import { onForgetCardAnswers } from "@t3tools/client-runtime/state/card-answer-state";
 import { settleAsyncResult } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
@@ -101,6 +103,10 @@ function keepNoticesCurrent(): () => void {
 
 let push: ReturnType<typeof startLeadPush> | null = null;
 
+/** When a server is removed from the app, its key goes with it. */
+const forgetAnswerKey = async (environmentId: EnvironmentId) =>
+  noteAnswerKey(environmentId, undefined, []);
+
 export function installLeadPush(): () => void {
   if (!supportsLeadPush()) return () => {};
   const started = startLeadPush({
@@ -132,7 +138,7 @@ export function installLeadPush(): () => void {
         const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
         noteAnswerKey(
           environmentId,
-          result.value.answers,
+          entries.has(environmentId) ? result.value.answers : undefined,
           answerAddresses(connection?.httpBaseUrl ?? null, entries.get(environmentId)),
         );
       }
@@ -140,6 +146,7 @@ export function installLeadPush(): () => void {
     },
   });
   push = started;
+  onForgetCardAnswers(forgetAnswerKey);
   const stopClearing = keepNoticesCurrent();
   void registerAnswerButtons().catch((error: unknown) =>
     console.warn("[lead-push] could not set up the buttons", error),

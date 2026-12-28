@@ -40,7 +40,9 @@ export async function registerAnswerButtons(): Promise<void> {
       msg`Could not confirm that your answer arrived: ${{ answer: "{answer}" }}. Answer again, or open the app to check.`,
     ),
     over: m(msg("Not sent: this question was already answered or taken back.")),
-    refused: m(msg("Not sent: this answer does not fit the question. Open it to answer.")),
+    refused: m(
+      msg`The server did not take your answer: ${{ answer: "{answer}" }}. Answer again, or open the app.`,
+    ),
   });
   const options = { opensAppToForeground: false, isAuthenticationRequired: true };
   for (let choices = 0; choices <= MAX_CHOICES; choices += 1) {

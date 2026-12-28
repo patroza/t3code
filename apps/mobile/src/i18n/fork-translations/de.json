@@ -208,7 +208,11 @@
     ["answer"],
     ". Antworte noch einmal oder sieh in der App nach."
   ],
-  "61f3734d7bf06255": "Nicht gesendet: Diese Antwort passt nicht zur Frage. Öffne sie zum Antworten.",
+  "b351a6e19f4449f1": [
+    "Der Server hat deine Antwort nicht angenommen: ",
+    ["answer"],
+    ". Antworte noch einmal oder öffne die App."
+  ],
   "9a726dafca1759f6": "Antworten",
   "2809aeaf6482b9b8": "Deine Antwort",
   "f58ff73750aa6f7f": ["Option ", ["number"]],

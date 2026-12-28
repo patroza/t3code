@@ -963,7 +963,8 @@ const makeAnswering = Effect.fnUntraced(function* (server: Server) {
   const input = { token: PHONE, on: true, includeQuestion: true, answers: true };
   const { phoneId, key } = (yield* server.push.set("session", input)).answers!;
   const taken = new Map<string, unknown>();
-  const state = { isDown: false };
+  const refused = new Set<string>();
+  const state = { isDown: false, isDisabled: false, failsAfter: false };
   const sign = (text: string) =>
     NodeCrypto.createHmac("sha256", Buffer.from(key, "base64")).update(text).digest("hex");
   const give = Effect.fnUntraced(function* (
@@ -979,14 +980,24 @@ const makeAnswering = Effect.fnUntraced(function* (server: Server) {
         assert.strictEqual(command.type, "runtime-request.respond");
         if (command.type !== "runtime-request.respond") return;
         if (state.isDown) return yield* new ServerIsDown();
-        if (taken.has(command.commandId)) return;
-        const waits = server.isWaiting(command.threadId, command.requestId);
-        if (!waits) {
-          const { commandId, type: commandType } = command;
-          return yield* new Orchestrator.OrchestratorDispatchError({ commandId, commandType });
+        const { commandId, type: commandType } = command;
+        if (taken.has(commandId)) return;
+        // Like the engine, which keeps the first refusal of a command.
+        if (refused.has(commandId)) {
+          return yield* new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+            commandId,
+            commandType,
+            detail: "refused before",
+          });
         }
-        taken.set(command.commandId, command.answers);
+        const failed = new Orchestrator.OrchestratorDispatchError({ commandId, commandType });
+        if (state.isDisabled || !server.isWaiting(command.threadId, command.requestId)) {
+          refused.add(commandId);
+          return yield* failed;
+        }
+        taken.set(commandId, command.answers);
         yield* server.change(quietUnder(command.threadId));
+        if (state.failsAfter) return yield* failed;
       }),
     );
     if (result !== null) {
@@ -1076,6 +1087,54 @@ it.effect("takes an answer from the notification once, however often it arrives"
       );
     }),
   ),
+);
+
+it.effect("takes an answer it refused before, and knows its own when storing it ended badly", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const { give, taken, state } = yield* makeAnswering(server);
+      const child = thread("child", { ...under("lead"), ...asksCard("q-child") });
+      yield* server.ask(child);
+      yield* TestClock.adjust("10 seconds");
+      state.isDisabled = true;
+      assert.strictEqual(yield* give(child, { choice: 1 }), "refused");
+      assert.strictEqual(yield* give(child, { choice: 1 }), "refused");
+      state.isDisabled = false;
+      state.failsAfter = true;
+      assert.strictEqual(yield* give(child, { choice: 1 }), "accepted");
+      assert.strictEqual(yield* give(child, { choice: 1 }), "accepted");
+      assert.strictEqual(yield* give(child, { choice: 2 }), "over");
+      assert.deepEqual([...taken.values()], [{ answer: "Blue" }]);
+    }),
+  ),
+);
+
+it.effect(
+  "a phone answers only what it got buttons for, and gets none once its session ended",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const server = yield* makeServer();
+        const before = thread("before", { ...under("lead"), ...asksCard("q-before") });
+        yield* server.ask(before);
+        const { give, taken } = yield* makeAnswering(server);
+        yield* TestClock.adjust("10 seconds");
+        assert.lengthOf(server.sent, 0);
+        assert.strictEqual(yield* give(before, { choice: 1 }), "refused");
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE auth_sessions SET expires_at = '1970' WHERE session_id = 'session'`;
+        const later = thread("later", { ...under("lead"), ...asksCard("q-later") });
+        yield* server.ask(later);
+        yield* TestClock.adjust("10 seconds");
+        assert.include(server.sent[0]![0]!.body, "Which color?");
+        assert.isUndefined(server.sent[0]![0]!.categoryId);
+        yield* sql`UPDATE auth_sessions SET expires_at = '1999' WHERE session_id = 'session'`;
+        assert.strictEqual(yield* give(later, { choice: 1 }), "refused");
+        assert.strictEqual(taken.size, 0);
+      }),
+    ),
 );
 
 it.effect("answers nothing but the question it was for, and only for this phone", () =>

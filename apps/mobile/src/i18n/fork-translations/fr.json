@@ -208,7 +208,11 @@
     ["answer"],
     ". Répondez à nouveau ou vérifiez dans l'app."
   ],
-  "61f3734d7bf06255": "Non envoyée : cette réponse ne convient pas à la question. Ouvrez-la pour répondre.",
+  "b351a6e19f4449f1": [
+    "Le serveur n’a pas accepté votre réponse : ",
+    ["answer"],
+    ". Répondez à nouveau ou ouvrez l’app."
+  ],
   "9a726dafca1759f6": "Répondre",
   "2809aeaf6482b9b8": "Votre réponse",
   "f58ff73750aa6f7f": ["Option ", ["number"]],

@@ -4,16 +4,18 @@ import UserNotifications
 /// Tells the user what became of an answer that did not simply go through.
 struct T3AnswerReport {
   enum Reason: String {
-    /// Nobody confirmed it. Its buttons are there again, and the server takes the same answer once.
+    /// Nobody confirmed it. The server takes the same answer once, so it can be given again.
     case unconfirmed
-    case over, refused
+    /// The question waits still, and what stood in the way may pass.
+    case refused
+    case over
   }
 
   static let textsKey = "t3code.lead-answer.texts"
   private static let english = [
     "unconfirmed": "Could not confirm that your answer arrived: {answer}",
     "over": "Not sent: this question was already answered or taken back.",
-    "refused": "Not sent: this answer does not fit the question. Open it to answer.",
+    "refused": "The server did not take your answer: {answer}",
   ]
 
   let content: UNNotificationContent
@@ -36,7 +38,7 @@ struct T3AnswerReport {
     case .text(let written): answer = "“\(written)”"
     }
     report.sound = .default
-    if reason == .unconfirmed {
+    if reason != .over {
       report.body = "\(text.replacingOccurrences(of: "{answer}", with: answer))\n\n\(content.body)"
     } else {
       report.body = text
