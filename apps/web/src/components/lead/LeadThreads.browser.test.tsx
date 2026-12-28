@@ -203,6 +203,10 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
           { id: "passed-1", quote: "one processor each", by: "Containers thread", about: null },
         ],
         promises: ["Show the table on Monday"],
+        ruleStates: [
+          { id: "1", quote: "no odd prices", state: "building", detail: "acme/app#7" },
+          { id: "2", quote: "one date helper", state: "working", detail: "rule one-date-helper" },
+        ],
         checks: [
           { check: "rule newest-first", wishes: 12, yesPassedOnBy: null },
           { check: "mails.test.ts", wishes: 3, yesPassedOnBy: "Release lead, 26 December" },
@@ -230,8 +234,12 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   // Nobody may take what another agent claims for something the user said here.
   const passedOn = screen.getByRole("region", { name: "Passed on by others, not said here" });
   await expect.element(passedOn.getByText("Containers thread")).toBeInTheDocument();
+  const becoming = screen.getByRole("region", { name: "Becoming a lint rule or test" });
+  await expect.element(becoming.getByText("acme/app#7")).toBeInTheDocument();
+  await expect.element(becoming.getByText("rule one-date-helper")).not.toBeInTheDocument();
   const checks = screen.getByRole("region", { name: "Your wishes that a check enforces" });
   await expect.element(checks.getByText("rule newest-first (12)")).toBeInTheDocument();
+  await expect.element(checks.getByText("rule one-date-helper")).toBeInTheDocument();
   const onPassedYes = screen.getByRole("region", {
     name: "Enforced by a check, with your yes passed on by others",
   });

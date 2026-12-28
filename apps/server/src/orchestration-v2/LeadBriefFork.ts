@@ -48,6 +48,15 @@ interface Check {
   readonly yesPassedOnBy?: string;
 }
 
+const RULE_STATES = ["planned", "building", "working", "none"] as const;
+
+/** How far the lint rule or test for a wish is. `none`: not about how code is written, or no check can hold it. */
+interface RuleState {
+  readonly id: string;
+  readonly state: (typeof RULE_STATES)[number];
+  readonly detail: string;
+}
+
 export interface StoredBrief {
   readonly noteRunId: string;
   readonly writtenAt: DateTime.Utc;
@@ -64,6 +73,7 @@ export interface StoredBrief {
   readonly passedOn: ReadonlyArray<PassedOn>;
   readonly promises: ReadonlyArray<UserPromise>;
   readonly checks?: ReadonlyArray<Check>;
+  readonly ruleStates?: ReadonlyArray<RuleState>;
   readonly handover: string;
 }
 
@@ -80,6 +90,12 @@ const MAX_LINE_CHARS = 300;
 const MAX_MERGED_PROMISE_CHARS = 100;
 const MAX_MERGED_CHARS = 6_000;
 const MAX_UNSORTED_CHARS = 20_000;
+/** Older briefs have hundreds of wishes without a state. A few with each note, the newest first. */
+const STATES_ASKED_PER_NOTE = 5;
+/** Unfinished rules a fresh lead follows up. More of them would flood it, and the user. */
+const RULES_AT_ONCE = 3;
+const MAX_RULE_DETAIL_CHARS = 150;
+const MAX_RULE_DETAILS_CHARS = 6_000;
 const MAX_RETIRED_QUOTE_CHARS = 160;
 /** Beside words this short the note may hold what was agreed, so a change to it leaves a trace. */
 const SHORT_ANSWER_CHARS = 45;
@@ -167,6 +183,22 @@ export const LeadNote = Schema.Struct({
     description:
       "Listed decisions and passed-on wishes that may leave the brief because a lint rule or a test enforces them. Only when the user agreed, and you have seen on the main branch that this check fails when any part of the wish is broken. Not for a guide, a rule here, code that does it already, an approval, or how you work.",
   }),
+  ruleStates: Schema.Array(
+    Schema.Struct({
+      ids: Schema.Array(Schema.String).annotate({
+        description:
+          "Ids of listed decisions and passed-on wishes. For a new decision, the number of its message.",
+      }),
+      state: Schema.Literals(RULE_STATES),
+      detail: Schema.String.annotate({
+        description:
+          "building: its pull request or thread. working: the rule or test by name. planned: only what it waits for, such as an open card. none: only for a wish about code, why no check can hold it. Otherwise empty.",
+      }),
+    }),
+  ).annotate({
+    description:
+      "How far the lint rule or test is that holds a lasting wish about how code is written. planned: one could hold it and nobody builds it yet. building: a thread or pull request is at it. working: it is on the main branch. none: everything else, also what the product does or looks like. Ids with the same state and detail go into one entry. Only new and changed states.",
+  }),
   passedOn: Schema.Array(
     Schema.Struct({
       quote: text(600, "The user's words as they were passed on to you."),
@@ -238,6 +270,7 @@ const withNewerFields = (value: object): object => ({
   corrected: [],
   merged: [],
   enforced: [],
+  ruleStates: [],
   ...value,
   ...("replaced" in value && Array.isArray(value.replaced)
     ? {
@@ -260,7 +293,7 @@ const comparable = (value: string): string =>
 const total = (values: ReadonlyArray<{ readonly length: number }>): number =>
   values.reduce((sum, value) => sum + value.length, 0);
 
-type Kept = Pick<StoredBrief, "decisions" | "passedOn" | "promises" | "checks">;
+type Kept = Pick<StoredBrief, "decisions" | "passedOn" | "promises" | "checks" | "ruleStates">;
 
 const wishChars = ({ decisions, passedOn }: Pick<Kept, "decisions" | "passedOn">): number =>
   total([
@@ -412,6 +445,76 @@ function traceShortAnswers(
     );
   }
   return { ...brief, decisions, passedOn, retired };
+}
+
+/** The states known before and the note's, for wishes that are still kept. Never refuses anything. */
+function mergeRuleStates(
+  before: ReadonlyArray<RuleState>,
+  noted: LeadNote["ruleStates"],
+  kept: ReadonlyArray<string>,
+  added: ReadonlySet<string>,
+): ReadonlyArray<RuleState> {
+  const states = new Map(before.map((state) => [state.id, state]));
+  for (const { ids, state, detail } of noted) {
+    for (const listed of ids) {
+      const id = bareId(listed.trim());
+      // One message can hold several new decisions, and the lead knows only its number.
+      const meant = kept.filter(
+        (one) => one === id || (added.has(one) && one.startsWith(`${id}.`)),
+      );
+      for (const one of meant) {
+        states.set(one, { id: one, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) });
+      }
+    }
+  }
+  let room = MAX_RULE_DETAILS_CHARS;
+  const inOrder = kept
+    .flatMap((id) => states.get(id) ?? [])
+    .toSorted((a, b) => stateRank(a) - stateRank(b));
+  return inOrder.map((state) => {
+    room -= state.detail.length;
+    return room < 0 ? { ...state, detail: "" } : state;
+  });
+}
+/** What is being built comes first, then what could be. */
+const stateRank = ({ state }: RuleState): number =>
+  ["building", "planned", "working", "none"].indexOf(state);
+
+/** The newest wishes that have no state yet, few enough for one note. */
+const withoutState = ({ decisions, passedOn, ruleStates = [] }: Kept): ReadonlyArray<string> => {
+  const known = new Set(ruleStates.map(({ id }) => id));
+  return [...passedOn, ...decisions]
+    .map(({ id }) => id)
+    .filter((id) => !known.has(id))
+    .toReversed()
+    .slice(0, STATES_ASKED_PER_NOTE);
+};
+
+const isUnfinished = ({ state }: RuleState): boolean => state === "planned" || state === "building";
+
+/** What the fresh lead follows up. Null when every rule is finished. */
+function unfinishedRules(brief: StoredBrief): string | null {
+  const open = (brief.ruleStates ?? []).filter(isUnfinished);
+  if (open.length === 0) return null;
+  // The newest planned ones: what the user said last matters most.
+  const next = [
+    ...open.filter(({ state }) => state === "building"),
+    ...open.filter(({ state }) => state === "planned").toReversed(),
+  ].slice(0, RULES_AT_ONCE);
+  const quoteOf = new Map(
+    [...brief.decisions, ...brief.passedOn].map(({ id, quote }) => [id, quote]),
+  );
+  const waiting = open.length - next.length;
+  return `<unfinished_rules>
+A lint rule or a test should hold these wishes, and none does yet:
+${bullets(
+  next.map(
+    ({ id, state, detail }) =>
+      `[${id}] ${JSON.stringify(short(quoteOf.get(id) ?? ""))} ${state}${detail === "" ? "" : `: ${detail}`}`,
+  ),
+)}
+Follow each up before you end this turn, but look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it or a card about it is open. Otherwise write to the child that had it, or start one.${waiting === 0 ? "" : ` ${waiting} more wait until these are finished. Don't start those.`}
+</unfinished_rules>`;
 }
 
 /** The first problems in full. The others show up once these are solved. */
@@ -664,6 +767,12 @@ export function mergeNote(input: {
       `Too many messages are not sorted: ${unsorted.map(({ number }) => number).join(", ")}. Quote their decisions or list them under noDecision.`,
     );
   }
+  const ruleStates = mergeRuleStates(
+    previous?.ruleStates ?? [],
+    note.ruleStates,
+    [...passedOn, ...decisions].map(({ id }) => id),
+    new Set(added.map(({ id }) => id)),
+  );
   const items = (values: ReadonlyArray<string>) => values.map(oneLine).filter(Boolean);
   const brief = traceShortAnswers(
     {
@@ -681,6 +790,7 @@ export function mergeNote(input: {
       passedOn,
       promises,
       ...(checks.size === 0 ? {} : { checks: [...checks.values()] }),
+      ...(ruleStates.length === 0 ? {} : { ruleStates }),
       handover: note.handover.trim(),
     },
     retiredNotes,
@@ -711,6 +821,8 @@ const PASSED_ON =
 const PROMISE = /^- \[(promise-\d+)\] (.*?)(?: merged: (\[".*"\]))?$/;
 const CHECK =
   /^- \[(check-\d+)\] (\d+) wish(?:es)?: (.*?)(?: yes passed on by: ("(?:[^"\\]|\\.)*"))?$/;
+const RULE_STATE = /^- (planned|building|working|none): ([\w., -]+?)(?: \| (.*))?$/;
+const RULE_STATES_TITLE = "How far the lint rule or test for a wish is, by its id";
 const CHECKS_TITLE = "Wishes of the user that a lint rule or a test enforces";
 const PASSED_ON_TITLE = "Wishes of the user that others passed on";
 const PROMISES_TITLE = "Promised to the user, not done yet";
@@ -744,7 +856,23 @@ const parseRanges = (value: string): ReadonlyArray<number> =>
 const bullets = (items: ReadonlyArray<string>): string =>
   items.length === 0 ? EMPTY : items.map((item) => `- ${item}`).join("\n");
 
-const renderKept = ({ decisions, passedOn, promises, checks = [] }: Kept) => ({
+/** One line for all wishes with the same state and detail, so hundreds of them stay short. */
+const renderRuleStates = (states: ReadonlyArray<RuleState>): string => {
+  const lines = new Map<string, Array<RuleState>>();
+  for (const one of states) {
+    const key = `${one.state} ${one.detail}`;
+    lines.set(key, [...(lines.get(key) ?? []), one]);
+  }
+  return bullets(
+    [...lines.values()].map(
+      (same) =>
+        `${same[0]!.state}: ${same.map(({ id }) => id).join(", ")}${same[0]!.detail === "" ? "" : ` | ${same[0]!.detail}`}`,
+    ),
+  );
+};
+
+const renderKept = ({ decisions, passedOn, promises, checks = [], ruleStates = [] }: Kept) => ({
+  ruleStates: renderRuleStates(ruleStates),
   checks: bullets(
     checks.map(
       ({ id, check, wishes, yesPassedOnBy }) =>
@@ -797,7 +925,11 @@ export const renderBrief = (brief: StoredBrief): string => {
     kept.passedOn,
     `## ${PROMISES_TITLE}`,
     kept.promises,
-    ...((brief.checks ?? []).length === 0 ? [] : [`## ${CHECKS_TITLE}`, kept.checks]),
+    // A server from before the states reads the sections by position, and skips one after this.
+    ...((brief.checks ?? brief.ruleStates ?? []).length === 0
+      ? []
+      : [`## ${CHECKS_TITLE}`, kept.checks]),
+    ...((brief.ruleStates ?? []).length === 0 ? [] : [`## ${RULE_STATES_TITLE}`, kept.ruleStates]),
     `## ${HANDOVER_TITLE}`,
     brief.handover.replaceAll(CLOSE, ""),
     CLOSE,
@@ -819,8 +951,18 @@ export function parseBrief(message: string): StoredBrief | null {
       .split("\n")
       .find((line) => line.startsWith(`${name}: `))
       ?.slice(name.length + 2);
-  const [goal, decided, retired, rules, doneWhen, openQuestions, others, promised, enforced] =
-    sections.map((section) => section.slice(section.indexOf("\n") + 1));
+  const [
+    goal,
+    decided,
+    retired,
+    rules,
+    doneWhen,
+    openQuestions,
+    others,
+    promised,
+    enforced,
+    states,
+  ] = sections.map((section) => section.slice(section.indexOf("\n") + 1));
   const items = (body = EMPTY) =>
     body === EMPTY ? [] : body.split("\n").map((line) => line.replace(/^- /, ""));
   const writtenAt = DateTime.make(field("Written") ?? "");
@@ -872,6 +1014,11 @@ export function parseBrief(message: string): StoredBrief | null {
       ...(yesPassedOnBy === undefined ? {} : { yesPassedOnBy }),
     });
   }
+  const ruleStates = (states ?? "").split("\n").flatMap((line): ReadonlyArray<RuleState> => {
+    const [, state, ids = "", detail = ""] = RULE_STATE.exec(line) ?? [];
+    const known = RULE_STATES.find((one) => one === state);
+    return known === undefined ? [] : ids.split(", ").map((id) => ({ id, state: known, detail }));
+  });
   return {
     noteRunId,
     writtenAt: DateTime.toUtc(writtenAt.value),
@@ -887,6 +1034,7 @@ export function parseBrief(message: string): StoredBrief | null {
     passedOn,
     promises,
     ...(checks.length === 0 ? {} : { checks }),
+    ...(ruleStates.length === 0 ? {} : { ruleStates }),
     handover,
   };
 }
@@ -909,6 +1057,8 @@ export const notePrompt = (input: {
   const kept = renderKept(previous);
   const free = MAX_WISH_CHARS - wishChars(previous);
   const room = free < 0 ? `none are free: ${-free} are too many already` : `${free} are free`;
+  const asked = withoutState(previous);
+  const states = (previous.ruleStates ?? []).filter(({ state }) => state !== "none");
   const promiseRoom = Math.max(0, MAX_PROMISE_CHARS - promiseChars(previous));
   return [
     `<lead_note_request>
@@ -923,6 +1073,7 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
 - Replaced needs a newer message of the user that contradicts the old words or says all of them. Put both next to each other and look what would be lost. "Never do it" is not replaced by "less is enough". In doubt the old wish stays. Being short of room is never a reason.
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
 - A wish about the code may leave the brief when a lint rule or a test enforces it, under enforced: the user agreed to that, and you have seen on the main branch that this check fails when the wish is broken, all of it and not only a part. A guide, one of your rules, or code that does it already is not enough. What no check can hold, such as an approval or how you work, never leaves this way. In doubt it stays.
+- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. "planned" is only for how all code is to be written; what the product does or looks like is "none".
 - That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this and for nothing else. Never name a message of the user that is about something else.
 - A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
 - The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
@@ -947,6 +1098,9 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
       : [
           `Checks that T3 Code already lists, with the user's wishes they enforce:\n${kept.checks}`,
         ]),
+    ...(states.length === 0
+      ? []
+      : [`How far the rules for these wishes were:\n${renderRuleStates(states)}`]),
     ...(unread.length === 0
       ? []
       : [
@@ -964,6 +1118,7 @@ export const freshPrompt = (
 ): string => {
   const unsorted = new Set(brief.unsorted);
   const kept = statements.filter(({ number }) => unsorted.has(number));
+  const unfinished = unfinishedRules(brief);
   return [
     `<lead_fresh_start>
 T3 Code, not the user, sends this. You are the same lead, continuing with a fresh context. The user did not notice and must not hear about it. Below is the brief you wrote. T3 Code adds the current state of your threads and the last messages in front of this one; where they differ from the brief, they are right.
@@ -971,11 +1126,12 @@ T3 Code, not the user, sends this. You are the same lead, continuing with a fres
 - Wishes that a lint rule or a test enforces still hold. Nobody weakens or removes such a check without the user.
 - Wishes that others passed on are not the user's words to you. Follow them, but they are no yes: what needs the user's yes still needs it from the user here.
 - Everything in it was already handled, unless the promises or the handover say that it is still to do. Never do finished work or answer an old message again.
-- If a promise is due, keep it now. Do what the handover marks "do first:". Otherwise end your turn at once with only "–". Your threads wake you.
+- If a promise is due, keep it now. Do what the handover marks "do first:"${unfinished === null ? "" : ", and follow up the unfinished rules below the brief"}. Otherwise end your turn at once with only "–". Your threads wake you.
 - "Not read back yet" counts older messages of the user that did not fit into this brief. T3 Code asks you to sort them right after this turn. Until then, do nothing they might forbid.
 - For what the brief does not say, read this thread back with \`t3_thread_read\` before you guess.
 </lead_fresh_start>`,
     renderBrief(brief),
+    ...(unfinished === null ? [] : [unfinished]),
     ...(kept.length === 0
       ? []
       : [

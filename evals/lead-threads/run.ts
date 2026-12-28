@@ -49,6 +49,8 @@ export interface Case {
     /** Why T3 Code refused the note before this one. */
     readonly problem?: string;
   };
+  /** T3 Code starts the lead fresh with this brief instead of sending the prompt. */
+  readonly fresh?: StoredBrief;
   /** The user pressed Catch me up. In minutes ago: their night, and what they wrote last. */
   readonly catchUp?: { readonly left: number; readonly back: number; readonly wrote: number };
   /** T3 Code sent the prompt as a check-in. */
@@ -145,7 +147,7 @@ const afterForgetfulNote = (brief: StoredBrief | null, note: Case["note"]): Stor
       goal: brief.goal,
       handover: "",
       ...Object.fromEntries(
-        "decisions replaced finished repeated passedOn promises corrected merged enforced noDecision rules doneWhen openQuestions"
+        "decisions replaced finished repeated passedOn promises corrected merged enforced ruleStates noDecision rules doneWhen openQuestions"
           .split(" ")
           .map((list) => [list, []]),
       ),
@@ -418,11 +420,13 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       : testCase.checkIn
         ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions(minutesAgo(60))}`
         : rules.LEAD_THREAD_INSTRUCTIONS;
-  const prompt = testCase.note
-    ? `${briefs.notePrompt({ problem: null, ...testCase.note })}\n\n${outputInstructions(briefs.LEAD_NOTE_OUTPUT_SCHEMA)}`
-    : testCase.answeredCard === undefined
-      ? testCase.prompt
-      : withCardAnswerNote(`async-answer:${testCase.answeredCard}`, testCase.prompt);
+  const prompt = testCase.fresh
+    ? briefs.freshPrompt(testCase.fresh, [])
+    : testCase.note
+      ? `${briefs.notePrompt({ problem: null, ...testCase.note })}\n\n${outputInstructions(briefs.LEAD_NOTE_OUTPUT_SCHEMA)}`
+      : testCase.answeredCard === undefined
+        ? testCase.prompt
+        : withCardAnswerNote(`async-answer:${testCase.answeredCard}`, testCase.prompt);
   const history = `<conversation_so_far>\n${testCase.history}\n</conversation_so_far>`;
   const judge = (reply: string, textBeforeCard: string) => {
     const brief = briefOf(calls, testCase.note);

@@ -275,6 +275,12 @@ export const readLeadBrief = Effect.fn("LeadBrief.read")(function* (threadId: Th
     promises: stored.promises.map(({ text, merged = [] }) =>
       [text, ...merged.map((part) => `+ ${part}`)].join("\n"),
     ),
+    ruleStates: (stored.ruleStates ?? []).flatMap(({ id, state, detail }) => {
+      const wish = [...stored.decisions, ...stored.passedOn].find((one) => one.id === id);
+      return state === "none" || wish === undefined
+        ? []
+        : [{ id, quote: wish.quote, state, detail }];
+    }),
     checks: (stored.checks ?? []).map(({ check, wishes, yesPassedOnBy = null }) => ({
       check,
       wishes,

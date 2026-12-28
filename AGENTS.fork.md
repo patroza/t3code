@@ -4,6 +4,12 @@ Fork-only rules for `patroza/t3code`, a downstream fork of `pingdotgg/t3code`. `
 upstream's file and stays upstream's apart from the one line that points here. Where the two
 disagree, this file wins.
 
+A lasting directive about code becomes a lint rule or a test where one can hold it, not more text
+here. A thread under a lead reports such a directive, or a mistake that keeps coming back, to its
+lead with the maintainer's exact words and builds no rule unasked. The lead, or a thread without
+one, settles the meaning with the maintainer, checks that no rule covers it yet, and has it built
+with one example it refuses and one it allows.
+
 ## Branches
 
 ```text
