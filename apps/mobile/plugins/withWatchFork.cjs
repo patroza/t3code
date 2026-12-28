@@ -77,7 +77,8 @@ module.exports = (config) => {
     const list = objects.XCConfigurationList[target.pbxNativeTarget.buildConfigurationList];
     for (const { value } of list.buildConfigurations) {
       const settings = objects.XCBuildConfiguration[value].buildSettings;
-      delete settings.INFOPLIST_FILE;
+      // EAS writes the remote build number into each target’s plist.
+      settings.INFOPLIST_FILE = name + "/Info.plist";
       Object.assign(settings, {
         ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon",
         SDKROOT: "watchos",

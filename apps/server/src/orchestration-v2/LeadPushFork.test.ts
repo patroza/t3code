@@ -1235,15 +1235,21 @@ it.effect(
             { phoneId, signature, body },
             (_session, command) =>
               Effect.sync(() => {
-                if (command.type === "runtime-request.respond")
+                assert.strictEqual(command.type, "runtime-request.respond");
+                if (command.type === "runtime-request.respond") {
                   assert.strictEqual(command.threadId, asker.id);
-                if (command.type === "runtime-request.respond")
                   commands.set(command.commandId, command.answers);
+                }
               }),
           );
           return { result, signature };
         });
         assert.isNull((yield* send("unannounced")).result);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE auth_sessions SET expires_at = '1970' WHERE session_id = 'session'`;
+        assert.isNull((yield* send(watch!)).result);
+        assert.isNull((yield* send(watch!, { choice: 1 })).result);
+        yield* sql`UPDATE auth_sessions SET expires_at = '2099-01-01' WHERE session_id = 'session'`;
         const { result, signature } = yield* send(watch!);
         assert.strictEqual(result?.outcome, "question");
         const sealed = Buffer.from(result!.sealed!, "base64");
@@ -1268,6 +1274,17 @@ it.effect(
         assert.deepEqual([...commands.values()], [{ answer: "E" }]);
         yield* server.change(quietUnder(asker.id));
         assert.strictEqual((yield* send(watch!)).result?.outcome, "over");
+        server.sent.length = 0;
+        yield* server.ask(thread("watch", { ...under("lead"), ...asksCard("next-request") }));
+        yield* TestClock.adjust("10 seconds");
+        const next = server.sent.flat().find((notice) => notice.data.leadWatch)?.data.leadWatch;
+        assert.isString(next);
+        assert.notStrictEqual(next, watch);
+        assert.strictEqual(
+          (yield* send(next!, { text: "My own answer" })).result?.outcome,
+          "accepted",
+        );
+        assert.deepEqual([...commands.values()], [{ answer: "E" }, { answer: "My own answer" }]);
         yield* server.push.set("session", {
           token: PHONE,
           on: true,
