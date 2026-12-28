@@ -114,6 +114,14 @@ export {
   withLeadRowEntries,
 } from "./leadThreadMenu.ts";
 export {
+  buildMobileThreadTitleMenu,
+  type MobileThreadMenuActionId,
+  type MobileThreadMenuEntry,
+  type MobileThreadMenuGroup,
+  type MobileThreadMenuInput,
+  type MobileThreadMenuSection,
+} from "./mobileThreadMenu.ts";
+export {
   cardDraftsAtom,
   type NeedsYouEntry,
   needsYouLabel,

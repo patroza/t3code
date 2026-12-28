@@ -157,6 +157,9 @@
       }
     ]
   ],
+  "e33e526a47f7ef55": "Rama",
+  "c5fc2d75a8e09dbd": "Ruta",
+  "6a8b89b94e69fc3b": "Copiar",
   "b263624cb94bf0f4": "Respuestas pendientes de envío",
   "e95cd5ecc849799f": ["En espera desde: ", ["time"]],
   "62580a33fad60aa7": ["Pospuestas: ", ["count"]],

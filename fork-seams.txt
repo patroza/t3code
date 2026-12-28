@@ -48,6 +48,7 @@ apps/mobile/fingerprint.config.js  # watch: hash resolved watch copy translation
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
 apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-push: installLeadPush keeps the servers in step with the phone's switch (state/leadPush.ts); lead-threads: installCardAnswers sends the card answers that still waited (state/cardAnswers.ts)
 apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx), and the LeadQuickAdd sheet (features/lead-threads/LeadQuickAdd.tsx); lead-push: the NeedsYou screen has a link, so a notification can open it
+apps/mobile/src/components/ui/AppBar.tsx  # lead-threads: forwards AppBarMenuItem.inline to StackHeaderMenuIOS.displayInline so the open-thread title menu separates its sections on iOS
 apps/mobile/src/connection/environment-owned-data-cleanup.ts  # lead-threads: removing an environment drops the card answers that wait for it (forgetCardAnswers, client-runtime state/cardAnswerState.ts)
 apps/mobile/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)
 apps/mobile/src/connection/storage.ts  # github-pr-actions: mount the device token store alongside the connection catalog

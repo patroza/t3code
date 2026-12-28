@@ -157,6 +157,9 @@
       }
     ]
   ],
+  "e33e526a47f7ef55": "Branche",
+  "c5fc2d75a8e09dbd": "Chemin",
+  "6a8b89b94e69fc3b": "Copier",
   "b263624cb94bf0f4": "Réponses en attente d’envoi",
   "e95cd5ecc849799f": ["En attente depuis : ", ["time"]],
   "62580a33fad60aa7": ["Reportées : ", ["count"]],

@@ -11,8 +11,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 type Children = { readonly children?: ReactNode };
 interface Entry {
+  readonly id?: string;
   readonly title?: string;
   readonly state?: string;
+  readonly displayInline?: boolean;
+  readonly destructive?: boolean;
+  readonly icon?: { readonly name?: string };
   readonly onPress?: () => void;
   readonly children?: ReadonlyArray<Entry>;
   readonly items?: ReadonlyArray<Entry>;
@@ -36,6 +40,14 @@ const server = vi.hoisted(() => ({
   catchUp: vi.fn(async (..._args: unknown[]) => null),
   setCheckIn: vi.fn(async (..._args: unknown[]) => ({ _tag: "Success" })),
   createLead: vi.fn(),
+  renameThread: vi.fn(),
+  archiveThread: vi.fn(async () => true),
+  confirmDeleteThreads: vi.fn((_threads: unknown, onDeleted?: (keys: Set<string>) => void) => {
+    onDeleted?.(new Set(["here:open"]));
+  }),
+  copyTextWithHaptic: vi.fn(),
+  copyThreadReference: vi.fn(async () => true),
+  goBack: vi.fn(),
 }));
 
 vi.mock("@react-navigation/native", () => navigation);
@@ -94,16 +106,40 @@ vi.mock("../layout/native-mail-search-toolbar", () => ({
   createNativeMailSearchToolbarItem: () => null,
   NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED: false,
 }));
+vi.mock("../layout/workspace/useAndroidWorkspaceNavigation", () => ({
+  useWorkspaceBackNavigation: () => server.goBack,
+}));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeVariables: {} }),
 }));
-vi.mock("../home/useThreadListActions", () => ({ useThreadListActions: () => ({}) }));
+vi.mock("../home/useThreadListActions", () => ({
+  useThreadListActions: () => ({
+    renameThread: server.renameThread,
+    archiveThread: server.archiveThread,
+    confirmDeleteThreads: server.confirmDeleteThreads,
+  }),
+}));
 vi.mock("../threads/CustomSnoozeSheet", () => ({ CustomSnoozeSheet: () => null }));
 vi.mock("../threads/use-thread-list-now", () => ({
   useThreadListNow: () => "2026-01-01T00:00:00.000Z",
 }));
+vi.mock("../threads/useCanShareWithGuest", () => ({ useCanShareWithGuest: () => false }));
+vi.mock("../threads/useThreadWorkspace", () => ({ useCanMoveThreadWorkspace: () => false }));
+vi.mock("../threads/turnThreadIntoProject", () => ({
+  canTurnThreadIntoProject: () => false,
+  turnThreadIntoProject: vi.fn(),
+}));
+vi.mock("../threads/threadGroupActions", () => ({
+  addThreadToNewGroup: vi.fn(),
+  joinThreadGroup: vi.fn(),
+  removeThreadFromGroup: vi.fn(),
+}));
 vi.mock("../pull-requests/pullRequestGlyphs", () => ({ PullRequestGlyph: {} }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "uuid" }));
+vi.mock("../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: server.copyTextWithHaptic }));
+vi.mock("../../lib/copyThreadReference", () => ({
+  copyThreadReference: server.copyThreadReference,
+}));
 vi.mock("../../state/entities", () => ({ useThreadShell: () => null }));
 vi.mock("../../state/pull-request-observations", () => ({
   useReconciledThreadPullRequests: () => [],
@@ -113,6 +149,7 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 vi.mock("../../state/shell", () => ({ shellEnvironment: {} }));
+vi.mock("../../state/threadHandoff", () => ({ useCanMoveThreads: () => false }));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,
   useEnvironmentScope: () => true,
@@ -121,11 +158,19 @@ vi.mock("../../state/session", () => ({
 vi.mock("../../state/server", () => ({
   serverEnvironment: {
     configValueAtom: () =>
-      Atom.make({ availableEditors: [], settings: {}, environment: { label: "here" } }),
+      Atom.make({
+        availableEditors: [],
+        settings: {},
+        environment: { label: "here", capabilities: {} },
+      }),
   },
 }));
 vi.mock("../../state/threads", () => ({
-  environmentThreadShells: { threadShellAtom: () => Atom.make({}) },
+  environmentThreadShells: {
+    threadShellAtom: () => Atom.make({}),
+    listedThreadGroupsAtom: Atom.make([]),
+  },
+  threadEnvironment: { markUnread: {} },
   startOpeningEnvironmentThread: vi.fn(),
 }));
 vi.mock("../../state/leadThreads", () => ({
@@ -165,14 +210,20 @@ const thread = {
   environmentId,
   id: threadId,
   projectId: ProjectId.make("shop"),
+  title: "Launch the shop",
+  branch: "feat/shop",
+  worktreePath: "/shop",
   archivedAt: null,
   pinnedAt: null,
   settledOverride: null,
+  autoSettleDisabledAt: null,
   snoozedUntil: null,
+  titleRegeneration: null,
   updatedAt: "2026-01-01T00:00:00.000Z",
   createdAt: "2026-01-01T00:00:00.000Z",
   lineage: { relationshipToParent: null, parentThreadId: null },
   source: { lineage: { relationshipToParent: null }, creationSource: "web" },
+  runtime: { status: "idle", activeTurnId: null },
   runs: [],
   handoff: null,
   pendingBackgroundTasks: [],
@@ -241,9 +292,11 @@ async function open(first: () => ReactNode) {
     ),
   );
 }
-const titles = (entries: ReadonlyArray<unknown>) => (entries as Entry[]).map(({ title }) => title);
-const titleEntry = (title: string) =>
-  (shown.titleMenu as Entry[]).find((entry) => entry.title === title)!;
+const sections = () => shown.titleMenu as Entry[];
+const topEntries = () =>
+  sections().flatMap((entry) => (entry.displayInline ? (entry.children ?? []) : [entry]));
+const titles = (entries: ReadonlyArray<Entry>) => entries.map(({ title }) => title);
+const titleEntry = (title: string) => topEntries().find((entry) => entry.title === title)!;
 const everyTitle = (entries: ReadonlyArray<unknown>): Array<string | undefined> =>
   (entries as Entry[]).flatMap((entry) => [entry.title, ...everyTitle(entry.items ?? [])]);
 
@@ -260,7 +313,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("a lead's title menu catches up first and ends with its settings, outside Git controls", async () => {
+it("a lead's title menu keeps frequent actions at top level, lead settings under Organize, and archive/delete separated outside Git controls", async () => {
   server.isLead = true;
   server.actions = {
     ...actions,
@@ -275,15 +328,32 @@ it("a lead's title menu catches up first and ends with its settings, outside Git
   };
   await open(OpenThread);
 
-  const menu = titles(shown.titleMenu);
+  const menu = titles(topEntries());
   expect(menu[0]).toBe("Catch me up");
   expect(menu).toContain("Pin");
-  expect(menu.slice(-3)).toEqual([
-    "Stop leading: make this a normal thread",
-    "Start fresh when it gets long",
-    "Check-ins",
-  ]);
-  const paces = titleEntry("Check-ins").children!;
+  expect(menu).toContain("Rename");
+  expect(menu).toContain("Copy");
+  expect(menu).toContain("Organize");
+  expect(menu.slice(-2)).toEqual(["Archive", "Delete"]);
+
+  const organizeItems = titleEntry("Organize").children!;
+  const organizeTitles = titles(organizeItems);
+  expect(organizeTitles).toContain("Stop leading: make this a normal thread");
+  expect(organizeTitles).toContain("Start fresh when it gets long");
+  expect(organizeTitles).toContain("Check-ins");
+
+  const dangerSection = sections().at(-1)!;
+  expect(dangerSection.displayInline).toBe(true);
+  expect(titles(dangerSection.children ?? [])).toEqual(["Archive", "Delete"]);
+
+  const copyItems = titleEntry("Copy").children!;
+  expect(titles(copyItems)).toEqual(["Copy thread", "Copy thread ID", "Branch", "Path"]);
+  await act(async () => copyItems[0]!.onPress!());
+  expect(server.copyThreadReference).toHaveBeenCalledOnce();
+  await act(async () => copyItems[2]!.onPress!());
+  expect(server.copyTextWithHaptic).toHaveBeenCalledWith("feat/shop", { target: "branch" });
+
+  const paces = organizeItems.find((entry) => entry.title === "Check-ins")!.children!;
   expect(paces.map(({ title, state }) => [title, state])).toEqual([
     ["Off", "off"],
     ["Every hour", "on"],
@@ -291,7 +361,6 @@ it("a lead's title menu catches up first and ends with its settings, outside Git
 
   const git = shown.menus.find(({ title }) => title === "Git controls")!;
   expect(everyTitle(git.items).join()).not.toMatch(/lead|catch me up|check-in|fresh/iu);
-  // A third menu button would take the last of a narrow phone's room for the title.
   expect(new Set(shown.menus.map(({ title }) => title))).toEqual(
     new Set(["Git controls", "Terminal"]),
   );
@@ -300,16 +369,29 @@ it("a lead's title menu catches up first and ends with its settings, outside Git
   expect(server.catchUp.mock.calls[0]![1]).toEqual({ environmentId, threadId });
   await act(async () => paces[0]!.onPress!());
   expect(server.setCheckIn.mock.calls[0]!.slice(1, 3)).toEqual([{ environmentId, threadId }, null]);
+
+  await act(async () => titleEntry("Archive").onPress!());
+  expect(server.archiveThread).toHaveBeenCalledWith(thread);
+  expect(server.goBack).toHaveBeenCalledTimes(1);
+
+  await act(async () => titleEntry("Delete").onPress!());
+  expect(server.confirmDeleteThreads).toHaveBeenCalledOnce();
+  expect(server.goBack).toHaveBeenCalledTimes(2);
 });
 
-it("a normal thread's title menu only adds becoming a lead and going under one", async () => {
+it("a normal thread's title menu includes copy, rename, organize (with lead options), and archive/delete", async () => {
   await open(OpenThread);
-  expect(titles(shown.titleMenu).slice(-2)).toEqual([
-    "Make this a lead thread",
-    "Put under a lead",
-  ]);
-  expect(titles(titleEntry("Put under a lead").children!)).toEqual(["Checkout"]);
-  expect(titles(shown.titleMenu)).not.toContain("Catch me up");
+  const menu = titles(topEntries());
+  expect(menu).toContain("Rename");
+  expect(menu).toContain("Copy");
+  expect(menu).toContain("Organize");
+  expect(menu.slice(-2)).toEqual(["Archive", "Delete"]);
+  const organizeItems = titleEntry("Organize").children!;
+  expect(titles(organizeItems)).toContain("Make this a lead thread");
+  expect(
+    titles(organizeItems.find((entry) => entry.title === "Put under a lead")!.children!),
+  ).toEqual(["Checkout"]);
+  expect(menu).not.toContain("Catch me up");
 });
 
 it("the new-thread screen starts a lead with its project and model, and opens it", async () => {
@@ -326,5 +408,5 @@ it("the new-thread screen starts a lead with its project and model, and opens it
     projectId: "shop",
     modelSelection: { model: "gpt" },
   });
-  expect(titles(shown.titleMenu)).toContain("Make this a lead thread");
+  expect(titles(titleEntry("Organize").children!)).toContain("Make this a lead thread");
 });
