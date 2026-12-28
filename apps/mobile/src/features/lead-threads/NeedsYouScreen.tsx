@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useEffect } from "react";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,6 +13,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { cardAnswers } from "../../state/cardAnswers";
 import { leadThreads } from "../../state/leadThreads";
 import { ChildApproval } from "../threads/ChildThreadApprovals";
 import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
@@ -37,7 +39,7 @@ function WaitingSince({ since }: { readonly since: string }) {
 
 function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
   const gt = useGT();
-  const { openThread, openQuestion } = useOpenFromList();
+  const { openThread, openQuestion, answerManually } = useOpenFromList();
   const maxHeight = useListCardMaxHeight();
   const showPlace = () => openQuestion(entry);
   const { lead, card, approval, since } = entry;
@@ -71,7 +73,11 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
       <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
         {approval === null ? (
           <View className="px-3 pb-3" style={{ maxHeight }}>
-            <LeadCardView card={card} onShowPlace={showPlace} />
+            <LeadCardView
+              card={card}
+              onShowPlace={showPlace}
+              onAnswerManually={(questionId) => answerManually(entry, questionId)}
+            />
           </View>
         ) : (
           <ChildApproval
@@ -91,6 +97,11 @@ export function NeedsYouScreen() {
   const insets = useSafeAreaInsets();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
   const late = useAtomValue(cardAnswersAtom, lateOf);
+  const isFocused = useIsFocused();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends an answer started from the list once the user is back on it
+  useEffect(() => {
+    if (isFocused) cardAnswers.leaveListed();
+  }, [isFocused]);
   return (
     <View className="flex-1 bg-screen">
       <AppBar

@@ -11,6 +11,7 @@ import * as Dialog from "../components/ui/Dialog";
 import { writeFileAtomically } from "../lib/atomic-file";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
+import { answerDrafts } from "./cardAnswerDrafts";
 import { environmentPresentations } from "./presentation";
 import { environmentSession } from "./session";
 import { environmentShell } from "./shell";
@@ -51,6 +52,7 @@ export const cardAnswers = createCardAnswers({
       ...all,
     }));
   },
+  box: answerDrafts,
   randomId: uuidv4,
 });
 

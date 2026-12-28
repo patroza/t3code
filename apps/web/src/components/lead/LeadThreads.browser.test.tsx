@@ -6,6 +6,7 @@ import {
   type LeadChild,
   type NeedsYouEntry,
 } from "@t3tools/client-runtime/state/lead-threads";
+import { setCardAnswerBox } from "@t3tools/client-runtime/state/card-answer-box";
 import { type CardAnswer, cardAnswersAtom } from "@t3tools/client-runtime/state/card-answer-state";
 import type { ThreadPendingUserInput } from "@t3tools/client-runtime/state/thread-requests";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -43,6 +44,10 @@ const state = vi.hoisted(() => ({
   lateAnswersAtom: null as unknown,
   start: vi.fn(),
   takeBack: vi.fn(),
+  openBox: vi.fn(),
+  leaveBox: vi.fn(),
+  boxClosedAtom: null as unknown,
+  boxPicksAtom: null as unknown,
 }));
 
 vi.mock("@tanstack/react-router", async (original) => ({
@@ -58,6 +63,11 @@ vi.mock("../../state/cardAnswersFork", () => ({
   cardAnswers: {
     start: state.start,
     takeBack: state.takeBack,
+    openBox: state.openBox,
+    leaveBox: state.leaveBox,
+    leaveListed: () => undefined,
+    isBoxClosedAtom: () => state.boxClosedAtom,
+    boxPicksAtom: () => state.boxPicksAtom,
     answer: (thread: ScopedThreadRef, request: ThreadPendingUserInput, answers: unknown) =>
       state.send({
         environmentId: thread.environmentId,
@@ -111,6 +121,8 @@ const environmentId = EnvironmentId.make("env");
 state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
 state.lateAnswersAtom = Atom.make([]);
+state.boxClosedAtom = Atom.make(false);
+state.boxPicksAtom = Atom.make("");
 state.freshStartAtom = Atom.make(null);
 state.startsFreshLaterAtom = Atom.make(false);
 const lead = { environmentId, threadId: ThreadId.make("lead") };
@@ -255,12 +267,11 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
     .not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Next question" }).click();
-  await screen.getByLabelText("Answer for Add free shipping").fill("$60");
-  await screen.getByRole("button", { name: "Answer", exact: true }).click();
+  await screen.getByRole("button", { name: /\$75/ }).click();
   await vi.waitFor(() =>
     expect(state.send).toHaveBeenCalledWith({
       environmentId,
-      input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$60" } },
+      input: { threadId: "shipping", requestId: "request-shipping", answers: { q: "$75" } },
     }),
   );
 });
@@ -357,7 +368,7 @@ it("offers a new lead thread in the sidebar header", async () => {
   await expect.element(screen.getByTestId("new-lead-thread")).toBeInTheDocument();
 });
 
-it("lists what needs the user, keeps a draft and answers", async () => {
+it("lists what needs the user, answers, and leads to the message box", async () => {
   state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.navigate.mockReset();
   const entry = (id: string, leadTitle: string | null): NeedsYouEntry => ({
@@ -398,21 +409,34 @@ it("lists what needs the user, keeps a draft and answers", async () => {
 
   // A number key could answer any of them, so it answers none.
   await userEvent.keyboard("1");
-  await screen.getByLabelText("Answer for Thread second").fill("$60");
-  await screen.getByRole("button", { name: "Close" }).click();
-  await screen.getByTestId("needs-you").click();
-  await expect.element(screen.getByLabelText("Answer for Thread second")).toHaveValue("$60");
-  await screen
-    .getByRole("region", { name: "Question from Thread second" })
-    .getByRole("button", { name: "Answer", exact: true })
-    .click();
+  const second = screen.getByRole("region", { name: "Question from Thread second" });
+  await second.getByRole("button", { name: /\$75/ }).click();
   await vi.waitFor(() =>
     expect(state.send).toHaveBeenCalledWith({
       environmentId,
-      input: { threadId: "second", requestId: "request-second", answers: { q: "$60" } },
+      input: { threadId: "second", requestId: "request-second", answers: { q: "$75" } },
     }),
   );
   expect(state.send).toHaveBeenCalledTimes(1);
+
+  // The lead's box answers for its thread. An agent's own question is asked in its own thread.
+  state.openBox.mockReset();
+  await second.getByRole("button", { name: "Answer manually" }).click();
+  expect(state.openBox).toHaveBeenCalledExactlyOnceWith(
+    { environmentId, threadId: "lead-second" },
+    expect.objectContaining({ questionId: "q", fromList: true, thread: expect.anything() }),
+  );
+  await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/lead-second"));
+  await expect.element(screen.getByTestId("needs-you-list")).not.toBeInTheDocument();
+  screen.router?.history.back();
+  await expect.element(screen.getByTestId("needs-you-list")).toBeVisible();
+  await screen
+    .getByRole("region", { name: "Question from Thread third" })
+    .getByRole("button", { name: "Answer manually" })
+    .click();
+  await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/third"));
+  expect(state.openBox).toHaveBeenCalledTimes(1);
+  screen.router?.history.back();
 
   await screen.getByRole("button", { name: "Billing" }).click();
   await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/lead-second"));
@@ -621,16 +645,22 @@ it("keeps the answer's button in view below a question too long for the card", a
       question: { ...child.question!, questions: [question, { ...question, id: "q2" }] },
     }),
   ]);
+  const registry = AtomRegistry.make();
+  registry.set(cardDraftsAtom("request-long"), { q: { customAnswer: "$60" } });
   await using screen = await render(
-    <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />,
+    <RegistryContext value={registry}>
+      <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />
+    </RegistryContext>,
   );
-  await screen.getByLabelText("Answer for Preview").fill("$60");
+  await expect
+    .element(screen.getByRole("button", { name: "Answer manually" }))
+    .toBeInViewport({ ratio: 1 });
   const next = screen.getByRole("button", { name: "Next", exact: true });
   await expect.element(next).toBeInViewport({ ratio: 1 });
   expect(next.element().closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   await next.click();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  await expect.element(screen.getByLabelText("Answer for Preview")).toHaveValue("$60");
+  await expect.element(screen.getByText("$60")).toBeVisible();
 });
 
 it("says on the card why its last answer did not count, with the text still there", async () => {
@@ -657,7 +687,35 @@ it("says on the card why its last answer did not count, with the text still ther
     </RegistryContext>,
   );
   await expect.element(screen.getByRole("alert")).toHaveTextContent("This question was withdrawn.");
-  await expect.element(screen.getByLabelText("Answer for Logos")).toHaveValue("Dark is an option");
+  await expect.element(screen.getByText("Dark is an option")).toBeVisible();
+});
+
+it("names the card the message box answers, says when it closed, and goes back", async () => {
+  const child = asking("logo", "Logos", "Which logo?");
+  const registry = AtomRegistry.make();
+  const closed = Atom.make(false);
+  state.boxClosedAtom = closed;
+  state.cardsAtom = Atom.make([card(child)]);
+  state.openBox.mockReset().mockImplementation((box: ScopedThreadRef, question) =>
+    setCardAnswerBox(registry, box, {
+      ...question,
+      requestId: question.request.requestId,
+    }),
+  );
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <LeadThreadQuestions threadRef={lead} onOpenThread={vi.fn()} />
+    </RegistryContext>,
+  );
+  await screen.getByRole("button", { name: "Answer manually" }).click();
+  const line = screen.getByTestId("answering-card");
+  await expect.element(line).toHaveTextContent("Answering: Which logo?");
+  registry.set(closed, true);
+  await expect
+    .element(line)
+    .toHaveTextContent("This question is closed. Your answer was not sent. ✕ makes it a message.");
+  await line.getByRole("button", { name: "Back to a normal message" }).click();
+  expect(state.leaveBox).toHaveBeenCalledExactlyOnceWith(lead);
 });
 
 it("says in the lead that an answer waits to be sent, and takes it back", async () => {

@@ -1,5 +1,7 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { answerBoxOf } from "@t3tools/client-runtime/state/card-answer-box";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import {
   cardFoldAtom,
   foldCards,
@@ -24,12 +26,14 @@ import { Keyboard, Text, View } from "nitro-ui-renderer";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { cardAnswers } from "../../state/cardAnswers.ts";
 import { composerDraftsAtom, composerDraftsReadyAtom } from "../../state/composerDrafts.ts";
 import { findQuestionPlace, leadThreads } from "../../state/leadThreads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { dismissKeyboard } from "../../ui/uikit.ts";
 
 /** The thread that asks opens at the question, with the card open. */
 export function askPlace(card: LeadCard) {
@@ -70,6 +74,33 @@ export function useOpenQuestion(
     appAtomRegistry.set(placeRequestAtom, entryPlace(entry, Date.now()));
     openThread(card.thread, card.title);
   };
+}
+
+/** To where the message box can answer it. Sending or leaving there comes back to the list. */
+export function answerManually(
+  entry: NeedsYouEntry,
+  questionId: string,
+  openThread: (thread: ScopedThreadRef, title: string) => void,
+  openQuestion: () => void,
+): void {
+  const { lead, card } = entry;
+  const request = card.question;
+  if (request === null) return;
+  const { thread } = card;
+  const { requestId } = request;
+  const refused = appAtomRegistry.get(cardRefusalAtom(requestId)) !== null;
+  const leadAsks = lead !== null && appAtomRegistry.get(leadThreads.composerAsksAtom(lead.ref));
+  const box = answerBoxOf({ thread, lead: lead?.ref ?? null, leadAsks, requestId, refused });
+  if (box !== null) cardAnswers.openBox(box, { thread, request, questionId, fromList: true });
+  if (box === null || lead === null || scopedThreadKey(box) === scopedThreadKey(thread)) {
+    openQuestion();
+  } else {
+    openThread(box, lead.title);
+  }
+  if (box === null) return;
+  // The keyboard takes the card's room. The line above the box says which question it is.
+  const cards = appAtomRegistry.get(leadThreads.cardsAtom(box));
+  appAtomRegistry.set(cardFoldAtom(scopedThreadKey(box)), foldCards(cards, card.id));
 }
 
 /** A card's heading, the way to where its question came up. */
@@ -121,7 +152,11 @@ export function FoldedCard(props: {
   return (
     <Pressable
       accessibilityTitle={m(msg`Open the question: ${{ line }}`)}
-      onPress={props.onOpen}
+      onPress={() => {
+        // On a small phone the keyboard leaves no room for the question and its options.
+        dismissKeyboard();
+        props.onOpen();
+      }}
       layout={{
         minHeight: 44,
         flexDirection: "row",

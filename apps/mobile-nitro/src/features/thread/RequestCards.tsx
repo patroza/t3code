@@ -51,6 +51,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { AnswerManually } from "../lead-threads/AnswerManually.tsx";
 import { cardOptionMenu, copyCardOption } from "../lead-threads/cardOptionMenu.ts";
 import { useScreenSize } from "./embedWidth.ts";
 import { MessageMarkdown } from "./MessageMarkdown.tsx";
@@ -388,6 +389,8 @@ export function PendingUserInputCard(props: {
     answers: ReturnType<typeof buildPendingUserInputAnswers>,
     drafts: ReturnType<typeof userInputDrafts>,
   ) => void;
+  /** Fork: in place of the text field, answers a question in the message box. */
+  readonly onAnswerManually?: (questionId: string) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -548,7 +551,15 @@ export function PendingUserInputCard(props: {
                     );
                   })}
                 </GroupedSection>
-                {question.allowCustomAnswer !== false ? (
+                {props.onAnswerManually ? (
+                  <AnswerManually
+                    question={question}
+                    requestId={request.requestId}
+                    draft={draft}
+                    disabled={disabled || !props.canOperate}
+                    onPress={props.onAnswerManually}
+                  />
+                ) : question.allowCustomAnswer !== false ? (
                   <TextInput
                     multiline
                     defaultValue={draft?.customAnswer ?? ""}

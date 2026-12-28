@@ -2,6 +2,7 @@ import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { isPlaced } from "@t3tools/client-runtime/state/question-place";
 import { useLeadDockMaxHeight, useLiftBelowHeader } from "../lead-threads/cardHeight";
+import { isCardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
 import { LeadThreadDock } from "../lead-threads/LeadThreadDock";
 import { useLeadTurnItems, usePillInputs, useShowsAgents } from "../../state/leadThreads";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -2125,7 +2126,8 @@ function ThreadDetailBody(
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
                   >
-                    {props.queuedRunEdit !== null ? (
+                    {props.queuedRunEdit !== null &&
+                    !isCardAnswerRunId(props.queuedRunEdit.runId) ? (
                       <Animated.View
                         className="shrink-0"
                         entering={FadeInDown.duration(180)}
@@ -2162,7 +2164,6 @@ function ThreadDetailBody(
                     <LeadThreadDock
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={leadDockMaxHeight}
-                      onInputFocusChange={handleOwnedInputFocusChange}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}

@@ -462,6 +462,12 @@ export function hasActiveVoiceInput(ownerKey: string): boolean {
   return false;
 }
 
+export function canRetryVoiceInput(ownerKey: string): boolean {
+  return [...sessions.keys()].some(
+    (session) => session.ownerKey === ownerKey && session.state.errorAction === "retry",
+  );
+}
+
 export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boolean): boolean {
   for (const session of sessions.keys()) {
     if (

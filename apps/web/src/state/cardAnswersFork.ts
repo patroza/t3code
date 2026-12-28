@@ -11,6 +11,7 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { randomUUID } from "../lib/utils";
 import { usePendingUserInputAnswers } from "../questionAttachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { answerDrafts } from "./cardAnswerDraftsFork";
 import { environmentPresentations } from "./presentation";
 import { environmentSession } from "./session";
 import { environmentShell } from "./shell";
@@ -41,5 +42,6 @@ export const cardAnswers = createCardAnswers({
       ...all,
     }));
   },
+  box: answerDrafts,
   randomId: randomUUID,
 });

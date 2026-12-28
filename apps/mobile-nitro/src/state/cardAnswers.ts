@@ -1,4 +1,5 @@
 /** Fork: answers to question cards, see client-runtime's cardAnswers.ts. */
+import * as Atom from "effect/reactivity/Atom";
 import { forgetCardAnswers } from "@t3tools/client-runtime/state/card-answer-state";
 import { cardAnswerFiles, createCardAnswers } from "@t3tools/client-runtime/state/card-answers";
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
@@ -6,6 +7,7 @@ import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests
 import { clearWhenEnvironmentRemoved } from "../connection/environmentOwnedData.ts";
 import { m } from "../i18n/messages.ts";
 import { randomUUID, t3Platform } from "../platform/native.ts";
+import { answerDrafts } from "./cardAnswerDrafts.ts";
 import { readLastingFile } from "./lastingFile.ts";
 import { showAlert } from "../ui/uikit.ts";
 import { environmentPresentations, environmentShell } from "./environments.ts";
@@ -13,6 +15,11 @@ import { appAtomRegistry } from "./registry.ts";
 import { environmentSession } from "./server.ts";
 import { userInputDraftsAtom } from "./threadRequests.ts";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads.ts";
+
+const NO_DRAFTS = {};
+const cardDraftsAtom = Atom.family((key: string) =>
+  Atom.map(userInputDraftsAtom, (drafts) => drafts[key] ?? NO_DRAFTS),
+);
 
 export const cardAnswers = createCardAnswers({
   registry: appAtomRegistry,
@@ -34,6 +41,16 @@ export const cardAnswers = createCardAnswers({
       [userInputDraftKey(environmentId, threadId, requestId)]: drafts,
       ...appAtomRegistry.get(userInputDraftsAtom),
     }),
+  cardDrafts: {
+    atom: ({ environmentId, threadId }, requestId) =>
+      cardDraftsAtom(userInputDraftKey(environmentId, threadId, requestId)),
+    write: ({ environmentId, threadId }, requestId, drafts) =>
+      appAtomRegistry.set(userInputDraftsAtom, {
+        ...appAtomRegistry.get(userInputDraftsAtom),
+        [userInputDraftKey(environmentId, threadId, requestId)]: { ...drafts },
+      }),
+  },
+  box: answerDrafts,
   randomId: randomUUID,
 });
 
