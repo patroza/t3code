@@ -23,6 +23,7 @@ import {
   type ThreadShellUpdate,
 } from "./threadCommandQueue.ts";
 import { cardAnswersAtom, withCardAnswers } from "./cardAnswerState.ts";
+import { withSnoozedQuestions } from "./questionSnooze.ts";
 import { applyQueuedTriages, queuedThreadIds } from "./threadTriageOutbox.ts";
 
 type Target<Input> = { readonly environmentId: EnvironmentId; readonly input: Input };
@@ -128,7 +129,7 @@ export function createOptimisticThreadLifecycle<R, E>(
         previous = undefined;
         return snapshot;
       }
-      const shown = withCardAnswers(
+      const answered = withCardAnswers(
         environmentId,
         applyPendingThreadUpdates(
           applyQueuedTriages(snapshot, get(queuedAtom(environmentId))),
@@ -136,6 +137,7 @@ export function createOptimisticThreadLifecycle<R, E>(
         ),
         get(cardAnswersAtom),
       );
+      const shown = withSnoozedQuestions(get, answered, get(cardAnswersAtom));
       const threads = withoutBranchPullRequestsLinkedElsewhere(shown.threads, previous);
       previous = { source: shown.threads, threads };
       return threads === shown.threads ? shown : { ...shown, threads };

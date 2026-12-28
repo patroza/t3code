@@ -16,6 +16,7 @@ import type {
   UserInputAttachments,
 } from "@t3tools/contracts/providerPolicy";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
+import { snoozeTag } from "@t3tools/shared/questionSnooze";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -43,7 +44,8 @@ import {
 } from "./cardAnswers.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
 import { withInstantAnswers } from "./instantAnswers.ts";
-import { requestsFromRow } from "./openRequests.ts";
+import { openRequestsOf, requestsFromRow, withOpenRequests } from "./openRequests.ts";
+import { withSnoozedQuestions } from "./questionSnooze.ts";
 import { v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { runAtomCommand } from "./runtime.ts";
 import {
@@ -94,6 +96,8 @@ function setup(
     connected?: boolean;
     storage?: Deps["storage"];
     messages?: Deps["messages"];
+    /** What the thread asks, in place of `own`. */
+    asked?: Atom.Atom<PendingThreadRequests | null>;
     /** Resolves when the box's drafts of the last run are read. */
     loaded?: Promise<unknown>;
   } = {},
@@ -142,7 +146,7 @@ function setup(
     connectionPhaseAtom: () => phase,
     sessionStateAtom: () => mayAnswer,
     commands,
-    pendingRequestsAtom: () => ownShown,
+    pendingRequestsAtom: () => over.asked ?? ownShown,
     structureValueAtom: () => ended,
     messages: over.messages ?? (async () => mSource),
     box: {
@@ -1036,4 +1040,190 @@ it("sends what a box that was left still holds with an option picked on the card
     answers: { answer: "Keep both\n\nLike this" },
     attachmentsByQuestionId: { answer: picture },
   });
+});
+
+const NOON = Date.UTC(2026, 11, 28, 12);
+const FAR = 1_000 * 365 * 24 * 60;
+/** An `ask_user` card as its thread's row lists it, and as the thread knows it when loaded. */
+function snoozable(isLoaded: boolean) {
+  const asked = open("later");
+  const { id } = asked;
+  const row = Atom.make<{ readonly isOpen: boolean; readonly tags: ReadonlyArray<string> }>({
+    isOpen: true,
+    tags: [],
+  }).pipe(Atom.keepAlive);
+  const details = withOpenRequests(
+    {
+      pendingRequestsAtom: (_ref: typeof thread) =>
+        Atom.make((get) => (isLoaded ? requestsFromRow(get(row).isOpen ? [asked] : []) : null)),
+      updatedAtAtom: () => Atom.make(isLoaded ? DateTime.makeUnsafe(createdAt) : null),
+      structureValueAtom: () => Atom.make(isLoaded ? [{ id }] : []) as unknown as Atom.Atom<never>,
+    },
+    () =>
+      Atom.make((get) => {
+        const { isOpen, tags } = get(row);
+        const pendingRuntimeRequest = isOpen
+          ? { id, kind: "user_input", createdAt: DateTime.makeUnsafe(createdAt), open: [asked] }
+          : null;
+        const snapshot = { threads: [{ ...v2ThreadShell, tags, pendingRuntimeRequest }] };
+        return withSnoozedQuestions(
+          get,
+          snapshot as unknown as OrchestrationV2ShellSnapshot,
+          get(cardAnswersAtom),
+        );
+      }),
+  );
+  const test = setup(accepted, { asked: openRequestsOf(details).openRequestsAtom(thread) });
+  const request = requestsFromRow([asked]).userCards![0]!;
+  const runId = cardAnswerRunId({ thread, requestId: id, questionId: "answer" });
+  return {
+    ...test,
+    runId,
+    openBox: () =>
+      test.cards.openBox(lead, { thread, request, questionId: "answer", fromList: false }),
+    /** As it arrives from this device or another one. */
+    snooze: (minutes: number) =>
+      test.registry.set(row, {
+        isOpen: true,
+        tags: [snoozeTag(id, NOON + minutes * 60_000, "once")],
+      }),
+    end: () => test.registry.set(row, { isOpen: false, tags: [] }),
+    cards: () => test.registry.get(details.pendingRequestsAtom(thread))?.userCards ?? [],
+    left: () => test.registry.get(leftInBoxAtom(id, "answer")),
+    isClosed: () => test.registry.get(test.cards.isBoxClosedAtom(lead)),
+    leave: () => test.cards.leaveBox(lead),
+    send: () => test.cards.sendBox(lead),
+  };
+}
+
+it.each([true, false])(
+  "a snooze keeps a half-written answer with its question (thread loaded: %s)",
+  async (isLoaded) => {
+    vi.useFakeTimers({ now: NOON });
+    try {
+      const test = snoozable(isLoaded);
+      const text = { customAnswer: "Half an ans", attachmentCount: 0 };
+      test.openBox();
+      test.written.set(test.runId, { text: text.customAnswer, files: [] });
+      test.snooze(5);
+      expect(test.cards()).toEqual([]);
+      expect(test.isClosed()).toBe(false);
+      test.leave();
+      expect(test.left()).toEqual(text);
+
+      // Due again, with the text still there. Then away once more, and answered from there.
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      expect(isLoaded ? test.cards().length : 1).toBe(1);
+      expect([test.left(), test.moveToMessage.mock.calls]).toEqual([text, []]);
+      test.snooze(15);
+      test.openBox();
+      expect(test.written.get(test.runId)?.text).toBe(text.customAnswer);
+      expect(await test.send()).toBeNull();
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+      expect(test.sent.mock.calls[0]![0].input).toMatchObject({
+        requestId: "ask-user:later",
+        answers: { answer: text.customAnswer },
+      });
+      expect(test.moveToMessage).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("a snoozed question that ends elsewhere still turns what was written into a message", () => {
+  const test = snoozable(true);
+  test.openBox();
+  test.written.set(test.runId, { text: "Half an ans", files: [] });
+  test.snooze(FAR);
+  test.leave();
+  expect(test.moveToMessage).not.toHaveBeenCalled();
+  test.end();
+  expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead);
+});
+
+it.each([
+  ["has not heard of the next question", ["later"], 0],
+  ["is older than the snoozed question", [], -60_000],
+] as const)("a thread that %s does not end the snoozed one", (_name, known, copiedAfterMs) => {
+  vi.useFakeTimers({ now: NOON });
+  try {
+    const asked = (id: string, minutes: number) => ({
+      ...open(id),
+      createdAt: DateTime.formatIso(DateTime.makeUnsafe(Date.parse(createdAt) + minutes * 60_000)),
+    });
+    const later = asked("later", 0);
+    const next = asked("next", 5);
+    type Asked = typeof later;
+    const row = Atom.make<ReadonlyArray<Asked>>([later]).pipe(Atom.keepAlive);
+    const tags = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
+    const loaded = Atom.make({
+      atMs: Date.parse(createdAt) + copiedAfterMs,
+      known: known.map((id) => open(id).id),
+      asked: known.length === 0 ? [] : [later],
+    }).pipe(Atom.keepAlive);
+    const details = withOpenRequests(
+      {
+        pendingRequestsAtom: (_ref: typeof thread) =>
+          Atom.make((get) => requestsFromRow(get(loaded).asked)),
+        updatedAtAtom: () => Atom.make((get) => DateTime.makeUnsafe(get(loaded).atMs)),
+        structureValueAtom: () =>
+          Atom.make((get) =>
+            get(loaded).known.map((id) => ({ id })),
+          ) as unknown as Atom.Atom<never>,
+      },
+      () =>
+        Atom.make((get) => {
+          const [first] = get(row);
+          const pendingRuntimeRequest = first && {
+            id: first.id,
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(first.createdAt),
+            open: get(row),
+          };
+          const threads = [
+            {
+              ...v2ThreadShell,
+              tags: get(tags),
+              pendingRuntimeRequest: pendingRuntimeRequest ?? null,
+            },
+          ];
+          return withSnoozedQuestions(
+            get,
+            { threads } as unknown as OrchestrationV2ShellSnapshot,
+            get(cardAnswersAtom),
+          );
+        }),
+    );
+    const test = setup(accepted, { asked: openRequestsOf(details).openRequestsAtom(thread) });
+    const request = requestsFromRow([later]).userCards![0]!;
+    const runId = cardAnswerRunId({ thread, requestId: later.id, questionId: "answer" });
+    const openBox = () =>
+      test.cards.openBox(lead, { thread, request, questionId: "answer", fromList: false });
+    openBox();
+    test.written.set(runId, { text: "Half an answer", files: [] });
+
+    // From here on it is watched for the end of its question.
+    test.cards.leaveBox(lead);
+    test.registry.set(tags, [snoozeTag(later.id, NOON + FAR * 60_000, "once")]);
+    expect(test.moveToMessage).not.toHaveBeenCalled();
+    openBox();
+    expect(test.registry.get(test.cards.isBoxClosedAtom(lead))).toBe(false);
+
+    // The list hears of the next question first.
+    test.registry.set(row, [later, next]);
+    expect(test.registry.get(test.cards.isBoxClosedAtom(lead))).toBe(false);
+    test.cards.leaveBox(lead);
+    expect(test.moveToMessage).not.toHaveBeenCalled();
+    const atMs = Date.parse(next.createdAt);
+    test.registry.set(loaded, { atMs, known: [later.id, next.id], asked: [later, next] });
+    expect(test.moveToMessage).not.toHaveBeenCalled();
+
+    // Answered elsewhere: the thread says so before the list does.
+    test.registry.set(loaded, { atMs, known: [later.id, next.id], asked: [next] });
+    expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(runId, lead);
+  } finally {
+    vi.useRealTimers();
+  }
 });

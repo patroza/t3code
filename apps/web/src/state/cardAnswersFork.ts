@@ -5,6 +5,7 @@ import {
   putBackCardDrafts,
 } from "@t3tools/client-runtime/state/card-answers";
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
+import { openRequestsOf } from "@t3tools/client-runtime/state/open-requests";
 import { getMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -26,7 +27,7 @@ export const cardAnswers = createCardAnswers({
   commands: threadEnvironment,
   messages: getMessages,
   threadShellAtom: environmentThreadShells.threadShellAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).openRequestsAtom,
   structureValueAtom: environmentThreadDetails.structureValueAtom,
   notify: (title, description, onClose) => {
     toastManager.add({

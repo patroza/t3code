@@ -1,5 +1,5 @@
 import { withInstantAnswers } from "@t3tools/client-runtime/state/instant-answers";
-import { withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
+import { openRequestsOf, withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount } from "@effect/atom-react";
 import {
@@ -155,7 +155,7 @@ export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigatio
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).awakeRequestsAtom,
 });
 
 // Long enough for the opened screen to subscribe; its subscription keeps the thread after this.

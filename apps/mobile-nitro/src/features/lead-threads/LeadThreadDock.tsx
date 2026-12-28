@@ -42,6 +42,7 @@ import { LeadBrief } from "./LeadBrief.tsx";
 import { LeadCatchUp } from "./LeadCatchUp.tsx";
 import { LeadCheckIns } from "./LeadCheckIns.tsx";
 import { LeadUpdates } from "./LeadUpdates.tsx";
+import { SnoozedQuestionsRow, SnoozeQuestionButton } from "./SnoozeQuestion.tsx";
 
 const ROW_LAYOUT = {
   minHeight: 44,
@@ -247,6 +248,9 @@ export function LeadCardView(props: {
           onPress={showPlace}
         />
         {props.pager}
+        {question === null ? null : (
+          <SnoozeQuestionButton thread={card.thread} requestId={question.requestId} />
+        )}
       </View>
       {question === null ? (
         <View
@@ -444,6 +448,7 @@ export function LeadThreadDock(props: { readonly threadRef: ScopedThreadRef }) {
       {late.map((answer) => (
         <LateAnswer key={answer.messageId} answer={answer} />
       ))}
+      <SnoozedQuestionsRow threadRef={props.threadRef} />
       <Content
         key={`${props.threadRef.environmentId}:${props.threadRef.threadId}`}
         threadRef={props.threadRef}

@@ -34,6 +34,8 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   leadAsksAtom: environmentThreadShells.leadAsksAtom,
+  snoozedLeadAsksAtom: environmentThreadShells.snoozedLeadAsksAtom,
+  snoozedRequestsAtom: openRequestsOf(environmentThreadDetails).snoozedRequestsAtom,
   workflowsLiveAcross: serverEnvironment.workflowsLiveAcross,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,

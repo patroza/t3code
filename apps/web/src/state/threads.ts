@@ -1,5 +1,5 @@
 import { withInstantAnswers } from "@t3tools/client-runtime/state/instant-answers";
-import { withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
+import { openRequestsOf, withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -102,7 +102,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).awakeRequestsAtom,
 });
 
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(

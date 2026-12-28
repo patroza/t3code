@@ -10,10 +10,14 @@ import { useIsLeadThread } from "../../state/leadThreads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { PlaceHeading } from "./CardFold.tsx";
 import { useOpenThread } from "./LeadThreadDock.tsx";
+import { SnoozeQuestionButton } from "./SnoozeQuestion.tsx";
 
-export function ApprovalHeading(props: { readonly title: string; readonly onPress: () => void }) {
+export function ApprovalHeading(props: {
+  readonly entry: ChildThreadApproval;
+  readonly onPress: () => void;
+}) {
   const m = useMessages();
-  const { title } = props;
+  const { title, thread, approval } = props.entry;
   return (
     <View layout={{ flexDirection: "row", paddingLeft: 4 }}>
       <PlaceHeading
@@ -21,6 +25,7 @@ export function ApprovalHeading(props: { readonly title: string; readonly onPres
         text={m(msg`Approval from ${{ title }}`)}
         onPress={props.onPress}
       />
+      <SnoozeQuestionButton thread={thread} requestId={approval.requestId} />
     </View>
   );
 }
@@ -32,7 +37,7 @@ export function useApprovalHeading(threadRef: ScopedThreadRef) {
   return (entry: ChildThreadApproval): ReactNode =>
     isLead ? (
       <ApprovalHeading
-        title={entry.title}
+        entry={entry}
         onPress={() => {
           appAtomRegistry.set(placeRequestAtom, approvalPlace(entry, Date.now()));
           openThread(entry.thread, entry.title);

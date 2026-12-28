@@ -18,8 +18,8 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef } from "react";
-import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -41,6 +41,12 @@ const state = vi.hoisted(() => ({
   briefAtom: null as unknown,
   needsYouAtom: null as unknown,
   needsYouButtonAtom: null as unknown,
+  needsYouLabelAtom: null as unknown,
+  snoozedAtom: null as unknown,
+  snoozedCountAtom: null as unknown,
+  canSnoozeAtom: null as unknown,
+  snoozeQuestion: vi.fn(),
+  wakeQuestion: vi.fn(),
   lateAnswersAtom: null as unknown,
   start: vi.fn(),
   takeBack: vi.fn(),
@@ -94,6 +100,19 @@ vi.mock("../../state/leadThreads", async (original) => ({
       return state.needsYouAtom;
     },
     lateAnswersAtom: () => state.lateAnswersAtom,
+    canSnoozeQuestionAtom: () => state.canSnoozeAtom,
+    snoozedCountOfAtom: () => state.snoozedCountAtom,
+    snoozeQuestion: state.snoozeQuestion,
+    wakeQuestion: state.wakeQuestion,
+    get needsYouLabelAtom() {
+      return state.needsYouLabelAtom;
+    },
+    get snoozedAtom() {
+      return state.snoozedAtom;
+    },
+    get snoozedCountAtom() {
+      return state.snoozedCountAtom;
+    },
     get needsYouButtonAtom() {
       return state.needsYouButtonAtom;
     },
@@ -121,6 +140,10 @@ const environmentId = EnvironmentId.make("env");
 state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
 state.lateAnswersAtom = Atom.make([]);
+state.canSnoozeAtom = Atom.make(true);
+state.snoozedAtom = Atom.make([]);
+state.snoozedCountAtom = Atom.make(0);
+state.needsYouLabelAtom = Atom.make("Needs you");
 state.boxClosedAtom = Atom.make(false);
 state.boxPicksAtom = Atom.make("");
 state.freshStartAtom = Atom.make(null);
@@ -380,6 +403,7 @@ it("lists what needs the user, answers, and leads to the message box", async () 
     card: card(asking(id, `Thread ${id}`, `Which one for ${id}?`)),
     approval: null,
     since: id === "third" ? null : "2026-12-25T12:00:00.000Z",
+    until: null,
   });
   const count = Atom.make<number | null>(null);
   state.needsYouButtonAtom = count;
@@ -399,13 +423,13 @@ it("lists what needs the user, answers, and leads to the message box", async () 
   expect(state.start).toHaveBeenCalled();
   // The way to an answer that only waits to be sent, when nothing else is in the list.
   appAtomRegistry.set(count, 0);
-  await expect
-    .element(screen.getByRole("button", { name: "Answers waiting to be sent" }))
-    .toBeInTheDocument();
+  await expect.element(screen.getByTestId("needs-you")).toBeInTheDocument();
   appAtomRegistry.set(count, 3);
-  await screen.getByRole("button", { name: "3 threads need you" }).click();
+  await screen.getByTestId("needs-you").click();
 
-  expect(screen.getByText(/^Waiting since .*December 2026$/).elements()).toHaveLength(2);
+  await expect
+    .poll(() => page.getByText(/^Waiting since .*December 2026$/).elements())
+    .toHaveLength(2);
 
   // A number key could answer any of them, so it answers none.
   await userEvent.keyboard("1");
@@ -451,6 +475,7 @@ it("goes from the list to the thread that asks, at its question, and back to the
     card: card(child),
     approval: null,
     since: "2026-12-25T12:00:00.000Z",
+    until: null,
     ...over,
   });
   const count = Atom.make(3);
@@ -737,4 +762,60 @@ it("says in the lead that an answer waits to be sent, and takes it back", async 
   await waiting.getByRole("button", { name: "Take back" }).click();
   expect(state.takeBack).toHaveBeenCalledWith(answer);
   state.lateAnswersAtom = Atom.make([]);
+});
+
+it("snoozes a question from its card, and finds and wakes it from the lead", async () => {
+  state.snoozeQuestion.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.wakeQuestion.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  const child = asking("tone", "Checkout copy", "Which tone?");
+  const thread = { environmentId, threadId: "tone" };
+  const cards = Atom.make([card(child)]);
+  const count = Atom.make(0);
+  const put = { cards: state.cardsAtom, count: state.snoozedCountAtom, list: state.snoozedAtom };
+  onTestFinished(() => {
+    state.cardsAtom = put.cards;
+    state.snoozedCountAtom = put.count;
+    state.snoozedAtom = put.list;
+  });
+  state.cardsAtom = cards;
+  state.snoozedCountAtom = count;
+  state.snoozedAtom = Atom.make<ReadonlyArray<NeedsYouEntry>>([
+    {
+      key: "tone",
+      lead: { ref: lead, title: "Checkout" },
+      card: card(child),
+      approval: null,
+      since: "2026-12-25T12:00:00.000Z",
+      until: "9999-12-31T23:59:59.000Z",
+    },
+  ]);
+  state.needsYouAtom = Atom.make({ entries: [], loading: false });
+  state.catchUpOfferAtom = Atom.make(null);
+  state.updatesAtom = Atom.make(null);
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <NeedsYouDialogHost />
+      <LeadThreadQuestions threadRef={lead} onOpenThread={() => {}} />
+    </RegistryContext>,
+  );
+  await screen.getByRole("button", { name: "Snooze question" }).click();
+  await page.getByRole("menuitem", { name: "Indefinitely" }).click();
+  await vi.waitFor(() => expect(state.snoozeQuestion).toHaveBeenCalledTimes(1));
+  expect(state.snoozeQuestion.mock.calls[0]!.slice(1, 4)).toEqual([
+    thread,
+    "request-tone",
+    "9999-12-31T23:59:59.000Z",
+  ]);
+
+  appAtomRegistry.set(cards, []);
+  appAtomRegistry.set(count, 1);
+  await screen.getByTestId("snoozed-questions").click();
+  const area = page.getByTestId("snoozed-area");
+  await expect
+    .element(area.getByRole("region", { name: "Question from Checkout copy" }))
+    .toBeVisible();
+  await area.getByRole("button", { name: "Wake now" }).click();
+  await vi.waitFor(() =>
+    expect(state.wakeQuestion.mock.calls[0]?.slice(1, 3)).toEqual([thread, "request-tone"]),
+  );
 });

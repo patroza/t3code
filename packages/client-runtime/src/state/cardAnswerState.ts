@@ -18,8 +18,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
-import { isUserCardId } from "@t3tools/shared/userCards";
-import * as DateTime from "effect/DateTime";
+import { openSummary } from "@t3tools/shared/questionSnooze";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -136,22 +135,6 @@ const leftOver = (
           : [],
       );
 
-const summaryOf = (
-  open: ReadonlyArray<OpenRequest>,
-): OrchestrationV2PendingRuntimeRequestSummary | null => {
-  const [first] = open;
-  return first === undefined
-    ? null
-    : {
-        id: first.id,
-        kind: first.kind,
-        createdAt: DateTime.makeUnsafe(first.createdAt),
-        ...(first.responseCapability.type === "message" ? { blocking: false } : {}),
-        ...(isUserCardId(first.id) ? { userOnly: true } : {}),
-        open,
-      };
-};
-
 const shownRows = new WeakMap<
   OrchestrationV2ThreadShell,
   { readonly state: CardAnswerState; readonly row: OrchestrationV2ThreadShell }
@@ -179,7 +162,7 @@ function shownRow(
     pendingRuntimeRequest:
       request !== null && (unlisted || !state.answered.has(request.id))
         ? { ...request, ...(unlisted ? {} : { open }) }
-        : summaryOf(open),
+        : openSummary(open),
   };
   shownRows.set(thread, { state, row });
   return row;

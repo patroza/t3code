@@ -229,6 +229,7 @@
     "./leadThreads": "./src/leadThreads.ts",
     "./leadView": "./src/leadView.ts",
     "./pullRequestLinkPatch": "./src/pullRequestLinkPatch.ts",
+    "./questionSnooze": "./src/questionSnooze.ts",
     "./userCards": "./src/userCards.ts",
     "./identityMap": "./src/identityMap.ts",
     "./sourceAttribution": "./src/sourceAttribution.ts",

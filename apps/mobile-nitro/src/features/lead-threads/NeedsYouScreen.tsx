@@ -1,7 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { msg } from "gt-i18n";
 import { useIsFocused } from "../../lib/screenState.ts";
@@ -22,6 +23,7 @@ import { ApprovalHeading } from "./ApprovalHeading.tsx";
 import { answerManually, useOpenQuestion } from "./CardFold.tsx";
 import { LateAnswer } from "./LateAnswers.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
+import { SnoozedRow, SnoozedUntil } from "./SnoozeQuestion.tsx";
 
 function WaitingSince(props: { readonly since: string }) {
   const theme = useTheme();
@@ -39,7 +41,8 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
   const m = useMessages();
   const openThread = useOpenThread();
   const showPlace = useOpenQuestion(props.entry, openThread);
-  const { lead, card, approval, since } = props.entry;
+  const { lead, card, approval, since, until } = props.entry;
+  const requestId = (approval ?? card.question)?.requestId;
   return (
     <View>
       <View
@@ -75,7 +78,11 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
             <Icon name="chevron.right" size={11} color={theme.iconMuted} />
           </Pressable>
         )}
-        {since === null ? null : <WaitingSince since={since} />}
+        {until !== null && requestId !== undefined ? (
+          <SnoozedUntil thread={card.thread} requestId={requestId} until={until} />
+        ) : since === null ? null : (
+          <WaitingSince since={since} />
+        )}
       </View>
       {approval === null ? (
         <LeadCardView
@@ -88,7 +95,12 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
       ) : (
         <ChildApproval
           entry={{ thread: card.thread, title: card.title, approval }}
-          heading={<ApprovalHeading title={card.title} onPress={showPlace} />}
+          heading={
+            <ApprovalHeading
+              entry={{ thread: card.thread, title: card.title, approval }}
+              onPress={showPlace}
+            />
+          }
         />
       )}
     </View>
@@ -101,6 +113,9 @@ export function NeedsYouScreen() {
   const m = useMessages();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
   const late = useAtomValue(cardAnswersAtom, lateOf);
+  const snoozedCount = useAtomValue(leadThreads.snoozedCountAtom);
+  const snoozed = useAtomValue(leadThreads.snoozedAtom);
+  const [snoozedShown, setSnoozedShown] = useAtom(snoozedShownAtom);
   const isFocused = useIsFocused();
   useEffect(() => {
     if (isFocused) cardAnswers.leaveListed();
@@ -127,6 +142,15 @@ export function NeedsYouScreen() {
         {entries.map((entry) => (
           <Entry key={entry.key} entry={entry} />
         ))}
+        {snoozedCount === 0 ? null : (
+          <SnoozedRow
+            key="snoozed"
+            count={snoozedCount}
+            icon={snoozedShown ? "chevron.down" : "chevron.right"}
+            onPress={() => setSnoozedShown(!snoozedShown)}
+          />
+        )}
+        {snoozedShown ? snoozed.map((entry) => <Entry key={entry.key} entry={entry} />) : null}
       </ScrollPage>
     </View>
   );

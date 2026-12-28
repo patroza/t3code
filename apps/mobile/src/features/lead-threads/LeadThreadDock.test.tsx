@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   send: vi.fn(),
   submit: null as (() => void) | null,
   atoms: null as unknown,
+  canSnooze: null as unknown,
+  snoozedCount: null as unknown,
   isLead: true,
   option: null as { accessibilityLabel?: string; onLongPress?: () => void } | null,
 }));
@@ -76,7 +78,17 @@ vi.mock("./LeadCheckIns", () => ({ LeadCheckIns: () => null }));
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
 vi.mock("../../components/ui/useControlTheme", () => ({ useControlTheme: () => ({}) }));
-vi.mock("../../state/server", () => ({ serverEnvironment: {} }));
+vi.mock("../../state/server", () => {
+  const settings = Atom.make({ snoozePresets: [] });
+  return { serverEnvironment: { settingsValueAtom: () => settings } };
+});
+vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({ children, accessibilityLabel }: OptionProps) => (
+    <div aria-label={accessibilityLabel}>{children}</div>
+  ),
+}));
+vi.mock("../threads/CustomSnoozeSheet", () => ({ CustomSnoozeSheet: () => null }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
 vi.mock("../../state/entities", () => ({
   useProject: () => null,
@@ -109,7 +121,11 @@ vi.mock("../../state/use-atom-command", () => ({
 vi.mock("../../state/leadThreads", () => ({
   useIsLeadThread: () => state.isLead,
   get leadThreads() {
-    return state.atoms;
+    return {
+      canSnoozeQuestionAtom: () => state.canSnooze,
+      snoozedCountOfAtom: () => state.snoozedCount,
+      ...(state.atoms as object),
+    };
   },
 }));
 vi.mock("../../state/use-composer-drafts", () => ({
@@ -145,6 +161,8 @@ const card = (child: LeadChild, over: Partial<LeadCard> = {}): LeadCard => ({
   ...over,
 });
 const composerAsks = Atom.make(false);
+state.canSnooze = Atom.make(true);
+state.snoozedCount = Atom.make(2);
 const noPicks = Atom.make("");
 const noAnswers = Atom.make([]);
 const lateAnswersAtom = () => noAnswers;
@@ -210,6 +228,8 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
   expect(markup).toContain("2 threads");
   expect(markup).toContain("1 thread needs you");
   expect(markup).toContain("Which one for Free shipping?");
+  expect(markup).toContain("Snooze question");
+  expect(markup).toContain("2 snoozed");
 
   state.submit?.();
   expect(state.send).toHaveBeenCalledWith("respond", {
