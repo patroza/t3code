@@ -7,6 +7,7 @@ import {
   withLeadPlacements,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import { openRequestsOf } from "@t3tools/client-runtime/state/open-requests";
@@ -106,9 +107,11 @@ export function useLeadTurnItems(
   const earlier = useAtomValue(leadThreads.earlierMessagesAtom(ref));
   return useMemo(
     () =>
-      view === "all"
-        ? items
-        : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince }),
+      withOpenCards(
+        view === "all"
+          ? items
+          : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince }),
+      ),
     [earlier, items, leadSince, view],
   );
 }

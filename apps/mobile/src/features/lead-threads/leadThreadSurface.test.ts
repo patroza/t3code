@@ -99,6 +99,10 @@ it.each([
   ["./NeedsYouScreen.tsx", "onShowPlace={showPlace}"],
   ["../threads/ChildThreadApprovals.tsx", "heading={leadHeading(entry)}"],
   ["./LeadThreadDock.tsx", "<PlaceJump"],
+  ["../threads/ThreadFeed.tsx", "roomAbove("],
+  ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "roomAbove("],
+  ["../../../../web/src/components/chat/AssistantCitationSource.tsx", "roomAbove("],
+  ["../../../../web/src/components/chat/citationProcedure.ts", "openCardText("],
   ["../threads/ThreadFeed.tsx", "<PlaceMark"],
   ["../../../../mobile-nitro/src/features/lead-threads/LeadThreadDock.tsx", "<PlaceHeading"],
   [

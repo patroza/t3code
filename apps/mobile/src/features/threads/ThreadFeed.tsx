@@ -117,6 +117,7 @@ import {
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { roomAbove } from "@t3tools/client-runtime/state/open-card-row";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
@@ -4839,7 +4840,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                     (usesNativeAutomaticInsets ? 0 : anchorTopInset) + CHAT_LIST_ANCHOR_OFFSET,
                   animated: false,
                 }
-              : { index, viewPosition: 0.2, animated: false },
+              : { index, viewPosition: roomAbove(jumpToMessageId, 0.2), animated: false },
           );
     void Promise.resolve(positioning).then(() => {
       if (cancelled || listRef.current !== list) return;
