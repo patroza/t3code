@@ -213,6 +213,8 @@ import {
 import { resolveComposerSendPresentation } from "./sendPresentation.ts";
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
+import { isCardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
+import { useAnsweringComposer } from "../lead-threads/AnsweringCard.tsx";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
 import { useBarLineBeside } from "../../ui/bottomInsets.ts";
 
@@ -1200,15 +1202,19 @@ export const Composer = memo(function Composer(props: {
     fork: local.handlesFork,
     freshSession: local.offersFreshSession && !redirectsApproval,
   });
-  const presentation = resolveComposerSendPresentation(
-    {
-      editingQueuedMessage: queuedEdit !== null,
-      running: controls?.busy === true && !draftRunsLocally,
-      canSteer: controls?.canSteer === true,
-      followUpBehavior: redirectsApproval ? "steer" : followUpBehavior,
-      deliveryDeferred: !draftRunsLocally && (!connected || (controls?.queuedCount ?? 0) > 0),
-    },
-    m,
+  const { presentation, placeholder: answerPlaceholder } = useAnsweringComposer(
+    queuedEdit?.runId ?? null,
+    editor,
+    resolveComposerSendPresentation(
+      {
+        editingQueuedMessage: queuedEdit !== null,
+        running: controls?.busy === true && !draftRunsLocally,
+        canSteer: controls?.canSteer === true,
+        followUpBehavior: redirectsApproval ? "steer" : followUpBehavior,
+        deliveryDeferred: !draftRunsLocally && (!connected || (controls?.queuedCount ?? 0) > 0),
+      },
+      m,
+    ),
   );
   const empty = !hasContent;
   const onStop = props.run?.controls.interruptibleRunId != null ? props.run.onStop : null;
@@ -1578,7 +1584,7 @@ export const Composer = memo(function Composer(props: {
     ? props.run?.approvals[0]?.supportsFeedback
       ? m(msg("Send feedback to decline this request"))
       : m(msg("Send a message to decline and redirect the agent"))
-    : (props.placeholder ?? m(msg("Ask anything")));
+    : (answerPlaceholder ?? props.placeholder ?? m(msg("Ask anything")));
   const message = error ?? attachmentBlock;
   const compatibility = local.provider?.compatibilityAdvisory;
   const advisory =
@@ -1936,7 +1942,7 @@ export const Composer = memo(function Composer(props: {
           composerShowsStop={showStop}
         />
       ) : null}
-      {queuedEdit === null ? null : (
+      {queuedEdit === null || isCardAnswerRunId(queuedEdit.runId) ? null : (
         <View
           layout={{
             flexDirection: "row",

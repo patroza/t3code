@@ -1,3 +1,5 @@
+import { isCardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
+import { sendAnswerFromBox } from "./sendAnswerFromBox";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
@@ -584,6 +586,10 @@ export function useThreadComposerState(input: {
     const threadKey = scopedThreadKey(thread.environmentId, thread.id);
     const edit = getQueuedRunEdit(threadKey);
     if (edit === null) return;
+    if (isCardAnswerRunId(edit.runId)) {
+      await sendAnswerFromBox({ environmentId: thread.environmentId, threadId: thread.id });
+      return;
+    }
     const draftKey = queuedEditDraftKey(threadKey, edit.runId);
     if (hasComposerDraftOperations(draftKey)) {
       Dialog.alert(

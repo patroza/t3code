@@ -11,7 +11,10 @@ import {
 } from "@t3tools/contracts/auth";
 import { CommandId, type EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
+import type {
+  ProviderApprovalDecision,
+  UserInputAttachments,
+} from "@t3tools/contracts/providerPolicy";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,7 +32,20 @@ import {
   cardAnswersAtom,
   onForgetCardAnswers,
 } from "./cardAnswerState.ts";
+import {
+  type AnswerDrafts,
+  boxAnswering,
+  type CardAnswerBox,
+  cardAnswerBoxAtom,
+  cardAnswerBoxesAtom,
+  cardAnswerRequest,
+  cardAnswerRunId,
+  handleBoxes,
+  setCardAnswerBox,
+  withBoxContent,
+} from "./cardAnswerBox.ts";
 import type { CardAnswerStorage } from "./cardAnswerStorage.ts";
+import { threadKey } from "./entities.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import { createLeadQuickAddOutbox, type SendOutcome } from "./leadQuickAddOutbox.ts";
 import type { RespondToThreadUserInputInput } from "../operations/commands.ts";
@@ -37,6 +53,7 @@ import { type AnswerTaker, takeAnswers, withoutInstantAnswers } from "./instantA
 import type { EnvironmentThreadShell, ThreadStructure } from "./models.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
 import {
+  buildPendingUserInputAnswers,
   normalizeSelectedOptionValues,
   type PendingUserInputDraftAnswer,
 } from "./pendingUserInput.ts";
@@ -45,7 +62,11 @@ import {
   resolveThreadOutboxDeliveryAction,
   shouldRetryThreadOutboxDelivery,
 } from "./threadOutbox.ts";
-import type { PendingThreadRequests, ThreadPendingUserInput } from "./threadRequests.ts";
+import {
+  onThreadRequestsResolved,
+  type PendingThreadRequests,
+  type ThreadPendingUserInput,
+} from "./threadRequests.ts";
 
 export { approvalReasonAtom, type CardAnswer, cardRefusalAtom } from "./cardAnswerState.ts";
 export { cardAnswerFiles, cardAnswerKeys } from "./cardAnswerStorage.ts";
@@ -106,6 +127,8 @@ export function putBackCardDrafts(
   if (Object.keys(registry.get(atom)).length === 0) registry.set(atom, drafts);
 }
 
+type CardDrafts = Readonly<Record<string, PendingUserInputDraftAnswer>>;
+
 const selectRuntimeRequests = (structure: ThreadStructure | null) =>
   structure?.runtimeRequests ?? null;
 
@@ -143,6 +166,13 @@ export function createCardAnswers(deps: {
   ) => Atom.Atom<Pick<EnvironmentThreadShell, "archivedAt"> | null>;
   /** Tells the user what was not sent when no card can. Calls `closed` once they have seen it. */
   readonly notify: (title: string, text: string, closed: () => void) => void;
+  /** What was picked on a card. By default `cardDraftsAtom`. */
+  readonly cardDrafts?: {
+    readonly read: (thread: ScopedThreadRef, requestId: string) => CardDrafts;
+    readonly write: (thread: ScopedThreadRef, requestId: string, drafts: CardDrafts) => void;
+  };
+  /** The drafts of the message box, where an answer is written. */
+  readonly box: AnswerDrafts;
   /** Puts what the user had said back where the client shows it. By default into the card. */
   readonly restore?: (answer: CardAnswer) => void;
   readonly randomId: () => string;
@@ -188,6 +218,10 @@ export function createCardAnswers(deps: {
   const restore =
     deps.restore ??
     (({ requestId, drafts }: CardAnswer) => putBackCardDrafts(registry, requestId, drafts));
+  const cardDrafts = deps.cardDrafts ?? {
+    read: (_thread, requestId) => registry.get(cardDraftsAtom(requestId)),
+    write: (_thread, requestId, drafts) => registry.set(cardDraftsAtom(requestId), { ...drafts }),
+  };
   const bringBack = (answer: CardAnswer) => {
     restore(answer);
     reopen([answer.requestId]);
@@ -224,6 +258,17 @@ export function createCardAnswers(deps: {
     );
   };
 
+  /** Answers whose files are on their way. They join the queue once the server has them. */
+  const uploads = new Map<
+    MessageId,
+    { readonly answer: CardAnswer; readonly abort: AbortController; readonly toCard: CardAnswer }
+  >();
+  const toCard = ({ toCard }: { readonly toCard: CardAnswer }) => toCard;
+  const boxRunIds = ({ environmentId, threadId, requestId, questions }: CardAnswer) =>
+    questions.map(({ id }) =>
+      cardAnswerRunId({ thread: { environmentId, threadId }, requestId, questionId: id }),
+    );
+
   const outbox = createLeadQuickAddOutbox<CardAnswer>({
     registry,
     load: async () => {
@@ -239,7 +284,10 @@ export function createCardAnswers(deps: {
     },
     // Without storage the answer still goes out while the app is open.
     save: async (waiting) => {
-      await deps.storage.save([...waiting, ...current().refused.values()]).catch(() => undefined);
+      await deps.storage
+        // An app closed during an upload finds the answer on its card again, not sent.
+        .save([...waiting, ...current().refused.values(), ...[...uploads.values()].map(toCard)])
+        .catch(() => undefined);
     },
     readyAtom,
     send: async (answer, signal): Promise<SendOutcome> => {
@@ -286,6 +334,8 @@ export function createCardAnswers(deps: {
           ));
       if (result._tag !== "Failure") {
         tellCaller(answer.messageId, Effect.succeed(AsyncResult.getOrThrow(result)));
+        cardDrafts.write(answer, requestId, {});
+        for (const runId of boxRunIds(answer)) deps.box.clear(runId);
         return { _tag: "Sent" };
       }
       const error = Cause.squash(result.cause);
@@ -307,7 +357,11 @@ export function createCardAnswers(deps: {
     refused: async (answer, said) => {
       const m = await deps.messages();
       tellCaller(answer.messageId, Effect.interrupt);
-      const names = attachmentNames(answer).join(", ");
+      // The box still has them, unless the app was closed since.
+      const kept = new Set(boxRunIds(answer).flatMap((runId) => deps.box.read(runId).files));
+      const names = attachmentNames(answer)
+        .filter((name) => !kept.has(name))
+        .join(", ");
       const reason =
         names === "" ? said : `${said} ${m(msg`No longer attached: ${{ files: names }}`)}`;
       if (answer.answers === null && registry.get(deps.threadShellAtom(answer)) === null) return;
@@ -321,28 +375,38 @@ export function createCardAnswers(deps: {
   const timed = new Set<MessageId>();
   const lateIds = new Set<MessageId>();
   const showLate = () => {
-    const late = registry.get(outbox.waitingAtom).filter(({ messageId }) => lateIds.has(messageId));
+    const late = [
+      ...registry.get(outbox.waitingAtom),
+      ...[...uploads.values()].map(({ answer }) => answer),
+    ].filter(({ messageId }) => lateIds.has(messageId));
     if (late.length > 0 || current().late.length > 0) update({ late });
   };
+  const watchLate = (messageId: MessageId) => {
+    if (timed.has(messageId)) return;
+    timed.add(messageId);
+    // oxlint-disable-next-line effecttsgo/global-timers -- a plain callback nitro runs outside an Effect runtime
+    setTimeout(() => {
+      lateIds.add(messageId);
+      showLate();
+    }, SHOW_WAIT_AFTER_MS);
+  };
   registry.subscribe(outbox.waitingAtom, (waiting) => {
-    for (const { messageId } of waiting) {
-      if (timed.has(messageId)) continue;
-      timed.add(messageId);
-      // oxlint-disable-next-line effecttsgo/global-timers -- a plain callback nitro runs outside an Effect runtime
-      setTimeout(() => {
-        lateIds.add(messageId);
-        showLate();
-      }, SHOW_WAIT_AFTER_MS);
-    }
+    for (const { messageId } of waiting) watchLate(messageId);
     showLate();
   });
 
   onForgetCardAnswers(async (environmentId) => {
     await outbox.start();
-    const gone = [...registry.get(outbox.waitingAtom), ...current().refused.values()].filter(
-      (answer) => answer.environmentId === environmentId,
-    );
+    const gone = [
+      ...registry.get(outbox.waitingAtom),
+      ...current().refused.values(),
+      ...[...uploads.values()].map(({ answer }) => answer),
+    ].filter((answer) => answer.environmentId === environmentId);
     if (gone.length === 0) return;
+    for (const { messageId } of gone) {
+      uploads.get(messageId)?.abort.abort();
+      uploads.delete(messageId);
+    }
     const requestIds = gone.map(({ requestId }) => requestId);
     // The machine can be added again, and then its question is as open as before.
     reopen(requestIds);
@@ -387,6 +451,137 @@ export function createCardAnswers(deps: {
       questions: request.questions as CardAnswer["questions"],
     });
     return messageId;
+  };
+
+  const savedDrafts = (drafts: CardDrafts): CardAnswer["drafts"] =>
+    Object.fromEntries(
+      Object.entries(drafts).map(([key, { selectedOptionValues, customAnswer }]) => [
+        key,
+        {
+          ...(selectedOptionValues === undefined ? {} : { selectedOptionValues }),
+          ...(customAnswer === undefined ? {} : { customAnswer }),
+        },
+      ]),
+    );
+  /** Closes the card, uploads what the box holds for it, and only then sends. */
+  const send = (
+    thread: ScopedThreadRef,
+    request: ThreadPendingUserInput,
+    answers: NonNullable<CardAnswer["answers"]>,
+    drafts: CardDrafts,
+  ): void => {
+    const { requestId, questions } = request;
+    if (current().answered.has(requestId)) return;
+    const withFiles = questions.filter(({ id }) => (drafts[id]?.attachmentCount ?? 0) > 0);
+    if (withFiles.length === 0) {
+      add(thread, request, { answers, drafts: savedDrafts(drafts) });
+      return;
+    }
+    const messageId = MessageId.make(deps.randomId());
+    const answer: CardAnswer = {
+      environmentId: thread.environmentId,
+      threadId: thread.threadId,
+      messageId,
+      commandId: CommandId.make(messageId),
+      requestId,
+      answers,
+      drafts: savedDrafts(drafts),
+      createdAt: request.createdAt,
+      questions: questions as CardAnswer["questions"],
+    };
+    const abort = new AbortController();
+    hide([requestId]);
+    void (async () => {
+      const m = await deps.messages();
+      const notUploaded = m(msg("Not sent: its images were not uploaded. Attach them again."));
+      uploads.set(messageId, {
+        answer,
+        abort,
+        toCard: { ...answer, refusal: { reason: notUploaded } },
+      });
+      watchLate(messageId);
+      await outbox.start();
+      await outbox.resave();
+      const failed = async (reason: string) => {
+        if (abort.signal.aborted) return;
+        uploads.delete(messageId);
+        bringBack({ ...answer, refusal: { reason } });
+        showLate();
+        await outbox.resave();
+      };
+      const attachmentsByQuestionId: Record<string, UserInputAttachments[string]> = {};
+      for (const { id } of withFiles) {
+        if (registry.get(deps.connectionPhaseAtom(thread.environmentId)) !== "connected") {
+          await failed(
+            m(msg("Not sent: images need a connection. Your answer is still in the message box.")),
+          );
+          return;
+        }
+        const uploaded = await deps.box
+          .upload(
+            cardAnswerRunId({ thread, requestId, questionId: id }),
+            thread.environmentId,
+            abort.signal,
+          )
+          .catch((error: unknown) => ({
+            _tag: "Failed" as const,
+            reason: thrownErrorMessage(error, m) ?? m(msg("The images could not be uploaded.")),
+          }));
+        if (abort.signal.aborted) return;
+        if (uploaded._tag === "Failed") {
+          await failed(uploaded.reason);
+          return;
+        }
+        attachmentsByQuestionId[id] = uploaded.attachments;
+      }
+      uploads.delete(messageId);
+      await outbox.add({ ...answer, attachmentsByQuestionId });
+    })();
+  };
+
+  const isBoxClosedFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const box = get(cardAnswerBoxesAtom)[key];
+      if (box === undefined) return false;
+      const asked = get(deps.pendingRequestsAtom(box.thread));
+      // Until its thread has loaded, nothing says that the question is over.
+      return (
+        asked !== null &&
+        ![...asked.userInputs, ...(asked.userCards ?? [])].some(
+          ({ requestId }) => requestId === box.requestId,
+        )
+      );
+    }),
+  );
+  const isBoxClosedAtom = (thread: ScopedThreadRef) => isBoxClosedFamily(threadKey(thread));
+  const presented = new Map<string, number>();
+  /** The card's drafts with what the box holds, or null while an image is still being prepared. */
+  const withBox = (box: CardAnswerBox, drafts: CardDrafts): CardDrafts | null => {
+    const { runId } = box.edit;
+    const question = box.request.questions.find(({ id }) => id === box.questionId);
+    if (question === undefined) return drafts;
+    if (deps.box.isPreparing(runId)) {
+      void deps
+        .messages()
+        .then((m) =>
+          deps.notify(m(msg("An image is still being prepared. Try again.")), "", () => undefined),
+        );
+      return null;
+    }
+    const { text, files } = deps.box.read(runId);
+    if (text.trim() === "" && files.length === 0) return drafts;
+    return {
+      ...drafts,
+      [question.id]: withBoxContent(question, drafts[question.id], {
+        text,
+        fileCount: files.length,
+      }),
+    };
+  };
+  const closeBox = (box: CardAnswerBox) => {
+    deps.box.stopVoice(box.edit.runId, box.box);
+    setCardAnswerBox(registry, box.box, null);
+    if (box.fromList) deps.box.backToList(box.box);
   };
 
   const undecided = (requestId: string, reason: string | null) => {
@@ -546,12 +741,76 @@ export function createCardAnswers(deps: {
     approval,
   });
 
+  /** The box's send button. Resolves to why it sent nothing, or null. */
+  const sendBox = async (thread: ScopedThreadRef): Promise<string | null> => {
+    const box = registry.get(cardAnswerBoxAtom(thread));
+    if (box === null) return null;
+    if (registry.get(isBoxClosedAtom(thread))) {
+      const m = await deps.messages();
+      return m(msg("This question is closed, so your answer was not sent. It is still here."));
+    }
+    const { text, files } = deps.box.read(box.edit.runId);
+    if (text.trim() === "" && files.length === 0) return null;
+    const drafts = withBox(box, cardDrafts.read(box.thread, box.requestId));
+    if (drafts === null) return null;
+    cardDrafts.write(box.thread, box.requestId, drafts);
+    const answers = buildPendingUserInputAnswers(box.request.questions, drafts);
+    // With more questions on the card, this one is answered and the card goes on.
+    if (answers !== null) send(box.thread, box.request, answers, drafts);
+    closeBox(box);
+    return null;
+  };
+  /** The X: the box is the thread's again. The answer stays with its question. */
+  const leaveBox = (thread: ScopedThreadRef): boolean => {
+    const box = registry.get(cardAnswerBoxAtom(thread));
+    if (box === null) return false;
+    const { runId } = box.edit;
+    const { text, files } = deps.box.read(runId);
+    const isStranded =
+      registry.get(isBoxClosedAtom(thread)) && (text.trim() !== "" || files.length > 0);
+    if (isStranded) {
+      deps.box.stopVoice(runId, thread);
+      setCardAnswerBox(registry, thread, null);
+      deps.box.moveToMessage(runId, thread);
+    } else closeBox(box);
+    return true;
+  };
+  handleBoxes({ send: sendBox, leave: leaveBox });
+  /** Whether an answer to this request is still on its way, or came back. */
+  const holds = (requestId: string): boolean =>
+    current().refused.has(requestId) ||
+    [
+      ...registry.get(outbox.waitingAtom),
+      ...[...uploads.values()].map(({ answer }) => answer),
+    ].some((answer) => answer.requestId === requestId);
+  // A question that ended elsewhere leaves its draft behind, unless its box is still open.
+  onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) => {
+    for (const runId of deps.box.runIds()) {
+      const asked = cardAnswerRequest(runId);
+      if (
+        asked?.thread.environmentId === environmentId &&
+        asked.thread.threadId === threadId &&
+        !pendingRequestIds.some((id) => id === asked.requestId) &&
+        !holds(asked.requestId) &&
+        boxAnswering(registry.get(cardAnswerBoxesAtom), asked.requestId) === null
+      ) {
+        deps.box.clear(runId);
+      }
+    }
+  });
+
   return {
     /** Sends what still waited when the app was closed. */
     start: () => void outbox.start(),
     /** Opens the card of an answer that has not left yet again, with what it held. */
     takeBack: async (answer: CardAnswer): Promise<void> => {
-      if (!(await outbox.takeBack(answer.messageId))) return;
+      const upload = uploads.get(answer.messageId);
+      if (upload !== undefined) {
+        upload.abort.abort();
+        uploads.delete(answer.messageId);
+        showLate();
+        void outbox.resave();
+      } else if (!(await outbox.takeBack(answer.messageId))) return;
       restore(answer);
       reopen([answer.requestId]);
       tellCaller(answer.messageId, Effect.interrupt);
@@ -565,18 +824,59 @@ export function createCardAnswers(deps: {
     ): void => {
       const { requestId } = request;
       if (current().answered.has(requestId)) return;
-      add(thread, request, {
-        answers,
-        drafts: Object.fromEntries(
-          Object.entries(drafts).map(([key, { selectedOptionValues, customAnswer }]) => [
-            key,
-            {
-              ...(selectedOptionValues === undefined ? {} : { selectedOptionValues }),
-              ...(customAnswer === undefined ? {} : { customAnswer }),
-            },
-          ]),
-        ),
-      });
+      const box = boxAnswering(registry.get(cardAnswerBoxesAtom), requestId);
+      if (answers === null) add(thread, request, { answers, drafts: savedDrafts(drafts) });
+      else {
+        const all = box === null ? drafts : withBox(box, drafts);
+        if (all === null) return;
+        if (box !== null) cardDrafts.write(thread, requestId, all);
+        send(thread, request, buildPendingUserInputAnswers(request.questions, all) ?? answers, all);
+      }
+      if (box !== null) closeBox(box);
+    },
+    /**
+     * "Answer manually": the message box of `box` answers this question until it is sent or left.
+     * What was typed for it before is in it again, wherever that was.
+     */
+    openBox: (
+      box: ScopedThreadRef,
+      question: Pick<CardAnswerBox, "thread" | "request" | "questionId" | "fromList">,
+    ): void => {
+      const { thread, request, questionId } = question;
+      const before = registry.get(cardAnswerBoxAtom(box));
+      if (before !== null) deps.box.stopVoice(before.edit.runId, box);
+      const { requestId } = request;
+      const runId = cardAnswerRunId({ thread, requestId, questionId });
+      const drafts = cardDrafts.read(thread, requestId);
+      const { customAnswer = "", ...picked } = drafts[questionId] ?? {};
+      const inBox = deps.box.read(runId);
+      if (customAnswer.trim() !== "" && inBox.text.trim() === "") {
+        deps.box.setText(runId, customAnswer);
+      }
+      // From here on the box has it, or it would be shown and sent twice.
+      const { attachmentCount: _inBox, ...onCard } = picked;
+      cardDrafts.write(thread, requestId, { ...drafts, [questionId]: onCard });
+      setCardAnswerBox(registry, box, { ...question, requestId });
+    },
+    sendBox,
+    leaveBox,
+    /** Whether the question was answered elsewhere or taken back while the box was open. */
+    isBoxClosedAtom,
+    /** Call while a box that was opened from the list is on screen. Leaving it ends the answering. */
+    presentBox: (thread: ScopedThreadRef): (() => void) => {
+      const key = threadKey(thread);
+      presented.set(key, (presented.get(key) ?? 0) + 1);
+      return () => {
+        presented.set(key, (presented.get(key) ?? 1) - 1);
+        // React may mount the same view again at once.
+        // oxlint-disable-next-line effecttsgo/global-timers -- a plain callback nitro runs outside an Effect runtime
+        setTimeout(() => {
+          const box = registry.get(cardAnswerBoxAtom(thread));
+          if (presented.get(key) !== 0 || box === null || !box.fromList) return;
+          deps.box.stopVoice(box.edit.runId, thread);
+          setCardAnswerBox(registry, thread, null);
+        }, 0);
+      };
     },
   };
 }

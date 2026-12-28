@@ -16,7 +16,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { ChildApproval } from "../thread/ChildThreadApprovals.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { ApprovalHeading } from "./ApprovalHeading.tsx";
-import { useOpenQuestion } from "./CardFold.tsx";
+import { answerManually, useOpenQuestion } from "./CardFold.tsx";
 import { LateAnswer } from "./LateAnswers.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
 
@@ -75,7 +75,13 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
         {since === null ? null : <WaitingSince since={since} />}
       </View>
       {approval === null ? (
-        <LeadCardView card={card} onShowPlace={showPlace} />
+        <LeadCardView
+          card={card}
+          onShowPlace={showPlace}
+          onAnswerManually={(questionId) =>
+            answerManually(props.entry, questionId, openThread, showPlace)
+          }
+        />
       ) : (
         <ChildApproval
           entry={{ thread: card.thread, title: card.title, approval }}

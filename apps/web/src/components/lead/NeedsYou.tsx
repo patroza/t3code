@@ -5,6 +5,9 @@ import {
   waitingSinceLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
+import { answerBoxOf } from "@t3tools/client-runtime/state/card-answer-box";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { entryPlace } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
@@ -15,6 +18,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { rememberList } from "../../state/cardAnswerDraftsFork";
 import { cardAnswers } from "../../state/cardAnswersFork";
 import { leadThreads } from "../../state/leadThreads";
 import { textDirection } from "../../textDirection";
@@ -99,8 +103,10 @@ function Entry({
   entry,
   onOpenLead,
   onOpenQuestion,
+  onAnswerManually,
 }: {
   entry: NeedsYouEntry;
+  onAnswerManually: (entry: NeedsYouEntry, questionId: string) => void;
   onOpenLead: (lead: ScopedThreadRef) => void;
   /** Goes to the thread that asks, where it asked. */
   onOpenQuestion: () => void;
@@ -137,7 +143,12 @@ function Entry({
           }
         />
       ) : card.question !== null ? (
-        <QuestionCard child={card} request={card.question} onShowPlace={onOpenQuestion} />
+        <QuestionCard
+          child={card}
+          request={card.question}
+          onShowPlace={onOpenQuestion}
+          onAnswerManually={(questionId) => onAnswerManually(entry, questionId)}
+        />
       ) : (
         <WaitCard card={card} onShowPlace={onOpenQuestion} />
       )}
@@ -176,6 +187,28 @@ function Entries({
     onLeave();
     go();
   };
+  /** To where the message box can answer it. Sending or leaving there comes back to this list. */
+  const answerManually = (entry: NeedsYouEntry, questionId: string) => {
+    const { lead, card } = entry;
+    const request = card.question;
+    if (request === null) return;
+    const { thread } = card;
+    const { requestId } = request;
+    const refused = appAtomRegistry.get(cardRefusalAtom(requestId)) !== null;
+    const box = answerBoxOf({ thread, lead: lead?.ref ?? null, requestId, refused });
+    if (box !== null) cardAnswers.openBox(box, { thread, request, questionId, fromList: true });
+    leave(entry.key, () => {
+      rememberList(router);
+      if (box === null || threadKey(box) === threadKey(thread)) {
+        openAtQuestion(router, entryPlace(entry, Date.now()));
+      } else {
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(box),
+        });
+      }
+    });
+  };
   if (entries.length === 0) {
     return (
       <p className="py-6 text-center text-sm text-muted-foreground">
@@ -204,6 +237,7 @@ function Entries({
             onOpenQuestion={() =>
               leave(entry.key, () => openAtQuestion(router, entryPlace(entry, Date.now())))
             }
+            onAnswerManually={answerManually}
           />
         ))}
       </ul>

@@ -49,6 +49,15 @@ it.each([
   // Phone notifications: the switch, what keeps the servers in step, the tap and the sender.
   ["../../Stack.tsx", 'path: "needs-you"'],
   ["../../App.tsx", "installLeadPush()"],
+  // "Answer manually": the message box of every client answers a card.
+  ["../../state/queued-run-edit.ts", "withCardAnswerBoxes("],
+  ["../../state/use-thread-composer-state.ts", "sendAnswerFromBox("],
+  ["../threads/ThreadComposer.tsx", "useAnsweringComposer("],
+  ["../../../../mobile-nitro/src/state/threadRun.ts", "withCardAnswerBoxes("],
+  ["../../../../mobile-nitro/src/state/threadRun.ts", "return sendCardAnswerBox(ref)"],
+  ["../../../../mobile-nitro/src/features/thread/Composer.tsx", "useAnsweringComposer("],
+  ["../../../../mobile-nitro/src/features/thread/RequestCards.tsx", "<AnswerManually"],
+  ["../../../../web/src/components/ChatView.tsx", "useCardAnswerBox("],
   // Answers inside a thread close at the press, and an approval that comes back says why.
   ["../../state/threads.ts", "withInstantAnswers("],
   ["../../../../mobile-nitro/src/state/threads.ts", "withInstantAnswers("],

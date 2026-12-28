@@ -1,4 +1,6 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
+import { answerBoxOf } from "@t3tools/client-runtime/state/card-answer-box";
+import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import {
   cardFoldAtom,
   foldCards,
@@ -24,6 +26,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { cardAnswers } from "../../state/cardAnswers";
 import { findQuestionPlace, leadThreads } from "../../state/leadThreads";
 import { composerDraftsLoadedAtom, useComposerDraft } from "../../state/use-composer-drafts";
 
@@ -62,14 +65,32 @@ export function useOpenFromList() {
   const navigation = useNavigation();
   const openThread = ({ environmentId, threadId }: ScopedThreadRef) =>
     navigation.dispatch(StackActions.push("Thread", { environmentId, threadId }));
+  /** The thread that asks, where it asked, with the card open. */
+  const openQuestion = (entry: NeedsYouEntry) => {
+    const { card } = entry;
+    appAtomRegistry.set(cardFoldAtom(keyOf(card.thread)), openCard(card.id));
+    appAtomRegistry.set(placeRequestAtom, entryPlace(entry, Date.now()));
+    openThread(card.thread);
+  };
   return {
     openThread,
-    /** The thread that asks, where it asked, with the card open. */
-    openQuestion: (entry: NeedsYouEntry) => {
-      const { card } = entry;
-      appAtomRegistry.set(cardFoldAtom(keyOf(card.thread)), openCard(card.id));
-      appAtomRegistry.set(placeRequestAtom, entryPlace(entry, Date.now()));
-      openThread(card.thread);
+    openQuestion,
+    /** To where the message box can answer it. Sending or leaving there comes back to the list. */
+    answerManually: (entry: NeedsYouEntry, questionId: string) => {
+      const { lead, card } = entry;
+      const request = card.question;
+      if (request === null) return;
+      const { thread } = card;
+      const { requestId } = request;
+      const refused = appAtomRegistry.get(cardRefusalAtom(requestId)) !== null;
+      const box = answerBoxOf({ thread, lead: lead?.ref ?? null, requestId, refused });
+      if (box !== null) cardAnswers.openBox(box, { thread, request, questionId, fromList: true });
+      if (box === null || keyOf(box) === keyOf(thread)) {
+        openQuestion(entry);
+        return;
+      }
+      appAtomRegistry.set(cardFoldAtom(keyOf(box)), openCard(card.id));
+      openThread(box);
     },
   };
 }

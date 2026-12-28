@@ -88,6 +88,7 @@ vi.mock("../../state/threads", () => ({
 }));
 vi.mock("../../state/cardAnswers", () => ({
   cardAnswers: {
+    isBoxClosedAtom: () => composerAsks,
     answer: (
       thread: { environmentId: string; threadId: string },
       request: { requestId: string },
@@ -198,7 +199,6 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain("Catch me up");
@@ -222,7 +222,6 @@ it("shows a thread's own ask_user card, also when the thread leads nothing", () 
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain("Question for you");
@@ -244,7 +243,6 @@ it("gives a card's texts to the message renderer, and a long press on an option 
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain('<article data-tap="false">Type **yes**</article>');
@@ -254,7 +252,7 @@ it("gives a card's texts to the message renderer, and a long press on an option 
   expect(state.option?.onLongPress).toBeDefined();
 });
 
-it("keeps the answer's field and button outside the part of a card that scrolls", () => {
+it("keeps the card's buttons outside the part of a card that scrolls", () => {
   const cards = Atom.make([card(asking("own", "Launch"), { own: true })]);
   state.isLead = false;
   state.atoms = { cardsAtom: () => cards, composerAsksAtom: () => composerAsks, lateAnswersAtom };
@@ -262,7 +260,6 @@ it("keeps the answer's field and button outside the part of a card that scrolls"
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("own") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   const scrolls = /<section>.*<\/section>/s.exec(markup)?.[0] ?? "";
@@ -270,7 +267,7 @@ it("keeps the answer's field and button outside the part of a card that scrolls"
   expect(scrolls).toContain("$50");
   const stays = markup.replace(scrolls, "");
   expect(stays).toContain("Submit answer");
-  expect(stays).toContain("Answer for Launch");
+  expect(stays).toContain("Answer manually");
 });
 
 it("folds a card to a line that says how its question starts", () => {
@@ -289,7 +286,6 @@ it("folds a card to a line that says how its question starts", () => {
         <LeadThreadDock
           threadRef={{ environmentId, threadId: ThreadId.make("own") }}
           maxHeight={{ value: 600 } as DerivedValue<number>}
-          onInputFocusChange={() => {}}
         />
       </RegistryContext>,
     );
@@ -317,7 +313,6 @@ it("shows a wait without a question, with the workflow that asks", () => {
     <LeadThreadDock
       threadRef={{ environmentId, threadId: ThreadId.make("lead") }}
       maxHeight={{ value: 600 } as DerivedValue<number>}
-      onInputFocusChange={() => {}}
     />,
   );
   expect(markup).toContain("Install on Smart");

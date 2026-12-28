@@ -1,4 +1,12 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
+import {
+  boxAnswering,
+  answerImagesLabel,
+  boxQuestionLine,
+  cardAnswerBoxAtom,
+  cardAnswerBoxesAtom,
+  takesTypedAnswer,
+} from "@t3tools/client-runtime/state/card-answer-box";
 import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -8,7 +16,6 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import {
   buildPendingUserInputAnswers,
-  setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -16,12 +23,13 @@ import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contrac
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadPendingUserInput } from "@t3tools/client-runtime/state/thread-requests";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleHelpIcon,
+  PencilIcon,
   XIcon,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -32,7 +40,6 @@ import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { LateAnswers } from "./LateAnswers";
 import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadUpdates } from "./LeadUpdates";
@@ -48,9 +55,12 @@ export function QuestionCard({
   onShowPlace,
   foldsOnShow = false,
   pager,
+  onAnswerManually,
 }: {
   child: LeadCard;
   request: ThreadPendingUserInput;
+  /** Answers this question in the message box, with its voice and images. */
+  onAnswerManually: (questionId: string) => void;
   /** Goes to where the question came up. */
   onShowPlace: () => void;
   /** That place is behind this very card. */
@@ -58,6 +68,7 @@ export function QuestionCard({
   pager?: ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { thread } = child;
   const canRespond = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const [drafts, onDraftsChange] = useAtom(cardDraftsAtom(child.id));
@@ -81,8 +92,15 @@ export function QuestionCard({
   };
 
   // An option answers by itself; typed text and several choices need sending.
+  const inBox = useAtomValue(
+    cardAnswerBoxesAtom,
+    (boxes) => boxAnswering(boxes, request.requestId)?.questionId ?? null,
+  );
+  const activeDraft = active === null ? undefined : drafts[active.id];
+  const images = activeDraft?.attachmentCount ?? 0;
+  const written = progress.customAnswer.trim();
   const needsSending =
-    progress.canAdvance && (active?.multiSelect === true || progress.customAnswer.trim() !== "");
+    progress.canAdvance && (active?.multiSelect === true || written !== "" || images > 0);
   const collapseLabel = collapsed
     ? gt`Show the question and its options`
     : gt`Hide the question and its options`;
@@ -166,9 +184,7 @@ export function QuestionCard({
             onDismiss={() => {}}
           />
           {active === null ||
-          (active.allowCustomAnswer === false &&
-            !needsSending &&
-            progress.questionIndex === 0) ? null : (
+          (!takesTypedAnswer(active) && !needsSending && progress.questionIndex === 0) ? null : (
             <form
               data-testid="card-answer"
               className="flex items-center gap-2 px-3 pt-1 pb-2.5"
@@ -187,28 +203,23 @@ export function QuestionCard({
                   <T>Back</T>
                 </Button>
               )}
-              {active.allowCustomAnswer === false ? (
-                <span className="flex-1" />
-              ) : (
-                <Input
+              {!takesTypedAnswer(active) ? null : (
+                <Button
+                  type="button"
                   size="sm"
-                  className="flex-1"
-                  aria-label={gt`Answer for ${{ title: child.title }}`}
-                  placeholder={gt`Or type another answer`}
-                  disabled={locked}
-                  value={progress.customAnswer}
-                  onChange={(event) =>
-                    onDraftsChange({
-                      ...drafts,
-                      [active.id]: setPendingUserInputCustomAnswer(
-                        active,
-                        drafts[active.id],
-                        event.currentTarget.value,
-                      ),
-                    })
-                  }
-                />
+                  variant="outline"
+                  disabled={locked || inBox === active.id}
+                  onClick={() => onAnswerManually(active.id)}
+                >
+                  <PencilIcon />
+                  <T>Answer manually</T>
+                </Button>
               )}
+              <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                {[written, images === 0 ? "" : m(answerImagesLabel(images))]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
               {needsSending ? (
                 <Button type="submit" size="sm" disabled={locked}>
                   {progress.isLastQuestion ? <T>Answer</T> : <T>Next</T>}
@@ -238,8 +249,9 @@ function Questions({
   const cards = useAtomValue(leadThreads.cardsAtom(threadRef));
   // A question that blocks the thread already docks here and owns the number keys.
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(threadRef));
+  const box = useAtomValue(cardAnswerBoxAtom(threadRef));
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const page = leadCardPage(cards, selectedId);
+  const page = leadCardPage(cards, selectedId ?? box?.requestId ?? null);
   if (composerAsks || page === null) return null;
   const { card } = page;
   const showPlace = () => {
@@ -279,6 +291,16 @@ function Questions({
       onShowPlace={showPlace}
       foldsOnShow={card.own}
       pager={pager}
+      onAnswerManually={(questionId) => {
+        const request = card.question;
+        if (request === null) return;
+        cardAnswers.openBox(threadRef, {
+          thread: card.thread,
+          request,
+          questionId,
+          fromList: false,
+        });
+      }}
     />
   );
 }
@@ -345,6 +367,40 @@ export function WaitCard({
   );
 }
 
+/** Right above the message box: which question it answers, and the way back to a message. */
+function AnsweringLine({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const box = useAtomValue(cardAnswerBoxAtom(threadRef));
+  const isClosed = useAtomValue(cardAnswers.isBoxClosedAtom(threadRef));
+  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(threadRef));
+  if (box === null || composerAsks) return null;
+  const line = boxQuestionLine(box);
+  return (
+    <div
+      role="status"
+      data-testid="answering-card"
+      className="mb-2 flex min-h-8 items-center gap-2 rounded-xl border border-warning/50 bg-card ps-3 pe-1.5 text-xs"
+    >
+      <PencilIcon aria-hidden className="size-3 shrink-0 text-warning" />
+      <span dir="auto" className="min-w-0 flex-1 truncate">
+        {isClosed ? (
+          <T>This question is closed. Your answer was not sent. ✕ makes it a message.</T>
+        ) : (
+          gt`Answering: ${{ question: line }}`
+        )}
+      </span>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={gt`Back to a normal message`}
+        onClick={() => cardAnswers.leaveBox(threadRef)}
+      >
+        <XIcon className="size-3.5" />
+      </Button>
+    </div>
+  );
+}
+
 function ThreadLateAnswers({ threadRef }: { threadRef: ScopedThreadRef }) {
   return <LateAnswers answers={useAtomValue(leadThreads.lateAnswersAtom(threadRef))} />;
 }
@@ -370,6 +426,7 @@ export function LeadThreadQuestions({
       ) : null}
       <ThreadLateAnswers threadRef={threadRef} />
       <Questions key={threadKey(threadRef)} threadRef={threadRef} onOpenThread={onOpenThread} />
+      <AnsweringLine threadRef={threadRef} />
     </>
   );
 }

@@ -20,6 +20,7 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { isCardAnswerDraft } from "../../state/cardAnswerDraftsFork";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -2522,7 +2523,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
   // Fork: an answer waits on the device until the server can be reached (state/cardAnswersFork.ts).
-  const sendNeedsConnection = environmentUnavailable !== null && !activePendingProgress;
+  const sendNeedsConnection =
+    environmentUnavailable !== null &&
+    !activePendingProgress &&
+    !isCardAnswerDraft(composerDraftTarget);
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
     noProviderAvailable,
@@ -5434,7 +5438,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : isCardAnswerDraft(composerDraftTarget)
+                                ? gt`Type your answer`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -5586,6 +5592,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
+                    isAnsweringCard={isCardAnswerDraft(composerDraftTarget)}
                     onSubmitMessage={handleSubmitMessageStable}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}

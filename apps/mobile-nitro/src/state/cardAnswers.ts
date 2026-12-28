@@ -6,6 +6,7 @@ import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests
 import { clearWhenEnvironmentRemoved } from "../connection/environmentOwnedData.ts";
 import { m } from "../i18n/messages.ts";
 import { randomUUID, t3Platform } from "../platform/native.ts";
+import { answerDrafts } from "./cardAnswerDrafts.ts";
 import { readLastingFile } from "./lastingFile.ts";
 import { showAlert } from "../ui/uikit.ts";
 import { environmentPresentations, environmentShell } from "./environments.ts";
@@ -34,6 +35,18 @@ export const cardAnswers = createCardAnswers({
       [userInputDraftKey(environmentId, threadId, requestId)]: drafts,
       ...appAtomRegistry.get(userInputDraftsAtom),
     }),
+  cardDrafts: {
+    read: ({ environmentId, threadId }, requestId) =>
+      appAtomRegistry.get(userInputDraftsAtom)[
+        userInputDraftKey(environmentId, threadId, requestId)
+      ] ?? {},
+    write: ({ environmentId, threadId }, requestId, drafts) =>
+      appAtomRegistry.set(userInputDraftsAtom, {
+        ...appAtomRegistry.get(userInputDraftsAtom),
+        [userInputDraftKey(environmentId, threadId, requestId)]: { ...drafts },
+      }),
+  },
+  box: answerDrafts,
   randomId: randomUUID,
 });
 

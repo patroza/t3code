@@ -1,3 +1,9 @@
+import {
+  isCardAnswerRunId,
+  leaveCardAnswerBox,
+  sendCardAnswerBox,
+  withCardAnswerBoxes,
+} from "@t3tools/client-runtime/state/card-answer-box";
 import { useAtomValue } from "@effect/atom-react";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
@@ -268,10 +274,13 @@ export interface QueuedRunEdit {
   readonly followsThreadSelection: boolean;
 }
 
-const queuedRunEdits = makeQueuedRunEditStore<QueuedRunEdit>({
-  registry: appAtomRegistry,
-  label: "nitro-queued-run-edits",
-});
+const queuedRunEdits = withCardAnswerBoxes(
+  appAtomRegistry,
+  makeQueuedRunEditStore<QueuedRunEdit>({
+    registry: appAtomRegistry,
+    label: "nitro-queued-run-edits",
+  }),
+);
 
 const NO_EDIT = Atom.make<QueuedRunEdit | null>(null);
 const editAtomFamily = Atom.family((key: string) =>
@@ -445,6 +454,7 @@ export function installMovedThreadDrafts(): () => void {
 export function beginQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
   const key = threadKey(ref);
   if (isQueuedRunEditSaving(ref)) return;
+  leaveCardAnswerBox(ref);
   const previous = queuedRunEdits.get(key);
   // The queue's row for the open edit asks again; that edit keeps what was typed and attached.
   if (previous?.runId === edit.runId) return;
@@ -478,6 +488,7 @@ export function beginQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
 /** Cancels the edit: its draft goes, and the composer is back on the thread's own. */
 export function endQueuedRunEdit(ref: ThreadRef) {
   if (isQueuedRunEditSaving(ref)) return;
+  if (leaveCardAnswerBox(ref)) return;
   const edit = queuedRunEdits.get(threadKey(ref));
   if (edit === null) return;
   discardEditDraft(ref, edit.runId);
@@ -518,6 +529,7 @@ export async function saveQueuedRunEdit(
   const key = threadKey(ref);
   const edit = queuedRunEdits.get(key);
   if (edit === null) return null;
+  if (isCardAnswerRunId(edit.runId)) return sendCardAnswerBox(ref);
   const keptAttachments = keptQueuedEditAttachments(edit, text);
   const count = keptAttachments.length + added.length;
   if (text.trim().length === 0 && count === 0) {

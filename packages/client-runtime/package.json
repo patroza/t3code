@@ -321,6 +321,7 @@
     "./state/lead-row": "./src/state/leadRow.ts",
     "./state/lead-quick-add": "./src/state/leadQuickAdd.ts",
     "./state/card-answer-state": "./src/state/cardAnswerState.ts",
+    "./state/card-answer-box": "./src/state/cardAnswerBox.ts",
     "./state/instant-answers": "./src/state/instantAnswers.ts",
     "./state/card-answers": "./src/state/cardAnswers.ts",
     "./state/lead-quick-add-outbox": "./src/state/leadQuickAddOutbox.ts",

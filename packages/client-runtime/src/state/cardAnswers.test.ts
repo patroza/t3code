@@ -3,7 +3,12 @@ import {
   AuthOrchestrationOperateScope,
   type AuthSessionState,
 } from "@t3tools/contracts/auth";
-import { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  type RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { type OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
@@ -19,6 +24,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
 import { expect, it, vi } from "vite-plus/test";
 
+import { cardAnswerBoxAtom, cardAnswerRunId } from "./cardAnswerBox.ts";
 import {
   type CardAnswer,
   cardAnswersAtom,
@@ -110,6 +116,10 @@ function setup(
     respondToApproval: { label: "approve", run: (_registry, input) => sent(input as Sent) },
   } satisfies Parameters<typeof withInstantAnswers>[0]);
   const ended = Atom.make<Ended>(null).pipe(Atom.keepAlive);
+  const written = new Map<RunId, { text: string; files: ReadonlyArray<string> }>();
+  const upload = vi.fn<Deps["box"]["upload"]>();
+  const backToList = vi.fn<Deps["box"]["backToList"]>();
+  const moveToMessage = vi.fn<Deps["box"]["moveToMessage"]>();
   const ownShown = Atom.make((get) =>
     openCardRequests(thread, get(own), get(cardAnswersAtom), requestsFromRow),
   );
@@ -128,6 +138,17 @@ function setup(
     pendingRequestsAtom: () => ownShown,
     structureValueAtom: () => ended,
     messages: over.messages ?? (async () => mSource),
+    box: {
+      read: (runId) => written.get(runId) ?? { text: "", files: [] },
+      isPreparing: () => false,
+      setText: (runId, text) => void written.set(runId, { files: [], ...written.get(runId), text }),
+      clear: (runId) => void written.delete(runId),
+      moveToMessage,
+      stopVoice: () => {},
+      runIds: () => [...written.keys()],
+      upload,
+      backToList,
+    },
     threadShellAtom: () => listing,
     notify,
     randomId: () => `press-${(presses += 1)}`,
@@ -173,6 +194,10 @@ function setup(
     own,
     ownShown,
     ended,
+    written,
+    upload,
+    backToList,
+    moveToMessage,
     commands,
     notify,
     mayAnswer,
@@ -730,3 +755,125 @@ it.each([
     }
   },
 );
+
+const lead = { environmentId, threadId: ThreadId.make("lead") };
+const picture = [
+  { type: "image", id: "up-1", name: "logo.png", mimeType: "image/png", sizeBytes: 3 },
+] as unknown as UserInputAttachments[string];
+
+/** A question of a thread below the lead, answered in the lead's message box. */
+function inBox(run: Run, fromList = false, over: Parameters<typeof setup>[1] = {}) {
+  const test = setup(run, over);
+  const request = ownQuestions("asked").userInputs[0]!;
+  test.registry.set(test.own, ownQuestions("asked"));
+  const { requestId } = request;
+  const runId = cardAnswerRunId({ thread, requestId, questionId: "answer" });
+  const openBox = () =>
+    test.cards.openBox(lead, { thread, request, questionId: "answer", fromList });
+  const isAsked = () => test.registry.get(test.ownShown).userInputs.length === 1;
+  const box = () => test.registry.get(cardAnswerBoxAtom(lead));
+  return { ...test, request, runId, openBox, isAsked, box };
+}
+
+it("answers the thread that asked from the lead's message box, once its images are there", async () => {
+  const test = inBox(accepted, true);
+  let arrive = (_: Awaited<ReturnType<Deps["box"]["upload"]>>) => {};
+  test.upload.mockImplementation(() => new Promise((resolve) => (arrive = resolve)));
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+  expect(await test.cards.sendBox(lead)).toBeNull();
+  // Closed at the press, back where it came from, and nothing said to be sent.
+  expect([test.isAsked(), test.box()]).toEqual([false, null]);
+  expect(test.backToList).toHaveBeenCalledExactlyOnceWith(lead);
+  await vi.waitFor(() => expect(test.upload).toHaveBeenCalledTimes(1));
+  expect(test.upload.mock.calls[0]!.slice(0, 2)).toEqual([test.runId, environmentId]);
+  expect(test.sent).not.toHaveBeenCalled();
+  arrive({ _tag: "Ready", attachments: picture });
+  await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+  expect(test.sent.mock.calls[0]![0].input).toMatchObject({
+    threadId: thread.threadId,
+    requestId: "asked",
+    answers: { answer: "Like this" },
+    attachmentsByQuestionId: { answer: picture },
+  });
+  await vi.waitFor(() => expect(test.written.size).toBe(0));
+});
+
+it("sends an image alone, and a picked option together with one", async () => {
+  for (const option of [undefined, "Keep both"]) {
+    const test = inBox(accepted);
+    test.upload.mockResolvedValue({ _tag: "Ready", attachments: picture });
+    test.openBox();
+    test.written.set(test.runId, { text: "", files: ["logo.png"] });
+    if (option === undefined) await test.cards.sendBox(lead);
+    else {
+      const picked = { answer: { selectedOptionValues: [option] } };
+      test.cards.answer(thread, test.request, { answer: option }, picked);
+    }
+    await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+    expect(test.sent.mock.calls[0]![0].input).toMatchObject({
+      answers: { answer: option ?? "" },
+      attachmentsByQuestionId: { answer: picture },
+    });
+    expect(test.box()).toBeNull();
+  }
+});
+
+it("brings the card back with everything still in the box when an upload fails", async () => {
+  const test = inBox(accepted);
+  test.upload.mockResolvedValue({ _tag: "Failed", reason: "Too slow." });
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+  await test.cards.sendBox(lead);
+  await vi.waitFor(() => expect(test.registry.get(cardRefusalAtom("asked"))).toBe("Too slow."));
+  expect(test.sent).not.toHaveBeenCalled();
+  test.openBox();
+  expect(test.written.get(test.runId)).toEqual({ text: "Like this", files: ["logo.png"] });
+  // Dealt with, the same content goes out as one answer.
+  test.upload.mockResolvedValue({ _tag: "Ready", attachments: picture });
+  await test.cards.sendBox(lead);
+  await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+});
+
+it("finds an answer on its card, not sent, when the app was closed during its upload", async () => {
+  const saved: Array<string> = [];
+  const test = inBox(accepted, false, { saved });
+  test.upload.mockImplementation(() => new Promise(() => {}));
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+  await test.cards.sendBox(lead);
+  await vi.waitFor(() => expect(saved.join()).toContain("refusal"));
+  const later = setup(accepted, { saved });
+  later.registry.set(later.own, ownQuestions("asked"));
+  later.cards.start();
+  await vi.waitFor(() =>
+    expect(later.registry.get(cardRefusalAtom("asked"))).toContain("Attach them again"),
+  );
+  expect(later.registry.get(cardDraftsAtom("asked")).answer?.customAnswer).toBe("Like this");
+  expect(later.sent).not.toHaveBeenCalled();
+});
+
+it("never sends what is in the box anywhere else once its question is closed", async () => {
+  const test = inBox(accepted);
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: [] });
+  test.registry.set(test.own, ownQuestions());
+  expect(await test.cards.sendBox(lead)).toContain("not sent");
+  expect(test.box()).not.toBeNull();
+  expect(test.sent).not.toHaveBeenCalled();
+  expect(test.cards.leaveBox(lead)).toBe(true);
+  expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead);
+});
+
+it("keeps a half-written answer with its question when the box is left", () => {
+  const test = inBox(accepted, true);
+  test.registry.set(cardDraftsAtom("asked"), { answer: { customAnswer: "From the card" } });
+  test.openBox();
+  expect(test.written.get(test.runId)?.text).toBe("From the card");
+  test.cards.leaveBox(lead);
+  expect([test.box(), test.isAsked()]).toEqual([null, true]);
+  expect(test.moveToMessage).not.toHaveBeenCalled();
+  expect(test.backToList).toHaveBeenCalledTimes(1);
+  test.openBox();
+  expect(test.written.get(test.runId)?.text).toBe("From the card");
+});

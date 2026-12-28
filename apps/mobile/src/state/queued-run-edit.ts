@@ -1,3 +1,8 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  leaveCardAnswerBox,
+  withCardAnswerBoxes,
+} from "@t3tools/client-runtime/state/card-answer-box";
 import { withoutVoiceReferences } from "@t3tools/client-runtime/user-message";
 import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
@@ -55,10 +60,13 @@ export interface QueuedRunEdit {
   readonly removedExistingAttachment?: true;
 }
 
-const queuedRunEdits = makeQueuedRunEditStore<QueuedRunEdit>({
-  registry: appAtomRegistry,
-  label: "mobile-queued-run-edits",
-});
+const queuedRunEdits = withCardAnswerBoxes(
+  appAtomRegistry,
+  makeQueuedRunEditStore<QueuedRunEdit>({
+    registry: appAtomRegistry,
+    label: "mobile-queued-run-edits",
+  }),
+);
 
 export { queuedEditDraftKey } from "./queued-edit-draft-key";
 
@@ -167,6 +175,7 @@ export function beginQueuedRunEdit(
   runs: QueuedRunsAtom,
 ): void {
   if (isQueuedRunEditSaving(threadKey)) return;
+  leaveCardAnswerBox(parseScopedThreadKey(threadKey)!);
   const previous = getQueuedRunEdit(threadKey);
   if (previous !== null && previous.runId !== edit.runId) {
     clearComposerDraft(queuedEditDraftKey(threadKey, previous.runId));
@@ -216,6 +225,7 @@ export function endQueuedRunEdit(
   options?: { readonly deferAttachmentCleanup?: boolean },
 ): void {
   if (isQueuedRunEditSaving(threadKey)) return;
+  if (leaveCardAnswerBox(parseScopedThreadKey(threadKey)!)) return;
   const edit = getQueuedRunEdit(threadKey);
   if (edit === null) return;
   clearComposerDraft(queuedEditDraftKey(threadKey, edit.runId), options);

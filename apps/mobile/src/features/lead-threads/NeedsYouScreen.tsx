@@ -37,7 +37,7 @@ function WaitingSince({ since }: { readonly since: string }) {
 
 function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
   const gt = useGT();
-  const { openThread, openQuestion } = useOpenFromList();
+  const { openThread, openQuestion, answerManually } = useOpenFromList();
   const maxHeight = useListCardMaxHeight();
   const showPlace = () => openQuestion(entry);
   const { lead, card, approval, since } = entry;
@@ -71,7 +71,11 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
       <View className="overflow-hidden rounded-[20px] border-continuous border border-border bg-card">
         {approval === null ? (
           <View className="px-3 pb-3" style={{ maxHeight }}>
-            <LeadCardView card={card} onShowPlace={showPlace} />
+            <LeadCardView
+              card={card}
+              onShowPlace={showPlace}
+              onAnswerManually={(questionId) => answerManually(entry, questionId)}
+            />
           </View>
         ) : (
           <ChildApproval
