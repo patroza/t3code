@@ -21,6 +21,22 @@ export const answeredCardOf = (messageId: string): string | null => {
   return isUserCardId(requestId) ? requestId : null;
 };
 
+const CODE_FENCE = /^[ \t]*(?:`{3,}|~{3,})[^\n]*$/gm;
+
+export const hasCodeBlock = (question: string): boolean => question.search(CODE_FENCE) !== -1;
+
+/** A question's text without its Markdown, its lines kept. */
+export const questionText = (question: string): string =>
+  question
+    .replace(CODE_FENCE, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^[ \t]*(?:#{1,6}|>)[ \t]+/gm, "")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
 /** A question's text in one line, without its Markdown, for where a card does not fit. */
 export const questionPreview = (question: string): string =>
   question

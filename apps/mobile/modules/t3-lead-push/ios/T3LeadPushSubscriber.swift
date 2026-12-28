@@ -1,7 +1,16 @@
 import ExpoModulesCore
+import ExpoNotifications
 import UIKit
 
 public final class T3LeadPushSubscriber: ExpoAppDelegateSubscriber {
+  public func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    NotificationCenterManager.shared.addDelegate(T3LeadAnswerDelegate.shared)
+    return true
+  }
+
   public func application(
     _ application: UIApplication,
     didReceiveRemoteNotification userInfo: [AnyHashable: Any],

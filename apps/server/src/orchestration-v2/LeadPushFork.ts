@@ -3,7 +3,13 @@
  * longer does. A phone is reached through Expo's push service, which holds the app's Apple key.
  */
 import type { ClientActivityLease } from "@t3tools/contracts/background";
-import { type EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import {
+  AuthSessionId,
+  type EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   LEAD_THREAD_WS_METHODS,
   type LeadNotifyEvent,
@@ -12,7 +18,10 @@ import {
   type LeadPushProblem,
   type LeadPushSetInput,
 } from "@t3tools/contracts/leadThreadRpc";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
@@ -32,11 +41,23 @@ import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
+import {
+  answerCategory,
+  answerCommand,
+  decodeLeadAnswer,
+  isSignedWith,
+  type LeadAnswer,
+  type LeadAnswerOutcome,
+  outcomeProof,
+  type PhoneQuestion,
+  phoneQuestion,
+} from "./LeadAnswerFork.ts";
 import { isLinkedLead } from "./LeadFamilyFork.ts";
 import * as LeadNotifyDevices from "./LeadNotifyDevicesFork.ts";
 import { mayAskUser, mayEndAsk } from "./LeadThreadReturnFork.ts";
@@ -84,6 +105,8 @@ const PushState = Schema.Struct({
       token: Schema.String,
       sessionId: Schema.String,
       includeQuestion: Schema.Boolean,
+      /** Only for a build that can answer from the notification. */
+      answers: Schema.optional(Schema.Struct({ phoneId: Schema.String, key: Schema.String })),
     }),
   ),
   /** What was notified already, so a restart does not send it again. */
@@ -140,6 +163,10 @@ class ExpoRefused extends Schema.TaggedError<ExpoRefused>()("ExpoRefused", {
 }) {}
 
 const isExpoRefused = Schema.is(ExpoRefused);
+const isRefusedNow = Schema.is(Orchestrator.OrchestratorDispatchError);
+const isRefusedBefore = Schema.is(Orchestrator.OrchestratorCommandPreviouslyRejectedError);
+/** The server's word on the answer. Anything else may pass, so the phone tries again. */
+const isRefusal = (error: unknown) => isRefusedNow(error) || isRefusedBefore(error);
 
 interface PushMessage {
   readonly title: string;
@@ -149,6 +176,14 @@ interface PushMessage {
   readonly id?: string;
   /** No sound and no banner: it only corrects one the user has seen. */
   readonly quiet?: boolean;
+  /** What its buttons answer. */
+  readonly answerable?:
+    | {
+        readonly category: string;
+        readonly threadId: string;
+        readonly requestId: string;
+      }
+    | undefined;
 }
 
 /** What waits on the worker. */
@@ -168,8 +203,8 @@ const byId = <Entry extends { readonly id: string }>(entries: ReadonlyArray<Entr
 interface WaitingAsk {
   readonly threadId: ThreadId;
   readonly keys: ReadonlyArray<string>;
-  /** The text of each question by its key. An approval has none. */
-  readonly questions: ReadonlyMap<string, string>;
+  /** Each question by its key. An approval has none. */
+  readonly questions: ReadonlyMap<string, { readonly line: string; readonly phone: PhoneQuestion }>;
   readonly lead: WaitingLead;
   /** Itself and every thread up to the lead: a change to one of them may end this. */
   readonly chain: ReadonlyArray<string>;
@@ -241,17 +276,32 @@ function onlyAsk(asks: ReadonlyArray<WaitingAsk>) {
 }
 
 /** Expo, Apple and the lock screen see this: the lead's name, and the question if the user wants. */
-function pushMessage(asks: ReadonlyArray<WaitingAsk>, includeQuestion: boolean): PushMessage {
-  const leads = new Map(asks.map(({ lead }) => [lead.id, lead]));
+function pushMessage(
+  asks: ReadonlyArray<WaitingAsk>,
+  { includeQuestion, answers }: PushState["phones"][number],
+): PushMessage {
   const [first] = asks;
-  if (first === undefined || leads.size > 1) {
-    return { title: "T3 Code", body: `${leads.size} leads need you`, path: NEEDS_YOU_PATH };
+  const leads = leadsOf(asks);
+  if (first === undefined || leads > 1) {
+    return { title: "T3 Code", body: `${leads} leads need you`, path: NEEDS_YOU_PATH };
   }
   const { title, path } = first.lead;
-  const question = includeQuestion ? (onlyAsk(asks)?.question ?? null) : null;
-  return title === null
-    ? { title: "T3 Code", body: question ?? "A lead needs you", path }
-    : { title, body: question ?? "Needs you", path };
+  const ask = includeQuestion ? onlyAsk(asks) : null;
+  const question = ask?.question?.phone;
+  return {
+    title: title ?? "T3 Code",
+    body: question?.text ?? (title === null ? "A lead needs you" : "Needs you"),
+    path,
+    ...(answers === undefined || question?.choices == null || ask?.requestId == null
+      ? {}
+      : {
+          answerable: {
+            category: answerCategory(question.choices),
+            threadId: ask.threadId,
+            requestId: ask.requestId,
+          },
+        }),
+  };
 }
 
 const threadPath = (environmentId: string, threadId: string) =>
@@ -270,7 +320,7 @@ function shownLead(
   const ask = onlyAsk(asks);
   return {
     leadCount: leads.size,
-    question: ask?.question ?? null,
+    question: ask?.question?.line ?? null,
     asked: ask === null ? null : { threadId: ask.threadId, requestId: ask.requestId },
     lead:
       only === undefined || leads.size > 1 || only.path === NEEDS_YOU_PATH
@@ -311,11 +361,13 @@ const shortened = (text: string): string => {
     .replace(/[\s,;:.\uFFFD]+$/, "")}…`;
 };
 
-const questionsOf = (thread: OrchestrationV2ThreadShell): ReadonlyMap<string, string> =>
+const questionsOf = (thread: OrchestrationV2ThreadShell): WaitingAsk["questions"] =>
   new Map(
-    (thread.pendingRuntimeRequest?.open ?? []).flatMap(({ id, questions }) => {
-      const text = questionPreview(questions?.[0]?.question ?? "");
-      return text === "" ? [] : [[id, shortened(text)] as const];
+    (thread.pendingRuntimeRequest?.open ?? []).flatMap(({ id, questions = [] }) => {
+      const text = questionPreview(questions[0]?.question ?? "");
+      if (text === "") return [];
+      const line = shortened(text);
+      return [[id, { line, phone: phoneQuestion(thread.id, id, questions, line) }] as const];
     }),
   );
 
@@ -337,9 +389,24 @@ export class LeadPush extends Context.Service<
     readonly set: (
       sessionId: string,
       input: LeadPushSetInput,
-    ) => Effect.Effect<void, LeadPushError>;
+    ) => Effect.Effect<Pick<PushState["phones"][number], "answers">, LeadPushError>;
     /** Sends one test and waits for what Apple said, as far as Expo knows it by then. */
     readonly test: (token: string) => Effect.Effect<LeadPushProblem | null, LeadPushError>;
+    /** An answer given on a notification. Null when no phone with this key may give one. */
+    readonly answer: <E, R>(
+      signed: { readonly phoneId: string; readonly signature: string; readonly body: string },
+      dispatch: (
+        sessionId: AuthSessionId,
+        command: OrchestrationV2Command,
+      ) => Effect.Effect<unknown, E, R>,
+    ) => Effect.Effect<
+      { readonly outcome: LeadAnswerOutcome; readonly proof: string } | null,
+      | E
+      | ProjectionStore.ProjectionStoreV2Error
+      | ServerSecretStore.SecretStoreError
+      | SqlError.SqlError,
+      R
+    >;
     /** Which of these notifications have nothing left that waits. */
     readonly over: (ids: ReadonlyArray<string>) => Effect.Effect<Array<string>, LeadPushError>;
     /** Null when this server does not notify. */
@@ -495,16 +562,25 @@ export const make = Effect.gen(function* () {
     messages: ReadonlyArray<{ readonly token: string; readonly message: PushMessage }>,
   ) =>
     postMessages(
-      messages.map(({ token, message: { title, body, path, id, quiet } }) => ({
+      messages.map(({ token, message: { title, body, path, id, quiet, answerable } }) => ({
         to: token,
         title,
         body,
         ...(quiet ? { interruptionLevel: "passive" } : { sound: "default" }),
         priority: "high",
         ...(id === undefined ? {} : { collapseId: id }),
+        ...(answerable === undefined ? {} : { categoryId: answerable.category }),
         data: {
           deepLink: path,
           ...(id === undefined ? {} : { leadNotify: { id, environmentId } }),
+          ...(answerable === undefined
+            ? {}
+            : {
+                leadAnswer: {
+                  threadId: answerable.threadId,
+                  requestId: answerable.requestId,
+                },
+              }),
         },
       })),
     );
@@ -655,9 +731,9 @@ export const make = Effect.gen(function* () {
       leaving.add(id);
       yield* deliver(
         id,
-        phones.map(({ token, includeQuestion }) => ({
-          token,
-          message: { ...pushMessage(asks, includeQuestion), id, quiet: true },
+        phones.map((phone) => ({
+          token: phone.token,
+          message: { ...pushMessage(asks, phone), id, quiet: true },
         })),
       ).pipe(Effect.forkIn(scope));
     }
@@ -807,9 +883,9 @@ export const make = Effect.gen(function* () {
           leaving.add(id);
           yield* deliver(
             id,
-            phones.map(({ token, includeQuestion }) => ({
-              token,
-              message: { ...pushMessage(asks, includeQuestion), id },
+            phones.map((phone) => ({
+              token: phone.token,
+              message: { ...pushMessage(asks, phone), id },
             })),
           ).pipe(Effect.forkIn(scope));
         }
@@ -925,22 +1001,35 @@ export const make = Effect.gen(function* () {
   }
 
   const set = Effect.fn("LeadPush.set")(
-    function* (sessionId: string, { token, on, includeQuestion }: LeadPushSetInput) {
-      if (!on) return yield* forget([token]);
+    function* (
+      sessionId: string,
+      { token, on, includeQuestion, answers: canAnswer = false }: LeadPushSetInput,
+    ) {
+      if (!on) {
+        yield* forget([token]);
+        return {};
+      }
       if (!enabled) {
         return yield* new LeadPushError({ message: "This server does not send notifications." });
       }
       const { phones } = yield* readState;
+      const known = phones.find((phone) => phone.token === token);
+      const sameSession = known?.sessionId === sessionId;
+      // A new sign-in gets a new key, so an old one ends with the session it was made for.
+      const answers = !canAnswer
+        ? undefined
+        : ((sameSession ? known?.answers : undefined) ?? {
+            phoneId: yield* random.uuidV4(),
+            key: Buffer.from(yield* random.randomBytes(32)).toString("base64"),
+          });
+      const result = answers === undefined ? {} : { answers };
       // A phone says this each time it connects.
       if (
-        phones.some(
-          (phone) =>
-            phone.token === token &&
-            phone.sessionId === sessionId &&
-            phone.includeQuestion === includeQuestion,
-        )
+        sameSession &&
+        known?.includeQuestion === includeQuestion &&
+        known.answers?.phoneId === answers?.phoneId
       ) {
-        return;
+        return result;
       }
       // The user has the app open, so what waits already is no news.
       const waiting = phones.length > 0 ? [] : (yield* allAsking).flatMap(askKeys);
@@ -950,13 +1039,14 @@ export const make = Effect.gen(function* () {
             ...state,
             phones: [
               ...state.phones.filter((phone) => phone.token !== token),
-              { token, sessionId, includeQuestion },
+              { token, sessionId, includeQuestion, ...result },
             ],
           },
           waiting,
         ),
       );
       yield* queueCheck;
+      return result;
     },
     Effect.mapError((error) =>
       error._tag === "LeadPushError"
@@ -999,6 +1089,62 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  /** The phone's session, while it may still act for the user. */
+  const mayAnswer = Effect.fnUntraced(function* (sessionId: string) {
+    const [session] = yield* sql<{
+      readonly expires_at: string;
+      readonly revoked_at: string | null;
+      readonly scopes: string;
+    }>`SELECT expires_at, revoked_at, scopes FROM auth_sessions WHERE session_id = ${sessionId}`;
+    return (
+      session !== undefined &&
+      session.revoked_at === null &&
+      Date.parse(session.expires_at) > (yield* Clock.currentTimeMillis) &&
+      session.scopes.includes(`"${AuthOrchestrationOperateScope}"`)
+    );
+  });
+
+  const giveAnswer = Effect.fnUntraced(function* <E, R>(
+    answer: LeadAnswer,
+    dispatch: (command: OrchestrationV2Command) => Effect.Effect<unknown, E, R>,
+  ): Effect.fn.Return<LeadAnswerOutcome, E | ProjectionStore.ProjectionStoreV2Error, R> {
+    const { threadId, requestId } = answer;
+    const read = projections.getRuntimeResponseContext(threadId, requestId);
+    const { request, item } = yield* read;
+    if (request === undefined) return "over";
+    const command =
+      item?.type === "user_input_request" ? answerCommand(answer, item.questions) : null;
+    if (command === null) return request.status === "pending" ? "refused" : "over";
+    // Also when it no longer waits: the command store then says whether this very answer ended it.
+    const failure = yield* dispatch(command).pipe(Effect.as(null), Effect.catch(Effect.succeed));
+    if (failure === null) return "accepted";
+    if ((yield* read).request?.status !== "pending") return "over";
+    if (!isRefusal(failure)) return yield* Effect.fail(failure);
+    return "refused";
+  });
+
+  const answer: LeadPush["Service"]["answer"] = Effect.fn("LeadPush.answer")(function* (
+    { phoneId, signature, body },
+    dispatch,
+  ) {
+    const state = yield* readState;
+    const phone = state.phones.find(({ answers }) => answers?.phoneId === phoneId);
+    const key = phone?.answers?.key;
+    if (phone === undefined || key === undefined || !isSignedWith(key, body, signature)) {
+      return null;
+    }
+    if (!(yield* mayAnswer(phone.sessionId))) return null;
+    const given = Option.getOrNull(decodeLeadAnswer(body));
+    const outcome =
+      // The key is only for what was announced.
+      given === null || !state.sent.includes(given.requestId)
+        ? "refused"
+        : yield* giveAnswer(given, (command) =>
+            dispatch(AuthSessionId.make(phone.sessionId), command),
+          );
+    return { outcome, proof: outcomeProof(key, signature, outcome) };
+  });
+
   const over = Effect.fn("LeadPush.over")(
     (ids: ReadonlyArray<string>) => Effect.filter(ids, isOver),
     Effect.mapError(
@@ -1015,6 +1161,7 @@ export const make = Effect.gen(function* () {
   return LeadPush.of({
     set,
     test,
+    answer,
     over,
     devices: enabled ? { connect, reply: devices.reply } : null,
   });
@@ -1031,7 +1178,7 @@ export const makeLeadPushWsHandlers = Effect.fnUntraced(function* (sessionId: st
   const push = Option.getOrNull(yield* Effect.serviceOption(LeadPush));
   return {
     [LEAD_THREAD_WS_METHODS.leadPushSet]: (input: LeadPushSetInput) =>
-      push === null ? unavailable : push.set(sessionId, input).pipe(Effect.as({})),
+      push === null ? unavailable : push.set(sessionId, input),
     [LEAD_THREAD_WS_METHODS.leadPushTest]: ({ token }: { readonly token: string }) =>
       push === null ? unavailable : push.test(token).pipe(Effect.map((problem) => ({ problem }))),
     [LEAD_THREAD_WS_METHODS.leadNotifyConnect]: (input: {

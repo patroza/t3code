@@ -16,6 +16,7 @@ import {
   supportsLeadPush,
   updateLeadPush,
 } from "../../state/leadPush";
+import { canAnswerOnNotification } from "./leadAnswer";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -129,7 +130,11 @@ export function LeadPushSettings() {
         <SettingsSwitchRow
           icon="text.bubble"
           label={gt`Show the question`}
-          subtitle={gt`Its text then passes through Expo and Apple. Otherwise only the lead's name does.`}
+          subtitle={
+            canAnswerOnNotification
+              ? gt`You can then answer on the notification, also on an Apple Watch. The text passes through Expo and Apple.`
+              : gt`Its text then passes through Expo and Apple. Otherwise only the lead's name does.`
+          }
           value={includeQuestion}
           onValueChange={(value) => void updateLeadPush({ includeQuestion: value })}
         />

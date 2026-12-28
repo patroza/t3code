@@ -1,4 +1,7 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the phone's side of the signature
+import * as NodeCrypto from "node:crypto";
+
+import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import type { ClientActivityLease } from "@t3tools/contracts/background";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -6,6 +9,7 @@ import type { LeadNotifyEvent } from "@t3tools/contracts/leadThreadRpc";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
+  OrchestrationV2UserInputQuestion,
 } from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
@@ -17,6 +21,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -49,7 +54,9 @@ interface Sent {
     readonly deepLink: string;
     readonly leadNotify?: { readonly id: string; readonly environmentId: string };
     readonly leadHandled?: ReadonlyArray<string>;
+    readonly leadAnswer?: { readonly threadId: string; readonly requestId: string };
   };
+  readonly categoryId?: string;
 }
 
 const thread = (id: string, over: Partial<OrchestrationV2ThreadShell> = {}) =>
@@ -81,7 +88,7 @@ const asking = (...ids: ReadonlyArray<string>) =>
       open: ids.map((id) => ({
         id,
         kind: "user_input",
-        questions: [{ question: "Ship the secret plan?" }],
+        questions: [{ id: "answer", options: [], question: "Ship the secret plan?" }],
       })),
     },
   }) as unknown as Partial<OrchestrationV2ThreadShell>;
@@ -106,6 +113,7 @@ const makeServer = Effect.fnUntraced(function* (
   const sent: Array<ReadonlyArray<Sent>> = [];
   const clients: Array<ClientActivityLease> = [];
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const asked = new Map<string, { readonly questions?: ReadonlyArray<unknown> | undefined }>();
   const find = (id: ThreadId) => Effect.sync(() => threads.get(id) ?? null);
 
   const context = yield* Layer.build(
@@ -118,6 +126,19 @@ const makeServer = Effect.fnUntraced(function* (
           Layer.succeed(ProjectionStore.ProjectionStoreV2, {
             getThreadShell: find,
             findThread: find,
+            getRuntimeResponseContext: (threadId: ThreadId, requestId: string) =>
+              Effect.sync(() => {
+                const open = threads.get(threadId)?.pendingRuntimeRequest?.open ?? [];
+                const pending = open.find(({ id }) => id === requestId);
+                if (pending !== undefined) asked.set(requestId, pending);
+                const known = asked.get(requestId);
+                return known === undefined
+                  ? { request: undefined, item: undefined }
+                  : {
+                      request: { status: pending === undefined ? "resolved" : "pending" },
+                      item: { type: "user_input_request", questions: known.questions },
+                    };
+              }),
             getShellSnapshot: () => Effect.sync(() => ({ threads: [...threads.values()] })),
           } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
           Layer.succeed(ServerSecretStore.ServerSecretStore, {
@@ -170,6 +191,9 @@ const makeServer = Effect.fnUntraced(function* (
     put,
     turnOn: (includeQuestion = false) =>
       push.set("session", { token: PHONE, on: true, includeQuestion }),
+    isWaiting: (threadId: string, requestId: string) =>
+      threads.get(threadId)?.pendingRuntimeRequest?.open?.some(({ id }) => id === requestId) ===
+      true,
     /** A thread changes in a way that may end what it asked. */
     change: (next: OrchestrationV2ThreadShell, type = "runtime-request.updated") => {
       put(next);
@@ -197,7 +221,7 @@ const run = <A, E>(
 ) =>
   test.pipe(
     Effect.scoped,
-    Effect.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layer)),
+    Effect.provide(Layer.merge(SqlitePersistence.layerMemory, PlatformCrypto.layer)),
   );
 
 it.effect("notifies once when something under a lead asks, with no more than the lead's name", () =>
@@ -591,36 +615,40 @@ const asksText = (id: string, text: string, ...more: ReadonlyArray<readonly [str
       open: all.map(([key, question]) => ({
         id: key,
         kind: "user_input",
-        questions: [{ question }],
+        questions: [{ id: "answer", options: [], question }],
       })),
     },
   } as unknown as Partial<OrchestrationV2ThreadShell>;
 };
 
-it.effect("a computer and a phone that wants it show the same question in one line", () =>
+it.effect("a computer shows the question in one line, a phone that wants it all of it", () =>
   run(
     Effect.gen(function* () {
+      const inApp = "\n\nOpen it to read all of it and answer.";
       const code = "Did this **work**?\n\n```powershell\nGet-Service `t3`\n```";
       const long = "Should the release wait for the new icons, ".repeat(8);
       const cases = [
-        [{ ...lead("own"), ...asksText("q", "Ship it?") }, "Lead own", "Ship it?"],
+        [{ ...lead("own"), ...asksText("q", "Ship it?") }, "Lead own", "Ship it?", "Ship it?"],
         [
           thread("child", { ...under("lead"), ...asksText("q", code) }),
           "Lead lead",
           "Did this work? Get-Service t3",
+          `Did this work? Get-Service t3${inApp}`,
         ],
         [
           thread("child", { ...under("lead"), ...asksText("q", long) }),
           "Lead lead",
           "Should the release wait for the new icons, Should the release wait for the new icons, Should the release wait for the new icons, Should the release wait for…",
+          long.trim(),
         ],
         [
           thread("child", { ...under("lead"), ...asksText("q", "漢".repeat(300)) }),
           "Lead lead",
           `${"漢".repeat(159)}…`,
+          "漢".repeat(300),
         ],
       ] as const;
-      for (const [asker, title, text] of cases) {
+      for (const [asker, title, text, whole] of cases) {
         const atComputer = yield* makeServer();
         const laptop = yield* makeComputer("laptop");
         yield* laptop.connect(atComputer);
@@ -636,7 +664,7 @@ it.effect("a computer and a phone that wants it show the same question in one li
         yield* TestClock.adjust("10 seconds");
         assert.deepEqual(
           away.sent.map((batch) => batch.map((sent) => [sent.title, sent.body])),
-          [[[title, text]]],
+          [[[title, whole]]],
         );
       }
     }),
@@ -895,6 +923,196 @@ it.effect("a phone hears what is over, also across a restart, and nothing else",
       yield* TestClock.adjust("1 minute");
       assert.lengthOf(next.sent, 1);
       assert.deepEqual(yield* next.push.over(ids), ids);
+    }),
+  ),
+);
+
+class ServerIsDown extends Schema.TaggedError<ServerIsDown>()("ServerIsDown", {}) {}
+const option = (label: string, description = label) => ({ label, description });
+const asksCard = (id: string, over: Partial<OrchestrationV2UserInputQuestion> = {}) =>
+  ({
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(id),
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe(0),
+      open: [
+        {
+          id,
+          kind: "user_input",
+          questions: [
+            {
+              id: "answer",
+              header: "Question",
+              question: "Which **color**?\n\n- It is on every page",
+              options: [option("Blue", "Recommended. Calm"), option("Red")],
+              ...over,
+            },
+          ],
+        },
+      ],
+    },
+  }) as unknown as Partial<OrchestrationV2ThreadShell>;
+
+/** A phone that signs what it sends, and the engine that takes each command once. */
+const makeAnswering = Effect.fnUntraced(function* (server: Server) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT OR IGNORE INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+    VALUES ('session', 'owner', '["orchestration:operate"]', 'bearer-access-token', '1970', '1999')
+  `;
+  const input = { token: PHONE, on: true, includeQuestion: true, answers: true };
+  const { phoneId, key } = (yield* server.push.set("session", input)).answers!;
+  const taken = new Map<string, unknown>();
+  const state = { isDown: false };
+  const sign = (text: string) =>
+    NodeCrypto.createHmac("sha256", Buffer.from(key, "base64")).update(text).digest("hex");
+  const give = Effect.fnUntraced(function* (
+    asker: OrchestrationV2ThreadShell,
+    answer: { readonly choice: number } | { readonly text: string },
+    over: { readonly requestId?: string; readonly signature?: string } = {},
+  ) {
+    const requestId = over.requestId ?? asker.pendingRuntimeRequest!.id;
+    const body = JSON.stringify({ threadId: asker.id, requestId, answer });
+    const signature = over.signature ?? sign(body);
+    const result = yield* server.push.answer({ phoneId, signature, body }, (_session, command) =>
+      Effect.gen(function* () {
+        assert.strictEqual(command.type, "runtime-request.respond");
+        if (command.type !== "runtime-request.respond") return;
+        if (state.isDown) return yield* new ServerIsDown();
+        if (taken.has(command.commandId)) return;
+        const waits = server.isWaiting(command.threadId, command.requestId);
+        if (!waits) {
+          const { commandId, type: commandType } = command;
+          return yield* new Orchestrator.OrchestratorDispatchError({ commandId, commandType });
+        }
+        taken.set(command.commandId, command.answers);
+        yield* server.change(quietUnder(command.threadId));
+      }),
+    );
+    if (result !== null) {
+      assert.strictEqual(result.proof, sign(`${signature}:${result.outcome}`));
+    }
+    return result?.outcome ?? null;
+  });
+  return { give, taken, state, phoneId, key };
+});
+
+it.effect("shows the whole question with its options, and buttons only for what fits", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* makeAnswering(server);
+      const five = ["A", "B", "C", "D", "E"].map((label) => option(label));
+      const cases = [
+        ["two", {}, "lead-answer-2"],
+        ["none", { options: [] }, "lead-answer-0"],
+        ["five", { options: five }, "lead-answer-3"],
+        ["several", { multiSelect: true }, "lead-answer-0"],
+        ["code", { question: "Run it?\n\n```\nrm -r build\n```" }, undefined],
+        ["huge", { question: "word ".repeat(900) }, undefined],
+        ["fixed", { allowCustomAnswer: false }, undefined],
+      ] as const;
+      const bodies: Record<string, string> = {};
+      for (const [id, over, category] of cases) {
+        server.sent.length = 0;
+        yield* server.ask(thread(id, { ...under("lead"), ...asksCard(`q-${id}`, over) }));
+        yield* TestClock.adjust("10 seconds");
+        const [notice] = server.sent[0]!;
+        assert.strictEqual(notice!.categoryId, category, id);
+        assert.deepEqual(
+          notice!.data.leadAnswer,
+          category === undefined ? undefined : { threadId: id, requestId: `q-${id}` },
+        );
+        assert.isBelow(Buffer.byteLength(JSON.stringify(notice)), 4_096);
+        bodies[id] = notice!.body;
+      }
+      assert.strictEqual(
+        bodies.two,
+        "Which color?\n\n• It is on every page\n\n1. Blue – Recommended. Calm\n2. Red",
+      );
+      assert.include(bodies.five!, "5. E\n\nOpen it to pick 4 to 5.");
+      assert.include(bodies.several!, "Open it to pick from these.");
+      assert.include(bodies.code!, "Open it to read all of it and answer.");
+
+      // The question stays off the phone, so there is nothing to answer there.
+      const input = { token: PHONE, on: true, includeQuestion: false, answers: true };
+      yield* server.push.set("session", input);
+      server.sent.length = 0;
+      yield* server.ask(thread("secret", { ...under("lead"), ...asksCard("q-secret") }));
+      yield* TestClock.adjust("10 seconds");
+      assert.strictEqual(server.sent[0]![0]!.body, "Needs you");
+      assert.isUndefined(server.sent[0]![0]!.categoryId);
+      assert.notInclude(JSON.stringify(server.sent), "q-secret");
+    }),
+  ),
+);
+
+it.effect("takes an answer from the notification once, however often it arrives", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const { give, taken, state } = yield* makeAnswering(server);
+      const picked = thread("picked", { ...under("lead"), ...asksCard("q-picked") });
+      const typed = thread("typed", { ...under("lead"), ...asksCard("q-typed") });
+      yield* server.ask(picked);
+      yield* TestClock.adjust("10 seconds");
+      yield* server.ask(typed);
+      yield* TestClock.adjust("10 seconds");
+
+      state.isDown = true;
+      assert.strictEqual((yield* Effect.exit(give(picked, { choice: 1 })))._tag, "Failure");
+      state.isDown = false;
+      for (let times = 0; times < 3; times += 1) {
+        assert.strictEqual(yield* give(picked, { choice: 1 }), "accepted");
+      }
+      assert.strictEqual(yield* give(picked, { choice: 2 }), "over");
+      assert.strictEqual(yield* give(typed, { text: "  Green \n" }), "accepted");
+      assert.deepEqual([...taken.values()], [{ answer: "Blue" }, { answer: "Green" }]);
+      // Like any other answer, it takes the notification off the phone.
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(
+        server.sent.flatMap(([one]) => one!.data.leadHandled ?? []),
+        2,
+      );
+    }),
+  ),
+);
+
+it.effect("answers nothing but the question it was for, and only for this phone", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const { give, taken, phoneId, key } = yield* makeAnswering(server);
+      const child = thread("child", { ...under("lead"), ...asksCard("old") });
+      yield* server.ask(child);
+      yield* TestClock.adjust("10 seconds");
+      assert.strictEqual(yield* give(child, { choice: 3 }), "refused");
+      assert.strictEqual(yield* give(child, { text: " " }), "refused");
+      assert.isNull(yield* give(child, { choice: 1 }, { signature: "0".repeat(64) }));
+      // Asked since, but never announced to a phone.
+      server.put(thread("quiet", asksCard("unannounced")));
+      const quiet = thread("quiet", asksCard("unannounced"));
+      assert.strictEqual(yield* give(quiet, { choice: 1 }), "refused");
+      // Another question took its place in the same thread.
+      server.put(thread("child", { ...under("lead"), ...asksCard("new") }));
+      assert.strictEqual(yield* give(child, { choice: 1 }), "over");
+
+      // The key outlives neither the switch nor the session.
+      const input = { token: PHONE, includeQuestion: true, answers: true };
+      const again = yield* server.push.set("session", { ...input, on: true });
+      assert.deepEqual(again.answers, { phoneId, key });
+      const signedIn = yield* server.push.set("other session", { ...input, on: true });
+      assert.notStrictEqual(signedIn.answers!.key, key);
+      assert.isNull(yield* give(child, { choice: 1 }));
+      const back = yield* makeAnswering(server);
+      server.put(child);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE auth_sessions SET revoked_at = '1970' WHERE session_id = 'session'`;
+      assert.isNull(yield* back.give(child, { choice: 1 }));
+      yield* sql`UPDATE auth_sessions SET revoked_at = NULL WHERE session_id = 'session'`;
+      yield* server.push.set("session", { ...input, on: false });
+      assert.isNull(yield* back.give(child, { choice: 1 }));
+      assert.strictEqual(taken.size + back.taken.size, 0);
     }),
   ),
 );

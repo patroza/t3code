@@ -192,6 +192,7 @@
   "7775d20679220be9": "Leads",
   "3686b1609d86912c": "Notify me when a lead needs me",
   "e7797d8e462ec976": "Show the question",
+  "6d3d42362c36c662": "You can then answer on the notification, also on an Apple Watch. The text passes through Expo and Apple.",
   "e11605f0602dcc0f": "Its text then passes through Expo and Apple. Otherwise only the lead's name does.",
   "a37f38535c1cb889": "Send a test notification",
   "cb30932a95bfc0cc": "Quick add to a lead",
@@ -202,6 +203,15 @@
   "1ea3b1694c2f2528": "Show the lead's own work",
   "85dce58cc95211df": "Show",
   "7ba7c1447d41ae5e": "Questions and approvals from your threads show up here.",
+  "030e370a1667e1cb": [
+    "Could not confirm that your answer arrived: ",
+    ["answer"],
+    ". Answer again, or open the app to check."
+  ],
+  "61f3734d7bf06255": "Not sent: this answer does not fit the question. Open it to answer.",
+  "9a726dafca1759f6": "Reply",
+  "2809aeaf6482b9b8": "Your answer",
+  "f58ff73750aa6f7f": ["Option ", ["number"]],
   "2a75a0477e58f02c": ["Projects: ", ["projects"]],
   "38c44edd0ea80fb8": ["Show only ", ["project"], ", needs you"],
   "1cbfaef1298f4455": ["Show only ", ["project"]]

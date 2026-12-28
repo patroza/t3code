@@ -105,6 +105,8 @@ export const LeadPushSetInput = Schema.Struct({
   on: Schema.Boolean,
   /** Sends the question's text along, through Expo and Apple. */
   includeQuestion: Schema.Boolean,
+  /** This build can answer from the notification. Absent from older apps. */
+  answers: Schema.optional(Schema.Boolean),
 });
 export type LeadPushSetInput = typeof LeadPushSetInput.Type;
 
@@ -178,7 +180,10 @@ export const LeadThreadRpcGroup = RpcGroup.make(
   /** Whether this server notifies a phone when something under one of its leads needs the user. */
   Rpc.make(LEAD_THREAD_WS_METHODS.leadPushSet, {
     payload: LeadPushSetInput,
-    success: Schema.Struct({}),
+    success: Schema.Struct({
+      /** Signs answers given on a notification, and nothing else. Only for a phone that asks. */
+      answers: Schema.optional(Schema.Struct({ phoneId: Schema.String, key: Schema.String })),
+    }),
     error: Schema.Union([LeadPushError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(LEAD_THREAD_WS_METHODS.leadPushTest, {
