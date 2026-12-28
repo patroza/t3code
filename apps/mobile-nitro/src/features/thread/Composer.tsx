@@ -888,6 +888,7 @@ export const Composer = memo(function Composer(props: {
   useLayoutEffect(() => {
     if (shownDraftKey.current === draftKey) return;
     shownDraftKey.current = draftKey;
+    setError(null);
     latestReplaceDraft.current(readComposerDraft(draftKey).text);
   }, [draftKey]);
   const environmentId = props.threadRef.environmentId;

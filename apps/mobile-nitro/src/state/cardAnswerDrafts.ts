@@ -65,10 +65,8 @@ export const answerDrafts: AnswerDrafts = {
   moveToMessage: (runId, box) => {
     const from = keyOf(runId);
     const to = scopedThreadKey(box);
-    const answer = readComposerDraft(from);
-    const unsent = readComposerDraft(to);
-    const text = [unsent.text, answer.text].filter((part) => part.trim() !== "").join("\n\n");
-    restoreComposerDraft(to, text, [...unsent.records, ...answer.records]);
+    const { text, records } = readComposerDraft(from);
+    restoreComposerDraft(to, text, records);
     clearComposerDraft(from);
     moveDraftAttachments(from, to, box.environmentId);
   },
