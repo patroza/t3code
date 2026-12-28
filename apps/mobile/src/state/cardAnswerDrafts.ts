@@ -69,6 +69,10 @@ export const answerDrafts: AnswerDrafts = {
     const { ownerKey, state } = appAtomRegistry.get(voiceInputAtom).session.getSnapshot();
     return ownerKey === keyOf(runId) && voiceInputBlocksSubmission(state);
   },
+  canRetryRecording: (runId) => {
+    const { ownerKey, state } = appAtomRegistry.get(voiceInputAtom).session.getSnapshot();
+    return ownerKey === keyOf(runId) && state.errorAction === "retry";
+  },
   loaded: waitForComposerDraftsLoaded,
   runIds: () =>
     Object.keys(appAtomRegistry.get(composerDraftsAtom)).flatMap((key) => {

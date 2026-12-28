@@ -30,7 +30,7 @@ import {
 } from "../lib/attachmentUploadQueue";
 import { answerContextRecords, projectPendingUserInputAnswer } from "../pendingUserInput";
 import { moveDraftAttachments } from "../questionAttachments";
-import { hasActiveVoiceInput } from "../speech/voiceInputSession";
+import { canRetryVoiceInput, hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { buildThreadRouteParams } from "../threadRoutes";
 
 /** Named after the thread that asked, so it is the same draft whichever box it is opened in. */
@@ -86,6 +86,7 @@ export const answerDrafts: AnswerDrafts = {
     discardQueuedEditDraft(answerDraftOf(runId));
   },
   isRecording: (runId) => hasActiveVoiceInput(composerTargetKey(answerDraftOf(runId))),
+  canRetryRecording: (runId) => canRetryVoiceInput(composerTargetKey(answerDraftOf(runId))),
   runIds: () =>
     Object.keys(useComposerDraftStore.getState().draftsByThreadKey)
       .filter((key) => isCardAnswerDraft(key as DraftId))

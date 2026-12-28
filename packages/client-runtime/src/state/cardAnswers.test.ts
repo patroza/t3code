@@ -126,6 +126,7 @@ function setup(
   const backToList = vi.fn<Deps["box"]["backToList"]>();
   const moveToMessage = vi.fn<Deps["box"]["moveToMessage"]>((runId) => void written.delete(runId));
   const recording = new Set<RunId>();
+  const failed = new Set<RunId>();
   const ownShown = Atom.make((get) =>
     openCardRequests(thread, get(own), get(cardAnswersAtom), requestsFromRow),
   );
@@ -151,6 +152,7 @@ function setup(
       clear: (runId) => void written.delete(runId),
       moveToMessage,
       isRecording: (runId) => recording.has(runId),
+      canRetryRecording: (runId) => failed.has(runId),
       ...(over.loaded === undefined ? {} : { loaded: () => over.loaded! }),
       runIds: () => [...written.keys()],
       upload,
@@ -203,6 +205,7 @@ function setup(
     ended,
     written,
     recording,
+    failed,
     upload,
     backToList,
     moveToMessage,
@@ -895,6 +898,28 @@ it("turns what was written into a message when the question ends elsewhere, answ
     makeThreadRequestsResolvedAnnouncer(environmentId, thread.threadId)([request] as never);
     expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead);
   }
+});
+
+it("does so too for a card whose thread never loaded, as only its row says", () => {
+  const test = inBox(accepted);
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+  test.cards.leaveBox(lead);
+  expect(test.moveToMessage).not.toHaveBeenCalled();
+  test.registry.set(test.own, ownQuestions());
+  expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead);
+});
+
+it("shows on the card what a retried recording brings after the box was left", async () => {
+  const test = inBox(accepted);
+  test.openBox();
+  test.failed.add(test.runId);
+  test.cards.leaveBox(lead);
+  test.written.set(test.runId, { text: "Spoken", files: [] });
+  test.failed.clear();
+  await vi.waitFor(() =>
+    expect(test.registry.get(leftInBoxAtom("asked", "answer"))?.customAnswer).toBe("Spoken"),
+  );
 });
 
 it("does the same for a question that ends while its box is open and then left with Back", async () => {

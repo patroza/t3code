@@ -186,6 +186,7 @@ apps/web/src/hooks/useThreadActionMenu.ts  # lead-threads: optional leadMenu inp
 apps/web/src/i18n/initializeI18n.ts  # i18n: wraps the catalog loader with withForkTranslations (fork-translations/)
 apps/web/src/remoteOpen.ts  # desktop: a paired environment reached over its loopback route opens editors locally instead of an SSH link back to this machine (remoteOpenFork.ts); upstream candidate
 apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate; message-outbox: mounts ThreadOutboxDeliveryCoordinator; drop when pingdotgg/t3code#59089 or its successor covers it; lead-threads: mounts LeadQuickAddHost and NeedsYouDialogHost (components/lead/)
+apps/web/src/speech/voiceInputSession.ts  # lead threads: says whether a failed recording of a card answer can still be retried
 apps/web/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts); instant-answers: withInstantAnswers closes a question or approval at the press and sends through client-runtime's state/cardAnswers.ts
 apps/web/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms fast-span local trace sampling (including 10-50 ms SQLite/routine spans) and t3 trace summary / Diagnostics skew

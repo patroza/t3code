@@ -200,6 +200,8 @@ export interface AnswerDrafts {
   readonly loaded?: () => Promise<unknown>;
   /** A recording or its transcript is still on its way into this draft. */
   readonly isRecording: (runId: RunId) => boolean;
+  /** A recording for this draft failed, and "retry" can still bring its text. */
+  readonly canRetryRecording: (runId: RunId) => boolean;
   /** Adds the draft to this thread's unsent message, with images on their way, and clears it. */
   readonly moveToMessage: (runId: RunId, box: ScopedThreadRef) => void;
   /** Every draft of this kind on the device. */
@@ -230,10 +232,13 @@ export const setLeftInBox = (
   { requestId, questionId }: Pick<CardQuestion, "requestId" | "questionId">,
   written: Written,
 ): void =>
-  registry.update(leftInBoxesAtom, (all) => ({
-    ...all,
-    [writtenKey(requestId, questionId)]: written,
-  }));
+  registry.update(leftInBoxesAtom, (all) => {
+    const key = writtenKey(requestId, questionId);
+    const { customAnswer, attachmentCount } = all[key] ?? {};
+    return customAnswer === written.customAnswer && attachmentCount === written.attachmentCount
+      ? all
+      : { ...all, [key]: written };
+  });
 const leftInBoxFamily = Atom.family((key: string) =>
   Atom.make((get): Written | undefined => get(leftInBoxesAtom)[key]),
 );

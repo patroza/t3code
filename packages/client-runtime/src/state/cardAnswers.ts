@@ -248,12 +248,15 @@ export function createCardAnswers(deps: {
     const { thread, requestId, questionId } = asked;
     const { text, files } = deps.box.read(runId);
     if (text.trim() === "" && files.length === 0) return;
+    watchLeft(runId);
     setLeftInBox(registry, asked, { customAnswer: text, attachmentCount: files.length });
     const drafts = cardDraftsOf(thread, requestId);
-    const { customAnswer: _inBox, ...onCard } = drafts[questionId] ?? {};
+    const { customAnswer: inBox, ...onCard } = drafts[questionId] ?? {};
+    const attachmentCount = Math.max(files.length, 1);
+    if (inBox === undefined && onCard.attachmentCount === attachmentCount) return;
     cardDrafts.write(thread, requestId, {
       ...drafts,
-      [questionId]: { ...onCard, attachmentCount: Math.max(files.length, 1) },
+      [questionId]: { ...onCard, attachmentCount },
     });
   };
   const boxRunIds = ({
@@ -598,17 +601,15 @@ export function createCardAnswers(deps: {
     })();
   };
 
+  // Until its thread has loaded, nothing says that a question is over.
+  const hasEnded = (open: PendingThreadRequests | null, requestId: string): boolean =>
+    open !== null &&
+    ![...open.userInputs, ...(open.userCards ?? [])].some((asked) => asked.requestId === requestId);
   const isBoxClosedFamily = Atom.family((key: string) =>
     Atom.make((get) => {
       const box = get(cardAnswerBoxesAtom)[key];
-      if (box === undefined) return false;
-      const asked = get(deps.pendingRequestsAtom(box.thread));
-      // Until its thread has loaded, nothing says that the question is over.
       return (
-        asked !== null &&
-        ![...asked.userInputs, ...(asked.userCards ?? [])].some(
-          ({ requestId }) => requestId === box.requestId,
-        )
+        box !== undefined && hasEnded(get(deps.pendingRequestsAtom(box.thread)), box.requestId)
       );
     }),
   );
@@ -663,16 +664,14 @@ export function createCardAnswers(deps: {
     const asked = cardAnswerRequest(runId);
     if (asked === null || isInUse(runId) || current().answered.has(asked.requestId)) return;
     if (!isRecording(runId)) {
-      const open = registry.get(deps.pendingRequestsAtom(asked.thread));
-      const isOver =
-        open !== null &&
+      if (
         !current().refused.has(asked.requestId) &&
-        ![...open.userInputs, ...(open.userCards ?? [])].some(
-          ({ requestId }) => requestId === asked.requestId,
-        );
-      if (isOver) return void moveToMessage(runId);
+        hasEnded(registry.get(deps.pendingRequestsAtom(asked.thread)), asked.requestId)
+      ) {
+        return void moveToMessage(runId);
+      }
       putOnCard(runId);
-      if (!deps.box.isPreparing(runId)) return;
+      if (!deps.box.isPreparing(runId) && !deps.box.canRetryRecording(runId)) return;
     }
     if (settling.has(runId)) return;
     settling.add(runId);
@@ -882,24 +881,49 @@ export function createCardAnswers(deps: {
       ...registry.get(outbox.waitingAtom),
       ...[...uploads.values()].map(({ answer }) => answer),
     ].some((answer) => answer.requestId === requestId);
-  // A question that ended elsewhere, while its box is not open. An answer of this device takes its
-  // draft along once the server has it.
+  /**
+   * A question that ended elsewhere, while its box is not open. An answer of this device takes its
+   * draft along once the server has it.
+   */
+  const endLeft = (runId: RunId, requestId: string) => {
+    if (holds(requestId) || isInUse(runId) || isRecording(runId)) return;
+    if (!moveToMessage(runId)) deps.box.clear(runId);
+  };
   onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) => {
     for (const runId of deps.box.runIds()) {
       const asked = cardAnswerRequest(runId);
       if (
         asked?.thread.environmentId === environmentId &&
         asked.thread.threadId === threadId &&
-        !pendingRequestIds.some((id) => id === asked.requestId) &&
-        !holds(asked.requestId) &&
-        !isInUse(runId) &&
-        !isRecording(runId) &&
-        !moveToMessage(runId)
+        !pendingRequestIds.some((id) => id === asked.requestId)
       ) {
-        deps.box.clear(runId);
+        endLeft(runId, asked.requestId);
       }
     }
   });
+  const watched = new Map<RunId, () => void>();
+  /**
+   * A lead shows the card of a thread that is not loaded, so nothing above tells that its question
+   * ended. Watching what it asks loads it once its row in the list no longer has the question.
+   */
+  function watchLeft(runId: RunId): void {
+    const asked = cardAnswerRequest(runId);
+    if (asked === null || watched.has(runId)) return;
+    let stop = () => {};
+    watched.set(runId, () => stop());
+    stop = registry.subscribe(
+      deps.pendingRequestsAtom(asked.thread),
+      (open) => {
+        if (!hasEnded(open, asked.requestId) || current().answered.has(asked.requestId)) return;
+        endLeft(runId, asked.requestId);
+        if (deps.box.runIds().includes(runId)) return;
+        watched.get(runId)?.();
+        watched.delete(runId);
+      },
+      { immediate: true },
+    );
+    if (!watched.has(runId)) stop();
+  }
   const boxPicksFamily = Atom.family((key: string) =>
     Atom.make((get): string => {
       const box = get(cardAnswerBoxesAtom)[key];
