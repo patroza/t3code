@@ -472,7 +472,10 @@ function mergeRuleStates(input: {
   const states = new Map((before?.ruleStates ?? []).map((state) => [state.id, state]));
   for (const { id, sameAs } of repeated) {
     const from = states.get(id);
-    if (from !== undefined) states.set(sameAs, takeOver(from, states.get(sameAs), sameAs));
+    // "none" says nothing about what the other wish wants beyond this one.
+    if (from !== undefined && from.state !== "none") {
+      states.set(sameAs, takeOver(from, states.get(sameAs), sameAs));
+    }
   }
   const all = new Set([...(before?.decisions ?? []).map(({ id }) => id), ...kept]);
   const ofMessage = (id: string) =>
@@ -506,7 +509,7 @@ function mergeRuleStates(input: {
 function takeOver(from: RuleState, own: RuleState | undefined, id: string): RuleState {
   const state = from.state === "working" ? "building" : from.state;
   if (own === undefined || own.state === "none") return { ...from, id, state };
-  if (own.state === "working" || state === "none" || state === "planned") return own;
+  if (own.state === "working" || state === "planned") return own;
   const detail =
     own.state === "building" && own.detail !== from.detail
       ? [own.detail, from.detail].filter(Boolean).join("; ")

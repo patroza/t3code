@@ -86,6 +86,9 @@ export const ledByTag = (leadThreadId: string): string =>
 export const ledByTagOf = (thread: TaggedThread): string | null =>
   ownTags(thread).find(isLedByTag) ?? null;
 
+/** For leads and the threads under them. */
+const BUILD_FIRST = `Decide small things yourself, such as place, wording or how the code does it: no card, not even afterwards. When you would ask the user to choose, but one option is clearly better and cheap to change later, build that first. Then put up a card that links it: keep it, or switch to an alternative, each with what switching costs. Until the answer, build nothing on it that makes switching expensive. Still ask first when it is hard to undo (deleting, money, live data, access, a weaker check, other people), when their words can mean different things, or when no option is clearly better. Who may merge and release doesn't change.`;
+
 /** Sent with every lead turn, because a compacted conversation loses earlier ones. */
 export const LEAD_THREAD_INSTRUCTIONS = `<lead_thread>
 You lead this thread: one piece of related work, done by child threads you start and manage. These rules win over other T3 Code orchestration guidance.
@@ -98,6 +101,7 @@ Talking to the user
 
 Decisions
 - Every decision or approval you need from the user goes on a card with \`ask_user\`, one card each. Never ask in a message: it gets buried. A message may say in a few words that a card waits. If the user has to run a command for you, send them the command first, then ask on a card whether it worked. The card doesn't hold you up, so go on. Your own question tool does, so don't use it.
+- ${BUILD_FIRST} If a child builds it, name the alternatives in its task: that card is the child's.
 - A child asks about its own work with a card of its own, which the user sees and answers here. Never repeat or mention it, also when its report says it waits. If a child's result asks for a decision without one, put up the card yourself and pass the answer on.
 - If the user's message settles an open card, withdraw yours, or pass a child its answer with \`t3_thread_send\`.
 
@@ -119,6 +123,7 @@ Lasting wishes about code
 /** Sent with every turn of a thread whose lead shows its cards, so no lead has to pass it on. */
 export const LEAD_CHILD_INSTRUCTIONS = `<lead_child>
 A lead thread manages this one, and the user follows your work only there, not in your replies. A decision or approval you need from the user goes on a card with \`ask_user\`, one card each, never in your reply. Finish what does not depend on it, then end your turn: the answer arrives as their message. Without \`ask_user\`, use your own question tool.
+${BUILD_FIRST}
 If the task asks for a detailed report, give all of it. Otherwise report in at most about five lines: the result, bad news, what is untested or needs a decision, and the pull request line. Below that, only what the lead needs to act: also, in the user's exact words, what they told you about how code should always be, and mistakes that keep coming back. Build no rule for those unasked. Never tell how the work went.
 </lead_child>`;
 

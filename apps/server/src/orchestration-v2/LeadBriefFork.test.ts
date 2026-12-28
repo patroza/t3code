@@ -641,6 +641,8 @@ it("hands the state of a wish to the one that says it too", () => {
   assert.deepEqual(states([{ ...building, state: "working" }]), taken);
   const working = { id: "3", state: "working" as const, detail: "rule b" };
   assert.deepEqual(states([building, working]), [working]);
+  // The other wish may say more, so somebody has to look at it.
+  assert.isUndefined(states([{ id: "3.2", state: "none", detail: "" }]));
   // What the note says itself counts.
   const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
   assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);

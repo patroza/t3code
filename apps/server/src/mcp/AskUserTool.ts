@@ -34,7 +34,7 @@ const ASK_USER = "ask_user";
 
 const AskUserTool = Tool.make(ASK_USER, {
   description:
-    "Put one decision for the user on a card and return at once. The card stays in view, however much is written after it, until they answer or you withdraw it. Go on with what does not depend on it, then end your turn: the answer closes the card and arrives as the user's message with your question in it. Only the user can answer it, no agent.",
+    "Put one decision for the user on a card and return at once. The card stays in view, however much is written after it, until they answer or you withdraw it. Go on with what does not depend on it, then end your turn: the answer closes the card and arrives as the user's message with your question in it. Only the user can answer it, no agent. If you built the recommended option already, say what is there now, with its link, and offer to keep it or to switch, with what each switch costs.",
   parameters: Schema.Struct({
     question: Schema.optional(
       Schema.String.annotate({
