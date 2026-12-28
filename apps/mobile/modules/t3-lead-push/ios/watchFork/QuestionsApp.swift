@@ -167,8 +167,46 @@ struct WatchChunkAssembler {
   }
 }
 
+protocol WatchPhoneTransport {
+  var isSupported: Bool { get }
+  var isActivated: Bool { get }
+  var isReachable: Bool { get }
+  func configure(delegate: WCSessionDelegate)
+  func activate()
+  func sendMessage(
+    _ message: [String: Any],
+    replyHandler: @escaping ([String: Any]) -> Void,
+    errorHandler: @escaping () -> Void
+  )
+}
+
+private final class WCSessionPhoneTransport: WatchPhoneTransport {
+  var isSupported: Bool { WCSession.isSupported() }
+  var isActivated: Bool { WCSession.default.activationState == .activated }
+  var isReachable: Bool { WCSession.default.isReachable }
+  func configure(delegate: WCSessionDelegate) {
+    guard WCSession.isSupported() else { return }
+    WCSession.default.delegate = delegate
+    WCSession.default.activate()
+  }
+  func activate() {
+    guard WCSession.isSupported() else { return }
+    WCSession.default.activate()
+  }
+  func sendMessage(
+    _ message: [String: Any],
+    replyHandler: @escaping ([String: Any]) -> Void,
+    errorHandler: @escaping () -> Void
+  ) {
+    WCSession.default.sendMessage(message, replyHandler: replyHandler, errorHandler: { _ in errorHandler() })
+  }
+}
+
 final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate,
   WCSessionDelegate, ObservableObject {
+  static var makeTransport: () -> WatchPhoneTransport = { WCSessionPhoneTransport() }
+  static weak var shared: QuestionsDelegate?
+
   enum Screen: Equatable {
     case idle, loading, question(WatchCard), accepted, over, openOnPhone, refused, unavailable, uncertain
   }
@@ -179,6 +217,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   @Published private(set) var screen = Screen.idle
   @Published private(set) var contextState = ContextState.idle
   @Published private(set) var preview: NotificationPreview?
+  private let transport: WatchPhoneTransport
   private var destination: Destination?
   private var generation = UUID()
   private var contextGeneration = UUID()
@@ -186,12 +225,11 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   private var waitingForReachability = false
 
   override init() {
+    self.transport = Self.makeTransport()
     super.init()
+    Self.shared = self
     UNUserNotificationCenter.current().delegate = self
-    if WCSession.isSupported() {
-      WCSession.default.delegate = self
-      WCSession.default.activate()
-    }
+    transport.configure(delegate: self)
   }
 
   func userNotificationCenter(
@@ -215,6 +253,10 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       subtitle: content.subtitle,
       body: content.body
     )
+    open(destination: target, preview: noticePreview, completion: completion)
+  }
+
+  func open(destination target: Destination?, preview noticePreview: NotificationPreview, completion: (() -> Void)? = nil) {
     DispatchQueue.main.async {
       self.generation = UUID()
       self.contextGeneration = UUID()
@@ -225,12 +267,12 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       self.contextState = .idle
       guard target != nil else {
         self.screen = .openOnPhone
-        completion()
+        completion?()
         return
       }
       self.screen = .idle
       self.load()
-      completion()
+      completion?()
     }
   }
 
@@ -253,15 +295,14 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   }
 
   func load() {
-    guard destination != nil, WCSession.isSupported() else { screen = .unavailable; return }
-    let session = WCSession.default
-    if session.activationState != .activated {
+    guard destination != nil, transport.isSupported else { screen = .unavailable; return }
+    if !transport.isActivated {
       let id = UUID()
       generation = id
       waitingForSession = true
       waitingForReachability = false
       screen = .loading
-      session.activate()
+      transport.activate()
       DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
         guard let self, self.generation == id, self.waitingForSession, case .loading = self.screen else {
           return
@@ -273,7 +314,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     }
     // Cold launches from a notification deliver didReceive before watchOS marks the UI active and
     // WCSession becomes reachable. Wait briefly for reachability before showing unavailable.
-    if !session.isReachable {
+    if !transport.isReachable {
       let id = UUID()
       generation = id
       waitingForReachability = true
@@ -292,12 +333,11 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   }
 
   func loadContext() {
-    guard let destination, WCSession.isSupported() else {
+    guard let destination, transport.isSupported else {
       contextState = .unavailable
       return
     }
-    let session = WCSession.default
-    guard session.activationState == .activated, session.isReachable else {
+    guard transport.isActivated, transport.isReachable else {
       contextState = .unavailable
       return
     }
@@ -381,7 +421,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     timeoutCheck: @escaping () -> Bool,
     completion: @escaping (String?, Data?) -> Void
   ) {
-    WCSession.default.sendMessage(message, replyHandler: { reply in
+    transport.sendMessage(message, replyHandler: { reply in
       let status = reply["status"] as? String
       guard let first = reply["content"] as? Data else {
         completion(status, nil)
@@ -404,7 +444,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         timeoutCheck: timeoutCheck,
         completion: completion
       )
-    }, errorHandler: { _ in completion(nil, nil) })
+    }, errorHandler: { completion(nil, nil) })
   }
 
   private func pullChunks(
@@ -424,7 +464,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       "transferId": transferId,
       "chunk": nextIndex,
     ]
-    WCSession.default.sendMessage(request, replyHandler: { reply in
+    transport.sendMessage(request, replyHandler: { reply in
       guard reply["status"] as? String == "chunk",
         let part = reply["content"] as? Data
       else {
@@ -444,7 +484,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         timeoutCheck: timeoutCheck,
         completion: completion
       )
-    }, errorHandler: { _ in completion(nil, nil) })
+    }, errorHandler: { completion(nil, nil) })
   }
 }
 
