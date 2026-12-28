@@ -56,6 +56,7 @@ interface Sent {
     readonly deepLink: string;
     readonly leadNotify?: { readonly id: string; readonly environmentId: string };
     readonly leadHandled?: ReadonlyArray<string>;
+    readonly leadWatch?: string;
     readonly leadAnswer?: { readonly threadId: string; readonly requestId: string };
   };
   readonly categoryId?: string;
@@ -1204,6 +1205,177 @@ it.effect("answers nothing but the question it was for, and only for this phone"
       assert.strictEqual(taken.size + back.taken.size, 0);
     }),
   ),
+);
+
+it.effect(
+  "only the notified phone can read the full watch question and choose a later option",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const server = yield* makeServer();
+        const { phoneId, key } = yield* makeAnswering(server);
+        const question = "More detail. ".repeat(250);
+        const options = ["A", "B", "C", "D", "E"].map((label) => option(label));
+        const asker = thread("watch", {
+          ...under("lead"),
+          ...asksCard("watch-request", { question, options }),
+        });
+        yield* server.ask(asker);
+        yield* TestClock.adjust("10 seconds");
+        const notice = server.sent[0]![0]!;
+        assert.isUndefined(notice.categoryId);
+        const watch = notice.data.leadWatch;
+        assert.isString(watch);
+        const secret = Buffer.from(key, "base64");
+        const commands = new Map<string, unknown>();
+        const send = Effect.fnUntraced(function* (
+          ref: string,
+          answer?: { choice: number } | { text: string },
+        ) {
+          const body = JSON.stringify({ watch: ref, nonce: "lookup", answer });
+          const signature = NodeCrypto.createHmac("sha256", secret).update(body).digest("hex");
+          const result = yield* server.push.answer(
+            { phoneId, signature, body },
+            (_session, command) =>
+              Effect.sync(() => {
+                assert.strictEqual(command.type, "runtime-request.respond");
+                if (command.type === "runtime-request.respond") {
+                  assert.strictEqual(command.threadId, asker.id);
+                  commands.set(command.commandId, command.answers);
+                }
+              }),
+          );
+          return { result, signature };
+        });
+        assert.isNull((yield* send("unannounced")).result);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE auth_sessions SET expires_at = '1970' WHERE session_id = 'session'`;
+        assert.isNull((yield* send(watch!)).result);
+        assert.isNull((yield* send(watch!, { choice: 1 })).result);
+        yield* sql`UPDATE auth_sessions SET expires_at = '2099-01-01' WHERE session_id = 'session'`;
+        const { result, signature } = yield* send(watch!);
+        assert.strictEqual(result?.outcome, "question");
+        const sealed = Buffer.from(result!.sealed!, "base64");
+        const decipher = NodeCrypto.createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(NodeCrypto.hkdfSync("sha256", secret, "", "t3-watch-question", 32)),
+          sealed.subarray(0, 12),
+        );
+        decipher.setAAD(Buffer.from(signature));
+        decipher.setAuthTag(sealed.subarray(-16));
+        const content = Buffer.concat([
+          decipher.update(sealed.subarray(12, -16)),
+          decipher.final(),
+        ]).toString();
+        assert.deepEqual(JSON.parse(content), {
+          question: question.trim(),
+          options: options.map(({ label, description }) => ({ label, description })),
+        });
+        assert.strictEqual((yield* send(watch!, { choice: 6 })).result?.outcome, "refused");
+        for (const choice of [5, 5])
+          assert.strictEqual((yield* send(watch!, { choice })).result?.outcome, "accepted");
+        assert.deepEqual([...commands.values()], [{ answer: "E" }]);
+        yield* server.change(quietUnder(asker.id));
+        assert.strictEqual((yield* send(watch!)).result?.outcome, "over");
+
+        // A snoozed question is still open: the watch can read and answer it while snoozed,
+        // and gets a watch reference again if it comes due later.
+        server.sent.length = 0;
+        const snoozable = thread("watch", { ...under("lead"), ...asksCard("snooze-request") });
+        yield* server.ask(snoozable);
+        yield* TestClock.adjust("10 seconds");
+        const snoozeRef = server.sent.flat().find((notice) => notice.data.leadWatch)
+          ?.data.leadWatch;
+        assert.isString(snoozeRef);
+        yield* server.change(
+          { ...snoozable, tags: [snoozeTag("snooze-request", 30 * 60_000, "once")] },
+          "thread.tags-updated",
+        );
+        yield* TestClock.adjust("20 seconds");
+        assert.strictEqual((yield* send(snoozeRef!)).result?.outcome, "question");
+        assert.strictEqual(
+          (yield* send(snoozeRef!, { text: "My own answer" })).result?.outcome,
+          "accepted",
+        );
+        assert.deepEqual([...commands.values()], [{ answer: "E" }, { answer: "My own answer" }]);
+
+        // A multi-select card gets no watch reference, yet the phone can still reply to it.
+        server.sent.length = 0;
+        const multi = thread("watch", {
+          ...under("lead"),
+          ...asksCard("multi-request", { multiSelect: true }),
+        });
+        yield* server.ask(multi);
+        yield* TestClock.adjust("10 seconds");
+        assert.isUndefined(server.sent[0]![0]!.data.leadWatch);
+        assert.strictEqual(server.sent[0]![0]!.categoryId, "lead-answer-0");
+
+        // A fixed-choice card allows picking options on the watch, but refuses custom text.
+        server.sent.length = 0;
+        const fixed = thread("watch", {
+          ...under("lead"),
+          ...asksCard("fixed-request", { allowCustomAnswer: false, options }),
+        });
+        yield* server.ask(fixed);
+        yield* TestClock.adjust("10 seconds");
+        const fixedRef = server.sent[0]![0]!.data.leadWatch;
+        assert.isString(fixedRef);
+        assert.notStrictEqual(fixedRef, watch);
+        assert.strictEqual((yield* send(fixedRef!, { text: "Custom" })).result?.outcome, "refused");
+        assert.strictEqual((yield* send(fixedRef!, { choice: 4 })).result?.outcome, "accepted");
+        assert.deepEqual(
+          [...commands.values()],
+          [{ answer: "E" }, { answer: "My own answer" }, { answer: "D" }],
+        );
+
+        // A huge multi-byte question with oversized option descriptions fits inside WatchConnectivity's
+        // byte budget without dropping any option, and every trimmed field is visibly cut.
+        server.sent.length = 0;
+        const hugeQuestion = "漢".repeat(14_000);
+        const hugeOptions = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"].map((label) =>
+          option(label, "説明".repeat(2_000)),
+        );
+        yield* server.ask(
+          thread("watch", {
+            ...under("lead"),
+            ...asksCard("huge-watch", { question: hugeQuestion, options: hugeOptions }),
+          }),
+        );
+        yield* TestClock.adjust("10 seconds");
+        const hugeRef = server.sent[0]![0]!.data.leadWatch;
+        assert.isString(hugeRef);
+        const hugeReply = yield* send(hugeRef!);
+        assert.strictEqual(hugeReply.result?.outcome, "question");
+        const hugeSealed = Buffer.from(hugeReply.result!.sealed!, "base64");
+        const hugeDecipher = NodeCrypto.createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(NodeCrypto.hkdfSync("sha256", secret, "", "t3-watch-question", 32)),
+          hugeSealed.subarray(0, 12),
+        );
+        hugeDecipher.setAAD(Buffer.from(hugeReply.signature));
+        hugeDecipher.setAuthTag(hugeSealed.subarray(-16));
+        const hugeJson = Buffer.concat([
+          hugeDecipher.update(hugeSealed.subarray(12, -16)),
+          hugeDecipher.final(),
+        ]).toString("utf8");
+        assert.isAtMost(Buffer.byteLength(hugeJson, "utf8"), 48 * 1_024);
+        const parsedHuge = JSON.parse(hugeJson) as {
+          question: string;
+          options: Array<{ label: string; description?: string }>;
+        };
+        assert.lengthOf(parsedHuge.options, 5);
+        assert.isTrue(parsedHuge.question.endsWith("…"));
+        assert.isTrue(parsedHuge.options.every((opt) => opt.description?.endsWith("…")));
+
+        yield* server.push.set("session", {
+          token: PHONE,
+          on: true,
+          includeQuestion: false,
+          answers: true,
+        });
+        assert.isNull((yield* send(watch!)).result);
+      }),
+    ),
 );
 
 it.effect("a snoozed question goes off the phone and notifies again once, when it is due", () =>

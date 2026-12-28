@@ -239,6 +239,13 @@
   "2809aeaf6482b9b8": "Tu respuesta",
   "f58ff73750aa6f7f": ["Opción ", ["number"]],
   "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
+  "456391911a213df0": "Abre una notificación de pregunta en el reloj.",
+  "e760329c0e9dbb9c": "Ya se respondió o retiró.",
+  "4c83162efcd1b256": "Respuesta recibida.",
+  "1ddfed2822bafe43": "Pregunta no disponible. Comprueba la conexión al iPhone.",
+  "202fa9f9f96f2462": "Ábrelo en tu iPhone.",
+  "b6da199eb8d94a0c": "No se pudo enviar esa respuesta. Ábrelo en tu iPhone.",
+  "572194cf9563f720": "Respuesta sin confirmar. Compruébala en el iPhone.",
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],
   "1cbfaef1298f4455": ["Mostrar solo ", ["project"]]
 }

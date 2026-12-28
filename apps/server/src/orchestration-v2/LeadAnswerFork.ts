@@ -1,6 +1,6 @@
 /**
  * Fork: the user's answer to a lead's question, given on the notification itself. The phone signs
- * it with a key that can do nothing else, because its own sign-in is out of reach while locked.
+ * it with a key scoped to notified questions, because its own sign-in is out of reach while locked.
  */
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac or timingSafeEqual.
 import * as NodeCrypto from "node:crypto";
@@ -45,6 +45,135 @@ const answerableQuestion = (questions: ReadonlyArray<Question>): Question | null
     ? question
     : null;
 };
+
+/** One single-choice question the Apple Watch app can show in full and answer. */
+const watchQuestion = (questions: ReadonlyArray<Question>): Question | null => {
+  const [question, ...others] = questions;
+  return question !== undefined &&
+    others.length === 0 &&
+    question.multiSelect !== true &&
+    (question.options.length > 0 || question.allowCustomAnswer !== false)
+    ? question
+    : null;
+};
+
+/** WatchConnectivity sendMessage caps dictionaries at 64 KiB; leave headroom for plist framing. */
+const MAX_WATCH_PAYLOAD_BYTES = 48 * 1_024;
+const WATCH_ELLIPSIS = "…";
+
+const jsonByteLength = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
+
+/** Clips text at a Unicode code-point boundary so its JSON string fits within maxBytes, visibly marked. */
+function clipJsonBytes(text: string, maxBytes: number): string {
+  if (jsonByteLength(text) <= maxBytes) return text;
+  const chars = [...text];
+  let low = 0;
+  let high = chars.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    const candidate = `${chars.slice(0, mid).join("").trimEnd()}${WATCH_ELLIPSIS}`;
+    if (jsonByteLength(candidate) <= maxBytes) low = mid;
+    else high = mid - 1;
+  }
+  const kept = `${chars.slice(0, low).join("").trimEnd()}${WATCH_ELLIPSIS}`;
+  return jsonByteLength(kept) <= maxBytes ? kept : WATCH_ELLIPSIS;
+}
+
+/** Shares a byte budget evenly across strings so shorter entries stay intact and longer ones clip. */
+function fitStringsToBytes(texts: ReadonlyArray<string>, totalBudget: number): Array<string> {
+  const sizes = texts.map(jsonByteLength);
+  if (sizes.reduce((sum, n) => sum + n, 0) <= totalBudget) return [...texts];
+  const minBytes = jsonByteLength(WATCH_ELLIPSIS);
+  const perItem = Math.max(minBytes, Math.floor(totalBudget / Math.max(1, texts.length)));
+  // Water-fill: items already below the cap keep their exact bytes; leftovers go to longer ones.
+  let remaining = totalBudget;
+  let unclipped = texts.map((_, index) => index);
+  const caps = new Array<number>(texts.length).fill(perItem);
+  while (unclipped.length > 0) {
+    const share = Math.max(minBytes, Math.floor(remaining / unclipped.length));
+    const small = unclipped.filter((index) => sizes[index]! <= share);
+    if (small.length === 0) {
+      for (const index of unclipped) caps[index] = share;
+      break;
+    }
+    for (const index of small) {
+      caps[index] = sizes[index]!;
+      remaining -= sizes[index]!;
+    }
+    unclipped = unclipped.filter((index) => sizes[index]! > share);
+  }
+  return texts.map((text, index) => clipJsonBytes(text, caps[index]!));
+}
+
+interface WatchPayloadOption {
+  readonly label: string;
+  readonly description?: string | undefined;
+}
+
+interface WatchPayload {
+  readonly question: string;
+  readonly options: ReadonlyArray<WatchPayloadOption>;
+  readonly allowCustomAnswer?: false;
+}
+
+/** Fits the whole watch JSON payload into MAX_WATCH_PAYLOAD_BYTES without dropping any option. */
+function fitWatchPayload(payload: WatchPayload): WatchPayload {
+  if (jsonByteLength(payload) <= MAX_WATCH_PAYLOAD_BYTES) return payload;
+  let { question } = payload;
+  let labels = payload.options.map(({ label }) => label);
+  let descriptions = payload.options.map(({ description }) => description);
+  const build = (): WatchPayload => ({
+    question,
+    options: labels.map((label, index) => {
+      const description = descriptions[index];
+      return description === undefined ? { label } : { label, description };
+    }),
+    ...(payload.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
+  });
+
+  // 1. Reserve at least half the payload for the question + option labels; clip long descriptions first.
+  const descIndexes = descriptions.flatMap((d, index) => (d === undefined ? [] : [index]));
+  if (descIndexes.length > 0) {
+    const withoutDescs: WatchPayload = {
+      question,
+      options: labels.map((label) => ({ label })),
+      ...(payload.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
+    };
+    const descFieldOverhead = descIndexes.length * Buffer.byteLength(',"description":', "utf8");
+    const descBudget = Math.max(
+      descIndexes.length * jsonByteLength(WATCH_ELLIPSIS),
+      MAX_WATCH_PAYLOAD_BYTES -
+        Math.min(jsonByteLength(withoutDescs), Math.floor(MAX_WATCH_PAYLOAD_BYTES * 0.65)) -
+        descFieldOverhead,
+    );
+    const fitted = fitStringsToBytes(
+      descIndexes.map((index) => descriptions[index]!),
+      descBudget,
+    );
+    descriptions = [...descriptions];
+    for (let i = 0; i < descIndexes.length; i += 1) {
+      descriptions[descIndexes[i]!] = fitted[i]!;
+    }
+  }
+  if (jsonByteLength(build()) <= MAX_WATCH_PAYLOAD_BYTES) return build();
+
+  // 2. If option labels alone take too much room, clip long labels while preserving every option.
+  const labelsOnlyBytes = labels.reduce((sum, label) => sum + jsonByteLength(label), 0);
+  const maxLabelsBytes = Math.floor(MAX_WATCH_PAYLOAD_BYTES * 0.25);
+  if (labelsOnlyBytes > maxLabelsBytes) {
+    labels = fitStringsToBytes(labels, maxLabelsBytes);
+  }
+  if (jsonByteLength(build()) <= MAX_WATCH_PAYLOAD_BYTES) return build();
+
+  // 3. Fit the question body into whatever bytes remain, visibly cut with "…".
+  const shellBytes = jsonByteLength({ ...build(), question: "" }) - jsonByteLength("");
+  const questionBudget = Math.max(
+    jsonByteLength(WATCH_ELLIPSIS),
+    MAX_WATCH_PAYLOAD_BYTES - shellBytes,
+  );
+  question = clipJsonBytes(question, questionBudget);
+  return build();
+}
 
 const choicesOf = ({ multiSelect, options }: Question) =>
   multiSelect === true ? [] : options.slice(0, MAX_CHOICES);
@@ -106,6 +235,8 @@ export interface PhoneQuestion {
   readonly text: string;
   /** How many options have a button. Null when it can only be answered in the app. */
   readonly choices: number | null;
+  /** True when the Apple Watch app can display and answer this question. */
+  readonly watchable?: boolean;
 }
 
 const openFor = (choices: number, all: number) =>
@@ -125,10 +256,11 @@ export function phoneQuestion(
   /** For one that does not fit. */
   short: string,
 ): PhoneQuestion {
+  const watchable = watchQuestion(questions) !== null;
   const toRead = "Open it to read all of it and answer.";
   const [question] = questions;
   if (question === undefined || questions.length > 1) {
-    return { text: `${short}\n\n${toRead}`, choices: null };
+    return { text: `${short}\n\n${toRead}`, choices: null, watchable };
   }
   const { options } = question;
   const whole = questionText(question.question);
@@ -138,16 +270,18 @@ export function phoneQuestion(
   const overview = labels.length === 0 ? [] : [optionsLine(labels)];
   const inApp: PhoneQuestion =
     overview.length === 0
-      ? { text: `${short}\n\n${toRead}`, choices: null }
-      : { subtitle, text: [...overview, toRead, short].join("\n"), choices: null };
+      ? { text: `${short}\n\n${toRead}`, choices: null, watchable }
+      : { subtitle, text: [...overview, toRead, short].join("\n"), choices: null, watchable };
   if (Buffer.byteLength(inApp.text) > MAX_TEXT_BYTES) {
-    return { text: `${short}\n\n${toRead}`, choices: null };
+    return { text: `${short}\n\n${toRead}`, choices: null, watchable };
   }
   if (answerableQuestion(questions) === null || hasCodeBlock(question.question)) return inApp;
   if (threadId.length + requestId.length > MAX_ID_LENGTH) return inApp;
 
   const choices = choicesOf(question).length;
-  if (overview.length === 0 && linesOf(whole) <= LINES_HELD_OPEN) return { text: whole, choices };
+  if (overview.length === 0 && linesOf(whole) <= LINES_HELD_OPEN) {
+    return { text: whole, choices, watchable };
+  }
   const lines = options.map(({ description }, index) =>
     [
       `${index + 1}. ${labels[index]}`,
@@ -178,7 +312,7 @@ export function phoneQuestion(
       : text;
   return Buffer.byteLength(subtitle + full) > MAX_TEXT_BYTES
     ? inApp
-    : { subtitle, text: full, choices };
+    : { subtitle, text: full, choices, watchable };
 }
 
 /** The iOS category the app registers for this many options. See apps/mobile leadAnswer.ts. */
@@ -188,10 +322,15 @@ export const answerCategory = (choices: number): string => `lead-answer-${choice
 export function answerCommand(
   { threadId, requestId, answer }: LeadAnswer,
   questions: ReadonlyArray<Question>,
+  watch = false,
 ): OrchestrationV2Command | null {
-  const question = answerableQuestion(questions);
+  const question = watch ? watchQuestion(questions) : answerableQuestion(questions);
   if (question === null) return null;
-  const option = "choice" in answer ? choicesOf(question)[answer.choice - 1] : undefined;
+  if ("text" in answer && question.allowCustomAnswer === false) return null;
+  const option =
+    "choice" in answer
+      ? (watch ? question.options : choicesOf(question))[answer.choice - 1]
+      : undefined;
   const value = "choice" in answer ? (option?.value ?? option?.label) : answer.text.trim();
   if (value === undefined || value === "" || value.length > MAX_REPLY_LENGTH) return null;
   // The same answer given twice is one command, so the second one gets the first one's outcome.
@@ -218,5 +357,59 @@ export const isSignedWith = (key: string, body: string, signature: string): bool
 };
 
 /** Shows the phone that the outcome is this server's word on this very answer. */
-export const outcomeProof = (key: string, signature: string, outcome: LeadAnswerOutcome): string =>
-  sign(key, `${signature}:${outcome}`).toString("hex");
+export const outcomeProof = (
+  key: string,
+  signature: string,
+  outcome: LeadAnswerOutcome | "question",
+): string => sign(key, `${signature}:${outcome}`).toString("hex");
+
+export const decodeWatchRequest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      watch: Schema.String,
+      nonce: Schema.String,
+      answer: Schema.optional(LeadAnswer.fields.answer),
+    }),
+  ),
+);
+
+export function watchReference(threadId: string, requestId: string) {
+  return NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([threadId, requestId]))
+    .digest("base64url");
+}
+
+// A saved address can be plain HTTP. Bind the encrypted reply to this signed, nonce-bearing request.
+export function sealWatchQuestion(
+  key: string,
+  signature: string,
+  iv: Uint8Array,
+  questions: ReadonlyArray<Question>,
+) {
+  const question = watchQuestion(questions);
+  if (!question) return undefined;
+  const secret = NodeCrypto.hkdfSync(
+    "sha256",
+    Buffer.from(key, "base64"),
+    "",
+    "t3-watch-question",
+    32,
+  );
+  const cipher = NodeCrypto.createCipheriv("aes-256-gcm", Buffer.from(secret), iv);
+  cipher.setAAD(Buffer.from(signature));
+  const payload = fitWatchPayload({
+    question: questionText(question.question),
+    options: question.options.map(({ label, description }) => ({
+      label: label.replace(/\s+/g, " ").trim(),
+      description:
+        description === undefined || description === label
+          ? description
+          : questionText(description).replace(/\s+/g, " "),
+    })),
+    ...(question.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
+  });
+  const content = JSON.stringify(payload);
+  return Buffer.concat([iv, cipher.update(content), cipher.final(), cipher.getAuthTag()]).toString(
+    "base64",
+  );
+}
