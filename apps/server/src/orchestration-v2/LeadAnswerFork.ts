@@ -46,6 +46,20 @@ const answerableQuestion = (questions: ReadonlyArray<Question>): Question | null
     : null;
 };
 
+/** One single-choice question the Apple Watch app can show in full and answer. */
+const watchQuestion = (questions: ReadonlyArray<Question>): Question | null => {
+  const [question, ...others] = questions;
+  return question !== undefined &&
+    others.length === 0 &&
+    question.multiSelect !== true &&
+    (question.options.length > 0 || question.allowCustomAnswer !== false)
+    ? question
+    : null;
+};
+
+/** WatchConnectivity sendMessage caps payloads at 64 KB. */
+const MAX_WATCH_QUESTION_CHARS = 40_000;
+
 const choicesOf = ({ multiSelect, options }: Question) =>
   multiSelect === true ? [] : options.slice(0, MAX_CHOICES);
 
@@ -106,6 +120,8 @@ export interface PhoneQuestion {
   readonly text: string;
   /** How many options have a button. Null when it can only be answered in the app. */
   readonly choices: number | null;
+  /** True when the Apple Watch app can display and answer this question. */
+  readonly watchable?: boolean;
 }
 
 const openFor = (choices: number, all: number) =>
@@ -125,10 +141,11 @@ export function phoneQuestion(
   /** For one that does not fit. */
   short: string,
 ): PhoneQuestion {
+  const watchable = watchQuestion(questions) !== null;
   const toRead = "Open it to read all of it and answer.";
   const [question] = questions;
   if (question === undefined || questions.length > 1) {
-    return { text: `${short}\n\n${toRead}`, choices: null };
+    return { text: `${short}\n\n${toRead}`, choices: null, watchable };
   }
   const { options } = question;
   const whole = questionText(question.question);
@@ -138,16 +155,18 @@ export function phoneQuestion(
   const overview = labels.length === 0 ? [] : [optionsLine(labels)];
   const inApp: PhoneQuestion =
     overview.length === 0
-      ? { text: `${short}\n\n${toRead}`, choices: null }
-      : { subtitle, text: [...overview, toRead, short].join("\n"), choices: null };
+      ? { text: `${short}\n\n${toRead}`, choices: null, watchable }
+      : { subtitle, text: [...overview, toRead, short].join("\n"), choices: null, watchable };
   if (Buffer.byteLength(inApp.text) > MAX_TEXT_BYTES) {
-    return { text: `${short}\n\n${toRead}`, choices: null };
+    return { text: `${short}\n\n${toRead}`, choices: null, watchable };
   }
   if (answerableQuestion(questions) === null || hasCodeBlock(question.question)) return inApp;
   if (threadId.length + requestId.length > MAX_ID_LENGTH) return inApp;
 
   const choices = choicesOf(question).length;
-  if (overview.length === 0 && linesOf(whole) <= LINES_HELD_OPEN) return { text: whole, choices };
+  if (overview.length === 0 && linesOf(whole) <= LINES_HELD_OPEN) {
+    return { text: whole, choices, watchable };
+  }
   const lines = options.map(({ description }, index) =>
     [
       `${index + 1}. ${labels[index]}`,
@@ -178,7 +197,7 @@ export function phoneQuestion(
       : text;
   return Buffer.byteLength(subtitle + full) > MAX_TEXT_BYTES
     ? inApp
-    : { subtitle, text: full, choices };
+    : { subtitle, text: full, choices, watchable };
 }
 
 /** The iOS category the app registers for this many options. See apps/mobile leadAnswer.ts. */
@@ -190,9 +209,9 @@ export function answerCommand(
   questions: ReadonlyArray<Question>,
   watch = false,
 ): OrchestrationV2Command | null {
-  const question = answerableQuestion(questions);
+  const question = watch ? watchQuestion(questions) : answerableQuestion(questions);
   if (question === null) return null;
-  if (watch && question.multiSelect) return null;
+  if ("text" in answer && question.allowCustomAnswer === false) return null;
   const option =
     "choice" in answer
       ? (watch ? question.options : choicesOf(question))[answer.choice - 1]
@@ -252,8 +271,8 @@ export function sealWatchQuestion(
   iv: Uint8Array,
   questions: ReadonlyArray<Question>,
 ) {
-  const question = answerableQuestion(questions);
-  if (!question || question.multiSelect) return undefined;
+  const question = watchQuestion(questions);
+  if (!question) return undefined;
   const secret = NodeCrypto.hkdfSync(
     "sha256",
     Buffer.from(key, "base64"),
@@ -263,9 +282,21 @@ export function sealWatchQuestion(
   );
   const cipher = NodeCrypto.createCipheriv("aes-256-gcm", Buffer.from(secret), iv);
   cipher.setAAD(Buffer.from(signature));
+  const plain = questionText(question.question);
+  const body =
+    plain.length > MAX_WATCH_QUESTION_CHARS
+      ? `${plain.slice(0, MAX_WATCH_QUESTION_CHARS - 1).trimEnd()}…`
+      : plain;
   const content = JSON.stringify({
-    question: question.question,
-    options: question.options.map(({ label, description }) => ({ label, description })),
+    question: body,
+    options: question.options.map(({ label, description }) => ({
+      label: label.replace(/\s+/g, " ").trim(),
+      description:
+        description === undefined || description === label
+          ? description
+          : questionText(description).replace(/\s+/g, " "),
+    })),
+    ...(question.allowCustomAnswer === false ? { allowCustomAnswer: false } : {}),
   });
   return Buffer.concat([iv, cipher.update(content), cipher.final(), cipher.getAuthTag()]).toString(
     "base64",

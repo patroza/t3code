@@ -310,7 +310,7 @@ function pushMessage(
     ...(question?.subtitle === undefined ? {} : { subtitle: question.subtitle }),
     body: question?.text ?? (title === null ? "A lead needs you" : "Needs you"),
     path,
-    ...(answers && question && ask?.requestId
+    ...(answers && question?.watchable && ask?.requestId
       ? {
           watch: {
             ref: watchReference(ask.threadId, ask.requestId),
@@ -758,7 +758,7 @@ export const make = Effect.gen(function* () {
     }));
     const asked = new Map(
       messages.flatMap(({ token, message }) =>
-        message.watch === undefined ? [] : [[token, message]],
+        message.watch === undefined && message.answerable === undefined ? [] : [[token, message]],
       ),
     );
     if (asked.size > 0) {
@@ -768,20 +768,26 @@ export const make = Effect.gen(function* () {
           const message = asked.get(phone.token);
           const watch = message?.watch;
           const requestId = message?.answerable?.requestId;
-          return !watch ||
+          if (
+            (!watch && requestId === undefined) ||
             !phone.includeQuestion ||
             phone.answers?.phoneId !== phones.find((p) => p.token === phone.token)?.answers?.phoneId
-            ? phone
-            : {
-                ...phone,
-                watch: [...(phone.watch ?? []).filter((w) => w.ref !== watch.ref), watch].slice(
-                  -MAX_ASKED,
-                ),
-                asked:
-                  requestId === undefined
-                    ? phone.asked
-                    : [...new Set([...(phone.asked ?? []), requestId])].slice(-MAX_ASKED),
-              };
+          ) {
+            return phone;
+          }
+          return {
+            ...phone,
+            watch:
+              watch === undefined
+                ? phone.watch
+                : [...(phone.watch ?? []).filter((w) => w.ref !== watch.ref), watch].slice(
+                    -MAX_ASKED,
+                  ),
+            asked:
+              requestId === undefined
+                ? phone.asked
+                : [...new Set([...(phone.asked ?? []), requestId])].slice(-MAX_ASKED),
+          };
         }),
       }));
     }

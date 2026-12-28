@@ -10,6 +10,7 @@ struct Question: Decodable {
   }
   let question: String
   let options: [Option]
+  let allowCustomAnswer: Bool?
 }
 
 struct Destination: Equatable {
@@ -38,12 +39,26 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   override init() {
     super.init()
     UNUserNotificationCenter.current().delegate = self
-    WCSession.default.delegate = self
-    WCSession.default.activate()
+    if WCSession.isSupported() {
+      WCSession.default.delegate = self
+      WCSession.default.activate()
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .sound, .list])
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                               withCompletionHandler completion: @escaping () -> Void) {
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+      completion()
+      return
+    }
     let target = Destination(response.notification.request.content.userInfo)
     DispatchQueue.main.async {
       self.generation = UUID()
@@ -56,23 +71,52 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
 
   func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
     DispatchQueue.main.async {
-      if case .loading = self.screen, self.waitingForActivation {
-        self.waitingForActivation = false
+      if case .loading = self.screen, self.waitingForSession {
+        self.waitingForSession = false
         if state == .activated { self.load() } else { self.screen = .unavailable }
       }
     }
   }
 
-  private var waitingForActivation = false
+  func sessionReachabilityDidChange(_ session: WCSession) {
+    DispatchQueue.main.async {
+      if case .loading = self.screen, self.waitingForReachability, session.isReachable {
+        self.waitingForReachability = false
+        self.request([:])
+      }
+    }
+  }
+
+  private var waitingForSession = false
+  private var waitingForReachability = false
 
   func load() {
-    guard destination != nil else { screen = .unavailable; return }
-    if WCSession.default.activationState != .activated {
-      waitingForActivation = true
+    guard destination != nil, WCSession.isSupported() else { screen = .unavailable; return }
+    let session = WCSession.default
+    if session.activationState != .activated {
+      waitingForSession = true
+      waitingForReachability = false
       screen = .loading
-      WCSession.default.activate()
+      session.activate()
       return
     }
+    // Cold launches from a notification deliver didReceive before watchOS marks the UI active and
+    // WCSession becomes reachable. Wait briefly for reachability before showing unavailable.
+    if !session.isReachable {
+      let id = UUID()
+      generation = id
+      waitingForReachability = true
+      screen = .loading
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        guard let self, self.generation == id, self.waitingForReachability, case .loading = self.screen else {
+          return
+        }
+        self.waitingForReachability = false
+        self.screen = .unavailable
+      }
+      return
+    }
+    waitingForReachability = false
     request([:])
   }
 
@@ -96,6 +140,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         self.screen = result
       }
     }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 14) { finish(failure) }
     var message = value
     message["environment"] = destination.environment
     message["ref"] = destination.ref
@@ -129,42 +174,71 @@ struct QuestionView: View {
   var body: some View {
     let copy = WatchCopy.localized(locale.language.languageCode?.identifier ?? "en")
     let target = model.current
-    ScrollView {
-      VStack(alignment: .leading, spacing: 10) {
-        switch model.screen {
-        case .idle: Text(copy.idle)
-        case .loading: ProgressView().frame(maxWidth: .infinity)
-        case .question(let card):
-          Text(verbatim: card.question).font(.headline).fixedSize(horizontal: false, vertical: true)
-          ForEach(card.options.indices, id: \.self) { index in
-            let option = card.options[index]
-            Button {
-              model.answer(["choice": index + 1], for: target)
-            } label: {
-              VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: option.label).font(.body.bold())
-                if let detail = option.description, detail != option.label, !detail.isEmpty {
-                  Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary)
-                }
-              }
-              .multilineTextAlignment(.leading).lineLimit(nil)
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 10) {
+          switch model.screen {
+          case .idle:
+            Text(copy.idle).font(.body).foregroundStyle(.secondary)
+          case .loading:
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
+          case .question(let card):
+            Text(verbatim: card.question)
+              .font(.body)
               .fixedSize(horizontal: false, vertical: true)
-              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-              .padding(10).background(.blue.opacity(0.23), in: RoundedRectangle(cornerRadius: 14))
-            }.buttonStyle(.plain)
+              .padding(.bottom, 4)
+            ForEach(card.options.indices, id: \.self) { index in
+              let option = card.options[index]
+              Button {
+                model.answer(["choice": index + 1], for: target)
+              } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(verbatim: option.label).font(.body.bold())
+                  if let detail = option.description, detail != option.label, !detail.isEmpty {
+                    Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary)
+                  }
+                }
+                .multilineTextAlignment(.leading).lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(10).background(.blue.opacity(0.23), in: RoundedRectangle(cornerRadius: 14))
+              }.buttonStyle(.plain)
+            }
+            if card.allowCustomAnswer != false {
+              TextField(copy.own, text: $draft)
+              if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(verbatim: draft)
+                  .font(.footnote)
+                  .fixedSize(horizontal: false, vertical: true)
+                Button(copy.send) { model.answer(["text": draft], for: target) }
+                  .buttonStyle(.borderedProminent)
+                  .tint(.blue)
+              }
+            }
+          case .accepted:
+            Label(copy.accepted, systemImage: "checkmark.circle.fill")
+              .font(.body)
+              .foregroundStyle(.green)
+          case .over:
+            Label(copy.over, systemImage: "info.circle")
+              .font(.body)
+              .foregroundStyle(.secondary)
+          case .unavailable:
+            Label(copy.unavailable, systemImage: "exclamationmark.circle")
+              .font(.body)
+            if target != nil { Button(copy.retry) { model.load() } }
+          case .uncertain:
+            Label(copy.uncertain, systemImage: "exclamationmark.triangle.fill")
+              .font(.body)
+              .foregroundStyle(.orange)
+            if target != nil { Button(copy.retry) { model.load() } }
           }
-          TextField(copy.own, text: $draft)
-          if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text(verbatim: draft)
-            Button(copy.send) { model.answer(["text": draft], for: target) }.tint(.blue)
-          }
-        case .accepted: Label(copy.accepted, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-        case .over: Text(copy.over)
-        case .unavailable, .uncertain:
-          if case .uncertain = model.screen { Text(copy.uncertain) } else { Text(copy.unavailable) }
-          if target != nil { Button(copy.retry) { model.load() } }
         }
-      }.padding(.horizontal, 4)
+        .padding(.horizontal, 4)
+        .padding(.bottom, 16)
+      }
+      .navigationTitle("T3 Code")
+      .navigationBarTitleDisplayMode(.inline)
     }
     .id(target?.ref)
     .onChange(of: target) { draft = "" }

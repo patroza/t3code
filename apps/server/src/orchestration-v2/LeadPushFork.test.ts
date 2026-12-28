@@ -1268,7 +1268,7 @@ it.effect(
           decipher.final(),
         ]).toString();
         assert.deepEqual(JSON.parse(content), {
-          question,
+          question: question.trim(),
           options: options.map(({ label, description }) => ({ label, description })),
         });
         assert.strictEqual((yield* send(watch!, { choice: 6 })).result?.outcome, "refused");
@@ -1277,17 +1277,57 @@ it.effect(
         assert.deepEqual([...commands.values()], [{ answer: "E" }]);
         yield* server.change(quietUnder(asker.id));
         assert.strictEqual((yield* send(watch!)).result?.outcome, "over");
+
+        // A snoozed question is still open: the watch can read and answer it while snoozed,
+        // and gets a watch reference again if it comes due later.
         server.sent.length = 0;
-        yield* server.ask(thread("watch", { ...under("lead"), ...asksCard("next-request") }));
+        const snoozable = thread("watch", { ...under("lead"), ...asksCard("snooze-request") });
+        yield* server.ask(snoozable);
         yield* TestClock.adjust("10 seconds");
-        const next = server.sent.flat().find((notice) => notice.data.leadWatch)?.data.leadWatch;
-        assert.isString(next);
-        assert.notStrictEqual(next, watch);
+        const snoozeRef = server.sent.flat().find((notice) => notice.data.leadWatch)
+          ?.data.leadWatch;
+        assert.isString(snoozeRef);
+        yield* server.change(
+          { ...snoozable, tags: [snoozeTag("snooze-request", 30 * 60_000, "once")] },
+          "thread.tags-updated",
+        );
+        yield* TestClock.adjust("20 seconds");
+        assert.strictEqual((yield* send(snoozeRef!)).result?.outcome, "question");
         assert.strictEqual(
-          (yield* send(next!, { text: "My own answer" })).result?.outcome,
+          (yield* send(snoozeRef!, { text: "My own answer" })).result?.outcome,
           "accepted",
         );
         assert.deepEqual([...commands.values()], [{ answer: "E" }, { answer: "My own answer" }]);
+
+        // A multi-select card gets no watch reference, yet the phone can still reply to it.
+        server.sent.length = 0;
+        const multi = thread("watch", {
+          ...under("lead"),
+          ...asksCard("multi-request", { multiSelect: true }),
+        });
+        yield* server.ask(multi);
+        yield* TestClock.adjust("10 seconds");
+        assert.isUndefined(server.sent[0]![0]!.data.leadWatch);
+        assert.strictEqual(server.sent[0]![0]!.categoryId, "lead-answer-0");
+
+        // A fixed-choice card allows picking options on the watch, but refuses custom text.
+        server.sent.length = 0;
+        const fixed = thread("watch", {
+          ...under("lead"),
+          ...asksCard("fixed-request", { allowCustomAnswer: false, options }),
+        });
+        yield* server.ask(fixed);
+        yield* TestClock.adjust("10 seconds");
+        const fixedRef = server.sent[0]![0]!.data.leadWatch;
+        assert.isString(fixedRef);
+        assert.notStrictEqual(fixedRef, watch);
+        assert.strictEqual((yield* send(fixedRef!, { text: "Custom" })).result?.outcome, "refused");
+        assert.strictEqual((yield* send(fixedRef!, { choice: 4 })).result?.outcome, "accepted");
+        assert.deepEqual(
+          [...commands.values()],
+          [{ answer: "E" }, { answer: "My own answer" }, { answer: "D" }],
+        );
+
         yield* server.push.set("session", {
           token: PHONE,
           on: true,

@@ -89,6 +89,8 @@ module.exports = (config) => {
         GENERATE_INFOPLIST_FILE: "YES",
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: bundle,
         INFOPLIST_KEY_WKApplication: "YES",
+        SKIP_INSTALL: "YES",
+        ...(config.ios.appleTeamId ? { DEVELOPMENT_TEAM: config.ios.appleTeamId } : {}),
         CURRENT_PROJECT_VERSION: config.ios.buildNumber ?? "1",
         MARKETING_VERSION: config.version,
       });
