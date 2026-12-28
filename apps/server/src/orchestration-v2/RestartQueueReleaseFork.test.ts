@@ -11,7 +11,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import * as RestartQueueReleaseFork from "./RestartQueueReleaseFork.ts";
+import * as RestartQueueReleaseWorkerFork from "./RestartQueueReleaseWorkerFork.ts";
 
 const runPayload = (input: {
   readonly id: RunId;
@@ -120,7 +120,7 @@ describe("RestartQueueReleaseFork worker", () => {
       return Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const outbox = yield* EffectOutbox.EffectOutboxV2;
-        const worker = yield* RestartQueueReleaseFork.make;
+        const worker = yield* RestartQueueReleaseWorkerFork.make;
 
         const tRestart = ThreadId.make("t-restart-held");
         const tLegacy = ThreadId.make("t-legacy-held");
