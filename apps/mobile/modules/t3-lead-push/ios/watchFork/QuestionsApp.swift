@@ -614,6 +614,7 @@ struct QuestionView: View {
   @State private var questionIndex = 0
   @State private var drafts: [String: QuestionDraft] = [:]
   @Environment(\.locale) private var locale
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   private func draft(for question: WatchQuestion) -> QuestionDraft {
     if let existing = drafts[question.id] { return existing }
@@ -732,6 +733,33 @@ struct QuestionView: View {
                 copy: copy
               )
               .padding(.bottom, 4)
+
+              if card.hasContext {
+                NavigationLink {
+                  ContextMessagesView(model: model, copy: copy)
+                } label: {
+                  HStack(spacing: 6) {
+                    if dynamicTypeSize < .xxLarge {
+                      Image(systemName: "text.bubble")
+                        .foregroundStyle(.secondary)
+                    }
+                    Text(verbatim: "\(copy.messagesBefore) (\(card.contextCount))")
+                      .font(.footnote)
+                      .multilineTextAlignment(.leading)
+                      .lineLimit(nil)
+                      .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                      .font(.caption2)
+                      .foregroundStyle(.secondary)
+                  }
+                  .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                  .padding(.horizontal, 10)
+                  .padding(.vertical, 8)
+                  .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+              }
 
               if question.isMultiSelect {
                 Text(copy.selectAll)
@@ -882,32 +910,6 @@ struct QuestionView: View {
                     .buttonStyle(.bordered)
                   }
                 }
-                .padding(.top, 4)
-              }
-
-              if card.hasContext {
-                NavigationLink {
-                  ContextMessagesView(model: model, copy: copy)
-                } label: {
-                  HStack(spacing: 6) {
-                    Image(systemName: "text.bubble")
-                      .foregroundStyle(.secondary)
-                    Text(verbatim: "\(copy.messagesBefore) (\(card.contextCount))")
-                      .font(.footnote)
-                      .multilineTextAlignment(.leading)
-                      .lineLimit(nil)
-                      .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                      .font(.caption2)
-                      .foregroundStyle(.secondary)
-                  }
-                  .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                  .padding(.horizontal, 10)
-                  .padding(.vertical, 8)
-                  .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
                 .padding(.top, 4)
               }
             }

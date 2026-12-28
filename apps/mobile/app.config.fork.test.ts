@@ -182,6 +182,13 @@ function assertWatchViewUnclipped(rawSwift: string) {
   expect(questionView).toContain("BlocksView(");
   expect(questionView).toContain("question.blocks");
   expect(questionView).toMatch(/ForEach\(\s*question\.options\.indices\s*,\s*id:\s*\\\.self\s*\)/);
+  // "Messages before this" sits directly below the question body and above the first option, once.
+  const blocksPos = questionView.indexOf("question.blocks");
+  const contextMatches = [...questionView.matchAll(/if\s+card\.hasContext\b/g)];
+  const optionsPos = questionView.indexOf("ForEach(question.options.indices");
+  expect(contextMatches).toHaveLength(1);
+  expect(contextMatches[0]!.index!).toBeGreaterThan(blocksPos);
+  expect(contextMatches[0]!.index!).toBeLessThan(optionsPos);
   // Option label itself must wrap without limit.
   const optionLabelChain =
     questionView.match(
