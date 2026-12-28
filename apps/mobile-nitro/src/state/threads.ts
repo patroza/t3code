@@ -1,5 +1,5 @@
 import { withInstantAnswers } from "@t3tools/client-runtime/state/instant-answers";
-import { withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
+import { openRequestsOf, withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
@@ -281,7 +281,7 @@ export const environmentProjects = createEnvironmentProjectAtoms({
 
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).awakeRequestsAtom,
 });
 
 const NO_PROJECT = Atom.make<EnvironmentProject | null>(null);

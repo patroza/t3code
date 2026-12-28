@@ -167,6 +167,7 @@ export function createCardAnswers(deps: {
     readonly dismissUserInput: Command<RequestInput>;
   };
   /** What a thread asks, as its own view shows it. */
+  // With what the user put away. That is still open, and so is what was written for it.
   readonly pendingRequestsAtom: (
     thread: ScopedThreadRef,
   ) => Atom.Atom<PendingThreadRequests | null>;

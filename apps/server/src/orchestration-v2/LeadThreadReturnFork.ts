@@ -7,9 +7,11 @@ import type {
 import { isLeadThread, LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -19,6 +21,7 @@ import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import { showsUser } from "./LeadThreadShellFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { dropStaleSnoozes, makeSnoozeClock } from "./QuestionSnoozeFork.ts";
 import { dropRepeatedQuestion } from "./RepeatedQuestionFork.ts";
 import { getThreadWithoutLinks, type ThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
@@ -162,48 +165,76 @@ export const make = Effect.gen(function* () {
       reason: "user",
     });
 
+  const bringBackSettled = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    scope: "own" | "family",
+    at: DateTime.Utc,
+    cause: string,
+  ) {
+    const seen = new Set<ThreadId>();
+    let next: ThreadId | null = threadId;
+    while (next !== null && !seen.has(next)) {
+      seen.add(next);
+      const thread: ThreadWithoutLinks = yield* getThreadWithoutLinks(projections, next);
+      if (
+        worksWhileSettled(thread) &&
+        thread.settledOverride === "settled" &&
+        thread.settledAt !== null &&
+        thread.archivedAt === null &&
+        // Otherwise the user settled it knowing this.
+        DateTime.isGreaterThan(at, thread.settledAt)
+      ) {
+        yield* bringBack(thread.id, cause);
+      }
+      if (scope === "own") return;
+      const tag = ledByTagOf(thread);
+      next =
+        thread.lineage.relationshipToParent === "subagent"
+          ? thread.lineage.parentThreadId
+          : tag === null
+            ? null
+            : ThreadId.make(tag.slice(LED_BY_PREFIX.length));
+    }
+  });
+
+  const guarded = <E extends { readonly _tag: string }, R>(
+    threadId: ThreadId,
+    effect: Effect.Effect<void, E, R>,
+  ) =>
+    effect.pipe(
+      Effect.catchCause((cause) => {
+        // A thread put under a lead on another machine names a lead this server does not have.
+        const error = Option.getOrNull(Cause.findErrorOption(cause));
+        return error?._tag === "ProjectionStoreThreadNotFoundError"
+          ? Effect.void
+          : Effect.logWarning("bringing back a settled lead thread failed", { threadId, cause });
+      }),
+    );
+
   const handle = Effect.fn("LeadThreadReturn.handle")(
     function* (event: OrchestrationV2DomainEvent) {
       yield* dropRepeatedQuestion(engine, projections, event);
+      yield* dropStaleSnoozes(engine, projections, event);
       yield* followCatchUp(engine, projections, event);
       const scope = returnsLead(event);
-      if (scope === null) return;
-      const seen = new Set<ThreadId>();
-      let next: ThreadId | null = event.threadId;
-      while (next !== null && !seen.has(next)) {
-        seen.add(next);
-        const thread: ThreadWithoutLinks = yield* getThreadWithoutLinks(projections, next);
-        if (
-          worksWhileSettled(thread) &&
-          thread.settledOverride === "settled" &&
-          thread.settledAt !== null &&
-          thread.archivedAt === null &&
-          // Otherwise the user settled it knowing this.
-          DateTime.isGreaterThan(event.occurredAt, thread.settledAt)
-        ) {
-          yield* bringBack(thread.id, event.id);
-        }
-        if (scope === "own") return;
-        const tag = ledByTagOf(thread);
-        next =
-          thread.lineage.relationshipToParent === "subagent"
-            ? thread.lineage.parentThreadId
-            : tag === null
-              ? null
-              : ThreadId.make(tag.slice(LED_BY_PREFIX.length));
+      if (scope !== null) {
+        yield* bringBackSettled(event.threadId, scope, event.occurredAt, event.id);
       }
     },
-    (effect, event) =>
-      effect.pipe(
-        // A thread put under a lead on another machine names a lead this server does not have.
-        Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.void }),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("bringing back a settled lead thread failed", {
-            threadId: event.threadId,
-            cause,
-          }),
-        ),
+    (effect, event) => guarded(event.threadId, effect),
+  );
+
+  /** A question that is due again counts as asked at that moment. */
+  const snoozes = makeSnoozeClock(projections, (threadId, untilMs) =>
+    guarded(
+      threadId,
+      bringBackSettled(
+        threadId,
+        "family",
+        DateTime.makeUnsafe(untilMs),
+        `snoozed:${threadId}:${untilMs}`,
       ),
+    ),
   );
 
   const catchUp = Effect.gen(function* () {
@@ -222,13 +253,16 @@ export const make = Effect.gen(function* () {
 
   const start = Effect.fn("LeadThreadReturn.start")(function* () {
     yield* forkParked(
-      Stream.runForEach(engine.streamReactorEvents("withTurnItems"), handle).pipe(
+      Stream.runForEach(engine.streamReactorEvents("withTurnItems"), (event) =>
+        Effect.andThen(snoozes.note(event), handle(event)),
+      ).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("lead thread event stream failed", { cause }),
         ),
       ),
     );
     yield* forkParked(catchUp);
+    yield* forkParked(snoozes.run);
   });
 
   return { start, handle, catchUp };

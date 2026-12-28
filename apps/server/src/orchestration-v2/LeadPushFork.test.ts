@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import { snoozeTag } from "@t3tools/shared/questionSnooze";
 import * as Clock from "effect/Clock";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -90,6 +91,8 @@ const asking = (...ids: ReadonlyArray<string>) =>
       open: ids.map((id) => ({
         id,
         kind: "user_input",
+        createdAt: "1970-01-01T00:00:00.000Z",
+        responseCapability: { type: "message" },
         questions: [{ id: "answer", options: [], question: "Ship the secret plan?" }],
       })),
     },
@@ -202,7 +205,7 @@ const makeServer = Effect.fnUntraced(function* (
       return Queue.offer(events, {
         type,
         threadId: next.id,
-        payload: { status: "resolved", kind: "user_input" },
+        payload: { status: "resolved", kind: "user_input", tags: next.tags },
       } as unknown as OrchestrationV2DomainEvent);
     },
     ask: (...all: ReadonlyArray<OrchestrationV2ThreadShell>) => {
@@ -1294,4 +1297,61 @@ it.effect(
         assert.isNull((yield* send(watch!)).result);
       }),
     ),
+);
+
+it.effect("a snoozed question goes off the phone and notifies again once, when it is due", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn(true);
+      const snoozed = (minutes: number): OrchestrationV2ThreadShell => ({
+        ...childAsks("later"),
+        tags: [snoozeTag("later", minutes * 60_000, "once")],
+      });
+      const news = (from: { readonly sent: ReadonlyArray<ReadonlyArray<Sent>> }) =>
+        from.sent.filter(([message]) => message!.data.leadHandled === undefined).length;
+      yield* server.ask(childAsks("later"));
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(news(server), 1);
+
+      yield* server.change(snoozed(30), "thread.tags-updated");
+      yield* TestClock.adjust("20 seconds");
+      assert.deepEqual(server.sent[1]![0]!.data.leadHandled, [server.sent[0]![0]!.collapseId!]);
+
+      // Back early by hand: the user knows of it. Then away once more.
+      yield* server.change(childAsks("later"), "thread.tags-updated");
+      yield* server.change(snoozed(40), "thread.tags-updated");
+      yield* TestClock.adjust("30 minutes");
+      assert.strictEqual(news(server), 1);
+      yield* TestClock.adjust("10 minutes");
+      assert.strictEqual(news(server), 2);
+      // It says what the first one said.
+      const texts = server.sent
+        .filter(([message]) => message!.data.leadHandled === undefined)
+        .map(([message]) => [message!.title, message!.subtitle, message!.body]);
+      assert.include(texts[0]!.join(), "Ship the secret plan?");
+      assert.deepEqual(texts[1], texts[0]);
+      yield* TestClock.adjust("2 hours");
+      assert.strictEqual(news(server), 2);
+
+      // The row lists nothing for a while, so the question shows although it was put away.
+      const { open: _open, ...unlisted } = snoozed(170).pendingRuntimeRequest!;
+      yield* server.ask({ ...snoozed(170), pendingRuntimeRequest: unlisted });
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(news(server), 2);
+      yield* server.change(snoozed(170), "thread.tags-updated");
+      yield* TestClock.adjust("15 minutes");
+      assert.strictEqual(news(server), 3);
+
+      // Due while the server was off.
+      yield* server.change(snoozed(230), "thread.tags-updated");
+      yield* TestClock.adjust("1 minute");
+      const secrets = new Map(server.secrets);
+      yield* TestClock.adjust("60 minutes");
+      const next = yield* makeServer({ secrets, justStarted: true });
+      next.put(snoozed(230));
+      yield* TestClock.adjust("2 minutes");
+      assert.strictEqual(news(next), 1);
+    }),
+  ),
 );

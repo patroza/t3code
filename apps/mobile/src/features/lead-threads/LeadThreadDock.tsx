@@ -33,6 +33,7 @@ import { LeadCatchUp } from "./LeadCatchUp";
 import { LeadCheckIns } from "./LeadCheckIns";
 import { LeadChildQuestion } from "./LeadChildQuestion";
 import { LeadUpdates } from "./LeadUpdates";
+import { SnoozedQuestionsRow, SnoozeQuestionButton } from "./SnoozeQuestion";
 
 const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> = {
   "needs-you": { name: "questionmark.circle.fill", tint: "accent-warning-foreground" },
@@ -210,6 +211,9 @@ export function LeadCardView(props: {
           onPress={showPlace}
         />
         {props.pager}
+        {question === null ? null : (
+          <SnoozeQuestionButton thread={card.thread} requestId={question.requestId} />
+        )}
       </View>
       {question === null ? (
         <View className="gap-2.5">
@@ -444,6 +448,7 @@ export function LeadThreadDock(props: {
     <>
       <PlaceJump threadRef={threadRef} />
       <ThreadLateAnswers threadRef={threadRef} />
+      <SnoozedQuestionsRow threadRef={threadRef} />
       <Content
         key={scopedThreadKey(threadRef.environmentId, threadRef.threadId)}
         {...props}

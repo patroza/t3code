@@ -104,6 +104,8 @@ const surfaces = (threads: Threads, options: { readonly smartOffline?: boolean }
       descendantSubagentsAtom: shells.descendantSubagentsAtom,
       threadShellAtom: shells.quietThreadShellAtom,
       leadAsksAtom: shells.leadAsksAtom,
+      snoozedLeadAsksAtom: shells.snoozedLeadAsksAtom,
+      snoozedRequestsAtom: () => Atom.make(null),
       workflowsLiveAcross: () => Atom.make([{ result: AsyncResult.success(waiting) }]),
       pendingRequestsAtom: (ref) =>
         Atom.make({

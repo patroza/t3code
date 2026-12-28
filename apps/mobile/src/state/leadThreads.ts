@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
 import {
   createLeadThreadAtoms,
   leadQueue,
@@ -37,6 +38,8 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   leadAsksAtom: environmentThreadShells.leadAsksAtom,
+  snoozedLeadAsksAtom: environmentThreadShells.snoozedLeadAsksAtom,
+  snoozedRequestsAtom: openRequestsOf(environmentThreadDetails).snoozedRequestsAtom,
   workflowsLiveAcross: serverEnvironment.workflowsLiveAcross,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
@@ -91,9 +94,11 @@ export function useLeadTurnItems(
   const view = useAtomValue(ref === null ? FULL_VIEW : leadThreads.viewAtom(ref));
   const leadSince = useAtomValue(ref === null ? NEVER : leadThreads.sinceAtom(ref));
   const earlier = useAtomValue(ref === null ? NO_ITEMS : leadThreads.earlierMessagesAtom(ref));
-  return view === "all"
-    ? items
-    : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince });
+  return withOpenCards(
+    view === "all"
+      ? items
+      : leadTurnItems([...earlier, ...items], { isWorking: view === "working", leadSince }),
+  );
 }
 
 /** ThreadDetailScreen's hook: upstream's agent pill and row miss a lead's threads that woke by themselves. */

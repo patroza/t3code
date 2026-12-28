@@ -1,6 +1,7 @@
 /** Fork: answers to question cards, see client-runtime's cardAnswers.ts. */
 import * as Atom from "effect/reactivity/Atom";
 import { forgetCardAnswers } from "@t3tools/client-runtime/state/card-answer-state";
+import { openRequestsOf } from "@t3tools/client-runtime/state/open-requests";
 import { cardAnswerFiles, createCardAnswers } from "@t3tools/client-runtime/state/card-answers";
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 
@@ -33,7 +34,7 @@ export const cardAnswers = createCardAnswers({
   commands: threadEnvironment,
   messages: async () => m,
   threadShellAtom: environmentThreadShells.threadShellAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).openRequestsAtom,
   structureValueAtom: environmentThreadDetails.structureValueAtom,
   notify: (title, text, closed) => void showAlert(title, text).then(closed),
   restore: ({ environmentId, threadId, requestId, drafts }) =>

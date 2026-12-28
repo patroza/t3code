@@ -26,6 +26,7 @@ import type {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { dueSince, withoutSnoozed } from "@t3tools/shared/questionSnooze";
 import { questionPreview } from "@t3tools/shared/userCards";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -68,6 +69,7 @@ import { mayAskUser, mayEndAsk } from "./LeadThreadReturnFork.ts";
 import { flagIs, leadThreadsOn } from "./LeadThreadTurnFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { makeSnoozeClock } from "./QuestionSnoozeFork.ts";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push";
 /** Holds the phones' addresses, so it lives with the secrets and not in the database. */
@@ -286,7 +288,7 @@ function onlyAsk(asks: ReadonlyArray<WaitingAsk>) {
   return {
     question: ask.questions.get(key) ?? null,
     threadId: ask.threadId,
-    requestId: isActionKey(ask.threadId, key) ? null : RuntimeRequestId.make(key),
+    requestId: isActionKey(ask.threadId, key) ? null : RuntimeRequestId.make(requestOfKey(key)),
   };
 }
 
@@ -362,11 +364,18 @@ function shownLead(
 const actionKey = (threadId: ThreadId, since = "") => `${threadId}:action:${since}`;
 const isActionKey = (threadId: ThreadId, key: string) => key.startsWith(actionKey(threadId));
 
-const askKeys = (thread: OrchestrationV2ThreadShell): ReadonlyArray<string> => {
+/** One that was put away and is due again is news once more, so it gets a key of its own. */
+const requestKey = (thread: OrchestrationV2ThreadShell, requestId: string, now: number) => {
+  const since = dueSince(thread, requestId, now);
+  return since === null ? requestId : `${requestId}@snoozed:${since}`;
+};
+const requestOfKey = (key: string) => key.replace(/@snoozed:\d+$/, "");
+
+const askKeys = (thread: OrchestrationV2ThreadShell, now: number): ReadonlyArray<string> => {
   const request = thread.pendingRuntimeRequest;
   if (leadAskKind(thread) !== "action" && request !== null) {
     const open = (request.open ?? []).filter(({ kind }) => kind !== "auth_refresh");
-    return open.length === 0 ? [request.id] : open.map(({ id }) => id);
+    return (open.length === 0 ? [request] : open).map(({ id }) => requestKey(thread, id, now));
   }
   const since = (thread.pendingBackgroundTasks ?? []).find(
     ({ needsUserAction }) => needsUserAction === true,
@@ -386,13 +395,14 @@ const shortened = (text: string): string => {
     .replace(/[\s,;:.\uFFFD]+$/, "")}…`;
 };
 
-const questionsOf = (thread: OrchestrationV2ThreadShell): WaitingAsk["questions"] =>
+const questionsOf = (thread: OrchestrationV2ThreadShell, now: number): WaitingAsk["questions"] =>
   new Map(
     (thread.pendingRuntimeRequest?.open ?? []).flatMap(({ id, questions = [] }) => {
       const text = questionPreview(questions[0]?.question ?? "");
       if (text === "") return [];
       const line = shortened(text);
-      return [[id, { line, phone: phoneQuestion(thread.id, id, questions, line) }] as const];
+      const phone = phoneQuestion(thread.id, id, questions, line);
+      return [[requestKey(thread, id, now), { line, phone }] as const];
     }),
   );
 
@@ -535,17 +545,19 @@ export const make = Effect.gen(function* () {
   });
 
   const waitingAsk = Effect.fnUntraced(function* (
-    thread: OrchestrationV2ThreadShell | null,
+    row: OrchestrationV2ThreadShell | null,
     told = false,
   ) {
+    const now = yield* Clock.currentTimeMillis;
+    const thread = row && withoutSnoozed(row, now);
     if (thread === null || leadAskKind(thread) === null) return null;
     const chain = new Set<string>();
     const lead: WaitingLead | null = yield* leadOf(thread, chain, told);
     if (lead === null) return null;
     return {
       threadId: thread.id,
-      keys: askKeys(thread),
-      questions: questionsOf(thread),
+      keys: askKeys(thread, now),
+      questions: questionsOf(thread, now),
       lead,
       chain: [...chain],
     } satisfies WaitingAsk;
@@ -570,7 +582,10 @@ export const make = Effect.gen(function* () {
 
   const allAsking = Effect.gen(function* () {
     const { threads } = yield* projections.getShellSnapshot({ location: "active" });
-    return threads.filter((thread) => leadAskKind(thread) !== null);
+    const now = yield* Clock.currentTimeMillis;
+    return threads
+      .map((thread) => withoutSnoozed(thread, now))
+      .filter((thread) => leadAskKind(thread) !== null);
   });
 
   const post = Effect.fnUntraced(function* (path: "send" | "getReceipts", body: unknown) {
@@ -1051,8 +1066,12 @@ export const make = Effect.gen(function* () {
     const asking = yield* allAsking;
     if (state.waiting !== undefined || state.phones.length > 0) return yield* take(asking);
     // The first start with nobody to notify: what waits by now is no news to anyone.
+    const now = yield* Clock.currentTimeMillis;
     yield* updateState((current) => ({
-      ...withSent(current, asking.flatMap(askKeys)),
+      ...withSent(
+        current,
+        asking.flatMap((thread) => askKeys(thread, now)),
+      ),
       waiting: [],
     }));
   });
@@ -1076,17 +1095,24 @@ export const make = Effect.gen(function* () {
   });
 
   if (enabled) {
+    const snoozes = makeSnoozeClock(projections, (threadId) =>
+      Queue.offer(queue, { type: "asked", threadId }),
+    );
     yield* forkParked(
       Stream.runForEach(engine.streamReactorEvents("withTurnItems"), (event) =>
-        mayAskUser(event)
-          ? Queue.offer(queue, { type: "asked", threadId: event.threadId })
-          : watched.has(event.threadId) && mayEndAsk(event)
-            ? queueCheck
-            : Effect.void,
+        Effect.andThen(
+          snoozes.note(event),
+          mayAskUser(event)
+            ? Queue.offer(queue, { type: "asked", threadId: event.threadId })
+            : watched.has(event.threadId) && mayEndAsk(event)
+              ? queueCheck
+              : Effect.void,
+        ),
       ).pipe(
         Effect.catchCause((cause) => Effect.logWarning("lead push event stream failed", { cause })),
       ),
     );
+    yield* forkParked(guarded(snoozes.run));
     yield* forkParked(work);
   }
 
@@ -1122,7 +1148,9 @@ export const make = Effect.gen(function* () {
         return result;
       }
       // The user has the app open, so what waits already is no news.
-      const waiting = phones.length > 0 ? [] : (yield* allAsking).flatMap(askKeys);
+      const now = yield* Clock.currentTimeMillis;
+      const waiting =
+        phones.length > 0 ? [] : (yield* allAsking).flatMap((thread) => askKeys(thread, now));
       yield* updateState((state) =>
         withSent(
           {

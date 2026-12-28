@@ -1,3 +1,4 @@
+import { roomAbove } from "@t3tools/client-runtime/state/open-card-row";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
@@ -1980,7 +1981,9 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           type: entryCellType(step.entry),
           key,
           // The list only moves for a changed anchor, so a repeated jump to one row must differ.
-          alignment: previous?.key === key && previous.alignment === 0 ? 0.001 : 0,
+          alignment:
+            roomAbove(jumpId, 0) +
+            (previous?.key === key && previous.alignment === roomAbove(jumpId, 0) ? 0.001 : 0),
           sourceId: jumpId,
           lastUserMessageKey: lastUserMessage?.key,
         }));

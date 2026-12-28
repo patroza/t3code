@@ -12,6 +12,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { threadKey } from "./entities.ts";
 import type { PendingSubagentRequest } from "./models.ts";
+import { snoozedRow } from "./questionSnooze.ts";
 
 export interface LeadAsk {
   readonly environmentId: EnvironmentId;
@@ -36,11 +37,16 @@ type ChildrenByParent = ReadonlyMap<
 /** A thread the user put under a lead names it by a tag, which holds no whole thread id. */
 const ledKey = (tag: string) => `led:${tag}`;
 
+/** A row as it asks now, or as it asks what the user put away. Null when it does not. */
+type AskingRow = (thread: OrchestrationV2ThreadShell) => OrchestrationV2ThreadShell | null;
+const askedNow: AskingRow = (thread) => thread;
+
 /** Everything under a lead that needs the user, however deep and on whichever connected machine. */
 function leadAsks(
   lead: ScopedThreadRef,
   children: ChildrenByParent,
   isConnected: (environmentId: EnvironmentId) => boolean,
+  rowOf: AskingRow,
 ): ReadonlyArray<LeadAsk> {
   const asks: Array<LeadAsk> = [];
   const seen = new Set([threadKey(lead)]);
@@ -64,8 +70,11 @@ function leadAsks(
         const pastLead = parent.pastLead || tagged;
         const depth = parent.depth + 1;
         queue.push({ key: childKey, threadId: thread.id, via, pastLead, depth });
-        const kind = leadAskKind(thread);
-        if (kind !== null) asks.push({ environmentId, thread, kind, via, pastLead, depth });
+        const row = rowOf(thread);
+        const kind = row && leadAskKind(row);
+        if (row !== null && kind !== null) {
+          asks.push({ environmentId, thread: row, kind, via, pastLead, depth });
+        }
       }
     }
   }
@@ -86,45 +95,50 @@ export function createLeadAsks(input: {
   ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
 }) {
   // Threads stream updates all the time and rarely ask, so this keeps the tree unbuilt until then.
-  const anyAsksAtom = Atom.make((get) => {
-    for (const environmentId of input.environmentIds(get)) {
-      if (
-        get(input.environmentThreadsAtom(environmentId)).some(
-          (thread) => leadAskKind(thread) !== null,
-        )
-      ) {
-        return true;
+  const createAsks = (rowOf: AskingRow) => {
+    const anyAsksAtom = Atom.make((get) => {
+      for (const environmentId of input.environmentIds(get)) {
+        const asks = (thread: OrchestrationV2ThreadShell) => {
+          const row = rowOf(thread);
+          return row !== null && leadAskKind(row) !== null;
+        };
+        if (get(input.environmentThreadsAtom(environmentId)).some(asks)) return true;
       }
-    }
-    return false;
-  });
-  const asksOf = (get: Atom.AtomContext, lead: ScopedThreadRef) =>
-    get(anyAsksAtom)
-      ? leadAsks(
-          lead,
-          get(input.childrenByParentKeyAtom()),
-          (environmentId) => get(input.connectionPhaseAtom(environmentId)) === "connected",
-        )
-      : NO_ASKS;
-  const asksFamily = Atom.family((environmentId: EnvironmentId) =>
-    Atom.family((threadId: ThreadId) =>
-      Atom.make((get) => asksOf(get, { environmentId, threadId })).pipe(
-        Atom.withEquality<ReadonlyArray<LeadAsk>>(
-          (left, right) =>
-            left.length === right.length &&
-            left.every(
-              (ask, index) =>
-                ask.thread === right[index]!.thread &&
-                ask.kind === right[index]!.kind &&
-                ask.via === right[index]!.via &&
-                ask.depth === right[index]!.depth,
-            ),
+      return false;
+    });
+    const asksOf = (get: Atom.AtomContext, lead: ScopedThreadRef) =>
+      get(anyAsksAtom)
+        ? leadAsks(
+            lead,
+            get(input.childrenByParentKeyAtom()),
+            (environmentId) => get(input.connectionPhaseAtom(environmentId)) === "connected",
+            rowOf,
+          )
+        : NO_ASKS;
+    const family = Atom.family((environmentId: EnvironmentId) =>
+      Atom.family((threadId: ThreadId) =>
+        Atom.make((get) => asksOf(get, { environmentId, threadId })).pipe(
+          Atom.withEquality<ReadonlyArray<LeadAsk>>(
+            (left, right) =>
+              left.length === right.length &&
+              left.every(
+                (ask, index) =>
+                  ask.thread === right[index]!.thread &&
+                  ask.kind === right[index]!.kind &&
+                  ask.via === right[index]!.via &&
+                  ask.depth === right[index]!.depth,
+              ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+    return { asksOf, atom: (lead: ScopedThreadRef) => family(lead.environmentId)(lead.threadId) };
+  };
+  const { asksOf, atom: asksAtom } = createAsks(askedNow);
   return {
-    asksAtom: (lead: ScopedThreadRef) => asksFamily(lead.environmentId)(lead.threadId),
+    asksAtom,
+    /** The same for what the user put away. Its rows ask only that. */
+    snoozedAsksAtom: createAsks(snoozedRow).atom,
     /** Adds the threads the user put under a lead to the tree, under the key `leadAsks` reads. */
     addLed: (
       children: Map<

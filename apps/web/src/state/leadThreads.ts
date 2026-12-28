@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
 import {
   type ProjectGroupingSettings,
   selectProjectGroupingSettings,
@@ -34,6 +35,8 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   leadAsksAtom: environmentThreadShells.leadAsksAtom,
+  snoozedLeadAsksAtom: environmentThreadShells.snoozedLeadAsksAtom,
+  snoozedRequestsAtom: openRequestsOf(environmentThreadDetails).snoozedRequestsAtom,
   workflowsLiveAcross: serverEnvironment.workflowsLiveAcross,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
   visibleTurnItemsAtom: environmentThreadDetails.timelineVisibleTurnItemsAtom,
@@ -91,13 +94,13 @@ export const useLeadSince = (ref: ScopedThreadRef | null) =>
 
 const NO_ITEMS = Atom.make<ReadonlyArray<OrchestrationV2ProjectedTurnItem>>([]);
 
-/** ThreadTimeline's hook: a lead's last messages from before the loaded history go in front of it. */
+/** ThreadTimeline's hook: a lead's last messages from before the loaded history, and open cards. */
 export function useWithEarlierLeadMessages(
   ref: ScopedThreadRef | null,
   items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
   const earlier = useAtomValue(ref === null ? NO_ITEMS : leadThreads.earlierMessagesAtom(ref));
-  return earlier.length === 0 ? items : [...earlier, ...items];
+  return withOpenCards(earlier.length === 0 ? items : [...earlier, ...items]);
 }
 
 const projectIndexAtom = Atom.family((settings: ProjectGroupingSettings) =>

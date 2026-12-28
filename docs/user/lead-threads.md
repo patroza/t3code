@@ -35,8 +35,8 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
   - Without **Answer manually**, a message to the lead stays a normal message. It does not answer the card.
   - When one way is clearly better and easy to change later, the agent builds it first and asks at the end: the card links the result, and you keep it or switch to another way. It still asks first when something is hard to undo, when your words can mean different things, or when no way is clearly better.
   - You can select and copy a card's text. On a phone, hold it; a tap on an option picks it.
-  - A command for you to run is in a code block with a copy button. A long one is in the message before the card, and the card's heading takes you there.
-  - Select a card's heading, the one with the small arrow, to see where the question came up. For a thread below the lead, it opens that thread at the agent's last message before the question. For the lead's own card, it folds the card and takes you to the lead's last message before the question.
+  - A command for you to run is in a code block with a copy button. A long one is in the message before the card, and the card's heading takes you to that point.
+  - Select a card's heading, the one with the small arrow, to see where the question came up. The conversation shows the question at the point where it was asked, with what was said before it above. For a thread below the lead, it opens that thread there. For the lead's own card, it folds the card. Once you answer, your answer shows the question instead. A question that an agent asks with its own tool, without a card, leads to the agent's last message before it.
   - On mobile, a card also folds while you write a message to the lead. The line shows how the question starts. Tap it to open the card again, with what you had picked or typed. A new question opens by itself.
   - A card closes as soon as you answer it. The answer is sent in the background, also after a restart of the app or once a server you cannot reach is back. If the server does not take it, for example because the question was answered elsewhere, the card comes back with your answer and the reason, and stays until you answer again or dismiss it.
   - An answer that cannot be sent for a few seconds shows as **Waiting to be sent**, in the thread and in the list of what needs you. **Take back** opens its card again.
@@ -76,7 +76,7 @@ The same goes for scheduled tasks. Once an agent changes the prompt of a task yo
 With several leads you do not have to open each one. While something waits for you, a question mark with a number shows above the thread list. Select it for one list of every open question and approval, the oldest first, from all your leads and all machines this app is connected to.
 
 - **Answer there.** It is the same card as in the lead, so your answer counts the same and the card leaves both places, on all your devices.
-- **Go to the question.** Select the card's heading, the one with the small arrow. It opens the thread that asks, at the agent's last message before the question, with the card open below. The message is marked for a moment. If it is far back, the conversation loads up to it. Back returns to the list where you left it.
+- **Go to the question.** Select the card's heading, the one with the small arrow. It opens the thread that asks, where the question was asked, with the card open below. The place is marked for a moment. If it is far back, the conversation loads up to it. Back returns to the list where you left it.
 - **Open the lead.** Its name is above each card. The card itself names the thread that asks, unless the lead asks.
 - **How long it waits.** At the right above each card, such as 5m or 3h. On the web and desktop, point at it for the exact time.
 - **Leave and come back.** An answer you typed but did not send is still there, in the list and in the lead, until you reload or close the app. Selecting an option replaces what you typed.
@@ -85,6 +85,18 @@ With several leads you do not have to open each one. While something waits for y
 - Pull requests that are ready to merge are not in the list.
 
 On the web and desktop, it is also in the command palette. When nothing waits, the button is gone.
+
+## Snooze a question
+
+To answer later, select the clock on a question or approval, in the lead or in the list of everything that waits, and choose until when. The choices are the ones for snoozing a thread.
+
+- The question leaves your cards, the list and the count on all your devices, and its notification goes too. A lead with nothing but snoozed questions no longer shows that it needs you.
+- **Find it again.** “1 snoozed” above the message box of the lead, and at the end of the list of everything that waits, opens it. You can answer it there, choose another time, or select **Wake now**. When only snoozed questions are left, a clock takes the place of the question mark above the thread list.
+- When the time is up, the question comes back and notifies you once more.
+- Once it is answered or withdrawn, the snooze is gone as well.
+- Snoozing is not an answer, and the agent is not told. It waits as before. An agent that asked with its own question tool stands still until you answer.
+- Opened by itself, a thread still shows a question its agent cannot go on without.
+- You cannot snooze a wait without a question, such as a sign-in or a workflow, or a card that asks for a password or key. A thread with more than eight open questions, or very long ones, shows all of them, and they cannot be snoozed.
 
 ## Get a notification when a lead needs you
 
