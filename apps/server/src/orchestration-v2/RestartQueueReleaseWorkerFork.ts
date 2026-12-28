@@ -129,5 +129,5 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effectDiscard(Effect.flatMap(make, (service) => service.start())).pipe(
-  Layer.provide(ProjectionStore.layer),
+  Layer.provide(Layer.mergeAll(ProjectionStore.layer, EffectOutbox.layer)),
 );
