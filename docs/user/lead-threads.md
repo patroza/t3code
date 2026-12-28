@@ -103,6 +103,19 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 - When the computer does not show it, for example because its system blocks notifications, the iPhone gets it at once.
 - Without an iPhone set up, it appears on a connected computer even if you are away from it.
 
+### Answer on the notification
+
+On an iPhone with **Show the question** turned on, a question shows in full with its options, and you can answer it there without opening the app.
+
+- Hold the notification or pull it down. **Reply** takes an answer of your own. **Option 1** to **Option 3** pick the option with that number in the text.
+- **On an Apple Watch** you find the same buttons below the text when your iPhone passes the notification on, and Reply takes dictation. No T3 Code app is needed on the watch, but the iPhone has to be in reach. A double tap opens Reply and never picks an option.
+- **You need to be able to unlock the device.** iOS asks for Face ID or your code before any button works, because T3 Code cannot tell a harmless question from one like “Delete it?”.
+- **In the app only:** options after the third, picking several options, questions with a code block or very long ones, questions that take no answer of your own, several questions at once, and approvals an agent's own tool asks for. The notification then says so, or has no buttons.
+- **If the answer may not have arrived,** a new notification says so within a minute, with the same buttons. The server takes an answer only once, so giving it again is safe. If someone answered before you, it tells you that yours was not used.
+- Tapping the notification still opens the question, and dismissing it answers nothing.
+
+Your answer goes straight from the iPhone to your server, over the addresses the app knows for it. For this the iPhone keeps a key that can only answer questions it was notified of. It ends when you turn the switch off or revoke the iPhone's access.
+
 ### When it is handled
 
 Once what a notification asks for no longer waits, it disappears from every device that shows it, without a sound. It does not matter where or how it ended: answered on another device or by an agent, taken back, or its thread settled, deleted or taken out of the lead. Opening a lead alone does not end it.

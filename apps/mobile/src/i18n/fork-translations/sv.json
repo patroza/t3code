@@ -188,6 +188,7 @@
   "7775d20679220be9": "Ledartrådar",
   "3686b1609d86912c": "Meddela mig när en ledartråd behöver mig",
   "e7797d8e462ec976": "Visa frågan",
+  "6d3d42362c36c662": "Då kan du svara direkt i notisen, även på en Apple Watch. Texten går via Expo och Apple.",
   "e11605f0602dcc0f": "Texten går då via Expo och Apple. Annars bara ledartrådens namn.",
   "a37f38535c1cb889": "Skicka en testnotis",
   "cb30932a95bfc0cc": "Lägg snabbt till i en ledartråd",
@@ -198,6 +199,15 @@
   "1ea3b1694c2f2528": "Visa ledarens eget arbete",
   "85dce58cc95211df": "Show",
   "7ba7c1447d41ae5e": "Frågor och godkännanden från dina trådar visas här.",
+  "030e370a1667e1cb": [
+    "Kunde inte bekräfta att ditt svar kom fram: ",
+    ["answer"],
+    ". Svara igen eller kontrollera i appen."
+  ],
+  "61f3734d7bf06255": "Inte skickat: svaret passar inte frågan. Öppna den för att svara.",
+  "9a726dafca1759f6": "Svara",
+  "2809aeaf6482b9b8": "Ditt svar",
+  "f58ff73750aa6f7f": ["Alternativ ", ["number"]],
   "2a75a0477e58f02c": ["Projekt: ", ["projects"]],
   "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
   "1cbfaef1298f4455": ["Visa bara ", ["project"]]

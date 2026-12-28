@@ -1,5 +1,6 @@
 /** Fork: this phone's switch for being notified when a lead needs the user. */
 import {
+  answerAddresses,
   clearHandledNotices,
   createLeadPush,
   startLeadPush,
@@ -9,13 +10,22 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AppState, Platform } from "react-native";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { whenProtectedDataAvailable } from "../lib/protectedData";
+import {
+  canAnswerOnNotification,
+  forgetAnswerKeys,
+  noteAnswerKey,
+  registerAnswerButtons,
+} from "../features/lead-threads/leadAnswer";
 import { appAtomRegistry } from "./atom-registry";
+import { environmentCatalog } from "../connection/catalog";
 import { leadThreads } from "./leadThreads";
 import { environmentPresentations } from "./presentation";
+import { environmentSession } from "./session";
 
 const STORAGE_KEY = "t3code.lead-push.v1";
 
@@ -106,14 +116,34 @@ export function installLeadPush(): () => void {
         console.warn("[lead-push] could not store the setting", error),
       ),
     send: async (environmentId, input) => {
+      // Before the server hears of it, so that no button works once the switch is off.
+      if (!input.on) noteAnswerKey(environmentId, undefined, []);
+      const answers = input.on && canAnswerOnNotification ? { answers: true } : {};
       const result = await settleAsyncResult(() =>
-        Effect.runPromiseExit(leadPush.send.run(appAtomRegistry, { environmentId, input })),
+        Effect.runPromiseExit(
+          leadPush.send.run(appAtomRegistry, { environmentId, input: { ...input, ...answers } }),
+        ),
       );
-      return result._tag === "Success";
+      if (result._tag !== "Success") return false;
+      if (input.on) {
+        const connection = Option.getOrNull(
+          appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+        );
+        const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+        noteAnswerKey(
+          environmentId,
+          result.value.answers,
+          answerAddresses(connection?.httpBaseUrl ?? null, entries.get(environmentId)),
+        );
+      }
+      return true;
     },
   });
   push = started;
   const stopClearing = keepNoticesCurrent();
+  void registerAnswerButtons().catch((error: unknown) =>
+    console.warn("[lead-push] could not set up the buttons", error),
+  );
   void started.loaded.then(async () => {
     if (appAtomRegistry.get(leadPush.settingAtom)?.on !== true) return;
     // Restoring a backup or reinstalling gives the phone a new address.
@@ -130,5 +160,7 @@ export function installLeadPush(): () => void {
   };
 }
 
-export const updateLeadPush: ReturnType<typeof startLeadPush>["update"] = (changes) =>
-  push === null ? Promise.resolve() : push.update(changes);
+export const updateLeadPush: ReturnType<typeof startLeadPush>["update"] = (changes) => {
+  if (changes.on === false) forgetAnswerKeys();
+  return push === null ? Promise.resolve() : push.update(changes);
+};

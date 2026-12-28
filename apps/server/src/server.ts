@@ -285,6 +285,7 @@ import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementSer
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as LeadFreshStartFork from "./orchestration-v2/LeadFreshStartFork.ts";
 import * as LeadReportsWorkerFork from "./orchestration-v2/LeadReportsWorkerFork.ts";
+import * as LeadAnswerHttpFork from "./orchestration-v2/LeadAnswerHttpFork.ts";
 import * as LeadPushFork from "./orchestration-v2/LeadPushFork.ts";
 import * as LeadThreadReturnFork from "./orchestration-v2/LeadThreadReturnFork.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
@@ -1090,6 +1091,7 @@ const layerMakeRoutes = Layer.mergeAll(
     speechStreamRouteLayer,
     JiraServerLayers.layer,
     GitHubServerLayers.layer,
+    LeadAnswerHttpFork.layer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(

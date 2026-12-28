@@ -40,6 +40,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { dropRepeatedQuestion } from "../orchestration-v2/RepeatedQuestionFork.ts";
 import { restartSteerPrompt } from "../orchestration-v2/restartSteerPrompt.ts";
+import { answerCommand } from "../orchestration-v2/LeadAnswerFork.ts";
 import { CARD_ANSWER_NOTE } from "../orchestration-v2/UserCardAnswerFork.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -292,6 +293,32 @@ const askIn = Effect.fn("test.askIn")(function* (threadId: ThreadId, name: strin
 });
 
 it.layer(makeTestLayer())("who answered a card", (it) => {
+  it.effect(
+    "an answer from a notification becomes one message of the user's, sent twice or not",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const { threadId, requestId } = yield* askingThread("notified", userCardId("notified"));
+        const { item } = yield* projections.getRuntimeResponseContext(threadId, requestId);
+        assert(item?.type === "user_input_request");
+        const command = (choice: number) =>
+          answerCommand({ threadId, requestId, answer: { choice } }, item.questions)!;
+        yield* orchestrator.dispatch(command(2));
+        yield* orchestrator.dispatch(command(2));
+        const late = yield* Effect.flip(orchestrator.dispatch(command(1)));
+        assert.equal(late._tag, "OrchestratorDispatchError");
+        const { messages, runtimeRequests } = yield* projections.getThreadProjection(threadId);
+        assert.equal(runtimeRequests[0]?.status, "resolved");
+        assert.deepEqual(
+          messages
+            .filter(({ id }) => id.startsWith("async-answer:"))
+            .map(({ createdBy, text }) => [createdBy, text]),
+          [["user", "Delete the old backups?\nKeep"]],
+        );
+      }),
+  );
+
   it.effect("lets no agent answer an ask_user card, or reword what the user answered", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

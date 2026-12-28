@@ -192,6 +192,7 @@
   "7775d20679220be9": "Leads",
   "3686b1609d86912c": "Benachrichtigen, wenn ein Lead mich braucht",
   "e7797d8e462ec976": "Frage anzeigen",
+  "6d3d42362c36c662": "Du kannst dann direkt auf der Mitteilung antworten, auch auf einer Apple Watch. Der Text läuft über Expo und Apple.",
   "e11605f0602dcc0f": "Ihr Text läuft dann über Expo und Apple. Sonst nur der Name des Leads.",
   "a37f38535c1cb889": "Testmitteilung senden",
   "cb30932a95bfc0cc": "Schnell zu einem Lead hinzufügen",
@@ -202,6 +203,15 @@
   "1ea3b1694c2f2528": "Eigene Arbeit des Leads anzeigen",
   "85dce58cc95211df": "Show",
   "7ba7c1447d41ae5e": "Fragen und Freigaben aus deinen Threads erscheinen hier.",
+  "030e370a1667e1cb": [
+    "Nicht bestätigt, dass deine Antwort angekommen ist: ",
+    ["answer"],
+    ". Antworte noch einmal oder sieh in der App nach."
+  ],
+  "61f3734d7bf06255": "Nicht gesendet: Diese Antwort passt nicht zur Frage. Öffne sie zum Antworten.",
+  "9a726dafca1759f6": "Antworten",
+  "2809aeaf6482b9b8": "Deine Antwort",
+  "f58ff73750aa6f7f": ["Option ", ["number"]],
   "2a75a0477e58f02c": ["Projekte: ", ["projects"]],
   "38c44edd0ea80fb8": ["Nur ", ["project"], " anzeigen, braucht dich"],
   "1cbfaef1298f4455": ["Nur ", ["project"], " anzeigen"]

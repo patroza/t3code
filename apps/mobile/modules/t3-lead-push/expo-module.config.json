@@ -1,4 +1,7 @@
 {
   "platforms": ["apple"],
-  "apple": { "appDelegateSubscribers": ["T3LeadPushSubscriber"] }
+  "apple": {
+    "modules": ["T3LeadAnswerModule"],
+    "appDelegateSubscribers": ["T3LeadPushSubscriber"]
+  }
 }

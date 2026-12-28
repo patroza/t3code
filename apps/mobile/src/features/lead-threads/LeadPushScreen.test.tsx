@@ -52,6 +52,8 @@ vi.mock("../../lib/permissionStatusAtom", () => ({ makePermissionStatusAtom: () 
 vi.mock("../../lib/protectedData", () => ({}));
 vi.mock("../../native/native-layout-metrics", () => ({ useNativeColumnLayoutMetrics: () => null }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
+vi.mock("../../connection/catalog", () => ({ environmentCatalog: {} }));
+vi.mock("./leadAnswer", () => ({ canAnswerOnNotification: true }));
 vi.mock("../../state/leadThreads", () => ({ leadThreads: {} }));
 vi.mock("../../state/preferences", () => ({}));
 vi.mock("../../state/presentation", () => ({ environmentPresentations: {} }));

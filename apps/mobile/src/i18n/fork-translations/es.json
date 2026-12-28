@@ -192,6 +192,7 @@
   "7775d20679220be9": "Hilos líderes",
   "3686b1609d86912c": "Avisarme cuando un hilo líder me necesite",
   "e7797d8e462ec976": "Mostrar la pregunta",
+  "6d3d42362c36c662": "Así puedes responder en la propia notificación, también en un Apple Watch. El texto pasa por Expo y Apple.",
   "e11605f0602dcc0f": "Su texto pasa entonces por Expo y Apple. Si no, solo el nombre del hilo líder.",
   "a37f38535c1cb889": "Enviar una notificación de prueba",
   "cb30932a95bfc0cc": "Añadir rápido a un hilo líder",
@@ -202,6 +203,15 @@
   "1ea3b1694c2f2528": "Mostrar el trabajo propio del líder",
   "85dce58cc95211df": "Show",
   "7ba7c1447d41ae5e": "Las preguntas y aprobaciones de tus hilos aparecen aquí.",
+  "030e370a1667e1cb": [
+    "No se pudo confirmar que llegara tu respuesta: ",
+    ["answer"],
+    ". Responde de nuevo o compruébalo en la app."
+  ],
+  "61f3734d7bf06255": "No enviada: esta respuesta no encaja con la pregunta. Ábrela para responder.",
+  "9a726dafca1759f6": "Responder",
+  "2809aeaf6482b9b8": "Tu respuesta",
+  "f58ff73750aa6f7f": ["Opción ", ["number"]],
   "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],
   "1cbfaef1298f4455": ["Mostrar solo ", ["project"]]

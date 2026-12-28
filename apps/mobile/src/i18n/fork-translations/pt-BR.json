@@ -192,6 +192,7 @@
   "7775d20679220be9": "Threads líderes",
   "3686b1609d86912c": "Avisar quando um thread líder precisar de mim",
   "e7797d8e462ec976": "Mostrar a pergunta",
+  "6d3d42362c36c662": "Assim você pode responder na própria notificação, também em um Apple Watch. O texto passa pelo Expo e pela Apple.",
   "e11605f0602dcc0f": "O texto dela passa então pelo Expo e pela Apple. Caso contrário, só o nome do thread líder.",
   "a37f38535c1cb889": "Enviar uma notificação de teste",
   "cb30932a95bfc0cc": "Adição rápida a um thread líder",
@@ -202,6 +203,15 @@
   "1ea3b1694c2f2528": "Mostrar o trabalho do próprio líder",
   "85dce58cc95211df": "Show",
   "7ba7c1447d41ae5e": "Perguntas e aprovações dos seus threads aparecem aqui.",
+  "030e370a1667e1cb": [
+    "Não foi possível confirmar que sua resposta chegou: ",
+    ["answer"],
+    ". Responda de novo ou confira no app."
+  ],
+  "61f3734d7bf06255": "Não enviada: esta resposta não serve para a pergunta. Abra-a para responder.",
+  "9a726dafca1759f6": "Responder",
+  "2809aeaf6482b9b8": "Sua resposta",
+  "f58ff73750aa6f7f": ["Opção ", ["number"]],
   "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
   "38c44edd0ea80fb8": ["Mostrar só ", ["project"], ", precisa de você"],
   "1cbfaef1298f4455": ["Mostrar só ", ["project"]]

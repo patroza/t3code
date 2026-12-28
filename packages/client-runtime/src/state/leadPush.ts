@@ -13,9 +13,12 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcCommand } from "./runtime.ts";
+
+const MAX_ADDRESSES = 6;
 
 const LeadPushSetting = Schema.Struct({
   on: Schema.Boolean,
@@ -284,4 +287,23 @@ export async function clearHandledNotices(input: {
       }
     }),
   );
+}
+
+/**
+ * Where a phone can reach a server without a connection of the app: the address in use first, then
+ * the saved ones. An answer may go to all of them, because the server takes it once.
+ */
+export function answerAddresses(
+  inUse: string | null,
+  entry: Pick<ConnectionCatalogEntry, "profile" | "alternateRoutes"> | undefined,
+): ReadonlyArray<string> {
+  const saved = [entry?.profile, ...(entry?.alternateRoutes ?? []).map(({ profile }) => profile)];
+  const addresses = [
+    inUse,
+    ...saved.map((profile) => {
+      const known = profile === undefined ? null : Option.getOrNull(profile);
+      return known?._tag === "BearerConnectionProfile" ? known.httpBaseUrl : null;
+    }),
+  ];
+  return [...new Set(addresses.filter((address) => address !== null))].slice(0, MAX_ADDRESSES);
 }

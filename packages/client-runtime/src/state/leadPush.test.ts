@@ -1,10 +1,12 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { LeadPushSetInput } from "@t3tools/contracts/leadThreadRpc";
+import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
+  answerAddresses,
   clearHandledNotices,
   leadPushBehind,
   type LeadPushServer,
@@ -145,4 +147,24 @@ it("clears what is over by its server's word, and asks only for what is on the p
     ["silent", ["over-4"]],
   ]);
   expect(dismissed.toSorted()).toEqual(["apple-over-1", "apple-over-2"]);
+});
+
+it("sends an answer to the address in use first, and to each saved one once", () => {
+  const route = (httpBaseUrl: string) => ({
+    target: {} as never,
+    profile: Option.some({ _tag: "BearerConnectionProfile", httpBaseUrl } as never),
+  });
+  const entry = {
+    profile: route("http://home:3773").profile,
+    alternateRoutes: [
+      route("https://tunnel.example"),
+      { target: {} as never, profile: Option.some({ _tag: "SshConnectionProfile" } as never) },
+      { target: {} as never, profile: Option.none() },
+    ],
+  };
+  expect(answerAddresses("https://tunnel.example", entry)).toEqual([
+    "https://tunnel.example",
+    "http://home:3773",
+  ]);
+  expect(answerAddresses(null, undefined)).toEqual([]);
 });
