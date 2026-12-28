@@ -1437,17 +1437,21 @@ it.effect(
         const linkUrl = "https://example.invalid/design/rollout-plan";
         const longQuestion = [
           longProse,
-          `See [the rollout spec](${linkUrl}) and ![architecture diagram](https://example.invalid/diagram.png).`,
+          `See [the rollout spec](${linkUrl}), \`mcp__t3-code__send_to_user\`, __init__, and ![architecture diagram](https://example.invalid/diagram.png).`,
           `\`\`\`ts\n${codeBlock}\n\`\`\``,
           "Which migration strategy should we choose?",
         ].join("\n\n");
+        const descCodeBlock = "sqlite3 state.db 'PRAGMA integrity_check;'";
         const longOptions = [
           {
             label: "Option One: Phased dual-write cutover with shadow verification",
-            description:
+            description: [
               "Runs both storage writers side by side for forty-eight hours, compares every read checksum against the baseline, keeps automatic fallback ready if latency rises above twenty milliseconds, and preserves every detail without cutting any operator context. ".repeat(
                 2,
               ),
+              `\`\`\`sh\n${descCodeBlock}\n\`\`\``,
+            ].join("\n\n"),
+            preview: "Dual-write preview: `mcp__t3-code__send_to_user` stays enabled.",
           },
           {
             label: "Option Two: Scheduled maintenance window with direct schema swap",
@@ -1561,7 +1565,13 @@ it.effect(
             imageCount?: number;
             multiSelect?: boolean;
             minSelections?: number;
-            options: Array<{ label: string; value: string; description?: string }>;
+            options: Array<{
+              label: string;
+              value: string;
+              description?: string;
+              descriptionBlocks?: Array<{ kind: string; text: string; language?: string }>;
+              preview?: string;
+            }>;
           }>;
         };
 
@@ -1571,11 +1581,15 @@ it.effect(
         assert.lengthOf(card.questions, 2);
 
         const [first, second] = card.questions;
+        assert.strictEqual(first!.header, "Migration");
+        assert.strictEqual(second!.header, "Verification");
         assert.isFalse(first!.question.endsWith("…"));
         assert.include(first!.question, "Section 1:");
         assert.include(first!.question, "Section 40:");
         assert.include(first!.question, "Which migration strategy should we choose?");
         assert.include(first!.question, linkUrl);
+        assert.include(first!.question, "mcp__t3-code__send_to_user");
+        assert.include(first!.question, "__init__");
         assert.strictEqual(first!.imageCount, 1);
         assert.isTrue(
           first!.blocks.some(
@@ -1583,13 +1597,23 @@ it.effect(
           ),
         );
         assert.lengthOf(first!.options, 4);
+        assert.strictEqual(
+          first!.options[0]!.preview,
+          "Dual-write preview: mcp__t3-code__send_to_user stays enabled.",
+        );
+        assert.isTrue(
+          first!.options[0]!.descriptionBlocks?.some(
+            (block) =>
+              block.kind === "code" && block.language === "sh" && block.text === descCodeBlock,
+          ),
+        );
         for (let i = 0; i < longOptions.length; i += 1) {
           const expected = longOptions[i]!;
           const actual = first!.options[i]!;
           assert.strictEqual(actual.label, expected.label);
           assert.isDefined(actual.description);
           assert.isFalse(actual.description!.endsWith("…"));
-          assert.strictEqual(actual.description, expected.description.trim());
+          if (i > 0) assert.strictEqual(actual.description, expected.description.trim());
         }
 
         assert.isTrue(second!.multiSelect);
@@ -1663,6 +1687,33 @@ it.effect(
             },
           ],
         );
+
+        // A single optional free-text question can be submitted empty (""), matching phone/web.
+        server.sent.length = 0;
+        const optionalAsker = thread("optional-free-text", {
+          ...under("lead"),
+          ...asksCard("opt-req", {
+            question: "Any additional release notes?",
+            options: [],
+            required: false,
+          }),
+        });
+        yield* server.ask(optionalAsker);
+        yield* TestClock.adjust("10 seconds");
+        const optRef = server.sent[0]![0]!.data.leadWatch!;
+        const optBody = JSON.stringify({ watch: optRef, nonce: "n-opt", answers: { answer: "" } });
+        const optSig = NodeCrypto.createHmac("sha256", secret).update(optBody).digest("hex");
+        const optRes = yield* server.push.answer(
+          { phoneId, signature: optSig, body: optBody },
+          (_session, command) =>
+            Effect.sync(() => {
+              if (command.type === "runtime-request.respond") {
+                commands.set(command.commandId, command.answers);
+              }
+            }),
+        );
+        assert.strictEqual(optRes?.outcome, "accepted");
+        assert.deepEqual([...commands.values()].at(-1), { answer: "" });
       }),
     ),
 );
@@ -1756,7 +1807,9 @@ it.effect(
           );
         };
 
-        // 1. Lead with 3 send_to_user messages AND hidden notes, reasoning, and tool calls in between.
+        // 1. Lead with 3 send_to_user messages, system-made user_message items (which must not
+        //    appear or reset lastUserIndex), hidden notes/reasoning/tools, AND newer messages
+        //    arriving after the card (which must not be included).
         const leadThread = {
           ...lead("lead-ctx"),
           leadSince: DateTime.makeUnsafe(500),
@@ -1768,14 +1821,21 @@ it.effect(
             makeItem(2, { type: "reasoning", text: "HIDDEN REASONING SECRET", streaming: false }),
             assistantItem(3, "HIDDEN NOTE TO SELF ONE"),
             sendToUser(4, "First visible update from the lead."),
-            makeItem(5, { type: "command_execution", input: "HIDDEN COMMAND", output: "SECRET" }),
+            userItem(5, "Folded card answer", { messageId: "async-answer:earlier-card" }),
+            userItem(6, "Idle compaction prompt", { idleCompaction: { reason: "idle" } }),
+            userItem(7, "Workflow prompt", { workflowScript: true }),
+            userItem(8, "Scheduled prompt", { scheduledTaskId: "task-1" }),
+            userItem(9, "Handover prompt", { messageId: "lead-note:1" }),
+            userItem(10, "Fresh start prompt", { messageId: "lead-fresh:1" }),
+            makeItem(11, { type: "command_execution", input: "HIDDEN COMMAND", output: "SECRET" }),
             sendToUser(
-              6,
+              12,
               "Second visible update with `code` and [docs](https://example.invalid/docs).",
             ),
-            assistantItem(7, "HIDDEN NOTE TO SELF TWO"),
-            sendToUser(8, "Third visible update right before the card."),
-            cardItem(9, "lead-ctx-req"),
+            assistantItem(13, "HIDDEN NOTE TO SELF TWO"),
+            sendToUser(14, "Third visible update right before the card."),
+            cardItem(15, "lead-ctx-req"),
+            sendToUser(16, "NEWER MESSAGE AFTER THE CARD MUST NOT APPEAR"),
           ],
         });
         yield* server.ask(leadThread);
@@ -1828,6 +1888,45 @@ it.effect(
         assert.notInclude(joinedLead, "HIDDEN NOTE");
         assert.notInclude(joinedLead, "HIDDEN REASONING");
         assert.notInclude(joinedLead, "HIDDEN COMMAND");
+        assert.notInclude(joinedLead, "Folded card answer");
+        assert.notInclude(joinedLead, "Idle compaction");
+        assert.notInclude(joinedLead, "Workflow prompt");
+        assert.notInclude(joinedLead, "Scheduled prompt");
+        assert.notInclude(joinedLead, "Handover prompt");
+        assert.notInclude(joinedLead, "Fresh start prompt");
+        assert.notInclude(joinedLead, "NEWER MESSAGE AFTER THE CARD");
+
+        // 1b. A lead turn that answered the user with a plain visible reply (no send_to_user)
+        //     stays visible via filterLeadRows, including when leadSince is null.
+        server.sent.length = 0;
+        const plainReplyLead = {
+          ...lead("lead-plain-reply"),
+          ...asksCard("plain-reply-req"),
+        } as unknown as OrchestrationV2ThreadShell;
+        server.setRecords("lead-plain-reply", {
+          turnItems: [
+            userItem(1, "First question", { runId: "run:1" }),
+            assistantItem(2, "Plain reply the conversation showed.", { runId: "run:1" }),
+            userItem(3, "Follow-up from user", { runId: "run:2" }),
+            cardItem(4, "plain-reply-req"),
+          ],
+        });
+        yield* server.ask(plainReplyLead);
+        yield* TestClock.adjust("10 seconds");
+        const plainRef = server.sent[0]![0]!.data.leadWatch!;
+        const plainRes = yield* callWatch(plainRef, { action: "messages" });
+        const plainMsgs = decrypt(
+          plainRes.result!.sealed!,
+          plainRes.signature,
+          "t3-watch-messages",
+        ) as { messages: Array<{ role: string; text: string }> };
+        assert.deepEqual(
+          plainMsgs.messages.map(({ role, text }) => ({ role, text })),
+          [
+            { role: "assistant", text: "Plain reply the conversation showed." },
+            { role: "user", text: "Follow-up from user" },
+          ],
+        );
 
         // 2. Child thread with a very long (>64 KiB) message whose turn item has textOmitted,
         //    plus a code block and an image attachment, and a delegated prompt from the lead.

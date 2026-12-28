@@ -102,6 +102,98 @@ it("strips the watch icon alpha channel and rejects RGBA or wrong-size icons", a
   expect(() => assertOpaqueWatchIcon(wrongSize, "wrong-size")).toThrow(/1024x1024/);
 });
 
+function stripSwiftComments(source: string): string {
+  let out = "";
+  let inString = false;
+  let blockDepth = 0;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+    if (blockDepth > 0) {
+      if (ch === "/" && next === "*") {
+        blockDepth += 1;
+        i += 1;
+      } else if (ch === "*" && next === "/") {
+        blockDepth -= 1;
+        i += 1;
+      } else if (ch === "\n") {
+        out += "\n";
+      }
+      continue;
+    }
+    if (inString) {
+      out += ch;
+      if (ch === "\\" && next !== undefined) {
+        out += next;
+        i += 1;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") i += 1;
+      if (i < source.length) out += "\n";
+    } else if (ch === "/" && next === "*") {
+      blockDepth = 1;
+      i += 1;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function extractSwiftStruct(source: string, structName: string): string {
+  const start = source.search(new RegExp(`\\bstruct\\s+${structName}\\b`));
+  if (start === -1) return "";
+  const openBrace = source.indexOf("{", start);
+  if (openBrace === -1) return "";
+  let depth = 0;
+  for (let i = openBrace; i < source.length; i += 1) {
+    if (source[i] === "{") depth += 1;
+    else if (source[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  return "";
+}
+
+function assertWatchViewUnclipped(rawSwift: string) {
+  const swift = stripSwiftComments(rawSwift);
+  // Forbid any text truncation or clipping anywhere in the watch app code.
+  expect(swift).not.toMatch(/\.lineLimit\(\s*(?!nil\b)[^)]+\)/);
+  expect(swift).not.toMatch(/\.truncationMode\(/);
+  expect(swift).not.toMatch(/\.clipped\(/);
+  expect(swift).not.toMatch(/\.frame\([^)]*\b(?:maxHeight|height)\s*:/);
+  expect(swift).not.toMatch(/\.(?:prefix|suffix)\(/);
+  expect(swift).not.toContain("…");
+
+  const questionView = extractSwiftStruct(swift, "QuestionView");
+  const blocksView = extractSwiftStruct(swift, "BlocksView");
+  const contextView = extractSwiftStruct(swift, "ContextMessagesView");
+
+  expect(questionView).toContain("ScrollView");
+  expect(questionView).toContain("BlocksView(");
+  expect(questionView).toContain("question.blocks");
+  expect(questionView).toContain("option.label");
+  expect(questionView).toContain(".lineLimit(nil)");
+  expect(questionView).toContain(".fixedSize(horizontal: false, vertical: true)");
+  // Option description must actually be rendered in QuestionView (not only named in a comment).
+  expect(questionView).toMatch(
+    /if\s+let\s+\w+\s*=\s*option\.description[\s\S]*?BlocksView\([\s\S]*?option\.descriptionBlocks/,
+  );
+
+  expect(blocksView).toContain(".lineLimit(nil)");
+  expect(blocksView).toContain(".fixedSize(horizontal: false, vertical: true)");
+  expect(contextView).toContain("ScrollView");
+  expect(contextView).toContain("BlocksView(");
+}
+
 it("keeps the watch app view free of text truncation and renders full option descriptions", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
@@ -110,14 +202,38 @@ it("keeps the watch app view free of text truncation and renders full option des
     "modules/t3-lead-push/ios/watchFork/QuestionsApp.swift",
   );
   const swift = fs.readFileSync(swiftPath, "utf8");
+  assertWatchViewUnclipped(swift);
 
-  // Refuses finite line limits, truncation modes, or fixed heights that clip card text.
-  expect(swift).not.toMatch(/\.lineLimit\(\s*(?!nil\b)[^)]+\)/);
-  expect(swift).not.toMatch(/\.truncationMode\(/);
-  expect(swift).not.toMatch(/\.frame\([^)]*\bheight\s*:/);
-  // Allows full scrolling and renders option descriptions in full.
-  expect(swift).toContain("ScrollView");
-  expect(swift).toContain(".lineLimit(nil)");
-  expect(swift).toContain(".fixedSize(horizontal: false, vertical: true)");
-  expect(swift).toContain("option.description");
+  // Prove every clipping regression is refused by this check.
+  expect(() =>
+    assertWatchViewUnclipped(
+      swift.replace(".padding(.bottom, 4)", ".frame(maxHeight: 24).clipped()"),
+    ),
+  ).toThrow();
+  expect(() =>
+    assertWatchViewUnclipped(
+      swift.replace(
+        "Text(verbatim: option.label)",
+        'Text(verbatim: String(option.label.prefix(20)) + "…")',
+      ),
+    ),
+  ).toThrow();
+  expect(() =>
+    assertWatchViewUnclipped(
+      swift.replace(
+        /if let detail = option\.description[\s\S]*?copy: copy\n\s*\)\n\s*\}/,
+        "// option.description removed",
+      ),
+    ),
+  ).toThrow();
+  expect(() => {
+    const qStart = swift.indexOf("struct QuestionView");
+    const broken = swift.slice(0, qStart) + swift.slice(qStart).replace("ScrollView {", "VStack {");
+    assertWatchViewUnclipped(broken);
+  }).toThrow();
+  expect(() => {
+    const qStart = swift.indexOf("struct QuestionView");
+    const broken = swift.slice(0, qStart) + swift.slice(qStart).replaceAll(".lineLimit(nil)", "");
+    assertWatchViewUnclipped(broken);
+  }).toThrow();
 });

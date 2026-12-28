@@ -436,7 +436,10 @@ export function watchAnswersCommand(
     }
     const text = raw.trim();
     if (text === "") {
-      if (question.required === false) continue;
+      if (question.required === false) {
+        if (question.options.length === 0) normalized[question.id] = "";
+        continue;
+      }
       return null;
     }
     if (question.allowCustomAnswer === false || text.length > MAX_REPLY_LENGTH) return null;

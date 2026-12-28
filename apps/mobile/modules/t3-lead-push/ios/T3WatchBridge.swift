@@ -28,7 +28,7 @@ final class T3WatchBridge: NSObject, WCSessionDelegate {
         replyHandler(["status": "unavailable"])
         return
       }
-      replyHandler(["status": "chunk", "content": data])
+      replyHandler(["status": "chunk", "chunk": index, "content": data])
       return
     }
 

@@ -23,7 +23,12 @@ import {
   sentMessageFromToolItem,
   toolOutputImages,
 } from "./toolOutput.ts";
-import { isCheckInTask } from "./leadThreads.ts";
+import {
+  isCheckInTask,
+  LEAD_FRESH_MESSAGE_PREFIX,
+  LEAD_NOTE_MESSAGE_PREFIX,
+} from "./leadThreads.ts";
+import { isQuestionAnswerMessageId } from "./userCards.ts";
 
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 
@@ -281,13 +286,24 @@ export interface WatchFormattedContent {
 const FENCED_CODE_BLOCK = /^[ \t]*(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm;
 const MARKDOWN_IMAGE = /!\[([^\]]*)\]\(([^)]*)\)/g;
 const MARKDOWN_LINK = /\[([^\]]*)\]\(([^)]+)\)/g;
+const INLINE_CODE = /`([^`\n]+)`/g;
+const BOLD_STARS = /\*\*([^\n*]+?)\*\*/g;
+const BOLD_UNDERSCORES = /(^|[^\w])__(?=\S)([^_\n]*\s[^_\n]*\S)__(?=[^\w]|$)/g;
 
 function formatProseForWatch(markdown: string): {
   readonly text: string;
   readonly imageCount: number;
 } {
   let imageCount = 0;
-  const withImages = markdown.replace(MARKDOWN_IMAGE, (_match, alt: string) => {
+  // Protect inline code spans so identifiers like `mcp__t3-code__send_to_user` or `__init__`
+  // and markdown punctuation inside backticks are never altered.
+  const codeSpans: Array<string> = [];
+  const protectedCode = markdown.replace(INLINE_CODE, (_match, code: string) => {
+    const slot = `\u0000CODE${codeSpans.length}\u0000`;
+    codeSpans.push(code);
+    return slot;
+  });
+  const withImages = protectedCode.replace(MARKDOWN_IMAGE, (_match, alt: string) => {
     imageCount += 1;
     const label = alt.trim();
     return label === "" ? "" : `[${label}]`;
@@ -304,8 +320,9 @@ function formatProseForWatch(markdown: string): {
   const cleaned = withLinks
     .replace(/^[ \t]*(?:#{1,6}|>)[ \t]+/gm, "")
     .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
-    .replace(/\*\*|__/g, "")
-    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(BOLD_STARS, "$1")
+    .replace(BOLD_UNDERSCORES, "$1$2")
+    .replace(/\u0000CODE(\d+)\u0000/g, (_match, index: string) => codeSpans[Number(index)] ?? "")
     .replace(/[ \t]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -376,9 +393,15 @@ const attachmentImageCount = (
 const isDirectUserMessage = (
   item: Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }>,
 ): boolean =>
-  leadFromUserKind(item) === "user" &&
+  (item.createdBy === undefined || item.createdBy === "user") &&
+  item.scheduledTaskId === undefined &&
   item.senderThreadId === undefined &&
-  item.linkedSender === undefined;
+  item.linkedSender === undefined &&
+  item.idleCompaction === undefined &&
+  item.workflowScript !== true &&
+  !isQuestionAnswerMessageId(item.messageId) &&
+  !item.messageId.startsWith(LEAD_NOTE_MESSAGE_PREFIX) &&
+  !item.messageId.startsWith(LEAD_FRESH_MESSAGE_PREFIX);
 
 /** Context messages shown to the user before a pending card, oldest first, in full. */
 export function watchContextMessagesBeforeQuestion(input: {
@@ -393,7 +416,27 @@ export function watchContextMessagesBeforeQuestion(input: {
   const ordered = [...input.turnItems]
     .sort((left, right) => left.ordinal - right.ordinal || left.id.localeCompare(right.id))
     .map((item) => ({ item }));
-  const { before } = rowsBeforeQuestion(ordered, input.requestId, input.askedAt);
+  // Reuse the same lead row filter as the conversation so visible replies without send_to_user
+  // stay included while hidden notes, reasoning, tool calls, and system prompts never appear.
+  const shownRows = input.isLead
+    ? filterLeadRows(
+        ordered,
+        { isWorking: true, leadSince: input.leadSince },
+        ({ item }) => {
+          if (item.type === "assistant_message") {
+            const stored = messageById.get(item.messageId);
+            const rawText = stored !== undefined && item.textOmitted ? stored.text : item.text;
+            return leadReplyKind(rawText);
+          }
+          if (item.type === "user_message") return isDirectUserMessage(item) ? "user" : "hidden";
+          if (item.type !== "dynamic_tool") return leadItemTypeKind(item.type);
+          return leadToolShows(item) ?? "hidden";
+        },
+        ({ item }) => item.runId,
+        rowStartedAt,
+      )
+    : ordered;
+  const { before } = rowsBeforeQuestion(shownRows, input.requestId, input.askedAt);
 
   const visible: Array<WatchContextMessage> = [];
   for (const { item } of before) {
@@ -430,11 +473,6 @@ export function watchContextMessagesBeforeQuestion(input: {
       continue;
     }
     if (item.type === "assistant_message") {
-      // In a lead, normal assistant replies after becoming a lead are hidden notes, never user-facing.
-      if (input.isLead) {
-        const at = rowStartedAt({ item });
-        if (input.leadSince === null || at >= input.leadSince) continue;
-      }
       const stored = messageById.get(item.messageId);
       const rawText = stored !== undefined && item.textOmitted ? stored.text : item.text;
       const formatted = watchFormattedContent(rawText);

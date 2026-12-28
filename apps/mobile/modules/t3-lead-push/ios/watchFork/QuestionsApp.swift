@@ -132,6 +132,41 @@ struct QuestionDraft: Equatable {
   var customText: String = ""
 }
 
+struct WatchChunkAssembler {
+  let total: Int
+  private var parts: [Int: Data] = [:]
+
+  init?(total: Int) {
+    guard total > 0 else { return nil }
+    self.total = total
+  }
+
+  /// Stores a chunk at its exact index. Repeated indices are deduplicated; invalid or conflicting
+  /// indices are rejected so lost, repeated, or swapped chunks can never corrupt the payload.
+  mutating func accept(index: Int, data: Data) -> Bool {
+    guard index >= 0, index < total else { return false }
+    if let existing = parts[index] {
+      return existing == data
+    }
+    parts[index] = data
+    return true
+  }
+
+  var nextMissingIndex: Int? {
+    (0..<total).first { parts[$0] == nil }
+  }
+
+  func assemble() -> Data? {
+    guard parts.count == total else { return nil }
+    var combined = Data()
+    for idx in 0..<total {
+      guard let piece = parts[idx] else { return nil }
+      combined.append(piece)
+    }
+    return combined
+  }
+}
+
 final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate,
   WCSessionDelegate, ObservableObject {
   enum Screen: Equatable {
@@ -354,16 +389,17 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       }
       guard let transferId = reply["transferId"] as? String,
         let total = reply["chunks"] as? Int,
-        total > 1
+        total > 1,
+        let firstIndex = reply["chunk"] as? Int,
+        var assembler = WatchChunkAssembler(total: total),
+        assembler.accept(index: firstIndex, data: first)
       else {
         completion(status, first)
         return
       }
       self.pullChunks(
         transferId: transferId,
-        nextIndex: 1,
-        total: total,
-        accumulated: first,
+        assembler: assembler,
         status: status,
         timeoutCheck: timeoutCheck,
         completion: completion
@@ -373,16 +409,14 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
 
   private func pullChunks(
     transferId: String,
-    nextIndex: Int,
-    total: Int,
-    accumulated: Data,
+    assembler: WatchChunkAssembler,
     status: String?,
     timeoutCheck: @escaping () -> Bool,
     completion: @escaping (String?, Data?) -> Void
   ) {
     guard timeoutCheck() else { return }
-    if nextIndex >= total {
-      completion(status, accumulated)
+    guard let nextIndex = assembler.nextMissingIndex else {
+      completion(status, assembler.assemble())
       return
     }
     let request: [String: Any] = [
@@ -391,17 +425,21 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       "chunk": nextIndex,
     ]
     WCSession.default.sendMessage(request, replyHandler: { reply in
-      guard reply["status"] as? String == "chunk", let part = reply["content"] as? Data else {
+      guard reply["status"] as? String == "chunk",
+        let part = reply["content"] as? Data
+      else {
         completion(nil, nil)
         return
       }
-      var next = accumulated
-      next.append(part)
+      let reportedIndex = (reply["chunk"] as? Int) ?? nextIndex
+      var nextAssembler = assembler
+      guard reportedIndex == nextIndex, nextAssembler.accept(index: reportedIndex, data: part) else {
+        completion(nil, nil)
+        return
+      }
       self.pullChunks(
         transferId: transferId,
-        nextIndex: nextIndex + 1,
-        total: total,
-        accumulated: next,
+        assembler: nextAssembler,
         status: status,
         timeoutCheck: timeoutCheck,
         completion: completion
@@ -570,7 +608,9 @@ struct QuestionView: View {
     var result: [String: Any] = [:]
     for question in card.questions {
       guard let value = resolvedAnswer(for: question) else { return nil }
-      if let text = value as? String, text.isEmpty && question.isOptional { continue }
+      if let text = value as? String, text.isEmpty && question.isOptional && !question.options.isEmpty {
+        continue
+      }
       result[question.id] = value
     }
     return result.isEmpty ? nil : result
