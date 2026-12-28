@@ -58,9 +58,12 @@ export interface NeedsYou {
 
 const NO_ENTRIES: ReadonlyArray<NeedsYouEntry> = [];
 
-const needsYouLabel = (count: number): Msg | string =>
+/** What the list's button says, from `needsYouButtonAtom` and `onlySnoozedCountAtom`. */
+export const needsYouLabel = (count: number, onlySnoozed: number): Msg | string =>
   count === 0
-    ? msg("Answers waiting to be sent")
+    ? onlySnoozed > 0
+      ? snoozedLabel(onlySnoozed)
+      : msg("Answers waiting to be sent")
     : count === 1
       ? msg("1 thread needs you")
       : msg`${{ count }} threads need you`;
@@ -320,14 +323,12 @@ export function createNeedsYou(input: {
         ? null
         : count;
     }),
-    /** What that button says. */
-    needsYouLabelAtom: Atom.make((get) => {
-      const count = get(asksAtom).length;
-      const snoozed = get(snoozedCountAtom);
-      return count === 0 && snoozed > 0 && get(cardAnswersAtom).late.length === 0
-        ? snoozedLabel(snoozed)
-        : needsYouLabel(count);
-    }),
+    /** How many questions were put away, while that button is there for nothing else. Otherwise 0. */
+    onlySnoozedCountAtom: Atom.make((get) =>
+      get(asksAtom).length === 0 && get(cardAnswersAtom).late.length === 0
+        ? get(snoozedCountAtom)
+        : 0,
+    ),
     lateAnswersAtom: (thread: ScopedThreadRef) => lateAnswersFamily(threadKey(thread)),
     /** Reads the details of the threads that ask, so only for a list on screen. */
     needsYouAtom: Atom.make((get) => entriesOf(get, false)),

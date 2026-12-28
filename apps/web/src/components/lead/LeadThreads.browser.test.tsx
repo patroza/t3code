@@ -41,7 +41,7 @@ const state = vi.hoisted(() => ({
   briefAtom: null as unknown,
   needsYouAtom: null as unknown,
   needsYouButtonAtom: null as unknown,
-  needsYouLabelAtom: null as unknown,
+  onlySnoozedCountAtom: null as unknown,
   snoozedAtom: null as unknown,
   snoozedCountAtom: null as unknown,
   canSnoozeAtom: null as unknown,
@@ -104,8 +104,8 @@ vi.mock("../../state/leadThreads", async (original) => ({
     snoozedCountOfAtom: () => state.snoozedCountAtom,
     snoozeQuestion: state.snoozeQuestion,
     wakeQuestion: state.wakeQuestion,
-    get needsYouLabelAtom() {
-      return state.needsYouLabelAtom;
+    get onlySnoozedCountAtom() {
+      return state.onlySnoozedCountAtom;
     },
     get snoozedAtom() {
       return state.snoozedAtom;
@@ -143,7 +143,7 @@ state.lateAnswersAtom = Atom.make([]);
 state.canSnoozeAtom = Atom.make(true);
 state.snoozedAtom = Atom.make([]);
 state.snoozedCountAtom = Atom.make(0);
-state.needsYouLabelAtom = Atom.make("Needs you");
+state.onlySnoozedCountAtom = Atom.make(0);
 state.boxClosedAtom = Atom.make(false);
 state.boxPicksAtom = Atom.make("");
 state.freshStartAtom = Atom.make(null);

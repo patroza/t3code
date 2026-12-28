@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
 
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useGT, useMessages } from "gt-react";
@@ -36,7 +37,7 @@ export function useLeadPaletteItems(): ReadonlyArray<
     AuthOrchestrationOperateScope,
   );
   const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
-  const waitingLabel = useAtomValue(leadThreads.needsYouLabelAtom);
+  const onlySnoozed = useAtomValue(leadThreads.onlySnoozedCountAtom);
   const needsYou =
     waiting === null
       ? []
@@ -53,7 +54,7 @@ export function useLeadPaletteItems(): ReadonlyArray<
               "waiting",
               "snoozed",
             ],
-            title: m(waitingLabel),
+            title: m(needsYouLabel(waiting, onlySnoozed)),
             icon: <CircleHelpIcon className={ITEM_ICON_CLASS} />,
             run: async () => openNeedsYou(),
           },
