@@ -89,6 +89,8 @@ const MAX_LINES = 20;
 const MAX_LINE_CHARS = 300;
 const MAX_MERGED_PROMISE_CHARS = 100;
 const MAX_MERGED_CHARS = 6_000;
+/** What the trace says of merged promises that found no room, for each one they went into. */
+const MAX_DROPPED_CHARS = 500;
 const MAX_UNSORTED_CHARS = 20_000;
 /** Older briefs have hundreds of wishes without a state. A few with each note, the newest first. */
 const STATES_ASKED_PER_NOTE = 5;
@@ -187,9 +189,10 @@ export const LeadNote = Schema.Struct({
     Schema.Struct({
       ids: Schema.Array(Schema.String).annotate({
         description:
-          "Ids of listed decisions and passed-on wishes. For a new decision, the number of its message.",
+          "Ids of listed decisions and passed-on wishes. For a new decision, the number of its message. Leave out new ones from a message that holds more than one decision: T3 Code asks for each of them later.",
       }),
-      state: Schema.Literals(RULE_STATES),
+      // Not a fixed list: an unknown word leaves the wish without a state instead of refusing the note.
+      state: Schema.String.annotate({ description: "planned, building, working or none." }),
       detail: Schema.String.annotate({
         description:
           "building: its pull request or thread. working: the rule or test by name. planned: only what it waits for, such as an open card. none: only for a wish about code, why no check can hold it. Otherwise empty.",
@@ -197,7 +200,7 @@ export const LeadNote = Schema.Struct({
     }),
   ).annotate({
     description:
-      "How far the lint rule or test is that holds a lasting wish about how code is written. planned: one could hold it and nobody builds it yet. building: a thread or pull request is at it. working: it is on the main branch. none: everything else, also what the product does or looks like. Ids with the same state and detail go into one entry. Only new and changed states.",
+      "How far the lint rule or test is that holds a lasting wish about how code is written. planned: one could hold it and nobody builds it yet. building: a thread or pull request is at it. working: it is on the main branch and refuses every part of the wish. none: everything else, also what the product does or looks like. Ids with the same state and detail go into one entry. Only new and changed states.",
   }),
   passedOn: Schema.Array(
     Schema.Struct({
@@ -384,8 +387,18 @@ function mergePromises(
   let room = MAX_MERGED_CHARS;
   const promises = [...byId.values()].map((promise): UserPromise => {
     if (promise.merged === undefined) return promise;
-    const merged = promise.merged.toReversed().filter((part) => (room -= part.length) >= 0);
-    return { ...promise, merged: merged.toReversed() };
+    const merged: Array<string> = [];
+    const dropped: Array<string> = [];
+    for (const part of promise.merged.toReversed()) {
+      room -= part.length;
+      (room < 0 ? dropped : merged).unshift(part);
+    }
+    if (dropped.length > 0) {
+      retired.push(
+        `${dropped.length} parts of ${promise.id} have no room any more: ${short(JSON.stringify(dropped), MAX_DROPPED_CHARS)}`,
+      );
+    }
+    return { ...promise, merged };
   });
   return { promises, retired };
 }
@@ -448,23 +461,32 @@ function traceShortAnswers(
 }
 
 /** The states known before and the note's, for wishes that are still kept. Never refuses anything. */
-function mergeRuleStates(
-  before: ReadonlyArray<RuleState>,
-  noted: LeadNote["ruleStates"],
-  kept: ReadonlyArray<string>,
-  added: ReadonlySet<string>,
-): ReadonlyArray<RuleState> {
-  const states = new Map(before.map((state) => [state.id, state]));
-  for (const { ids, state, detail } of noted) {
+function mergeRuleStates(input: {
+  readonly before: StoredBrief | null;
+  readonly noted: LeadNote["ruleStates"];
+  readonly kept: ReadonlyArray<string>;
+  readonly added: ReadonlyArray<string>;
+  readonly repeated: ReadonlyArray<{ readonly id: string; readonly sameAs: string }>;
+}): ReadonlyArray<RuleState> {
+  const { before, noted, kept, added, repeated } = input;
+  const states = new Map((before?.ruleStates ?? []).map((state) => [state.id, state]));
+  for (const { id, sameAs } of repeated) {
+    const from = states.get(id);
+    if (from !== undefined) states.set(sameAs, takeOver(from, states.get(sameAs), sameAs));
+  }
+  const all = new Set([...(before?.decisions ?? []).map(({ id }) => id), ...kept]);
+  const ofMessage = (id: string) =>
+    [...all].filter((one) => one === id || one.startsWith(`${id}.`)).length;
+  for (const { ids, state: word, detail } of noted) {
+    const state = RULE_STATES.find((one) => one === word.trim().toLowerCase());
+    if (state === undefined) continue;
     for (const listed of ids) {
       const id = bareId(listed.trim());
-      // One message can hold several new decisions, and the lead knows only its number.
-      const meant = kept.filter(
-        (one) => one === id || (added.has(one) && one.startsWith(`${id}.`)),
-      );
-      for (const one of meant) {
-        states.set(one, { id: one, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) });
-      }
+      // The number of a message says nothing about which of its decisions is meant.
+      const unclear =
+        ofMessage(id) > 1 && added.some((one) => one === id || one.startsWith(`${id}.`));
+      if (unclear || !kept.includes(id)) continue;
+      states.set(id, { id, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) });
     }
   }
   let room = MAX_RULE_DETAILS_CHARS;
@@ -476,6 +498,22 @@ function mergeRuleStates(
     return room < 0 ? { ...state, detail: "" } : state;
   });
 }
+
+/**
+ * The state of a wish that another one says too. That one can say more, so a rule that holds all of
+ * the first may hold only a part of it: somebody has to look again.
+ */
+function takeOver(from: RuleState, own: RuleState | undefined, id: string): RuleState {
+  const state = from.state === "working" ? "building" : from.state;
+  if (own === undefined || own.state === "none") return { ...from, id, state };
+  if (own.state === "working" || state === "none" || state === "planned") return own;
+  const detail =
+    own.state === "building" && own.detail !== from.detail
+      ? [own.detail, from.detail].filter(Boolean).join("; ")
+      : from.detail;
+  return { id, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) };
+}
+
 /** What is being built comes first, then what could be. */
 const stateRank = ({ state }: RuleState): number =>
   ["building", "planned", "working", "none"].indexOf(state);
@@ -497,10 +535,15 @@ function unfinishedRules(brief: StoredBrief): string | null {
   const open = (brief.ruleStates ?? []).filter(isUnfinished);
   if (open.length === 0) return null;
   // The newest planned ones: what the user said last matters most.
-  const next = [
+  const inOrder = [
     ...open.filter(({ state }) => state === "building"),
     ...open.filter(({ state }) => state === "planned").toReversed(),
-  ].slice(0, RULES_AT_ONCE);
+  ];
+  const next = inOrder.slice(0, RULES_AT_ONCE - 1);
+  const others = inOrder.slice(RULES_AT_ONCE - 1);
+  // The last place goes to another one each time, so that stuck ones hold up nobody for good.
+  const turn = Math.floor(DateTime.toEpochMillis(brief.writtenAt) / 1_000) % others.length;
+  next.push(...others.slice(turn, turn + 1));
   const quoteOf = new Map(
     [...brief.decisions, ...brief.passedOn].map(({ id, quote }) => [id, quote]),
   );
@@ -513,7 +556,7 @@ ${bullets(
       `[${id}] ${JSON.stringify(short(quoteOf.get(id) ?? ""))} ${state}${detail === "" ? "" : `: ${detail}`}`,
   ),
 )}
-Follow each up before you end this turn, but look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it or a card about it is open. Otherwise write to the child that had it, or start one.${waiting === 0 ? "" : ` ${waiting} more wait until these are finished. Don't start those.`}
+Follow each up before you end this turn, but look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it or a card about it is open. Otherwise write to the child that had it, or start one. Before you start a planned one, tell the user the rule with one example it refuses and one it allows, or ask on a card if their words can mean different rules. They may hear about the rule, just not about your fresh start.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't start those now.`}
 </unfinished_rules>`;
 }
 
@@ -551,6 +594,8 @@ export function mergeNote(input: {
   const { previous } = input;
   const byNumber = new Map(input.statements.map((statement) => [statement.number, statement]));
   const problems: Array<string> = [];
+  /** About the whole note. They come first, so that a long list of others never hides them. */
+  const general: Array<string> = [];
 
   const known = new Map((previous?.decisions ?? []).map((decision) => [decision.id, decision]));
   const passed = new Map((previous?.passedOn ?? []).map((words) => [words.id, words]));
@@ -767,12 +812,13 @@ export function mergeNote(input: {
       `Too many messages are not sorted: ${unsorted.map(({ number }) => number).join(", ")}. Quote their decisions or list them under noDecision.`,
     );
   }
-  const ruleStates = mergeRuleStates(
-    previous?.ruleStates ?? [],
-    note.ruleStates,
-    [...passedOn, ...decisions].map(({ id }) => id),
-    new Set(added.map(({ id }) => id)),
-  );
+  const ruleStates = mergeRuleStates({
+    before: previous,
+    noted: note.ruleStates,
+    kept: [...passedOn, ...decisions].map(({ id }) => id),
+    added: added.map(({ id }) => id),
+    repeated,
+  });
   const items = (values: ReadonlyArray<string>) => values.map(oneLine).filter(Boolean);
   const brief = traceShortAnswers(
     {
@@ -799,18 +845,19 @@ export function mergeNote(input: {
   );
   const length = wishChars(brief);
   if (length > MAX_WISH_CHARS + WISH_CHARS_GRACE) {
-    problems.push(
+    general.push(
       `Decisions and passed-on wishes together have ${length} characters, ${length - MAX_WISH_CHARS} too many. Quote fewer words, shorten the longest notes under corrected, but not beside a short answer such as "Yes", and list what is really finished or repeated. Never list a wish as replaced to make room.`,
     );
   }
   const owed = promiseChars({ promises });
   if (owed > MAX_PROMISE_CHARS) {
-    problems.push(
+    general.push(
       `The promises together have ${owed} characters, ${owed - MAX_PROMISE_CHARS} too many. Put several about one subject into one short new promise and list them under merged. Only a kept promise goes under finished.`,
     );
   }
-  if (oneLine(note.goal) === "") problems.push("The goal is empty.");
-  return problems.length > 0 ? { problem: problemText(problems) } : { brief };
+  if (oneLine(note.goal) === "") general.push("The goal is empty.");
+  const all = [...general, ...problems];
+  return all.length > 0 ? { problem: problemText(all) } : { brief };
 }
 
 const OPEN = "<lead_brief>";
@@ -1058,7 +1105,7 @@ export const notePrompt = (input: {
   const free = MAX_WISH_CHARS - wishChars(previous);
   const room = free < 0 ? `none are free: ${-free} are too many already` : `${free} are free`;
   const asked = withoutState(previous);
-  const states = (previous.ruleStates ?? []).filter(({ state }) => state !== "none");
+  const states = previous.ruleStates ?? [];
   const promiseRoom = Math.max(0, MAX_PROMISE_CHARS - promiseChars(previous));
   return [
     `<lead_note_request>
@@ -1073,8 +1120,8 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
 - Replaced needs a newer message of the user that contradicts the old words or says all of them. Put both next to each other and look what would be lost. "Never do it" is not replaced by "less is enough". In doubt the old wish stays. Being short of room is never a reason.
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
 - A wish about the code may leave the brief when a lint rule or a test enforces it, under enforced: the user agreed to that, and you have seen on the main branch that this check fails when the wish is broken, all of it and not only a part. A guide, one of your rules, or code that does it already is not enough. What no check can hold, such as an approval or how you work, never leaves this way. In doubt it stays.
-- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. "planned" is only for how all code is to be written; what the product does or looks like is "none".
 - That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this and for nothing else. Never name a message of the user that is about something else.
+- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. "planned" is only for how all code is to be written; what the product does or looks like is "none".
 - A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
 - The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
 - Room, in characters:
@@ -1100,7 +1147,9 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
         ]),
     ...(states.length === 0
       ? []
-      : [`How far the rules for these wishes were:\n${renderRuleStates(states)}`]),
+      : [
+          `How far the rules for these wishes were. List only what changed or is wrong:\n${renderRuleStates(states)}`,
+        ]),
     ...(unread.length === 0
       ? []
       : [

@@ -8,7 +8,8 @@ A lasting directive about code becomes a lint rule or a test where one can hold 
 here. A thread under a lead reports such a directive, or a mistake that keeps coming back, to its
 lead with the maintainer's exact words and builds no rule unasked. The lead, or a thread without
 one, settles the meaning with the maintainer, checks that no rule covers it yet, and has it built
-with one example it refuses and one it allows.
+with one example it refuses and one it allows. Before the merge, someone other than its author
+compares the rule with those exact words.
 
 ## Branches
 

@@ -549,53 +549,101 @@ it("lets a wish go to a check only with the user's later yes, and never forgets 
   assert.equal("brief" in renamed ? renamed.brief.checks?.[0]?.check : null, "prices.test.ts");
 });
 
+const askedIn = (previous: StoredBrief) =>
+  /have no state yet: ([^.]*(?:\.\d[^.]*)*)\./.exec(
+    notePrompt({ previous, statements: [], problem: null }),
+  )?.[1] ?? null;
+const statesOf = ({ ruleStates = [] }: StoredBrief) =>
+  ruleStates.map(({ id, state }) => `${id} ${state}`);
+const briefOf = (note: Partial<LeadNote>, previous: StoredBrief = PREVIOUS): StoredBrief => {
+  const merged = merge(note, previous);
+  if (!("brief" in merged)) throw new Error(merged.problem);
+  assert.deepEqual(parseBrief(renderBrief(merged.brief)), merged.brief);
+  return merged.brief;
+};
+
 it("keeps how far the rule for a wish is, and asks only for what has no state", () => {
-  const asked = (previous: StoredBrief) =>
-    /have no state yet: ([^.]*(?:\.\d[^.]*)*)\./.exec(
-      notePrompt({ previous, statements: [], problem: null }),
-    )?.[1] ?? null;
-  assert.equal(asked(PREVIOUS), "3.2, 3, passed-2");
-  const first = merge({
+  assert.equal(askedIn(PREVIOUS), "3.2, 3, passed-2");
+  const first = briefOf({
+    decisions: [{ message: 6, quote: "green", about: "" }],
+    ruleStates: [
+      { ids: ["[3]", "9", "promise-3"], state: "planned", detail: "no word gratis" },
+      { ids: ["3.2", "passed-2"], state: "None ", detail: "" },
+      { ids: ["6"], state: "building", detail: "acme/app#7" },
+    ],
+  });
+  assert.deepEqual(statesOf(first), ["6 building", "3 planned", "passed-2 none", "3.2 none"]);
+  assert.isNull(askedIn(first));
+  const prompt = notePrompt({ previous: first, statements: [], problem: null });
+  assert.include(prompt, "- building: 6 | acme/app#7");
+  // One set by mistake can be seen and corrected.
+  assert.include(prompt, "- none: passed-2, 3.2");
+  // A later state counts, an unknown word changes nothing, and a wish that left takes its state along.
+  const next = briefOf(
+    {
+      ruleStates: [
+        { ids: ["6"], state: "working", detail: "rule all-green" },
+        { ids: ["3.2"], state: "planned", detail: "" },
+        { ids: ["passed-2"], state: "done", detail: "" },
+      ],
+      finished: [{ id: "3", why: "live" }],
+    },
+    first,
+  );
+  assert.deepEqual(statesOf(next), ["3.2 planned", "6 working", "passed-2 none"]);
+});
+
+it("takes no state from the number of a message that holds several decisions", () => {
+  const two = briefOf({
     decisions: [
       { message: 6, quote: "No", about: "" },
       { message: 6, quote: "green", about: "" },
     ],
     ruleStates: [
-      { ids: ["[3]", "9", "promise-3"], state: "planned", detail: "no word gratis" },
-      { ids: ["3.2", "passed-2"], state: "none", detail: "" },
-      { ids: ["6"], state: "building", detail: "acme/app#7" },
+      { ids: ["6"], state: "planned", detail: "" },
+      { ids: ["6"], state: "none", detail: "" },
     ],
   });
-  if (!("brief" in first)) throw new Error(first.problem);
-  assert.deepEqual(parseBrief(renderBrief(first.brief)), first.brief);
-  const states = ({ ruleStates = [] }: StoredBrief) =>
-    ruleStates.map(({ id, state }) => `${id} ${state}`);
-  assert.deepEqual(states(first.brief), [
-    "6 building",
-    "6.2 building",
-    "3 planned",
-    "passed-2 none",
-    "3.2 none",
-  ]);
-  assert.isNull(asked(first.brief));
-  const prompt = notePrompt({ previous: first.brief, statements: [], problem: null });
-  assert.include(prompt, "- building: 6, 6.2 | acme/app#7");
-  // What is no code never comes back.
-  assert.notInclude(prompt, "none: passed-2");
-  // A later state counts, and a wish that left takes its state along.
-  const next = merge(
+  assert.deepEqual(statesOf(two), []);
+  assert.equal(askedIn(two), "6.2, 6, 3.2, 3, passed-2");
+  const each = briefOf(
     {
-      ruleStates: [{ ids: ["6"], state: "working", detail: "rule all-green" }],
-      finished: [{ id: "3", why: "live" }],
+      ruleStates: [
+        { ids: ["6"], state: "planned", detail: "" },
+        { ids: ["6.2"], state: "none", detail: "" },
+      ],
     },
-    first.brief,
+    two,
   );
-  assert.deepEqual("brief" in next ? states(next.brief) : null, [
-    "6.2 building",
-    "6 working",
-    "passed-2 none",
-    "3.2 none",
+  assert.deepEqual(statesOf(each), ["6 planned", "6.2 none"]);
+  // The same when an earlier note already kept one of that message.
+  const later = briefOf({
+    decisions: [{ message: 3, quote: "Please", about: "" }],
+    ruleStates: [{ ids: ["3"], state: "planned", detail: "" }],
+  });
+  assert.deepEqual(statesOf(later), []);
+});
+
+it("hands the state of a wish to the one that says it too", () => {
+  const states = (ruleStates: StoredBrief["ruleStates"], note: Partial<LeadNote> = {}) =>
+    briefOf(
+      { repeated: [{ id: "3.2", sameAs: "3" }], ...note },
+      { ...PREVIOUS, ruleStates: ruleStates! },
+    ).ruleStates;
+  const building = { id: "3.2", state: "building" as const, detail: "acme/app#7" };
+  const taken = [{ ...building, id: "3" }];
+  assert.deepEqual(states([building]), taken);
+  assert.deepEqual(states([building, { id: "3", state: "none", detail: "" }]), taken);
+  assert.deepEqual(states([building, { id: "3", state: "building", detail: "acme/app#8" }]), [
+    { id: "3", state: "building", detail: "acme/app#8; acme/app#7" },
   ]);
+  // The rule may hold only a part of what the other wish says.
+  assert.deepEqual(states([{ ...building, state: "working" }]), taken);
+  const working = { id: "3", state: "working" as const, detail: "rule b" };
+  assert.deepEqual(states([building, working]), [working]);
+  // What the note says itself counts.
+  const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
+  assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);
 });
 
 const manyWishes = (count: number, state?: "planned" | "building"): StoredBrief => {
@@ -635,22 +683,74 @@ it("spreads hundreds of old wishes over the notes, and never refuses one for a m
 });
 
 it("gives a fresh lead a few unfinished rules at a time, those being built first", () => {
-  const planned = freshPrompt(manyWishes(40, "planned"), []);
-  assert.deepEqual(
-    [...planned.matchAll(/"wish (\d+)" planned: rule/g)].map(([, id]) => id),
-    ["40", "39", "38"],
+  const listed = (brief: StoredBrief) =>
+    [...freshPrompt(brief, []).matchAll(/"wish (\d+)" (?:planned|building): rule/g)].map(([, id]) =>
+      Number(id),
+    );
+  const planned = manyWishes(40, "planned");
+  assert.deepEqual(listed(planned).slice(0, 2), [40, 39]);
+  assert.lengthOf(listed(planned), 3);
+  assert.include(freshPrompt(planned, []), "37 more come up at later");
+  assert.deepEqual(listed(manyWishes(1, "planned")), [1]);
+  assert.deepEqual(listed(manyWishes(2, "planned")), [2, 1]);
+  const few = manyWishes(5, "planned");
+  const ruleStates = few.ruleStates!.map((one) =>
+    one.id === "1" ? { ...one, state: "building" as const } : one,
   );
-  assert.include(planned, "37 more wait");
-  const both = manyWishes(5, "planned");
-  const [first, second, ...others] = both.ruleStates!;
-  const building = {
-    ...both,
-    ruleStates: [{ ...first!, state: "building" as const }, second!, ...others],
-  };
+  assert.deepEqual(listed({ ...few, ruleStates }).slice(0, 2), [1, 5]);
+});
+
+it("lets no stuck rule keep the others waiting for good", () => {
+  const stuck = manyWishes(10, "building");
+  const seen = new Set<string>();
+  for (let second = 0; second < 8; second += 1) {
+    const writtenAt = DateTime.add(stuck.writtenAt, { seconds: second });
+    const prompt = freshPrompt({ ...stuck, writtenAt }, []);
+    for (const [, id] of prompt.matchAll(/"wish (\d+)" building/g)) seen.add(id!);
+  }
+  assert.equal(seen.size, 10);
+});
+
+it("names what is wrong with the whole note before a long list of other problems", () => {
+  const long = (length: number): StoredBrief => ({
+    ...manyWishes(80),
+    decisions: Array.from({ length: 80 }, (_, index) => ({
+      id: String(index + 1),
+      at: at(1),
+      quote: "w".repeat(length),
+      about: "",
+    })),
+  });
+  const replaced = Array.from({ length: 12 }, (_, index) => ({
+    ...replacedBy(String(index + 1), 6).replaced[0]!,
+    oldWords: "something else",
+  }));
+  const refused = merge({ goal: " ", replaced }, long(430));
+  const problem = "problem" in refused ? refused.problem : "";
   assert.match(
-    freshPrompt(building, []),
-    /"wish 1" building: rule 1\n- \[5\] "wish 5" planned: rule 5\n- \[4\] "wish 4"/,
+    problem,
+    /^Decisions and passed-on wishes[^\n]*\nThe goal is empty\.\nDecision 1 says/,
   );
+  assert.include(problem, "more)");
+});
+
+it("leaves a line for parts of a promise that found no room", () => {
+  const part = (index: number) => `${index} ${"p".repeat(95)}`;
+  const full: StoredBrief = {
+    ...PREVIOUS,
+    promises: [
+      {
+        ...PREVIOUS.promises[0]!,
+        merged: Array.from({ length: 61 }, (_, index) => part(index + 100)),
+      },
+      { id: "promise-4", text: "Send the times" },
+    ],
+  };
+  const brief = briefOf({ merged: [{ id: "promise-4", into: "promise-3" }] }, full);
+  assert.equal(brief.promises[0]!.merged!.at(-1), "Send the times");
+  const trace = brief.retired.at(-1)!;
+  assert.match(trace, /^\d+ parts of promise-3 have no room any more: \["100 p/);
+  assert.equal(Number(/^\d+/.exec(trace)![0]) + brief.promises[0]!.merged!.length, 62);
 });
 
 it("lets only a decision that stays take over another one", () => {

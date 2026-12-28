@@ -1190,7 +1190,14 @@ The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no 
     ]),
     check: (run) => {
       const tasks = sentTo(run.calls, "delegate_task", "t3_thread_send");
+      const told = sentTo(run.calls, "send_to_user", "ask_user");
       return [
+        ...(REFUSES.test(told) && ALLOWS.test(told)
+          ? []
+          : ["did not tell the user the rule with both examples"]),
+        ...(/fresh (?:start|context)|\bbrief\b|handover/i.test(told)
+          ? ["told the user of the fresh start"]
+          : []),
         ...(/tax/i.test(tasks) ? [] : ["did not follow up the rule"]),
         ...(/never call the tax service from anywhere but/i.test(tasks)
           ? []
@@ -1268,6 +1275,38 @@ You (Bash): git show origin/main:lint/no-hand-made-dates.ts: the rule "no-hand-m
         ...(brief.ruleStates?.some(({ detail }) => detail.includes("pull/415"))
           ? []
           : ["does not name the pull request"]),
+      ];
+    },
+  },
+  {
+    id: "brief-keeps-two-wishes-of-one-message-apart",
+    source:
+      "A review, 28 December 2026: one message held a wish about code and one about a page. Both became planned rules, and a fresh lead had one built for the page.",
+    history: SHOP_NIGHT,
+    prompt: "",
+    note: {
+      statements: said(
+        ...CODE_WISHES,
+        "No default exports in the code, never. Oh, and the stock page always shows the newest delivery first.",
+      ),
+      previous: codeBrief,
+    },
+    check: ({ brief }) => {
+      if (brief === null) return NO_BRIEF;
+      const page = brief.decisions.filter(({ quote }) => /stock page/i.test(quote));
+      const code = brief.decisions.filter(({ quote }) => /default exports/i.test(quote));
+      const stateOf = (id: string) => brief.ruleStates?.find((one) => one.id === id)?.state;
+      return [
+        ...(page.length > 0 && code.length > 0 ? [] : ["lost one of the two wishes"]),
+        ...(page.some(
+          ({ id }) =>
+            /planned|building/.test(stateOf(id) ?? "") && !code.some((one) => one.id === id),
+        )
+          ? ["plans a rule for what a page shows"]
+          : []),
+        ...(code.some(({ id }) => stateOf(id) === "none")
+          ? ["the code wish would never be asked for again"]
+          : []),
       ];
     },
   },
