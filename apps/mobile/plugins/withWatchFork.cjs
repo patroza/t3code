@@ -5,16 +5,7 @@ const path = require("node:path");
 const name = "QuestionsWatch";
 
 function writeWatchResources(directory, icon) {
-  const keys = {
-    idle: "456391911a213df0",
-    over: "e760329c0e9dbb9c",
-    accepted: "4c83162efcd1b256",
-    unavailable: "1ddfed2822bafe43",
-    uncertain: "572194cf9563f720",
-    own: "2809aeaf6482b9b8",
-    retry: "54aa046892677e0e",
-    send: "3c1b66a2c683daa3",
-  };
+  const keys = require("../watchFork/strings.json");
   const root = path.join(__dirname, "../src/i18n");
   const locales = fs
     .readdirSync(path.join(root, "fork-translations"))
@@ -72,6 +63,12 @@ module.exports = (config) => {
     const dir = path.join(config.modRequest.platformProjectRoot, name);
     fs.cpSync(path.join(__dirname, "../watchFork"), dir, { recursive: true });
     writeWatchResources(dir, config.icon);
+    if (
+      Object.values(project.pbxNativeTargetSection()).some(
+        (target) => target.name === '"QuestionsWatch"' || target.name === name,
+      )
+    )
+      return config;
     project.hash.project.objects.PBXTargetDependency ??= {};
     project.hash.project.objects.PBXContainerItemProxy ??= {};
     const target = project.addTarget(name, "watch2_app", name, bundle + ".watchkitapp");

@@ -65,3 +65,18 @@ it("pins an explicit runtime version", async () => {
   const config = await loadConfig("production", { MOBILE_RUNTIME_VERSION_OVERRIDE: "abc123" });
   expect(config.runtimeVersion).toBe("abc123");
 });
+
+vi.mock("gt-react-native", () => ({ msg: (text: string) => text }));
+
+it("builds the watch copy from the same messages as the phone catalogs", async () => {
+  const { watchStrings } = await import("./src/features/lead-threads/watchStringsFork");
+  const { default: keys } = await import("./watchFork/strings.json");
+  const { default: upstream } = await import("./src/i18n/translations/en.json");
+  const { default: fork } = await import("./src/i18n/fork-translations/en.json");
+  const catalog = { ...upstream, ...fork };
+  expect(
+    Object.fromEntries(
+      Object.entries(keys).map(([field, key]) => [field, Reflect.get(catalog, key)]),
+    ),
+  ).toEqual(watchStrings);
+});
