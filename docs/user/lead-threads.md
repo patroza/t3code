@@ -105,8 +105,10 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 
 ### Answer on the notification
 
-On an iPhone with **Show the question** turned on, a question shows in full with its options, and you can answer it there without opening the app.
+On an iPhone with **Show the question** turned on, a question shows with its options, and you can answer it there without opening the app.
 
+- **The options come first,** numbered like the buttons, so you see all of them without opening anything. Long names are shortened there and follow in full below.
+- **iOS shows only the start of a long text,** also when you hold the notification, and you cannot scroll it. The notification says when that may happen. Tap it to read on in the app. On an Apple Watch you can scroll.
 - Hold the notification or pull it down. **Reply** takes an answer of your own. **Option 1** to **Option 3** pick the option with that number in the text.
 - **On an Apple Watch** you find the same buttons below the text when your iPhone passes the notification on, and Reply takes dictation. No T3 Code app is needed on the watch, but the iPhone has to be in reach. A double tap opens Reply and never picks an option.
 - **You need to be able to unlock the device.** iOS asks for Face ID or your code before any button works, because T3 Code cannot tell a harmless question from one like “Delete it?”.
