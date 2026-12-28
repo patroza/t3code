@@ -6,6 +6,7 @@ import {
   isCardAnswerRunId,
   withoutFileChips,
 } from "@t3tools/client-runtime/state/card-answer-box";
+import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
 import { RunId } from "@t3tools/contracts/baseSchemas";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 
@@ -30,6 +31,7 @@ import {
   readComposerDraft,
   restoreComposerDraft,
   setComposerDraftText,
+  waitForComposerDraftsLoaded,
 } from "./composerDrafts.ts";
 import { appAtomRegistry } from "./registry.ts";
 
@@ -43,9 +45,17 @@ const read: AnswerDrafts["read"] = (runId) => {
   };
 };
 
+const isAnswerKey = (key: string) => isCardAnswerRunId(key.slice(key.lastIndexOf("~") + 1));
+/**
+ * Composer's hook: where speech goes that started in the draft `started`, now that the composer
+ * shows `shown`. Between a message and an answer it never changes sides.
+ */
+export const voiceDraftKey = (started: string, shown: string): string =>
+  isAnswerKey(started) || isAnswerKey(shown) ? started : shown;
+
 export const answerDrafts: AnswerDrafts = {
   read,
-  fieldHasText: true,
+  loaded: waitForComposerDraftsLoaded,
   isPreparing: (runId) => draftImportsPending(keyOf(runId)),
   setText: (runId, text) => setComposerDraftText(keyOf(runId), text),
   clear: (runId) => {
@@ -62,8 +72,10 @@ export const answerDrafts: AnswerDrafts = {
     clearComposerDraft(from);
     moveDraftAttachments(from, to, box.environmentId);
   },
-  // A transcript lands in the draft its thread's composer holds by then, which is no longer this one.
-  stopVoice: (_runId, box) => void globalVoiceSession.cancel(scopedThreadKey(box)),
+  isRecording: (runId) => {
+    const { ownerKey, state } = globalVoiceSession.getSnapshot();
+    return ownerKey === keyOf(runId) && voiceInputBlocksSubmission(state);
+  },
   runIds: () => {
     const keys = new Set([
       ...Object.keys(appAtomRegistry.get(composerDraftsAtom)),

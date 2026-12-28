@@ -4,9 +4,12 @@ import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answ
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { msg } from "gt-i18n";
+import { useIsFocused } from "../../lib/screenState.ts";
+import { useEffect } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { cardAnswers } from "../../state/cardAnswers.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -98,6 +101,10 @@ export function NeedsYouScreen() {
   const m = useMessages();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
   const late = useAtomValue(cardAnswersAtom, lateOf);
+  const isFocused = useIsFocused();
+  useEffect(() => {
+    if (isFocused) cardAnswers.leaveListed();
+  }, [isFocused]);
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar title={{ text: m(msg("Needs you")) }} />

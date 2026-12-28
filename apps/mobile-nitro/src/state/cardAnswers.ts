@@ -1,4 +1,5 @@
 /** Fork: answers to question cards, see client-runtime's cardAnswers.ts. */
+import * as Atom from "effect/reactivity/Atom";
 import { forgetCardAnswers } from "@t3tools/client-runtime/state/card-answer-state";
 import { cardAnswerFiles, createCardAnswers } from "@t3tools/client-runtime/state/card-answers";
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
@@ -14,6 +15,11 @@ import { appAtomRegistry } from "./registry.ts";
 import { environmentSession } from "./server.ts";
 import { userInputDraftsAtom } from "./threadRequests.ts";
 import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads.ts";
+
+const NO_DRAFTS = {};
+const cardDraftsAtom = Atom.family((key: string) =>
+  Atom.map(userInputDraftsAtom, (drafts) => drafts[key] ?? NO_DRAFTS),
+);
 
 export const cardAnswers = createCardAnswers({
   registry: appAtomRegistry,
@@ -36,10 +42,8 @@ export const cardAnswers = createCardAnswers({
       ...appAtomRegistry.get(userInputDraftsAtom),
     }),
   cardDrafts: {
-    read: ({ environmentId, threadId }, requestId) =>
-      appAtomRegistry.get(userInputDraftsAtom)[
-        userInputDraftKey(environmentId, threadId, requestId)
-      ] ?? {},
+    atom: ({ environmentId, threadId }, requestId) =>
+      cardDraftsAtom(userInputDraftKey(environmentId, threadId, requestId)),
     write: ({ environmentId, threadId }, requestId, drafts) =>
       appAtomRegistry.set(userInputDraftsAtom, {
         ...appAtomRegistry.get(userInputDraftsAtom),

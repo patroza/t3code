@@ -49,7 +49,7 @@ export function useCardAnswerBox(
     removedEditingAttachments: [],
     canMoveEditToStash: false,
     beginEdit: (request) => {
-      cardAnswers.leaveBox(threadRef);
+      cardAnswers.leaveBox(threadRef, { stay: true });
       queuedRunEdit.beginEdit(request);
     },
     saveEdit: async (_content, setThreadError) => {

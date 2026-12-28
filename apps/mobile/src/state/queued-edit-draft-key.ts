@@ -1,4 +1,7 @@
-import { cardAnswerDraftKey } from "@t3tools/client-runtime/state/card-answer-box";
+import {
+  cardAnswerDraftKey,
+  isCardAnswerRunId,
+} from "@t3tools/client-runtime/state/card-answer-box";
 
 /** Keep edit keys separate to preserve original drafts. */
 const QUEUED_EDIT_DRAFT_MARKER = "~queued-edit~";
@@ -11,5 +14,7 @@ export function queuedEditDraftKey(threadKey: string, runId: string): string {
 }
 
 export function isQueuedEditDraftKey(draftKey: string): boolean {
-  return draftKey.includes(QUEUED_EDIT_DRAFT_MARKER);
+  const [, runId] = draftKey.split(QUEUED_EDIT_DRAFT_MARKER);
+  // An answer to a card belongs to its question, so unlike an edit it outlives the app.
+  return runId !== undefined && !isCardAnswerRunId(runId);
 }

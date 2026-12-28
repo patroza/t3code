@@ -215,6 +215,7 @@ import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
 import { isCardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
 import { useAnsweringComposer } from "../lead-threads/AnsweringCard.tsx";
+import { voiceDraftKey } from "../../state/cardAnswerDrafts.ts";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
 import { useBarLineBeside } from "../../ui/bottomInsets.ts";
 
@@ -1013,14 +1014,15 @@ export const Composer = memo(function Composer(props: {
   const acceptsAudio =
     dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
+  const voiceKey = voiceDraftKey(draftKey, composerKey) === draftKey ? draftKey : composerKey;
   const dictation = useDictation({
     disabled: !canEdit,
-    ownerKey: composerKey,
+    ownerKey: voiceKey,
     recordingHandler:
       acceptsAudio && rawAudioEnabled
         ? (path, { signal, durationMillis }) =>
             addVoiceRecording({
-              key: composerDraftKey(props.threadRef),
+              key: voiceDraftKey(draftKey, composerDraftKey(props.threadRef)),
               environmentId,
               path,
               driver: audioModel?.driver,
@@ -1035,11 +1037,13 @@ export const Composer = memo(function Composer(props: {
         : null,
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
     readDraft: () => {
-      const loader = draftLoaders.get(composerKey);
+      const key = voiceDraftKey(draftKey, composerDraftKey(props.threadRef));
+      const shown = draftLoaders.get(composerKey);
+      const loader = shown?.draftKey === key ? shown : undefined;
       const live = loader?.editor.current?.readDocument();
-      const text = live?.text ?? readComposerDraft(composerDraftKey(props.threadRef)).text;
+      const text = live?.text ?? readComposerDraft(key).text;
       return {
-        ownerKey: composerKey,
+        ownerKey: voiceKey,
         text,
         selection: live
           ? { start: live.selectionStart, end: live.selectionEnd }
@@ -1050,11 +1054,12 @@ export const Composer = memo(function Composer(props: {
       };
     },
     commitDraft: (text, nextSelection) => {
+      const key = voiceDraftKey(draftKey, composerDraftKey(props.threadRef));
       const loader = draftLoaders.get(composerKey);
-      if (loader) {
+      if (loader?.draftKey === key) {
         loader.replace(text, nextSelection.start, nextSelection.end);
       } else {
-        setComposerDraftText(composerDraftKey(props.threadRef), text);
+        setComposerDraftText(key, text);
       }
     },
   });
@@ -1550,9 +1555,9 @@ export const Composer = memo(function Composer(props: {
   useEffect(() => {
     if (dictation.sendQueued && sendBlocked) {
       queuedFollowUp.current = null;
-      globalVoiceSession.cancelPendingSend(composerKey);
+      globalVoiceSession.cancelPendingSend(voiceKey);
     }
-  }, [dictation.sendQueued, sendBlocked, composerKey]);
+  }, [dictation.sendQueued, sendBlocked, voiceKey]);
   const sendAfterDictation = useEffectEvent(() => {
     if (!sendOpen || sendInFlightRef.current || !attachmentsCurrent()) return;
     const queued = queuedFollowUp.current;
@@ -2149,7 +2154,7 @@ export const Composer = memo(function Composer(props: {
                       existingCount: keptAttachments.length,
                       fileURLs,
                       providerFailed,
-                      onFailure: () => globalVoiceSession.cancelPendingSend(composerKey),
+                      onFailure: () => globalVoiceSession.cancelPendingSend(voiceKey),
                     });
                   }
                   loadingPasteRef.current = loading;

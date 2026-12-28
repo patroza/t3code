@@ -14,7 +14,6 @@ import type { ComposerEditorHandle } from "../../components/ComposerEditor";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cardAnswers } from "../../state/cardAnswers";
-import { leadThreads } from "../../state/leadThreads";
 
 /** Right above the message box: which question it answers, and the way back to a message. */
 export function AnsweringCard(props: { readonly threadRef: ScopedThreadRef }) {
@@ -22,24 +21,29 @@ export function AnsweringCard(props: { readonly threadRef: ScopedThreadRef }) {
   const { environmentId, threadId } = props.threadRef;
   const box = useAtomValue(cardAnswerBoxAtom(props.threadRef));
   const isClosed = useAtomValue(cardAnswers.isBoxClosedAtom(props.threadRef));
-  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
+  const picked = useAtomValue(cardAnswers.boxPicksAtom(props.threadRef));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends an answer opened from the list when its screen is left
   useEffect(
     () => (box === null ? undefined : cardAnswers.presentBox({ environmentId, threadId })),
     [box, environmentId, threadId],
   );
-  if (box === null || composerAsks) return null;
+  if (box === null) return null;
   return (
     <View
       testID="answering-card"
       className="mx-4 mb-2 min-h-11 flex-row items-center gap-2 rounded-2xl border border-border bg-card pl-3"
     >
       <SymbolView name="pencil" size={12} tintColorClassName="accent-warning-foreground" />
-      <Text className="min-w-0 flex-1 py-1.5 text-xs" numberOfLines={isClosed ? 3 : 1}>
+      <Text
+        className="min-w-0 flex-1 py-1.5 text-xs"
+        numberOfLines={isClosed ? 3 : picked === "" ? 1 : 2}
+      >
         {isClosed ? (
           <T>This question is closed. Your answer was not sent. ✕ makes it a message.</T>
-        ) : (
+        ) : picked === "" ? (
           gt`Answering: ${{ question: boxQuestionLine(box) }}`
+        ) : (
+          gt`Answering with “${{ option: picked }}”: ${{ question: boxQuestionLine(box) }}`
         )}
       </Text>
       <Pressable

@@ -4,12 +4,14 @@ import {
   isCardAnswerRunId,
   withoutFileChips,
 } from "@t3tools/client-runtime/state/card-answer-box";
+import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
 import { RunId } from "@t3tools/contracts/baseSchemas";
 import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import { getMessages, msg } from "gt-react-native";
 
+import { voiceInputAtom } from "../features/voice-input/VoiceInputProvider";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
 import { rootNavigationRef } from "../lib/rootNavigation";
 import { scopedThreadKey } from "../lib/scopedEntities";
@@ -26,6 +28,7 @@ import {
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
   setComposerDraftText,
+  waitForComposerDraftsLoaded,
 } from "./use-composer-drafts";
 
 const keyOf = (runId: RunId) => queuedEditDraftKey("", runId);
@@ -62,8 +65,11 @@ export const answerDrafts: AnswerDrafts = {
     moveComposerAttachmentImports(from, to);
     clearComposerDraft(from, { deferAttachmentCleanup: true });
   },
-  // A recording here ends in the draft it was started in.
-  stopVoice: () => undefined,
+  isRecording: (runId) => {
+    const { ownerKey, state } = appAtomRegistry.get(voiceInputAtom).session.getSnapshot();
+    return ownerKey === keyOf(runId) && voiceInputBlocksSubmission(state);
+  },
+  loaded: waitForComposerDraftsLoaded,
   runIds: () =>
     Object.keys(appAtomRegistry.get(composerDraftsAtom)).flatMap((key) => {
       const runId = key.slice(key.lastIndexOf("~") + 1);

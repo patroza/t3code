@@ -373,7 +373,9 @@ function AnsweringLine({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const box = useAtomValue(cardAnswerBoxAtom(threadRef));
   const isClosed = useAtomValue(cardAnswers.isBoxClosedAtom(threadRef));
+  const picked = useAtomValue(cardAnswers.boxPicksAtom(threadRef));
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(threadRef));
+  // Here the composer is that question's own field until it is answered.
   if (box === null || composerAsks) return null;
   const line = boxQuestionLine(box);
   return (
@@ -386,8 +388,10 @@ function AnsweringLine({ threadRef }: { threadRef: ScopedThreadRef }) {
       <span dir="auto" className="min-w-0 flex-1 truncate">
         {isClosed ? (
           <T>This question is closed. Your answer was not sent. ✕ makes it a message.</T>
-        ) : (
+        ) : picked === "" ? (
           gt`Answering: ${{ question: line }}`
+        ) : (
+          gt`Answering with “${{ option: picked }}”: ${{ question: line }}`
         )}
       </span>
       <Button

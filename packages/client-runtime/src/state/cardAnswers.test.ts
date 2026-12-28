@@ -94,6 +94,8 @@ function setup(
     connected?: boolean;
     storage?: Deps["storage"];
     messages?: Deps["messages"];
+    /** Resolves when the box's drafts of the last run are read. */
+    loaded?: Promise<unknown>;
   } = {},
 ) {
   const registry = AtomRegistry.make();
@@ -122,7 +124,8 @@ function setup(
   const written = new Map<RunId, { text: string; files: ReadonlyArray<string> }>();
   const upload = vi.fn<Deps["box"]["upload"]>();
   const backToList = vi.fn<Deps["box"]["backToList"]>();
-  const moveToMessage = vi.fn<Deps["box"]["moveToMessage"]>();
+  const moveToMessage = vi.fn<Deps["box"]["moveToMessage"]>((runId) => void written.delete(runId));
+  const recording = new Set<RunId>();
   const ownShown = Atom.make((get) =>
     openCardRequests(thread, get(own), get(cardAnswersAtom), requestsFromRow),
   );
@@ -147,7 +150,8 @@ function setup(
       setText: (runId, text) => void written.set(runId, { files: [], ...written.get(runId), text }),
       clear: (runId) => void written.delete(runId),
       moveToMessage,
-      stopVoice: () => {},
+      isRecording: (runId) => recording.has(runId),
+      ...(over.loaded === undefined ? {} : { loaded: () => over.loaded! }),
       runIds: () => [...written.keys()],
       upload,
       backToList,
@@ -198,6 +202,7 @@ function setup(
     ownShown,
     ended,
     written,
+    recording,
     upload,
     backToList,
     moveToMessage,
@@ -850,7 +855,9 @@ it("finds an answer on its card, not sent, when the app was closed during its up
   later.registry.set(later.own, ownQuestions("asked"));
   later.cards.start();
   await vi.waitFor(() =>
-    expect(later.registry.get(cardRefusalAtom("asked"))).toContain("Attach them again"),
+    expect(later.registry.get(cardRefusalAtom("asked"))).toContain(
+      "before its images were uploaded",
+    ),
   );
   expect(later.registry.get(cardDraftsAtom("asked")).answer?.customAnswer).toBe("Like this");
   expect(later.sent).not.toHaveBeenCalled();
@@ -878,7 +885,7 @@ it("leaves what was written for a dismissed card in the message box", () => {
   expect(test.upload).not.toHaveBeenCalled();
 });
 
-it("keeps what was written for a question that ended unanswered, and drops it for an answered one", () => {
+it("turns what was written into a message when the question ends elsewhere, answered or not", () => {
   for (const isAnswered of [false, true]) {
     const test = inBox(accepted);
     test.openBox();
@@ -886,9 +893,86 @@ it("keeps what was written for a question that ended unanswered, and drops it fo
     test.cards.leaveBox(lead);
     const request = { id: "asked", status: "resolved", ...(isAnswered ? { answers: {} } : {}) };
     makeThreadRequestsResolvedAnnouncer(environmentId, thread.threadId)([request] as never);
-    expect(test.moveToMessage.mock.calls).toEqual(isAnswered ? [] : [[test.runId, thread]]);
-    expect(test.written.has(test.runId)).toBe(false);
+    expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead);
   }
+});
+
+it("does the same for a question that ends while its box is open and then left with Back", async () => {
+  const test = inBox(accepted, true);
+  test.openBox();
+  test.written.set(test.runId, { text: "Like this", files: ["logo.png"] });
+  const goBack = test.cards.presentBox(lead);
+  test.registry.set(test.own, ownQuestions());
+  goBack();
+  test.cards.leaveListed();
+  await vi.waitFor(() =>
+    expect(test.moveToMessage).toHaveBeenCalledExactlyOnceWith(test.runId, lead),
+  );
+  expect([test.box(), test.backToList.mock.calls]).toEqual([null, []]);
+});
+
+it("keeps the picked option with its text when an answer comes back, by refusal or by hand", async () => {
+  for (const isRefused of [true, false]) {
+    let run = isRefused ? refusingWith("Not now.") : accepted;
+    const test = inBox((input) => run(input), false, { connected: isRefused });
+    const picked = { answer: { selectedOptionValues: ["Keep both"] } };
+    test.registry.set(cardDraftsAtom("asked"), picked);
+    test.openBox();
+    expect(test.registry.get(test.cards.boxPicksAtom(lead))).toBe("Keep both");
+    test.written.set(test.runId, { text: "but smaller", files: [] });
+    await test.cards.sendBox(lead);
+    if (isRefused) {
+      await vi.waitFor(() => expect(test.registry.get(cardRefusalAtom("asked"))).toBe("Not now."));
+    } else {
+      await vi.waitFor(() => expect(test.saved).toHaveLength(1));
+      await test.cards.takeBack(decodeCardAnswer(test.saved[0]!)!);
+      test.registry.set(test.phase, "connected");
+    }
+    expect(test.registry.get(cardDraftsAtom("asked")).answer?.selectedOptionValues).toEqual([
+      "Keep both",
+    ]);
+    run = accepted;
+    test.sent.mockClear();
+    test.openBox();
+    expect(test.registry.get(test.cards.boxPicksAtom(lead))).toBe("Keep both");
+    expect(test.written.get(test.runId)?.text).toBe("but smaller");
+    await test.cards.sendBox(lead);
+    await vi.waitFor(() => expect(test.sent).toHaveBeenCalledTimes(1));
+    expect(test.sent.mock.calls[0]![0].input).toMatchObject({
+      answers: { answer: "Keep both\n\nbut smaller" },
+    });
+  }
+});
+
+it("shows on the card what the last run left in the box, once that is read", async () => {
+  let read = () => {};
+  const loaded = new Promise<void>((resolve) => (read = resolve));
+  const test = inBox(accepted, false, { loaded });
+  test.cards.start();
+  await Promise.resolve();
+  test.written.set(test.runId, { text: "From before", files: [] });
+  read();
+  await vi.waitFor(() =>
+    expect(test.registry.get(leftInBoxAtom("asked", "answer"))?.customAnswer).toBe("From before"),
+  );
+  expect(test.registry.get(cardDraftsAtom("asked")).answer?.attachmentCount).toBe(1);
+});
+
+it("waits for speech on its way into an answer, wherever the user went meanwhile", async () => {
+  const test = inBox(accepted, true);
+  test.openBox();
+  test.recording.add(test.runId);
+  // An option now would send the answer without the speech.
+  test.cards.answer(thread, test.request, { answer: "Keep both" }, {});
+  await vi.waitFor(() => expect(test.notify).toHaveBeenCalledTimes(1));
+  expect(test.isAsked()).toBe(true);
+  test.cards.leaveBox(lead, { stay: true });
+  expect([test.box(), test.backToList.mock.calls]).toEqual([null, []]);
+  test.written.set(test.runId, { text: "Spoken", files: [] });
+  test.recording.clear();
+  await vi.waitFor(() =>
+    expect(test.registry.get(leftInBoxAtom("asked", "answer"))?.customAnswer).toBe("Spoken"),
+  );
 });
 
 it("keeps a half-written answer with its question when the box is left", () => {
@@ -898,11 +982,12 @@ it("keeps a half-written answer with its question when the box is left", () => {
   expect(test.written.get(test.runId)?.text).toBe("From the card");
   test.written.set(test.runId, { text: "From the card", files: ["logo.png"] });
   test.cards.leaveBox(lead);
-  // The card says what is there, and an option picked on it takes the image along.
-  expect(test.registry.get(cardDraftsAtom("asked")).answer).toEqual({
+  // The card says what is there. The text itself stays in one place.
+  expect(test.registry.get(leftInBoxAtom("asked", "answer"))).toEqual({
     customAnswer: "From the card",
     attachmentCount: 1,
   });
+  expect(test.registry.get(cardDraftsAtom("asked")).answer).toEqual({ attachmentCount: 1 });
   expect([test.box(), test.isAsked()]).toEqual([null, true]);
   expect(test.moveToMessage).not.toHaveBeenCalled();
   expect(test.backToList).toHaveBeenCalledTimes(1);

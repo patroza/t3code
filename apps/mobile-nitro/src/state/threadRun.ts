@@ -454,7 +454,7 @@ export function installMovedThreadDrafts(): () => void {
 export function beginQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
   const key = threadKey(ref);
   if (isQueuedRunEditSaving(ref)) return;
-  leaveCardAnswerBox(ref);
+  leaveCardAnswerBox(ref, { stay: true });
   const previous = queuedRunEdits.get(key);
   // The queue's row for the open edit asks again; that edit keeps what was typed and attached.
   if (previous?.runId === edit.runId) return;

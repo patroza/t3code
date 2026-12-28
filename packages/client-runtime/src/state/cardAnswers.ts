@@ -27,7 +27,7 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { type M, mSource, msg } from "gt-i18n";
+import { type M, mSource, msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { thrownErrorMessage } from "../errors/translatable.ts";
@@ -46,9 +46,11 @@ import {
   cardAnswerRequest,
   cardAnswerRunId,
   handleBoxes,
+  joinedAnswer,
+  type LeaveOptions,
+  pickedLine,
   setCardAnswerBox,
   setLeftInBox,
-  withBoxContent,
 } from "./cardAnswerBox.ts";
 import type { CardAnswerStorage } from "./cardAnswerStorage.ts";
 import { threadKey } from "./entities.ts";
@@ -134,6 +136,13 @@ export function putBackCardDrafts(
 }
 
 type CardDrafts = Readonly<Record<string, PendingUserInputDraftAnswer>>;
+interface Written {
+  /** The option and the text of a question as one answer. */
+  readonly joined: CardDrafts;
+  /** Both on their own, for the card. */
+  readonly apart: CardDrafts;
+}
+const SETTLE_EVERY_MS = 300;
 
 const selectRuntimeRequests = (structure: ThreadStructure | null) =>
   structure?.runtimeRequests ?? null;
@@ -174,7 +183,7 @@ export function createCardAnswers(deps: {
   readonly notify: (title: string, text: string, closed: () => void) => void;
   /** What was picked on a card. By default `cardDraftsAtom`. */
   readonly cardDrafts?: {
-    readonly read: (thread: ScopedThreadRef, requestId: string) => CardDrafts;
+    readonly atom: (thread: ScopedThreadRef, requestId: string) => Atom.Atom<CardDrafts>;
     readonly write: (thread: ScopedThreadRef, requestId: string, drafts: CardDrafts) => void;
   };
   /** The drafts of the message box, where an answer is written. */
@@ -221,12 +230,56 @@ export function createCardAnswers(deps: {
     ),
   );
 
-  const restore =
-    deps.restore ??
-    (({ requestId, drafts }: CardAnswer) => putBackCardDrafts(registry, requestId, drafts));
   const cardDrafts = deps.cardDrafts ?? {
-    read: (_thread, requestId) => registry.get(cardDraftsAtom(requestId)),
+    atom: (_thread, requestId) => cardDraftsAtom(requestId),
     write: (_thread, requestId, drafts) => registry.set(cardDraftsAtom(requestId), { ...drafts }),
+  };
+  const cardDraftsOf = (thread: ScopedThreadRef, requestId: string): CardDrafts =>
+    registry.get(cardDrafts.atom(thread, requestId));
+  const isInUse = (runId: RunId) =>
+    Object.values(registry.get(cardAnswerBoxesAtom)).some(({ edit }) => edit.runId === runId);
+  /**
+   * What a box that was left holds shows on its card. The text stays in the box's draft, and the
+   * card only counts it as an answer, or it would be there twice.
+   */
+  const putOnCard = (runId: RunId) => {
+    const asked = cardAnswerRequest(runId);
+    if (asked === null || isInUse(runId)) return;
+    const { thread, requestId, questionId } = asked;
+    const { text, files } = deps.box.read(runId);
+    if (text.trim() === "" && files.length === 0) return;
+    setLeftInBox(registry, asked, { customAnswer: text, attachmentCount: files.length });
+    const drafts = cardDraftsOf(thread, requestId);
+    const { customAnswer: _inBox, ...onCard } = drafts[questionId] ?? {};
+    cardDrafts.write(thread, requestId, {
+      ...drafts,
+      [questionId]: { ...onCard, attachmentCount: Math.max(files.length, 1) },
+    });
+  };
+  const boxRunIds = ({
+    environmentId,
+    threadId,
+    requestId,
+    questions,
+  }: Pick<CardAnswer, "environmentId" | "threadId" | "requestId" | "questions">) =>
+    questions.map(({ id }) =>
+      cardAnswerRunId({ thread: { environmentId, threadId }, requestId, questionId: id }),
+    );
+  /** The text of a returned answer is taken from the box's draft while that still has it. */
+  const restore = (answer: CardAnswer) => {
+    const { environmentId, threadId, requestId } = answer;
+    const thread = { environmentId, threadId };
+    const drafts = Object.fromEntries(
+      Object.entries(answer.drafts).map(([questionId, draft]) => {
+        const { text, files } = deps.box.read(cardAnswerRunId({ thread, requestId, questionId }));
+        if (text.trim() === "" && files.length === 0) return [questionId, draft];
+        const { customAnswer: _inBox, ...picked } = draft;
+        return [questionId, picked];
+      }),
+    );
+    if (deps.restore) deps.restore({ ...answer, drafts });
+    else putBackCardDrafts(registry, requestId, drafts);
+    for (const runId of boxRunIds(answer)) putOnCard(runId);
   };
   const bringBack = (answer: CardAnswer) => {
     restore(answer);
@@ -270,10 +323,6 @@ export function createCardAnswers(deps: {
     { readonly answer: CardAnswer; readonly abort: AbortController; readonly toCard: CardAnswer }
   >();
   const toCard = ({ toCard }: { readonly toCard: CardAnswer }) => toCard;
-  const boxRunIds = ({ environmentId, threadId, requestId, questions }: CardAnswer) =>
-    questions.map(({ id }) =>
-      cardAnswerRunId({ thread: { environmentId, threadId }, requestId, questionId: id }),
-    );
 
   const outbox = createLeadQuickAddOutbox<CardAnswer>({
     registry,
@@ -474,13 +523,13 @@ export function createCardAnswers(deps: {
     thread: ScopedThreadRef,
     request: ThreadPendingUserInput,
     answers: NonNullable<CardAnswer["answers"]>,
-    drafts: CardDrafts,
+    { joined, apart }: Pick<Written, "joined" | "apart">,
   ): void => {
     const { requestId, questions } = request;
     if (current().answered.has(requestId)) return;
-    const withFiles = questions.filter(({ id }) => (drafts[id]?.attachmentCount ?? 0) > 0);
+    const withFiles = questions.filter(({ id }) => (joined[id]?.attachmentCount ?? 0) > 0);
     if (withFiles.length === 0) {
-      add(thread, request, { answers, drafts: savedDrafts(drafts) });
+      add(thread, request, { answers, drafts: savedDrafts(apart) });
       return;
     }
     const messageId = MessageId.make(deps.randomId());
@@ -491,7 +540,7 @@ export function createCardAnswers(deps: {
       commandId: CommandId.make(messageId),
       requestId,
       answers,
-      drafts: savedDrafts(drafts),
+      drafts: savedDrafts(apart),
       createdAt: request.createdAt,
       questions: questions as CardAnswer["questions"],
     };
@@ -499,7 +548,11 @@ export function createCardAnswers(deps: {
     hide([requestId]);
     void (async () => {
       const m = await deps.messages();
-      const notUploaded = m(msg("Not sent: its images were not uploaded. Attach them again."));
+      const notUploaded = m(
+        msg(
+          "Not sent: the app was closed before its images were uploaded. Check them and answer again.",
+        ),
+      );
       uploads.set(messageId, {
         answer,
         abort,
@@ -561,64 +614,79 @@ export function createCardAnswers(deps: {
   );
   const isBoxClosedAtom = (thread: ScopedThreadRef) => isBoxClosedFamily(threadKey(thread));
   const presented = new Map<string, number>();
-  /** The card's drafts with what its boxes hold, or null while an image is still being prepared. */
-  const withBoxes = (
+  const isEmpty = (runId: RunId) => {
+    const { text, files } = deps.box.read(runId);
+    return text.trim() === "" && files.length === 0;
+  };
+  const say = (text: Msg | string) =>
+    void deps.messages().then((m) => deps.notify(m(text), "", () => undefined));
+  /** A card's answer as it goes out, and as it comes back when it does not count. */
+  const written = (
     thread: ScopedThreadRef,
     { requestId, questions }: ThreadPendingUserInput,
     drafts: CardDrafts,
-  ): CardDrafts | null => {
-    const inBoxes: Record<string, PendingUserInputDraftAnswer> = {};
+  ): Written | null => {
+    const joined: Record<string, PendingUserInputDraftAnswer> = { ...drafts };
+    const apart: Record<string, PendingUserInputDraftAnswer> = { ...drafts };
     for (const question of questions) {
-      const runId = cardAnswerRunId({ thread, requestId, questionId: question.id });
+      const { id } = question;
+      const runId = cardAnswerRunId({ thread, requestId, questionId: id });
       if (deps.box.isPreparing(runId)) {
-        void deps
-          .messages()
-          .then((m) =>
-            deps.notify(
-              m(msg("An image is still being prepared. Try again.")),
-              "",
-              () => undefined,
-            ),
-          );
+        say(msg("An image is still being prepared. Try again."));
         return null;
       }
       const { text, files } = deps.box.read(runId);
-      if (text.trim() === "" && files.length === 0) continue;
-      const content = { text, fileCount: files.length };
-      inBoxes[question.id] = withBoxContent(question, drafts[question.id], content);
+      const typed = text.trim() || drafts[id]?.customAnswer;
+      if (!typed && files.length === 0) continue;
+      joined[id] = joinedAnswer(question, drafts[id], { text, fileCount: files.length });
+      apart[id] = { ...drafts[id], ...(typed ? { customAnswer: typed } : {}) };
     }
-    return { ...drafts, ...inBoxes };
+    return { joined, apart };
   };
-  /** What a box that is left still holds shows on its card, and goes along with an option there. */
-  const putOnCard = (runId: RunId) => {
+  /** The thread whose box an answer was written in, for where its text goes in the end. */
+  const writtenIn = new Map<RunId, ScopedThreadRef>();
+  const isRecording = (runId: RunId) => writtenIn.has(runId) && deps.box.isRecording(runId);
+  /** The question is over: what was written for it becomes an unsent message. */
+  const moveToMessage = (runId: RunId): boolean => {
     const asked = cardAnswerRequest(runId);
-    if (asked === null) return;
-    const { thread, requestId, questionId } = asked;
-    const { text, files } = deps.box.read(runId);
-    if (text.trim() === "" && files.length === 0) return;
-    const drafts = cardDrafts.read(thread, requestId);
-    const written = { customAnswer: text, attachmentCount: files.length };
-    setLeftInBox(registry, asked, written);
-    cardDrafts.write(thread, requestId, {
-      ...drafts,
-      [questionId]: { ...drafts[questionId], ...written },
-    });
-  };
-  /** The question is over: what was written for it becomes the unsent message of `to`. */
-  const moveToMessage = (runId: RunId, to: ScopedThreadRef): boolean => {
-    const { text, files } = deps.box.read(runId);
-    if (text.trim() === "" && files.length === 0) return false;
-    if (registry.get(cardAnswerBoxAtom(to))?.edit.runId === runId) {
-      deps.box.stopVoice(runId, to);
-      setCardAnswerBox(registry, to, null);
-    }
-    deps.box.moveToMessage(runId, to);
+    if (asked === null || (isEmpty(runId) && !deps.box.isPreparing(runId))) return false;
+    setLeftInBox(registry, asked, {});
+    deps.box.moveToMessage(runId, writtenIn.get(runId) ?? asked.thread);
     return true;
   };
-  const closeBox = (box: CardAnswerBox) => {
-    deps.box.stopVoice(box.edit.runId, box.box);
+  const settling = new Set<RunId>();
+  /**
+   * Every way out of a box ends here. While its question is open, what was written shows on the
+   * card. After that it becomes a message. Speech and images still on their way are waited for.
+   */
+  const settle = (runId: RunId): void => {
+    const asked = cardAnswerRequest(runId);
+    if (asked === null || isInUse(runId) || current().answered.has(asked.requestId)) return;
+    if (!isRecording(runId)) {
+      const open = registry.get(deps.pendingRequestsAtom(asked.thread));
+      const isOver =
+        open !== null &&
+        !current().refused.has(asked.requestId) &&
+        ![...open.userInputs, ...(open.userCards ?? [])].some(
+          ({ requestId }) => requestId === asked.requestId,
+        );
+      if (isOver) return void moveToMessage(runId);
+      putOnCard(runId);
+      if (!deps.box.isPreparing(runId)) return;
+    }
+    if (settling.has(runId)) return;
+    settling.add(runId);
+    // oxlint-disable-next-line effecttsgo/global-timers -- a plain callback nitro runs outside an Effect runtime
+    setTimeout(() => {
+      settling.delete(runId);
+      settle(runId);
+    }, SETTLE_EVERY_MS);
+  };
+  /** The box is the thread's again. */
+  const closeBox = (box: CardAnswerBox, options: LeaveOptions = {}) => {
     setCardAnswerBox(registry, box.box, null);
-    if (box.fromList) deps.box.backToList(box.box);
+    settle(box.edit.runId);
+    if (box.fromList && options.stay !== true) deps.box.backToList(box.box);
   };
 
   const undecided = (requestId: string, reason: string | null) => {
@@ -786,25 +854,24 @@ export function createCardAnswers(deps: {
       const m = await deps.messages();
       return m(msg("This question is closed, so your answer was not sent. It is still here."));
     }
-    const { text, files } = deps.box.read(box.edit.runId);
-    if (text.trim() === "" && files.length === 0) return null;
-    const onCard = cardDrafts.read(box.thread, box.requestId);
-    const drafts = withBoxes(box.thread, box.request, onCard);
-    if (drafts === null) return null;
-    cardDrafts.write(box.thread, box.requestId, drafts);
-    const answers = buildPendingUserInputAnswers(box.request.questions, drafts);
+    if (isEmpty(box.edit.runId) && !deps.box.isPreparing(box.edit.runId)) return null;
+    const onCard = cardDraftsOf(box.thread, box.requestId);
+    const answer = written(box.thread, box.request, onCard);
+    if (answer === null) return null;
+    const answers = buildPendingUserInputAnswers(box.request.questions, answer.joined);
     // With more questions on the card, this one is answered and the card goes on.
-    if (answers !== null) send(box.thread, box.request, answers, drafts);
+    if (answers !== null) send(box.thread, box.request, answers, answer);
     closeBox(box);
     return null;
   };
-  /** The X: the box is the thread's again. The answer stays with its question. */
-  const leaveBox = (thread: ScopedThreadRef): boolean => {
+  /** The X. What was written stays with its question, or in the box as a message once that is over. */
+  const leaveBox = (thread: ScopedThreadRef, options?: LeaveOptions): boolean => {
     const box = registry.get(cardAnswerBoxAtom(thread));
     if (box === null) return false;
-    if (registry.get(isBoxClosedAtom(thread)) && moveToMessage(box.edit.runId, thread)) return true;
-    putOnCard(box.edit.runId);
-    closeBox(box);
+    const { runId } = box.edit;
+    const isWritten = !isEmpty(runId) || deps.box.isPreparing(runId) || isRecording(runId);
+    // The message it becomes is here, not behind the list.
+    closeBox(box, registry.get(isBoxClosedAtom(thread)) && isWritten ? { stay: true } : options);
     return true;
   };
   handleBoxes({ send: sendBox, leave: leaveBox });
@@ -815,10 +882,9 @@ export function createCardAnswers(deps: {
       ...registry.get(outbox.waitingAtom),
       ...[...uploads.values()].map(({ answer }) => answer),
     ].some((answer) => answer.requestId === requestId);
-  // A question that ended elsewhere, while its box is not open. As upstream does with its own
-  // field, what was written goes with an answered one and becomes a message for any other.
-  onThreadRequestsResolved((ended) => {
-    const { environmentId, threadId, pendingRequestIds, unansweredRequestIds } = ended;
+  // A question that ended elsewhere, while its box is not open. An answer of this device takes its
+  // draft along once the server has it.
+  onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) => {
     for (const runId of deps.box.runIds()) {
       const asked = cardAnswerRequest(runId);
       if (
@@ -826,22 +892,29 @@ export function createCardAnswers(deps: {
         asked.thread.threadId === threadId &&
         !pendingRequestIds.some((id) => id === asked.requestId) &&
         !holds(asked.requestId) &&
-        boxAnswering(registry.get(cardAnswerBoxesAtom), asked.requestId) === null
+        !isInUse(runId) &&
+        !isRecording(runId) &&
+        !moveToMessage(runId)
       ) {
-        if (unansweredRequestIds.some((id) => id === asked.requestId)) {
-          if (deps.box.fieldHasText) deps.box.setText(runId, "");
-          moveToMessage(runId, asked.thread);
-        }
         deps.box.clear(runId);
       }
     }
   });
+  const boxPicksFamily = Atom.family((key: string) =>
+    Atom.make((get): string => {
+      const box = get(cardAnswerBoxesAtom)[key];
+      if (box === undefined) return "";
+      return pickedLine(get(cardDrafts.atom(box.thread, box.requestId))[box.questionId]);
+    }),
+  );
 
   return {
     /** Sends what still waited when the app was closed. */
     start: () => {
-      for (const runId of deps.box.runIds()) putOnCard(runId);
       void outbox.start();
+      void (deps.box.loaded?.() ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() => deps.box.runIds().forEach(putOnCard));
     },
     /** Opens the card of an answer that has not left yet again, with what it held. */
     takeBack: async (answer: CardAnswer): Promise<void> => {
@@ -865,23 +938,37 @@ export function createCardAnswers(deps: {
     ): void => {
       const { requestId } = request;
       if (current().answered.has(requestId)) return;
-      const box = boxAnswering(registry.get(cardAnswerBoxesAtom), requestId);
-      if (answers === null) {
-        // Like upstream's own question field: what was written for a dismissed question stays.
-        const moved = request.questions.filter(({ id }) => {
-          const runId = cardAnswerRunId({ thread, requestId, questionId: id });
-          return moveToMessage(runId, box?.questionId === id ? box.box : thread);
-        });
-        if (moved.length > 0) cardDrafts.write(thread, requestId, {});
-        add(thread, request, { answers, drafts: moved.length > 0 ? {} : savedDrafts(drafts) });
-        if (moved.some(({ id }) => id === box?.questionId)) return;
-      } else {
-        const all = withBoxes(thread, request, drafts);
-        if (all === null) return;
-        cardDrafts.write(thread, requestId, all);
-        send(thread, request, buildPendingUserInputAnswers(request.questions, all) ?? answers, all);
+      const { environmentId, threadId } = thread;
+      const runIds = boxRunIds({
+        environmentId,
+        threadId,
+        requestId,
+        questions: request.questions as CardAnswer["questions"],
+      });
+      if (runIds.some(isRecording)) {
+        say(msg("Your recording is not finished yet. Stop it first."));
+        return;
       }
-      if (box !== null) closeBox(box);
+      const box = boxAnswering(registry.get(cardAnswerBoxesAtom), requestId);
+      if (answers !== null) {
+        const answer = written(thread, request, drafts);
+        if (answer === null) return;
+        const { joined } = answer;
+        send(
+          thread,
+          request,
+          buildPendingUserInputAnswers(request.questions, joined) ?? answers,
+          answer,
+        );
+        if (box !== null) closeBox(box);
+        return;
+      }
+      if (box !== null) setCardAnswerBox(registry, box.box, null);
+      // Like upstream's own question field: what was written for a dismissed question stays.
+      const isMoved = runIds.filter(moveToMessage).length > 0;
+      if (isMoved) cardDrafts.write(thread, requestId, {});
+      add(thread, request, { answers, drafts: isMoved ? {} : savedDrafts(drafts) });
+      if (box?.fromList && !isMoved) deps.box.backToList(box.box);
     },
     /**
      * "Answer manually": the message box of `box` answers this question until it is sent or left.
@@ -893,19 +980,16 @@ export function createCardAnswers(deps: {
     ): void => {
       const { thread, request, questionId } = question;
       const before = registry.get(cardAnswerBoxAtom(box));
-      if (before !== null) {
-        deps.box.stopVoice(before.edit.runId, box);
-        putOnCard(before.edit.runId);
-      }
+      if (before !== null) closeBox(before, { stay: true });
       const { requestId } = request;
       const runId = cardAnswerRunId({ thread, requestId, questionId });
-      const drafts = cardDrafts.read(thread, requestId);
+      writtenIn.set(runId, box);
+      const drafts = cardDraftsOf(thread, requestId);
       const { customAnswer = "", ...picked } = drafts[questionId] ?? {};
-      const inBox = deps.box.read(runId);
-      if (customAnswer.trim() !== "" && inBox.text.trim() === "") {
+      if (customAnswer.trim() !== "" && deps.box.read(runId).text.trim() === "") {
         deps.box.setText(runId, customAnswer);
       }
-      // From here on the box has it, or it would be shown and sent twice.
+      // From here on the box has it, or it would be shown and sent twice. A picked option stays.
       const { attachmentCount: _inBox, ...onCard } = picked;
       cardDrafts.write(thread, requestId, { ...drafts, [questionId]: onCard });
       setLeftInBox(registry, { requestId, questionId }, {});
@@ -915,6 +999,14 @@ export function createCardAnswers(deps: {
     leaveBox,
     /** Whether the question was answered elsewhere or taken back while the box was open. */
     isBoxClosedAtom,
+    /** The options picked on the card, which go along with what the box holds. */
+    boxPicksAtom: (thread: ScopedThreadRef) => boxPicksFamily(threadKey(thread)),
+    /** Call when the list is on screen again: its thread may be open below it as well. */
+    leaveListed: (): void => {
+      for (const box of Object.values(registry.get(cardAnswerBoxesAtom))) {
+        if (box.fromList) closeBox(box, { stay: true });
+      }
+    },
     /** Call while a box that was opened from the list is on screen. Leaving it ends the answering. */
     presentBox: (thread: ScopedThreadRef): (() => void) => {
       const key = threadKey(thread);
@@ -926,9 +1018,7 @@ export function createCardAnswers(deps: {
         setTimeout(() => {
           const box = registry.get(cardAnswerBoxAtom(thread));
           if (presented.get(key) !== 0 || box === null || !box.fromList) return;
-          deps.box.stopVoice(box.edit.runId, thread);
-          putOnCard(box.edit.runId);
-          setCardAnswerBox(registry, thread, null);
+          closeBox(box, { stay: true });
         }, 0);
       };
     },

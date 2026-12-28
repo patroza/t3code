@@ -1,6 +1,10 @@
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
+import { cardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
+
+import { isQueuedEditDraftKey, queuedEditDraftKey } from "../../state/queued-edit-draft-key";
 
 const readSource = (relativePath: string) =>
   NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
@@ -56,6 +60,7 @@ it.each([
   ["../../../../mobile-nitro/src/state/threadRun.ts", "withCardAnswerBoxes("],
   ["../../../../mobile-nitro/src/state/threadRun.ts", "return sendCardAnswerBox(ref)"],
   ["../../../../mobile-nitro/src/features/thread/Composer.tsx", "useAnsweringComposer("],
+  ["../../../../mobile-nitro/src/features/thread/Composer.tsx", "voiceDraftKey("],
   ["../../../../mobile-nitro/src/features/thread/RequestCards.tsx", "<AnswerManually"],
   ["../../../../web/src/components/ChatView.tsx", "useCardAnswerBox("],
   // Answers inside a thread close at the press, and an approval that comes back says why.
@@ -147,4 +152,11 @@ it.each([
   ["../../../../web/src/components/sidebar/SidebarThreadRow.tsx", "useLeadRowProps(rowProps)"],
 ])("%s keeps %s", (file, hook) => {
   expect(readSource(file)).toContain(hook);
+});
+
+it("keeps the draft of a card's answer over a restart, unlike the edit of a queued message", () => {
+  const thread = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+  const answer = cardAnswerRunId({ thread, requestId: "ask", questionId: "q" });
+  expect(isQueuedEditDraftKey(queuedEditDraftKey("env:lead", answer))).toBe(false);
+  expect(isQueuedEditDraftKey(queuedEditDraftKey("env:lead", "run"))).toBe(true);
 });

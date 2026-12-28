@@ -2448,9 +2448,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     persistentDraft: questionAttachmentTarget
       ? questionVoicePersistentDraft
       : {
-          readStoredText: () => readComposerDraftPrompt(composerDraftTarget),
+          readStoredText: () =>
+            readComposerDraftPrompt(composerDraftTarget) ??
+            (isCardAnswerDraft(composerDraftTarget) ? "" : null),
           commitStoredText: (text) => {
-            const live = resolveLiveComposerDraftTarget(composerDraftTarget);
+            const live = isCardAnswerDraft(composerDraftTarget)
+              ? composerDraftTarget
+              : resolveLiveComposerDraftTarget(composerDraftTarget);
             if (live !== null) setComposerDraftPrompt(live, text);
           },
           // The route, not the draft target: a queued-message edit has a draft id but no route.

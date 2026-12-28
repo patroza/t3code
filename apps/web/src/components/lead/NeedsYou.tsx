@@ -177,6 +177,8 @@ function Entries({
     viewportOf(listRef.current)?.scrollTo({ top: restoreRef.current });
     restoreRef.current = null;
   }, [loading, listRef]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser's Back brings the list up over the thread that still answers
+  useEffect(cardAnswers.leaveListed, []);
   const leave = (key: string, go: () => void) => {
     const { history } = router;
     const { href, state } = history.location;

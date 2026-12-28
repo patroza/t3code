@@ -47,6 +47,7 @@ const state = vi.hoisted(() => ({
   openBox: vi.fn(),
   leaveBox: vi.fn(),
   boxClosedAtom: null as unknown,
+  boxPicksAtom: null as unknown,
 }));
 
 vi.mock("@tanstack/react-router", async (original) => ({
@@ -64,7 +65,9 @@ vi.mock("../../state/cardAnswersFork", () => ({
     takeBack: state.takeBack,
     openBox: state.openBox,
     leaveBox: state.leaveBox,
+    leaveListed: () => undefined,
     isBoxClosedAtom: () => state.boxClosedAtom,
+    boxPicksAtom: () => state.boxPicksAtom,
     answer: (thread: ScopedThreadRef, request: ThreadPendingUserInput, answers: unknown) =>
       state.send({
         environmentId: thread.environmentId,
@@ -119,6 +122,7 @@ state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
 state.lateAnswersAtom = Atom.make([]);
 state.boxClosedAtom = Atom.make(false);
+state.boxPicksAtom = Atom.make("");
 state.freshStartAtom = Atom.make(null);
 state.startsFreshLaterAtom = Atom.make(false);
 const lead = { environmentId, threadId: ThreadId.make("lead") };

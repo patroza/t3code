@@ -4,7 +4,6 @@ import {
   createCardAnswers,
   putBackCardDrafts,
 } from "@t3tools/client-runtime/state/card-answers";
-import { draftsForField } from "@t3tools/client-runtime/state/card-answer-box";
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 import { getMessages, msg } from "gt-react-native";
 
@@ -49,12 +48,7 @@ export const cardAnswers = createCardAnswers({
   restore: ({ environmentId, threadId, requestId, drafts }) => {
     putBackCardDrafts(appAtomRegistry, requestId, drafts);
     appAtomRegistry.update(userInputDraftsByRequestKeyAtom, (all) => ({
-      [userInputDraftKey(environmentId, threadId, requestId)]: draftsForField(
-        answerDrafts,
-        { environmentId, threadId },
-        requestId,
-        drafts,
-      ),
+      [userInputDraftKey(environmentId, threadId, requestId)]: drafts,
       ...all,
     }));
   },

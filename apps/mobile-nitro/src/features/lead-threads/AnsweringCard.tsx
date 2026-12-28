@@ -12,7 +12,6 @@ import { type RefObject, useEffect } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { cardAnswers } from "../../state/cardAnswers.ts";
-import { leadThreads } from "../../state/leadThreads.ts";
 import type { ComposerEditorHandle } from "../../ui/ComposerEditor.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -25,12 +24,12 @@ export function AnsweringCard(props: { readonly threadRef: ScopedThreadRef }) {
   const { environmentId, threadId } = props.threadRef;
   const box = useAtomValue(cardAnswerBoxAtom(props.threadRef));
   const isClosed = useAtomValue(cardAnswers.isBoxClosedAtom(props.threadRef));
-  const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
+  const picked = useAtomValue(cardAnswers.boxPicksAtom(props.threadRef));
   useEffect(
     () => (box === null ? undefined : cardAnswers.presentBox({ environmentId, threadId })),
     [box, environmentId, threadId],
   );
-  if (box === null || composerAsks) return null;
+  if (box === null) return null;
   return (
     <View
       layout={{
@@ -47,12 +46,14 @@ export function AnsweringCard(props: { readonly threadRef: ScopedThreadRef }) {
       <Text
         fontSize={12}
         color={theme.foreground}
-        numberOfLines={isClosed ? 3 : 1}
+        numberOfLines={isClosed ? 3 : picked === "" ? 1 : 2}
         layout={{ flex: 1 }}
       >
         {isClosed
           ? m(msg("This question is closed. Your answer was not sent. ✕ makes it a message."))
-          : m(msg`Answering: ${{ question: boxQuestionLine(box) }}`)}
+          : picked === ""
+            ? m(msg`Answering: ${{ question: boxQuestionLine(box) }}`)
+            : m(msg`Answering with “${{ option: picked }}”: ${{ question: boxQuestionLine(box) }}`)}
       </Text>
       <Pressable
         accessibilityTitle={m(msg("Back to a normal message"))}

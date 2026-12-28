@@ -175,7 +175,7 @@ export function beginQueuedRunEdit(
   runs: QueuedRunsAtom,
 ): void {
   if (isQueuedRunEditSaving(threadKey)) return;
-  leaveCardAnswerBox(parseScopedThreadKey(threadKey)!);
+  leaveCardAnswerBox(parseScopedThreadKey(threadKey)!, { stay: true });
   const previous = getQueuedRunEdit(threadKey);
   if (previous !== null && previous.runId !== edit.runId) {
     clearComposerDraft(queuedEditDraftKey(threadKey, previous.runId));

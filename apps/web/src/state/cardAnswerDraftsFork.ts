@@ -9,11 +9,15 @@ import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
 import type { AnyRouter } from "@tanstack/react-router";
 import { getMessages, msg } from "gt-react";
 
-import { pendingKeyOwners } from "../components/chat/pendingKeys";
-import { countPreparingComposerImages } from "../components/chat/preparingComposerImages";
+import { movePendingKeys, pendingKeyOwners } from "../components/chat/pendingKeys";
+import {
+  countPreparingComposerImages,
+  movePreparingComposerImagesToThread,
+} from "../components/chat/preparingComposerImages";
 import { discardQueuedEditDraft } from "../components/chat/queuedMessageEdit";
 import {
   type ComposerThreadTarget,
+  composerTargetKey,
   type DraftId,
   queuedRunEditDraftId,
   useComposerDraftStore,
@@ -26,6 +30,7 @@ import {
 } from "../lib/attachmentUploadQueue";
 import { answerContextRecords, projectPendingUserInputAnswer } from "../pendingUserInput";
 import { moveDraftAttachments } from "../questionAttachments";
+import { hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { buildThreadRouteParams } from "../threadRoutes";
 
 /** Named after the thread that asked, so it is the same draft whichever box it is opened in. */
@@ -76,10 +81,11 @@ export const answerDrafts: AnswerDrafts = {
     const unsent = store.getComposerDraft(box)?.prompt ?? "";
     store.setPrompt(box, [unsent, text].filter((part) => part.trim() !== "").join("\n\n"));
     moveDraftAttachments(answerDraftOf(runId), box);
+    movePendingKeys(answerDraftOf(runId), composerTargetKey(box));
+    movePreparingComposerImagesToThread(composerTargetKey(answerDraftOf(runId)), box);
     discardQueuedEditDraft(answerDraftOf(runId));
   },
-  // A recording here ends in the draft it was started in.
-  stopVoice: () => undefined,
+  isRecording: (runId) => hasActiveVoiceInput(composerTargetKey(answerDraftOf(runId))),
   runIds: () =>
     Object.keys(useComposerDraftStore.getState().draftsByThreadKey)
       .filter((key) => isCardAnswerDraft(key as DraftId))
