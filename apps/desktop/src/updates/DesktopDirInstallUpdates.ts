@@ -11,21 +11,40 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Electron from "electron";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import * as DesktopShutdown from "../app/DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 
 /** Written beside the executable by the fork's directory deploy, on Linux and Windows. */
 export const DIR_DEPLOY_MARKER_FILE = ".t3code-deploy-sha";
 
 const POLL_INTERVAL = Duration.minutes(1);
+const SHUTDOWN_TIMEOUT = Duration.seconds(10);
+const QUIT_FALLBACK_TIMEOUT = Duration.seconds(2);
 
-const { logInfo } = DesktopObservability.makeComponentLogger("desktop-dir-install-updater");
+/** Test seam for emitting Electron's before-quit-for-update event without a running Electron. */
+export const EmitBeforeQuitForUpdate = Context.Reference<Effect.Effect<void>>(
+  "@t3tools/desktop/updates/DesktopDirInstallUpdates/EmitBeforeQuitForUpdate",
+  {
+    defaultValue: () =>
+      Effect.sync(() => {
+        Electron.autoUpdater.emit("before-quit-for-update");
+      }),
+  },
+);
+
+const { logInfo, logWarning } = DesktopObservability.makeComponentLogger(
+  "desktop-dir-install-updater",
+);
 
 const DirInstallMode = Context.Reference<boolean>(
   "@t3tools/desktop/updates/DesktopDirInstallUpdates/DirInstallMode",
@@ -189,16 +208,67 @@ const readInstalledBuild = Effect.gen(function* () {
 
 const relaunch = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
+  const shutdown = yield* DesktopShutdown.DesktopShutdown;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const emitBeforeQuitForUpdate = yield* EmitBeforeQuitForUpdate;
   // Startup already acted on the app link that launched it; passing it on replays it.
   const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
   const args = yield* HostProcess.Arguments;
-  yield* electronApp.relaunch({
-    execPath: yield* HostProcess.ExecutablePath,
-    args: args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
-  });
-  // The ordinary quit runs the graceful shutdown; the relaunch starts once this process exits.
-  yield* electronApp.quit;
+  const execPath = yield* HostProcess.ExecutablePath;
+  const relaunchArgs = args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix));
+
+  // Schedule relaunch before tearing anything down: if this fails, the app stays intact and
+  // DesktopUpdates.recoverFailedInstall can restore it.
+  yield* electronApp.relaunch({ execPath, args: relaunchArgs });
+
+  if (environment.platform !== "linux") {
+    // Windows was never affected by DesktopLifecycle's Linux isInstallActive before-quit guard;
+    // the ordinary quit runs graceful shutdown and relaunches once this process exits.
+    yield* electronApp.quit;
+    return;
+  }
+
+  // Once relaunch is scheduled, teardown is uninterruptible and falls back to exit(0) on defect
+  // so it cannot abort into recoverFailedInstall or leave a relaunch armed for a later quit.
+  yield* Effect.uninterruptible(
+    Effect.gen(function* () {
+      yield* desktopWindow.flushMainWindowBounds.pipe(
+        Effect.catchCause((cause) =>
+          logWarning("failed to flush main window bounds before relaunch", { cause }),
+        ),
+      );
+      yield* electronWindow.destroyAll.pipe(
+        Effect.catchCause((cause) =>
+          logWarning("failed to close windows before relaunch", { cause }),
+        ),
+      );
+      yield* shutdown.request;
+      const completed = yield* shutdown.awaitComplete.pipe(Effect.timeoutOption(SHUTDOWN_TIMEOUT));
+      if (Option.isSome(completed)) {
+        // Closing scopedProgram already unregistered DesktopLifecycle's before-quit guard, so
+        // app.quit() runs Chromium's full will-quit storage flush and layerDesktopRuntime finalizers.
+        yield* electronApp.quit;
+        return;
+      }
+      // On timeout, DesktopLifecycle's listeners are still attached; before-quit-for-update sets
+      // quit.phase = "allowed" so app.quit() proceeds and process.on("exit") does not kill the
+      // relaunched child. exit(0) runs only if app.quit() itself stalls.
+      yield* logWarning("desktop shutdown timed out before relaunch; forcing quit");
+      yield* emitBeforeQuitForUpdate;
+      yield* electronApp.quit;
+      yield* Effect.sleep(QUIT_FALLBACK_TIMEOUT);
+      yield* electronApp.exit(0);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        logWarning("unexpected failure during relaunch teardown; exiting", { cause }).pipe(
+          Effect.andThen(emitBeforeQuitForUpdate.pipe(Effect.ignore)),
+          Effect.andThen(electronApp.exit(0)),
+        ),
+      ),
+    ),
+  );
 });
 
 /** Swaps DesktopUpdates' electron-updater for the directory-install updater when it applies. */
@@ -208,7 +278,12 @@ export const layer = Layer.effectContext(
     if (!(yield* isDirInstall)) return Context.make(ElectronUpdater.ElectronUpdater, upstream);
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<
-      ElectronApp.ElectronApp | DesktopEnvironment.DesktopEnvironment | FileSystem.FileSystem
+      | ElectronApp.ElectronApp
+      | ElectronWindow.ElectronWindow
+      | DesktopWindow.DesktopWindow
+      | DesktopShutdown.DesktopShutdown
+      | DesktopEnvironment.DesktopEnvironment
+      | FileSystem.FileSystem
     >();
     yield* logInfo("directory install: updates come from the install directory");
     const updater = yield* makeDirInstallUpdater({
