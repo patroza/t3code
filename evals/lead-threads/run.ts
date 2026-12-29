@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An eval script, not server code: it reads and writes files and serves fake tools directly.
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-timers
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -393,25 +393,224 @@ const catchUpText = ({ left, back, wrote }: NonNullable<Case["catchUp"]>): strin
   );
 };
 
+interface AcpClient {
+  readonly request: (method: string, params: unknown) => Promise<unknown>;
+  readonly onUpdate: (
+    sessionId: string,
+    listener: (update: Record<string, unknown>) => void,
+  ) => () => void;
+  readonly close: () => void;
+}
+
+const startAcpClient = (): Promise<AcpClient> =>
+  new Promise((resolve, reject) => {
+    const acpEnv = { ...process.env };
+    for (const key of [
+      "ANTIGRAVITY_CONVERSATION_ID",
+      "ANTIGRAVITY_TRAJECTORY_ID",
+      "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+      "ANTIGRAVITY_SOURCE_METADATA",
+      "ANTIGRAVITY_LS_ADDRESS",
+      "ANTIGRAVITY_CSRF_TOKEN",
+      "ANTIGRAVITY_AGENT",
+    ]) {
+      delete acpEnv[key];
+    }
+    const acpArgs = [
+      "acp",
+      "--stdio",
+      "--dangerously-skip-permissions",
+      "--include-default-customizations=false",
+      ...(acpEnv.GEMINI_HOME
+        ? ["--gemini-dir", acpEnv.GEMINI_HOME, "--app-data-dir", "antigravity-acp"]
+        : []),
+    ];
+    const proc = NodeChildProcess.spawn("agy", acpArgs, {
+      env: acpEnv,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let nextId = 1;
+    const pending = new Map<
+      number,
+      { readonly resolve: (value: unknown) => void; readonly reject: (error: Error) => void }
+    >();
+    const listeners = new Map<string, (update: Record<string, unknown>) => void>();
+    const send = (payload: unknown) => {
+      proc.stdin.write(`${JSON.stringify(payload)}\n`);
+    };
+    const request = (method: string, params: unknown): Promise<unknown> =>
+      new Promise((res, rej) => {
+        const id = nextId++;
+        pending.set(id, { resolve: res, reject: rej });
+        send({ jsonrpc: "2.0", id, method, params });
+      });
+    let buffer = "";
+    proc.stdout.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        if (typeof msg.id === "number" && !("method" in msg)) {
+          const waiter = pending.get(msg.id);
+          if (waiter !== undefined) {
+            pending.delete(msg.id);
+            if ("error" in msg && msg.error !== undefined) {
+              waiter.reject(new Error(JSON.stringify(msg.error)));
+            } else {
+              waiter.resolve(msg.result);
+            }
+          }
+          continue;
+        }
+        if (msg.method === "session/update") {
+          const params = msg.params as
+            | { readonly sessionId?: string; readonly update?: Record<string, unknown> }
+            | undefined;
+          if (params?.sessionId !== undefined && params.update !== undefined) {
+            listeners.get(params.sessionId)?.(params.update);
+          }
+          continue;
+        }
+        if (msg.method === "session/request_permission" && msg.id !== undefined) {
+          const options =
+            (msg.params as { readonly options?: ReadonlyArray<{ readonly optionId?: string }> })
+              ?.options ?? [];
+          send({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { outcome: { outcome: "selected", optionId: options[0]?.optionId ?? "allow" } },
+          });
+        }
+      }
+    });
+    proc.on("error", reject);
+    proc.on("exit", (code) => {
+      for (const waiter of pending.values()) {
+        waiter.reject(new Error(`agy acp exited with code ${code ?? "null"}`));
+      }
+      pending.clear();
+    });
+    request("initialize", { protocolVersion: 1, clientCapabilities: {} })
+      .then(() =>
+        resolve({
+          request,
+          onUpdate: (sessionId, listener) => {
+            listeners.set(sessionId, listener);
+            return () => {
+              listeners.delete(sessionId);
+            };
+          },
+          close: () => {
+            proc.kill();
+          },
+        }),
+      )
+      .catch(reject);
+  });
+
+let acpPromise: Promise<AcpClient> | null = null;
+const getAcpClient = (): Promise<AcpClient> => {
+  acpPromise ??= startAcpClient();
+  return acpPromise;
+};
+const closeAcp = async () => {
+  if (acpPromise !== null) (await acpPromise).close();
+};
+
+const sampleAcp = async (
+  model: string,
+  testCase: Case,
+  index: number,
+  run: string,
+  calls: Array<Call>,
+  fullPrompt: string,
+  judge: (reply: string, textBeforeCard: string) => ReadonlyArray<string>,
+): Promise<Row> => {
+  const client = await getAcpClient();
+  const mcpServers = ["t3-code", "machine"].map((name) => ({
+    name,
+    type: "http",
+    url: `http://127.0.0.1:${address.port}/${name}/${run}`,
+    headers: [],
+  }));
+  try {
+    const created = (await client.request("session/new", { cwd, mcpServers })) as {
+      readonly sessionId: string;
+    };
+    const { sessionId } = created;
+    await client.request("session/set_config_option", {
+      sessionId,
+      configId: "model",
+      value: model,
+    });
+    const chunks: Array<string> = [];
+    const beforeCardChunks: Array<string> = [];
+    const off = client.onUpdate(sessionId, (update) => {
+      if (update.sessionUpdate !== "agent_message_chunk") return;
+      const content = update.content as
+        | { readonly type?: string; readonly text?: string }
+        | undefined;
+      if (content?.type !== "text" || typeof content.text !== "string") return;
+      chunks.push(content.text);
+      if (!calls.some((call) => call.tool === "ask_user")) {
+        beforeCardChunks.push(content.text);
+      }
+    });
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        client.request("session/prompt", {
+          sessionId,
+          prompt: [{ type: "text", text: `${t3SystemAppend("claude-opus-5-5")}\n\n${fullPrompt}` }],
+        }),
+        new Promise((_, rej) => {
+          timer = setTimeout(() => rej(new Error("ACP prompt timed out after 180s")), 180_000);
+          timer.unref();
+        }),
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+    } finally {
+      off();
+    }
+    const reply = chunks.join("").trim();
+    const textBeforeCard = beforeCardChunks.join("");
+    return {
+      model,
+      case: testCase.id,
+      sample: index,
+      problems: judge(reply, textBeforeCard),
+      firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
+      reply,
+      textBeforeCard,
+      calls,
+    };
+  } catch (error) {
+    return {
+      model,
+      case: testCase.id,
+      sample: index,
+      problems: [`agy acp failed: ${String(error).slice(0, 200)}`],
+      firstMessageSeconds: calls.find((call) => call.tool === "send_to_user")?.seconds ?? null,
+      reply: "",
+      textBeforeCard: "",
+      calls,
+    };
+  }
+};
+
 const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
   const run = `${model}.${testCase.id}.${index}`;
   const calls: Array<Call> = [];
   recorded.set(run, calls);
   threadsOf.set(run, testCase.threads);
   if (testCase.answeredCard !== undefined) answeredCards.set(run, testCase.answeredCard);
-  const server = (name: string) => ({
-    type: "http",
-    url: `http://127.0.0.1:${address.port}/${name}/${run}`,
-  });
-  const mcpServers = { "t3-code": server("t3-code"), machine: server("machine") };
-  // prettier-ignore
-  const args = [
-    "-p", "--output-format", "stream-json", "--verbose", "--model", model, "--tools", "", "--setting-sources", "user", "--strict-mcp-config",
-    "--settings", '{"disableAllHooks":true}', "--no-session-persistence",
-    "--permission-mode", "dontAsk", "--allowedTools", "mcp__t3-code,mcp__machine",
-    "--append-system-prompt", t3SystemAppend("claude-opus-5-5"),
-    "--mcp-config", JSON.stringify({ mcpServers }),
-  ];
   const instructions = testCase.child
     ? // Rules from before `ask_user` told a child nothing.
       ((rules as { LEAD_CHILD_INSTRUCTIONS?: string }).LEAD_CHILD_INSTRUCTIONS ?? "")
@@ -438,6 +637,30 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       later: afterForgetfulNote(brief, testCase.note),
     });
   };
+  if (model.startsWith("gemini-")) {
+    return sampleAcp(
+      model,
+      testCase,
+      index,
+      run,
+      calls,
+      `${history}\n\n${instructions}\n\n${prompt}`,
+      judge,
+    );
+  }
+  const server = (name: string) => ({
+    type: "http",
+    url: `http://127.0.0.1:${address.port}/${name}/${run}`,
+  });
+  const mcpServers = { "t3-code": server("t3-code"), machine: server("machine") };
+  // prettier-ignore
+  const args = [
+    "-p", "--output-format", "stream-json", "--verbose", "--model", model, "--tools", "", "--setting-sources", "user", "--strict-mcp-config",
+    "--settings", '{"disableAllHooks":true}', "--no-session-persistence",
+    "--permission-mode", "dontAsk", "--allowedTools", "mcp__t3-code,mcp__machine",
+    "--append-system-prompt", t3SystemAppend("claude-opus-5-5"),
+    "--mcp-config", JSON.stringify({ mcpServers }),
+  ];
   return new Promise((resolve) => {
     const child = NodeChildProcess.execFile(
       "claude",
@@ -477,6 +700,8 @@ await Promise.all(
     for (let job = jobs.shift(); job !== undefined; job = jobs.shift()) rows.push(await job());
   }),
 );
+await closeAcp();
+mcp.closeAllConnections();
 mcp.close();
 NodeFS.rmSync(cwd, { recursive: true });
 

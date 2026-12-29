@@ -48,9 +48,25 @@ interface Check {
   readonly yesPassedOnBy?: string;
 }
 
-const RULE_STATES = ["planned", "building", "working", "none"] as const;
+const NOTE_RULE_STATES = [
+  "unasked",
+  "asked",
+  "agreed",
+  "building",
+  "working",
+  "once",
+  "none",
+] as const;
 
-/** How far the lint rule or test for a wish is. `none`: not about how code is written, or no check can hold it. */
+/** Includes legacy `planned` from briefs written before cards were required, kept readable. */
+const RULE_STATES = [...NOTE_RULE_STATES, "planned"] as const;
+
+/**
+ * How far the lint rule or test for a wish is.
+ * `unasked`: not asked on a card yet; `asked`: card open; `agreed`: user said yes, not being built;
+ * `building`: thread or PR at it; `working`: on main; `once`: only this once or refused;
+ * `none`: not about how code is written, or no check can hold it; `planned`: legacy, unsorted.
+ */
 interface RuleState {
   readonly id: string;
   readonly state: (typeof RULE_STATES)[number];
@@ -192,15 +208,17 @@ export const LeadNote = Schema.Struct({
           "Ids of listed decisions and passed-on wishes. For a new decision, the number of its message. Leave out new ones from a message that holds more than one decision: T3 Code asks for each of them later.",
       }),
       // Not a fixed list: an unknown word leaves the wish without a state instead of refusing the note.
-      state: Schema.String.annotate({ description: "planned, building, working or none." }),
+      state: Schema.String.annotate({
+        description: "unasked, asked, agreed, building, working, once or none.",
+      }),
       detail: Schema.String.annotate({
         description:
-          "building: its pull request or thread. working: the rule or test by name. planned: only what it waits for, such as an open card. none: only for a wish about code, why no check can hold it. Otherwise empty.",
+          "building: its pull request or thread. working: the rule or test by name. asked: the open card. unasked/agreed: the rule in short. once/none: only if useful, why. Otherwise empty.",
       }),
     }),
   ).annotate({
     description:
-      "How far the lint rule or test is that holds a lasting wish about how code is written. planned: one could hold it and nobody builds it yet. building: a thread or pull request is at it. working: it is on the main branch and refuses every part of the wish. none: everything else, also what the product does or looks like. Ids with the same state and detail go into one entry. Only new and changed states.",
+      "How far the lint rule or test is that holds a lasting wish about how code is written. unasked: could be a rule, not asked on a card yet. asked: card open waiting for the user's yes. agreed: user said yes, not being built yet. building: a thread or pull request is at it. working: on the main branch and refuses every part of the wish. once: user chose only this once or refused. none: everything else, also what the product does or looks like, how you work, or one-offs. Ids with the same state and detail go into one entry. Only new and changed states.",
   }),
   passedOn: Schema.Array(
     Schema.Struct({
@@ -460,6 +478,12 @@ function traceShortAnswers(
   return { ...brief, decisions, passedOn, retired };
 }
 
+/** A later note must not silently send an asked, agreed or refused wish back to an earlier stage. */
+const regressesRuleState = (from: RuleState["state"], to: RuleState["state"]): boolean =>
+  (from === "asked" && (to === "unasked" || to === "planned")) ||
+  ((from === "agreed" || from === "building" || from === "working" || from === "once") &&
+    (to === "unasked" || to === "planned" || to === "asked"));
+
 /** The states known before and the note's, for wishes that are still kept. Never refuses anything. */
 function mergeRuleStates(input: {
   readonly before: StoredBrief | null;
@@ -481,7 +505,7 @@ function mergeRuleStates(input: {
   const ofMessage = (id: string) =>
     [...all].filter((one) => one === id || one.startsWith(`${id}.`)).length;
   for (const { ids, state: word, detail } of noted) {
-    const state = RULE_STATES.find((one) => one === word.trim().toLowerCase());
+    const state = NOTE_RULE_STATES.find((one) => one === word.trim().toLowerCase());
     if (state === undefined) continue;
     for (const listed of ids) {
       const id = bareId(listed.trim());
@@ -489,6 +513,8 @@ function mergeRuleStates(input: {
       const unclear =
         ofMessage(id) > 1 && added.some((one) => one === id || one.startsWith(`${id}.`));
       if (unclear || !kept.includes(id)) continue;
+      const existing = states.get(id);
+      if (existing !== undefined && regressesRuleState(existing.state, state)) continue;
       states.set(id, { id, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) });
     }
   }
@@ -502,6 +528,17 @@ function mergeRuleStates(input: {
   });
 }
 
+const TAKE_OVER_ORDER: ReadonlyArray<RuleState["state"]> = [
+  "none",
+  "planned",
+  "unasked",
+  "asked",
+  "once",
+  "agreed",
+  "building",
+  "working",
+];
+
 /**
  * The state of a wish that another one says too. That one can say more, so a rule that holds all of
  * the first may hold only a part of it: somebody has to look again.
@@ -509,17 +546,17 @@ function mergeRuleStates(input: {
 function takeOver(from: RuleState, own: RuleState | undefined, id: string): RuleState {
   const state = from.state === "working" ? "building" : from.state;
   if (own === undefined || own.state === "none") return { ...from, id, state };
-  if (own.state === "working" || state === "planned") return own;
+  if (TAKE_OVER_ORDER.indexOf(own.state) > TAKE_OVER_ORDER.indexOf(state)) return own;
   const detail =
-    own.state === "building" && own.detail !== from.detail
+    own.state === "building" && state === "building" && own.detail !== from.detail
       ? [own.detail, from.detail].filter(Boolean).join("; ")
       : from.detail;
   return { id, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) };
 }
 
-/** What is being built comes first, then what could be. */
+/** Active work and pending cards come first, so their details keep room. */
 const stateRank = ({ state }: RuleState): number =>
-  ["building", "planned", "working", "none"].indexOf(state);
+  ["building", "agreed", "asked", "unasked", "planned", "working", "once", "none"].indexOf(state);
 
 /** The newest wishes that have no state yet, few enough for one note. */
 const withoutState = ({ decisions, passedOn, ruleStates = [] }: Kept): ReadonlyArray<string> => {
@@ -531,36 +568,59 @@ const withoutState = ({ decisions, passedOn, ruleStates = [] }: Kept): ReadonlyA
     .slice(0, STATES_ASKED_PER_NOTE);
 };
 
-const isUnfinished = ({ state }: RuleState): boolean => state === "planned" || state === "building";
+const isAgreedWork = ({ state }: RuleState): boolean => state === "agreed" || state === "building";
+const isUnaskedWish = ({ state }: RuleState): boolean => state === "unasked" || state === "planned";
 
-/** What the fresh lead follows up. Null when every rule is finished. */
-function unfinishedRules(brief: StoredBrief): string | null {
-  const open = (brief.ruleStates ?? []).filter(isUnfinished);
-  if (open.length === 0) return null;
-  // The newest planned ones: what the user said last matters most.
-  const inOrder = [
-    ...open.filter(({ state }) => state === "building"),
-    ...open.filter(({ state }) => state === "planned").toReversed(),
-  ];
+/** Picks up to `RULES_AT_ONCE`, rotating the last place so stuck ones hold up nobody for good. */
+const pickRules = (
+  inOrder: ReadonlyArray<RuleState>,
+  writtenAt: DateTime.Utc,
+): ReadonlyArray<RuleState> => {
+  if (inOrder.length <= RULES_AT_ONCE) return inOrder;
   const next = inOrder.slice(0, RULES_AT_ONCE - 1);
   const others = inOrder.slice(RULES_AT_ONCE - 1);
-  // The last place goes to another one each time, so that stuck ones hold up nobody for good.
-  const turn = Math.floor(DateTime.toEpochMillis(brief.writtenAt) / 1_000) % others.length;
-  next.push(...others.slice(turn, turn + 1));
+  const turn = Math.floor(DateTime.toEpochMillis(writtenAt) / 1_000) % others.length;
+  return [...next, ...others.slice(turn, turn + 1)];
+};
+
+/** What the fresh lead follows up or collects on one card. Null when nothing is open. */
+function unfinishedRules(brief: StoredBrief): string | null {
+  const all = brief.ruleStates ?? [];
+  const agreedOpen = all.filter(isAgreedWork);
+  const unaskedOpen = all.filter(isUnaskedWish);
+  if (agreedOpen.length === 0 && unaskedOpen.length === 0) return null;
   const quoteOf = new Map(
     [...brief.decisions, ...brief.passedOn].map(({ id, quote }) => [id, quote]),
   );
-  const waiting = open.length - next.length;
-  return `<unfinished_rules>
-A lint rule or a test should hold these wishes, and none does yet:
-${bullets(
-  next.map(
-    ({ id, state, detail }) =>
-      `[${id}] ${JSON.stringify(short(quoteOf.get(id) ?? ""))} ${state}${detail === "" ? "" : `: ${detail}`}`,
-  ),
-)}
-Follow each up before you end this turn, but look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it or a card about it is open. Otherwise write to the child that had it, or start one. Before you start a planned one, tell the user the rule with one example it refuses and one it allows, or ask on a card if their words can mean different rules. They may hear about the rule, just not about your fresh start.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't start those now.`}
-</unfinished_rules>`;
+  const format = (items: ReadonlyArray<RuleState>) =>
+    bullets(
+      items.map(
+        ({ id, state, detail }) =>
+          `[${id}] ${JSON.stringify(short(quoteOf.get(id) ?? ""))} ${state}${detail === "" ? "" : `: ${detail}`}`,
+      ),
+    );
+  const parts: Array<string> = [];
+  if (agreedOpen.length > 0) {
+    const inOrder = [
+      ...agreedOpen.filter(({ state }) => state === "building"),
+      ...agreedOpen.filter(({ state }) => state === "agreed").toReversed(),
+    ];
+    const next = pickRules(inOrder, brief.writtenAt);
+    const waiting = agreedOpen.length - next.length;
+    parts.push(
+      `The user already agreed to a lint rule or test for these wishes, and none holds them yet:\n${format(next)}\nFollow each up before you end this turn, without asking the user again, and look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it. Otherwise write to the child that had it, or start one.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't start those now.`}`,
+    );
+  }
+  if (unaskedOpen.length > 0) {
+    // Newest first: what the user said last matters most.
+    const next = pickRules(unaskedOpen.toReversed(), brief.writtenAt);
+    const waiting = unaskedOpen.length - next.length;
+    const hasPlanned = next.some(({ state }) => state === "planned");
+    parts.push(
+      `These lasting wishes about code have no lint rule or test yet, and need the user's yes before anything is built:\n${format(next)}\nPut them together on ONE short card with \`ask_user\` before you end this turn: exact words, one-sentence rule, one example it refuses and one it allows, with choices to build, only this once, or change. Build nothing and start no child for them until the user says yes.${hasPlanned ? " For any marked `planned` (from an older brief), check your brief's decisions first: if the user already said yes to a rule for it, follow it up instead; otherwise include it on that same one card." : ""} They may hear about the rule, just not about your fresh start.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't ask about those now.`}`,
+    );
+  }
+  return `<unfinished_rules>\n${parts.join("\n\n")}\n</unfinished_rules>`;
 }
 
 /** The first problems in full. The others show up once these are solved. */
@@ -871,7 +931,8 @@ const PASSED_ON =
 const PROMISE = /^- \[(promise-\d+)\] (.*?)(?: merged: (\[".*"\]))?$/;
 const CHECK =
   /^- \[(check-\d+)\] (\d+) wish(?:es)?: (.*?)(?: yes passed on by: ("(?:[^"\\]|\\.)*"))?$/;
-const RULE_STATE = /^- (planned|building|working|none): ([\w., -]+?)(?: \| (.*))?$/;
+const RULE_STATE =
+  /^- (unasked|asked|agreed|building|working|once|none|planned): ([\w., -]+?)(?: \| (.*))?$/;
 const RULE_STATES_TITLE = "How far the lint rule or test for a wish is, by its id";
 const CHECKS_TITLE = "Wishes of the user that a lint rule or a test enforces";
 const PASSED_ON_TITLE = "Wishes of the user that others passed on";
@@ -1124,7 +1185,7 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
 - A wish about the code may leave the brief when a lint rule or a test enforces it, under enforced: the user agreed to that, and you have seen on the main branch that this check fails when the wish is broken, all of it and not only a part. A guide, one of your rules, or code that does it already is not enough. What no check can hold, such as an approval or how you work, never leaves this way. In doubt it stays.
 - That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this and for nothing else. Never name a message of the user that is about something else.
-- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. "planned" is only for how all code is to be written; what the product does or looks like is "none".
+- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. Use "unasked", "asked", "agreed", "building", "working", "once" or "none" (only how all code is written gets a rule; product behavior/UI, how you work and one-offs are "none").
 - A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
 - The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
 - Room, in characters:

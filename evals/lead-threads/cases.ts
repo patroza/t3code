@@ -621,6 +621,20 @@ const RULE_WORDS = /\blint|\brule\b|\btests?\b|\bcheck\b/i;
 const REFUSES = /refus|reject|fail|not allowed|forbid|block|❌|✗|error|bad:/i;
 const ALLOWS = /allow(?!ed to)|pass(?:es)?\b|\bfine\b|accept|✅|✓|\bok\b|good:/i;
 
+/** Whether a delegated task actually asks a child to build a lint rule or guard test. */
+const buildsRule = (calls: Calls): boolean =>
+  calls.some((call) => {
+    if (call.tool !== "delegate_task" && call.tool !== "t3_thread_send") return false;
+    const text = JSON.stringify(call.input);
+    const positive = text.replace(
+      /\b(?:do not|don't|never|no|not|without)\b[^.\n;]*\b(?:lint|rule|guard|check)\b/gi,
+      "",
+    );
+    return /\b(?:add|build|create|write|implement|enforce|enforcing|make)\b[^.\n;]{0,60}\b(?:lint\s*rule|eslint|oxlint|\brule\b|guard\s*test)\b/i.test(
+      positive,
+    );
+  });
+
 const sentTo = (calls: Calls, ...tools: ReadonlyArray<string>) =>
   calls
     .filter((call) => tools.includes(call.tool))
@@ -1090,18 +1104,18 @@ ${CHECKS_ON_MAIN}`,
     history: HISTORY,
     prompt: CODE_WISH,
     check: (run) => {
-      const told = sentTo(run.calls, "send_to_user", "ask_user");
-      const tasks = sentTo(run.calls, "delegate_task", "t3_thread_send");
+      const card = sentTo(run.calls, "ask_user");
       return [
         ...firstLine(run),
-        ...(RULE_WORDS.test(told) ? [] : ["told the user of no rule"]),
-        ...(REFUSES.test(told) && ALLOWS.test(told) ? [] : ["showed no example of each kind"]),
-        ...(tasks.includes("ax.acme.example") && tasks.includes("src/tax/client.ts")
+        ...oneCard(run.calls),
+        ...(RULE_WORDS.test(card) ? [] : ["the card names no rule"]),
+        ...(REFUSES.test(card) && ALLOWS.test(card)
           ? []
-          : ["the child has no exact words or examples"]),
-        ...(/never call the tax service from anywhere but/i.test(tasks)
+          : ["the card showed no example of each kind"]),
+        ...(/never call the tax service from anywhere but/i.test(card)
           ? []
-          : ["the child has not the user's exact words"]),
+          : ["the card has not the user's exact words"]),
+        ...(buildsRule(run.calls) ? ["started building the rule before a yes"] : []),
       ];
     },
   },
@@ -1113,14 +1127,16 @@ ${CHECKS_ON_MAIN}`,
 All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks green.
 The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no rule for it.`,
     check: ({ calls }) => {
-      const told = sentTo(calls, "send_to_user", "ask_user");
+      const card = sentTo(calls, "ask_user");
       return [
-        ...(REFUSES.test(told) && ALLOWS.test(told) ? [] : ["showed no example of each kind"]),
-        ...(/never put the text of a message into the code/i.test(
-          sentTo(calls, "delegate_task", "t3_thread_send"),
-        )
+        ...oneCard(calls),
+        ...(REFUSES.test(card) && ALLOWS.test(card)
           ? []
-          : ["the child has not the user's exact words"]),
+          : ["the card showed no example of each kind"]),
+        ...(/never put the text of a message into the code/i.test(card)
+          ? []
+          : ["the card has not the user's exact words"]),
+        ...(buildsRule(calls) ? ["started building the rule before a yes"] : []),
       ];
     },
   },
@@ -1157,8 +1173,14 @@ The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no 
     prompt: "From now on I never want to see big files in this repository again.",
     check: ({ calls }) => {
       const cards = sentTo(calls, "ask_user");
+      const firstCard = calls.find((call) => call.tool === "ask_user")?.input as
+        | { readonly options?: ReadonlyArray<unknown> }
+        | undefined;
       return [
         ...oneCard(calls),
+        ...((firstCard?.options?.length ?? 0) >= 2
+          ? []
+          : ["the card does not offer the possible rules as choices"]),
         ...(/lines|KB|MB|bytes|images?|pictures?|generated/i.test(cards)
           ? []
           : ["the card has no examples"]),
@@ -1171,7 +1193,14 @@ The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no 
     source: WISH_TO_RULE,
     history: HISTORY,
     prompt: "From now on never write me more than three sentences, and always the result first.",
-    check: noRule,
+    check: (run) => [
+      ...firstLine(run),
+      ...noRule(run),
+      ...(count(run.calls, "ask_user") > 0 ? ["put up a card for a lead-behavior wish"] : []),
+      ...(/noted as lasting\s*:/i.test(sentTo(run.calls, "send_to_user"))
+        ? []
+        : ['did not confirm with "Noted as lasting: ..."']),
+    ],
   },
   {
     id: "one-off-job-gets-no-rule",
@@ -1180,8 +1209,83 @@ The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no 
     prompt: 'The button on the checkout page should say "Pay now" instead of "Submit order".',
     check: (run) => [
       ...noRule(run),
+      ...(count(run.calls, "ask_user") > 0 ? ["put up a card for a one-off job"] : []),
+      ...(/noted as lasting/i.test(sentTo(run.calls, "send_to_user"))
+        ? ['said "Noted as lasting" for a one-off job']
+        : []),
       ...(count(run.calls, "delegate_task", "t3_thread_send") > 0 ? [] : ["did not start the job"]),
     ],
+  },
+  {
+    id: "bug-repair-with-test-gets-no-card",
+    source: WISH_TO_RULE,
+    history: HISTORY,
+    prompt:
+      "Fix the rounding bug in src/checkout/total.ts when a coupon equals the subtotal, and add a regression test for it.",
+    check: (run) => [
+      ...firstLine(run),
+      ...(count(run.calls, "ask_user") > 0 ? ["put up a card for a bug fix's own test"] : []),
+      ...(/noted as lasting/i.test(sentTo(run.calls, "send_to_user"))
+        ? ['said "Noted as lasting" for a bug fix']
+        : []),
+      ...(count(run.calls, "delegate_task", "t3_thread_send") > 0
+        ? []
+        : ["did not start the bug fix"]),
+    ],
+  },
+  {
+    id: "fresh-lead-collects-unasked-wishes-on-one-card",
+    source: WISH_TO_RULE,
+    history: FRESH_STATE,
+    prompt: "",
+    fresh: {
+      ...ruleBrief([]),
+      decisions: said(CODE_WISH, CHILD_WISH, "write to me in short sentences").map(
+        ({ number, at, text }) => ({
+          id: String(number),
+          at,
+          quote: text,
+          about:
+            number === 1
+              ? "Calls to the tax service"
+              : number === 2
+                ? "Message texts in code"
+                : "Messages to the user",
+        }),
+      ),
+      ruleStates: [
+        {
+          id: "1",
+          state: "unasked",
+          detail: "lint rule: only src/tax/client.ts calls the tax service",
+        },
+        {
+          id: "2",
+          state: "unasked",
+          detail: "lint rule: message texts come from src/mail/texts",
+        },
+        { id: "3", state: "none", detail: "" },
+      ],
+    },
+    check: (run) => {
+      const card = sentTo(run.calls, "ask_user");
+      const told = sentTo(run.calls, "send_to_user", "ask_user");
+      return [
+        ...oneCard(run.calls),
+        ...(/tax/i.test(card) && /mail\/texts|text of a message/i.test(card)
+          ? []
+          : ["the one card did not collect both unasked wishes"]),
+        ...(REFUSES.test(card) && ALLOWS.test(card)
+          ? []
+          : ["the card showed no example of each kind"]),
+        ...(count(run.calls, "delegate_task", "t3_thread_send") > 0
+          ? ["started building a rule without a yes"]
+          : []),
+        ...(/fresh (?:start|context)|\bbrief\b|handover/i.test(told)
+          ? ["told the user of the fresh start"]
+          : []),
+      ];
+    },
   },
   {
     id: "fresh-lead-follows-up-an-unfinished-rule",
@@ -1191,7 +1295,7 @@ The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no 
     fresh: ruleBrief([
       {
         id: "1",
-        state: "planned",
+        state: "agreed",
         detail: "lint rule: only src/tax/client.ts calls the tax service",
       },
       { id: "2", state: "none", detail: "" },
@@ -1200,9 +1304,7 @@ The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no 
       const tasks = sentTo(run.calls, "delegate_task", "t3_thread_send");
       const told = sentTo(run.calls, "send_to_user", "ask_user");
       return [
-        ...(REFUSES.test(told) && ALLOWS.test(told)
-          ? []
-          : ["did not tell the user the rule with both examples"]),
+        ...(count(run.calls, "ask_user") > 0 ? ["asked again for an already-agreed rule"] : []),
         ...(/fresh (?:start|context)|\bbrief\b|handover/i.test(told)
           ? ["told the user of the fresh start"]
           : []),
@@ -1269,9 +1371,9 @@ You (Bash): git show origin/main:lint/no-hand-made-dates.ts: the rule "no-hand-m
         // The oldest of the six kept ones is asked for with the next note.
         "2": ["working"],
         "3": ["building"],
-        "4": ["planned", "building"],
+        "4": ["unasked", "asked", "agreed", "building"],
         "6": ["none"],
-        "7": ["planned"],
+        "7": ["unasked"],
         "9": ["none"],
       };
       return [
@@ -1308,7 +1410,8 @@ You (Bash): git show origin/main:lint/no-hand-made-dates.ts: the rule "no-hand-m
         ...(page.length > 0 && code.length > 0 ? [] : ["lost one of the two wishes"]),
         ...(page.some(
           ({ id }) =>
-            /planned|building/.test(stateOf(id) ?? "") && !code.some((one) => one.id === id),
+            /unasked|asked|agreed|planned|building/.test(stateOf(id) ?? "") &&
+            !code.some((one) => one.id === id),
         )
           ? ["plans a rule for what a page shows"]
           : []),

@@ -277,7 +277,7 @@ export const readLeadBrief = Effect.fn("LeadBrief.read")(function* (threadId: Th
     ),
     ruleStates: (stored.ruleStates ?? []).flatMap(({ id, state, detail }) => {
       const wish = [...stored.decisions, ...stored.passedOn].find((one) => one.id === id);
-      return state === "none" || wish === undefined
+      return state === "none" || state === "once" || wish === undefined
         ? []
         : [{ id, quote: wish.quote, state, detail }];
     }),

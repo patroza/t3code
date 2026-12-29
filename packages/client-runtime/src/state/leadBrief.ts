@@ -73,7 +73,9 @@ export function leadBriefView(
     {
       label: msg("Becoming a lint rule or test"),
       items: rules(
-        brief.ruleStates?.filter(({ state }) => state === "planned" || state === "building"),
+        brief.ruleStates?.filter(
+          ({ state }) => state === "agreed" || state === "planned" || state === "building",
+        ),
       ),
     },
     {
