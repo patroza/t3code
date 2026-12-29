@@ -1875,13 +1875,19 @@ it.effect(
           leadMsgsRes.result!.sealed!,
           leadMsgsRes.signature,
           "t3-watch-messages",
-        ) as { messages: Array<{ role: string; text: string }> };
+        ) as {
+          messages: Array<{
+            role: string;
+            text: string;
+            blocks: Array<{ kind: string; text: string }>;
+          }>;
+        };
         assert.deepEqual(
           leadMsgs.messages.map((m) => m.text),
           [
-            "First visible update from the lead.",
-            "Second visible update with code and docs (https://example.invalid/docs).",
             "Third visible update right before the card.",
+            "Second visible update with code and docs (https://example.invalid/docs).",
+            "First visible update from the lead.",
           ],
         );
         const joinedLead = JSON.stringify(leadMsgs);
@@ -1923,8 +1929,8 @@ it.effect(
         assert.deepEqual(
           plainMsgs.messages.map(({ role, text }) => ({ role, text })),
           [
-            { role: "assistant", text: "Plain reply the conversation showed." },
             { role: "user", text: "Follow-up from user" },
+            { role: "assistant", text: "Plain reply the conversation showed." },
           ],
         );
 
@@ -1990,9 +1996,13 @@ it.effect(
         assert.isFalse(childMsgs.messages[0]!.text.endsWith("…"));
         assert.include(childMsgs.messages[0]!.text, "SELECT count(*) FROM jobs;");
         assert.isAbove(Buffer.byteLength(childMsgs.messages[0]!.text, "utf8"), 65_536);
+        assert.deepEqual(
+          childMsgs.messages[0]!.blocks.map((block) => block.kind),
+          ["text", "code"],
+        );
 
         // 3. User wrote last and nothing came in between (only a hidden note in a lead):
-        //    shows the last message to them before it plus the user's message, oldest first.
+        //    shows the user's message first and the last message to them before it below.
         server.sent.length = 0;
         const userLastLead = {
           ...lead("lead-user-last"),
@@ -2020,8 +2030,8 @@ it.effect(
         assert.deepEqual(
           userLastMsgs.messages.map(({ role, text }) => ({ role, text })),
           [
-            { role: "assistant", text: "Earlier status sent to user." },
             { role: "user", text: "Please go ahead with the staging deploy." },
+            { role: "assistant", text: "Earlier status sent to user." },
           ],
         );
 

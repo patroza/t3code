@@ -403,7 +403,7 @@ const isDirectUserMessage = (
   !item.messageId.startsWith(LEAD_NOTE_MESSAGE_PREFIX) &&
   !item.messageId.startsWith(LEAD_FRESH_MESSAGE_PREFIX);
 
-/** Context messages shown to the user before a pending card, oldest first, in full. */
+/** Context messages shown to the user before a pending card, newest first, in full. */
 export function watchContextMessagesBeforeQuestion(input: {
   readonly isLead: boolean;
   readonly leadSince: number | null;
@@ -492,10 +492,10 @@ export function watchContextMessagesBeforeQuestion(input: {
   if (visible.length === 0) return [];
   const lastUserIndex = visible.findLastIndex((entry) => entry.role === "user");
   const afterUser = lastUserIndex === -1 ? visible : visible.slice(lastUserIndex + 1);
-  if (afterUser.length > 0) return afterUser;
+  if (afterUser.length > 0) return [...afterUser].reverse();
   const prevAssistant = visible
     .slice(0, lastUserIndex)
     .findLast((entry) => entry.role === "assistant");
   const lastUser = visible[lastUserIndex]!;
-  return prevAssistant === undefined ? [lastUser] : [prevAssistant, lastUser];
+  return prevAssistant === undefined ? [lastUser] : [lastUser, prevAssistant];
 }
