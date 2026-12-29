@@ -120,6 +120,8 @@
   "62580a33fad60aa7": ["Odłożone: ", ["count"]],
   "6939b9c7ff78839a": "Odłożyłeś to pytanie. Wątek kontynuuje bez niego.",
   "3231c95cc113eb0d": ["Odłożyłeś to pytanie do ", ["time"], ". Wątek kontynuuje bez niego."],
+  "ff1be6c0b2bb585b": ["Oczekiwanie na ", ["account"], " (czas resetu nieznany)"],
+  "a9c4b9194967e102": ["Oczekiwanie na ", ["account"], ", ponownie wolne o ", ["time"]],
   "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
   "45e4e9049e9dc0ad": "Nie wysłano: nie udało się przesłać obrazu. Ponów próbę lub usuń go.",
   "a579cd1f44bbc670": ["Wątki prowadzące, które Cię potrzebują: ", ["count"]],

@@ -290,6 +290,7 @@ import * as LeadReportsWorkerFork from "./orchestration-v2/LeadReportsWorkerFork
 import * as RestartQueueReleaseWorkerFork from "./orchestration-v2/RestartQueueReleaseWorkerFork.ts";
 import * as LeadAnswerHttpFork from "./orchestration-v2/LeadAnswerHttpFork.ts";
 import * as LeadPushFork from "./orchestration-v2/LeadPushFork.ts";
+import * as DelegateQuotaHoldFork from "./orchestration-v2/DelegateQuotaHoldFork.ts";
 import * as LeadThreadReturnFork from "./orchestration-v2/LeadThreadReturnFork.ts";
 import * as QuestionSnoozeTellFork from "./orchestration-v2/QuestionSnoozeTellFork.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
@@ -832,6 +833,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HostTimeZone.layer,
   layerThreadSettlementWorker,
   LeadThreadReturnFork.layer,
+  DelegateQuotaHoldFork.layerReactor.pipe(Layer.provide(ProjectionStoreV2.layer)),
   LeadPushFork.layer,
   QuestionSnoozeTellFork.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   LeadFreshStartFork.layer,

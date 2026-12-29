@@ -57,6 +57,7 @@ import {
   type ThreadStructureTurnItem,
 } from "./models.ts";
 import { commandDisplayText } from "../work-log/commandLabel.ts";
+import { quotaHoldStarting } from "./quotaHoldFork.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import { mSource, msg, plural, part, type Msg } from "gt-i18n";
 import { markedTextEnglish } from "../errors/translatable.ts";
@@ -232,6 +233,8 @@ function summarizeThreadRun(
     (candidate) => candidate.providerInstanceId === run.providerInstanceId,
   );
   const phase = startupPhaseFor(projection, session);
+  const quotaHold =
+    turnStatus === undefined ? quotaHoldStarting(run, session, providers) : undefined;
   return {
     runId: run.id,
     status: run.status,
@@ -245,16 +248,18 @@ function summarizeThreadRun(
     // A run counts as running before its provider opens, which can take minutes. A live
     // session reaches its turn at once unless it reports a slow step, and some providers
     // keep reporting that step after their turn opens, until the first output.
-    ...(turnStatus === undefined
-      ? PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
-        (phase !== undefined || sessionNeedsLaunch(session))
-        ? providerStarting(run, session, phase, providers)
-        : {}
-      : turnStatus === "pending" || turnStatus === "running"
-        ? phase === undefined || runHasProviderOutput(projection, run.id)
-          ? {}
-          : providerStarting(run, session, phase, providers)
-        : { turnEnded: true }),
+    ...(quotaHold !== undefined
+      ? quotaHold
+      : turnStatus === undefined
+        ? PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
+          (phase !== undefined || sessionNeedsLaunch(session))
+          ? providerStarting(run, session, phase, providers)
+          : {}
+        : turnStatus === "pending" || turnStatus === "running"
+          ? phase === undefined || runHasProviderOutput(projection, run.id)
+            ? {}
+            : providerStarting(run, session, phase, providers)
+          : { turnEnded: true }),
     ...(run.sourcePlanRef === undefined ? {} : { sourcePlanRef: run.sourcePlanRef }),
   };
 }

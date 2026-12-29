@@ -26,6 +26,8 @@ import {
   type OrchestratorMcpThreadTimelineItem,
 } from "@t3tools/contracts/orchestratorMcp";
 import { type ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { OrchestrationV2QuotaHold } from "@t3tools/contracts/quotaHoldFork";
+import { syncRemoteQuotaHold } from "../orchestration-v2/DelegateQuotaHoldFork.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -147,6 +149,10 @@ export class RemoteDelegation extends Context.Service<
       scope: ThreadScope,
       task: OrchestrationV2Subagent,
     ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null>;
+    readonly runQuotaHold?: (
+      scope: ThreadScope,
+      task: OrchestrationV2Subagent,
+    ) => Effect.Effect<OrchestrationV2QuotaHold | undefined>;
     /**
      * Follows every open remote task until it ends, including after a
      * restart, and a finished one again when a Stop here owes it a stop there.
@@ -1119,6 +1125,15 @@ const make = Effect.gen(function* () {
       .pipe(Effect.raceFirst(endedHere));
     // The next look reads the result and stops it there.
     if ("endedHere" in waited) return false;
+    yield* syncRemoteQuotaHold({
+      dispatch: threads.dispatch,
+      projections,
+      parentThreadId,
+      taskId,
+      runKey: `${remote.threadId}:${waited.runId ?? remote.runId ?? taskId}`,
+      status: waited.status,
+      quotaHold: waited.quotaHold,
+    });
     if (waited.pendingQuestionRequestIds !== undefined) {
       yield* syncQuestions(parentThreadId, taskId, questions, waited.pendingQuestionRequestIds);
     }
@@ -1359,6 +1374,21 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  const runQuotaHold = Effect.fn("RemoteDelegation.runQuotaHold")(
+    function* (scope: ThreadScope, task: OrchestrationV2Subagent) {
+      const remote = task.remoteChild;
+      if (remote?.runId === undefined) return undefined;
+      const read = yield* forwarding.readThread(
+        followScope(scope.thread, remote),
+        remote.environmentId,
+        { threadId: remote.threadId, limit: 1, runLimit: 50 },
+      );
+      const run = read.recentRuns.find((candidate) => candidate.runId === remote.runId);
+      return run?.status === "starting" ? run.quotaHold : undefined;
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
+
   const start: RemoteDelegation["Service"]["start"] = () =>
     forkParked(
       Effect.gen(function* () {
@@ -1411,7 +1441,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, start });
+  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, runQuotaHold, start });
 });
 
 /** A defect, logged, as a failure, so a retry covers it. */

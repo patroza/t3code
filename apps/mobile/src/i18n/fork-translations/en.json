@@ -169,6 +169,8 @@
     ["time"],
     ". The thread goes on without it."
   ],
+  "ff1be6c0b2bb585b": ["Waiting for ", ["account"], " (reset time unknown)"],
+  "a9c4b9194967e102": ["Waiting for ", ["account"], ", free again at ", ["time"]],
   "93eddcd766ccd7c7": ["Answered by an agent: ", ["answer"]],
   "d0658380bc59b404": "Ownership",
   "54e490eb92751d43": "Mine includes",

@@ -21,8 +21,14 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
+import type { OrchestrationV2QuotaHold } from "@t3tools/contracts/quotaHoldFork";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import {
+  clearPendingQuotaHold,
+  resolveQuotaHoldAccountLabel,
+  syncPendingQuotaHolds,
+} from "./DelegateQuotaHoldFork.ts";
 import type { EffectOutboxError } from "./EffectOutbox.ts";
 
 // A provider accepts a turn before it sends the first retry. Count recent launches
@@ -142,6 +148,7 @@ export interface LaunchSlot {
   readonly release: Effect.Effect<unknown>;
   readonly capacity: number;
   readonly setResendWaiting?: (waiting: boolean) => Effect.Effect<void, EffectOutboxError>;
+  readonly onQuotaHold?: (hold: OrchestrationV2QuotaHold | undefined) => Effect.Effect<void>;
 }
 
 interface Job {
@@ -718,6 +725,7 @@ const make = Effect.gen(function* () {
       const local = starting.get(account) ?? 0;
       if (occupied >= job.slot.capacity || local >= job.slot.capacity) continue;
       pending.delete(job);
+      yield* clearPendingQuotaHold(job);
       if (job.grantOrder === undefined) {
         job.grantOrder = ++sequence;
         // Move siblings behind the other parents. Keep that turn when accounts merge.
@@ -734,6 +742,9 @@ const make = Effect.gen(function* () {
       deadline = Math.min(deadline, now + OBSERVATION_MS);
       yield* Deferred.succeed(job.ready, undefined);
     }
+    yield* syncPendingQuotaHolds(accounts, now, (id, auth) =>
+      resolveQuotaHoldAccountLabel({ instanceId: id, auth, instances, providers }),
+    );
     if (deadline === Infinity) yield* Queue.take(wake);
     else
       yield* Queue.take(wake).pipe(
@@ -799,6 +810,7 @@ const make = Effect.gen(function* () {
               ) {
                 account.launches.delete(attemptId);
               }
+              yield* clearPendingQuotaHold(job);
               yield* signal;
             }),
         );

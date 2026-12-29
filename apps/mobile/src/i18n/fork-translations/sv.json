@@ -169,6 +169,8 @@
     ["time"],
     ". Tråden fortsätter utan den."
   ],
+  "ff1be6c0b2bb585b": ["Väntar på ", ["account"], " (återställningstid okänd)"],
+  "a9c4b9194967e102": ["Väntar på ", ["account"], ", ledigt igen ", ["time"]],
   "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]],
   "d0658380bc59b404": "Ägarskap",
   "54e490eb92751d43": "Mina omfattar",
