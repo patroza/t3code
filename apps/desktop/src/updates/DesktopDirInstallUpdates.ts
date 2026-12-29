@@ -15,17 +15,23 @@ import * as Ref from "effect/Ref";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import * as DesktopShutdown from "../app/DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 
 /** Written beside the executable by the fork's directory deploy, on Linux and Windows. */
 export const DIR_DEPLOY_MARKER_FILE = ".t3code-deploy-sha";
 
 const POLL_INTERVAL = Duration.minutes(1);
+const SHUTDOWN_TIMEOUT = Duration.seconds(10);
 
-const { logInfo } = DesktopObservability.makeComponentLogger("desktop-dir-install-updater");
+const { logInfo, logWarning } = DesktopObservability.makeComponentLogger(
+  "desktop-dir-install-updater",
+);
 
 const DirInstallMode = Context.Reference<boolean>(
   "@t3tools/desktop/updates/DesktopDirInstallUpdates/DirInstallMode",
@@ -189,16 +195,33 @@ const readInstalledBuild = Effect.gen(function* () {
 
 const relaunch = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
+  const shutdown = yield* DesktopShutdown.DesktopShutdown;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   // Startup already acted on the app link that launched it; passing it on replays it.
   const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
   const args = yield* HostProcess.Arguments;
-  yield* electronApp.relaunch({
-    execPath: yield* HostProcess.ExecutablePath,
-    args: args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
-  });
-  // The ordinary quit runs the graceful shutdown; the relaunch starts once this process exits.
-  yield* electronApp.quit;
+  const execPath = yield* HostProcess.ExecutablePath;
+  const relaunchArgs = args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix));
+
+  yield* desktopWindow.flushMainWindowBounds.pipe(
+    Effect.catchCause((cause) =>
+      logWarning("failed to flush main window bounds before relaunch", { cause }),
+    ),
+  );
+  yield* electronWindow.destroyAll.pipe(
+    Effect.catchCause((cause) => logWarning("failed to close windows before relaunch", { cause })),
+  );
+  yield* shutdown.request;
+  const completed = yield* shutdown.awaitComplete.pipe(Effect.timeoutOption(SHUTDOWN_TIMEOUT));
+  if (Option.isNone(completed)) {
+    yield* logWarning("desktop shutdown timed out before relaunch; exiting anyway");
+  }
+  // DesktopLifecycle ignores Linux before-quit while an update install is active, so exit
+  // directly after graceful shutdown instead of calling app.quit().
+  yield* electronApp.relaunch({ execPath, args: relaunchArgs });
+  yield* electronApp.exit(0);
 });
 
 /** Swaps DesktopUpdates' electron-updater for the directory-install updater when it applies. */
@@ -208,7 +231,12 @@ export const layer = Layer.effectContext(
     if (!(yield* isDirInstall)) return Context.make(ElectronUpdater.ElectronUpdater, upstream);
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<
-      ElectronApp.ElectronApp | DesktopEnvironment.DesktopEnvironment | FileSystem.FileSystem
+      | ElectronApp.ElectronApp
+      | ElectronWindow.ElectronWindow
+      | DesktopWindow.DesktopWindow
+      | DesktopShutdown.DesktopShutdown
+      | DesktopEnvironment.DesktopEnvironment
+      | FileSystem.FileSystem
     >();
     yield* logInfo("directory install: updates come from the install directory");
     const updater = yield* makeDirInstallUpdater({

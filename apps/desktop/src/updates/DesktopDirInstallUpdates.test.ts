@@ -1,6 +1,7 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- ElectronApp needs a running Electron and the dir-install updater under test never calls it
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -9,10 +10,16 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import type * as Electron from "electron";
 
+import * as DesktopLifecycle from "../app/DesktopLifecycle.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
+import * as DesktopShutdown from "../app/DesktopShutdown.ts";
 import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronTheme from "../electron/ElectronTheme.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopDirInstallUpdates from "./DesktopDirInstallUpdates.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
@@ -137,6 +144,9 @@ describe("DesktopDirInstallUpdates", () => {
                   fileSystem(new Set(input.files)),
                   DesktopUpdatePolicy.layerTest(input.policy),
                   Layer.mock(ElectronApp.ElectronApp, {}),
+                  Layer.mock(ElectronWindow.ElectronWindow, {}),
+                  Layer.mock(DesktopWindow.DesktopWindow, {}),
+                  DesktopShutdown.layer,
                   Layer.succeed(HostProcess.ExecutablePath, input.executable),
                 ),
               ),
@@ -182,6 +192,263 @@ describe("DesktopDirInstallUpdates", () => {
 
       assert.isFalse(
         yield* takesOver({ platform: "darwin", executable: "/Applications/T3 Code.app/t3code" }),
+      );
+    }),
+  );
+
+  it.effect(
+    "shuts down and exits directly on Linux even while DesktopLifecycle guards before-quit",
+    () =>
+      Effect.gen(function* () {
+        const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+        const events: Array<string> = [];
+        let deploySha = "sha-a";
+        let relaunchOptions: Electron.RelaunchOptions | undefined;
+
+        const fsLayer = FileSystem.layerNoop({
+          exists: () => Effect.succeed(false),
+          readFileString: (path) =>
+            path.endsWith(DesktopDirInstallUpdates.DIR_DEPLOY_MARKER_FILE)
+              ? Effect.succeed(deploySha)
+              : Effect.fail(
+                  PlatformError.systemError({
+                    module: "FileSystem",
+                    method: "readFileString",
+                    _tag: "NotFound",
+                    pathOrDescriptor: path,
+                  }),
+                ),
+          stat: () =>
+            Effect.fail(
+              PlatformError.systemError({
+                module: "FileSystem",
+                method: "stat",
+                _tag: "NotFound",
+                pathOrDescriptor: "/opt/t3code/t3code",
+              }),
+            ),
+          makeDirectory: () => Effect.void,
+          writeFileString: () => Effect.void,
+          rename: () => Effect.void,
+          remove: () => Effect.void,
+        });
+
+        const electronAppLayer = Layer.mock(ElectronApp.ElectronApp, {
+          quit: Effect.sync(() => {
+            events.push("app.quit");
+            let prevented = false;
+            appListeners.get("before-quit")?.({
+              preventDefault: () => {
+                prevented = true;
+              },
+            });
+            if (!prevented) events.push("app.quit-allowed");
+          }),
+          exit: (code) =>
+            Effect.sync(() => {
+              events.push(`app.exit(${code})`);
+            }),
+          relaunch: (options) =>
+            Effect.sync(() => {
+              relaunchOptions = options;
+              events.push("app.relaunch");
+            }),
+          onBeforeQuitForUpdate: (listener) =>
+            Effect.sync(() => {
+              appListeners.set("before-quit-for-update", listener);
+            }),
+          on: (eventName, listener) =>
+            Effect.sync(() => {
+              appListeners.set(
+                eventName,
+                listener as unknown as (...args: readonly unknown[]) => void,
+              );
+            }),
+        });
+
+        const electronWindowLayer = Layer.mock(ElectronWindow.ElectronWindow, {
+          sendAll: () => Effect.void,
+          destroyAll: Effect.sync(() => {
+            events.push("window.destroyAll");
+          }),
+        });
+
+        const desktopWindowLayer = Layer.mock(DesktopWindow.DesktopWindow, {
+          flushMainWindowBounds: Effect.sync(() => {
+            events.push("window.flushBounds");
+          }),
+        });
+
+        const electronThemeLayer = Layer.mock(ElectronTheme.ElectronTheme, {
+          onUpdated: () => Effect.void,
+        });
+
+        const shutdownRequested = yield* Deferred.make<void>();
+        const shutdownCompleted = yield* Deferred.make<void>();
+        const shutdownLayer = Layer.succeed(DesktopShutdown.DesktopShutdown, {
+          request: Effect.sync(() => {
+            events.push("shutdown.request");
+          }).pipe(Effect.andThen(Deferred.succeed(shutdownRequested, undefined)), Effect.asVoid),
+          awaitRequest: Deferred.await(shutdownRequested),
+          markComplete: Deferred.succeed(shutdownCompleted, undefined).pipe(Effect.asVoid),
+          awaitComplete: Deferred.await(shutdownCompleted),
+          isComplete: Deferred.isDone(shutdownCompleted),
+        });
+
+        const base = Layer.mergeAll(
+          makeHarness({ platform: "linux", env: noFeed }).layer,
+          fsLayer,
+          DesktopUpdatePolicy.layerTest(),
+          Layer.succeed(DesktopAlwaysOn.DesktopAlwaysOn, {
+            isAlwaysOn: () => Effect.succeed(true),
+          }),
+          Layer.succeed(DesktopNetworkCost.DesktopNetworkCost, {
+            isMetered: () => Effect.succeed(false),
+          }),
+          electronAppLayer,
+          electronWindowLayer,
+          desktopWindowLayer,
+          electronThemeLayer,
+          shutdownLayer,
+          DesktopLifecycle.layer,
+        );
+
+        const updatesLayer = Layer.effect(DesktopUpdates.DesktopUpdates, DesktopUpdates.make).pipe(
+          Layer.provide(DesktopDirInstallUpdates.layer),
+          Layer.provideMerge(base),
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+            yield* lifecycle.register(updates.isInstallActive);
+            yield* updates.configure;
+
+            deploySha = "sha-b";
+            const downloaded = yield* untilDownloaded;
+            yield* updates.check("menu");
+            yield* Fiber.join(downloaded);
+
+            const installFiber = yield* Effect.forkChild(updates.install);
+            yield* Deferred.await(shutdownRequested);
+            yield* Deferred.succeed(shutdownCompleted, undefined);
+            const result = yield* Fiber.join(installFiber);
+
+            assert.isTrue(result.accepted);
+            assert.deepEqual(events, [
+              "window.flushBounds",
+              "window.destroyAll",
+              "shutdown.request",
+              "app.relaunch",
+              "app.exit(0)",
+            ]);
+            assert.deepEqual(relaunchOptions, {
+              execPath: "/opt/t3code/t3code",
+              args: ["--password-store=gnome-libsecret"],
+            });
+          }),
+        ).pipe(
+          Effect.provide(updatesLayer),
+          Effect.provideService(HostProcess.ExecutablePath, "/opt/t3code/t3code"),
+          Effect.provideService(HostProcess.Arguments, [
+            "/opt/t3code/t3code",
+            "--password-store=gnome-libsecret",
+            "t3code://open?x=1",
+          ]),
+        );
+      }),
+  );
+
+  it.effect("still relaunches after the shutdown timeout if shutdown stalls", () =>
+    Effect.gen(function* () {
+      const events: Array<string> = [];
+      let deploySha = "sha-a";
+
+      const fsLayer = FileSystem.layerNoop({
+        exists: () => Effect.succeed(false),
+        readFileString: (path) =>
+          path.endsWith(DesktopDirInstallUpdates.DIR_DEPLOY_MARKER_FILE)
+            ? Effect.succeed(deploySha)
+            : Effect.fail(
+                PlatformError.systemError({
+                  module: "FileSystem",
+                  method: "readFileString",
+                  _tag: "NotFound",
+                  pathOrDescriptor: path,
+                }),
+              ),
+        stat: () =>
+          Effect.fail(
+            PlatformError.systemError({
+              module: "FileSystem",
+              method: "stat",
+              _tag: "NotFound",
+              pathOrDescriptor: "/opt/t3code/t3code",
+            }),
+          ),
+        makeDirectory: () => Effect.void,
+        writeFileString: () => Effect.void,
+        rename: () => Effect.void,
+        remove: () => Effect.void,
+      });
+
+      const base = Layer.mergeAll(
+        makeHarness({ platform: "linux", env: noFeed }).layer,
+        fsLayer,
+        DesktopUpdatePolicy.layerTest(),
+        Layer.succeed(DesktopAlwaysOn.DesktopAlwaysOn, {
+          isAlwaysOn: () => Effect.succeed(true),
+        }),
+        Layer.succeed(DesktopNetworkCost.DesktopNetworkCost, {
+          isMetered: () => Effect.succeed(false),
+        }),
+        Layer.mock(ElectronApp.ElectronApp, {
+          relaunch: () =>
+            Effect.sync(() => {
+              events.push("app.relaunch");
+            }),
+          exit: (code) =>
+            Effect.sync(() => {
+              events.push(`app.exit(${code})`);
+            }),
+        }),
+        Layer.mock(ElectronWindow.ElectronWindow, {
+          sendAll: () => Effect.void,
+          destroyAll: Effect.void,
+        }),
+        Layer.mock(DesktopWindow.DesktopWindow, {
+          flushMainWindowBounds: Effect.void,
+        }),
+        DesktopShutdown.layer,
+      );
+
+      const updatesLayer = Layer.effect(DesktopUpdates.DesktopUpdates, DesktopUpdates.make).pipe(
+        Layer.provide(DesktopDirInstallUpdates.layer),
+        Layer.provideMerge(base),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+
+          deploySha = "sha-b";
+          const downloaded = yield* untilDownloaded;
+          yield* updates.check("menu");
+          yield* Fiber.join(downloaded);
+
+          const installFiber = yield* Effect.forkChild(updates.install);
+          yield* TestClock.adjust("10 seconds");
+          const result = yield* Fiber.join(installFiber);
+
+          assert.isTrue(result.accepted);
+          assert.deepEqual(events, ["app.relaunch", "app.exit(0)"]);
+        }),
+      ).pipe(
+        Effect.provide(updatesLayer),
+        Effect.provideService(HostProcess.ExecutablePath, "/opt/t3code/t3code"),
+        Effect.provideService(HostProcess.Arguments, ["/opt/t3code/t3code"]),
       );
     }),
   );
