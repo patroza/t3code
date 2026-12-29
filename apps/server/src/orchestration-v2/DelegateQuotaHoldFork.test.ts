@@ -16,6 +16,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import type { OrchestrationV2QuotaHold } from "@t3tools/contracts/quotaHoldFork";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
 import { assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -30,6 +31,7 @@ import {
   makeThread,
   runEvent,
   threadCreatedEvent,
+  turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -52,6 +54,7 @@ import {
   withQuotaHoldSlot,
 } from "./DelegateQuotaHoldFork.ts";
 import * as EventSink from "./EventSink.ts";
+import { isUnreadReport, isUrgent, leadReportRoute } from "./LeadReportsFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -964,6 +967,314 @@ describe("DelegateQuotaHoldFork", () => {
         );
         assert.equal(remoteWakeAfter?.status, "cancelled");
       }).pipe(Effect.scoped, Effect.provide(layer));
+    },
+  );
+
+  it("treats quota-hold wakes as urgent for leads while still batching ordinary subagent updates", () => {
+    const now = DateTime.makeUnsafe("2026-12-29T03:24:00.000Z");
+    const leadId = ThreadId.make("thread:lead-urgent");
+    const instanceId = ProviderInstanceId.make("codex");
+    const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+    const leadProjection = {
+      thread: makeThread(leadId, now, { tags: [LEAD_THREAD_TAG], modelSelection }),
+      runs: [],
+      messages: [],
+      subagents: [],
+      providerThreads: [],
+      providerSessions: [],
+      providerTurns: [],
+      turnItems: [],
+      runtimeRequests: [],
+    };
+
+    const quotaHoldCommand = {
+      type: "message.dispatch" as const,
+      commandId: CommandId.make("cmd:lead-quota-hold"),
+      threadId: leadId,
+      messageId: MessageId.make(`message:delegated-quota-hold:${leadId}:run:child-1`),
+      text: "Delegated task is waiting for account Alpha",
+      notification: {
+        source: { kind: "subagent" as const, childThreadId },
+        outcome: "updated" as const,
+        summary: TrimmedNonEmptyString.make("Delegated task waiting on Account Alpha"),
+      },
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" as const },
+      createdBy: "agent" as const,
+      creationSource: "server" as const,
+    };
+
+    const ordinarySubagentCommand = {
+      ...quotaHoldCommand,
+      commandId: CommandId.make("cmd:lead-subagent-update"),
+      messageId: MessageId.make("message:ordinary-subagent-update:1"),
+      text: "Subagent progress update",
+      notification: {
+        source: { kind: "subagent" as const, childThreadId },
+        outcome: "updated" as const,
+        summary: TrimmedNonEmptyString.make("Subagent updated"),
+      },
+    };
+
+    // Quota-hold wake wakes an idle lead immediately (urgent -> route null, not deferred).
+    assert.isTrue(isUrgent(quotaHoldCommand, []));
+    assert.isNull(leadReportRoute(leadProjection, quotaHoldCommand, undefined, modelSelection));
+
+    // Ordinary subagent "updated" notification is still batched (not urgent -> deferred).
+    assert.isFalse(isUrgent(ordinarySubagentCommand, []));
+    assert.equal(
+      leadReportRoute(leadProjection, ordinarySubagentCommand, undefined, modelSelection),
+      "defer",
+    );
+  });
+
+  it.effect(
+    "recovers an unread joined quota-hold wake in memory and SQL, while ignoring ordinary subagent updates",
+    () =>
+      Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const instanceId = ProviderInstanceId.make("codex");
+        const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+
+        const leadHoldId = ThreadId.make("thread:lead-unread-hold");
+        const leadHoldRunId = RunId.make("run:lead-unread-hold");
+        const leadOrdinaryId = ThreadId.make("thread:lead-unread-ordinary");
+        const leadOrdinaryRunId = RunId.make("run:lead-unread-ordinary");
+
+        const holdMessageId = MessageId.make(
+          `message:delegated-quota-hold:${leadHoldId}:run:child-1`,
+        );
+        const holdItem = {
+          id: IdAllocator.derive.userTurnItem({ messageId: holdMessageId }),
+          threadId: leadHoldId,
+          runId: leadHoldRunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          type: "notification" as const,
+          status: "pending" as const,
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          source: { kind: "subagent" as const, childThreadId },
+          outcome: "updated" as const,
+          summary: TrimmedNonEmptyString.make("Delegated task waiting on Account Alpha"),
+        };
+
+        const ordinaryMessageId = MessageId.make("message:ordinary-subagent-update:2");
+        const ordinaryItem = {
+          ...holdItem,
+          id: IdAllocator.derive.userTurnItem({ messageId: ordinaryMessageId }),
+          threadId: leadOrdinaryId,
+          runId: leadOrdinaryRunId,
+          summary: TrimmedNonEmptyString.make("Subagent updated"),
+        };
+
+        yield* eventSink.write({
+          events: [
+            threadCreatedEvent(
+              "unread:t1",
+              makeThread(leadHoldId, now, { tags: [LEAD_THREAD_TAG], modelSelection }),
+            ),
+            runEvent(
+              "unread:r1",
+              "run.created",
+              makeRun(leadHoldId, leadHoldRunId, now, {
+                status: "interrupted",
+                completedAt: now,
+                modelSelection,
+              }),
+            ),
+            turnItemUpdatedEvent("unread:i1", holdItem),
+            threadCreatedEvent(
+              "unread:t2",
+              makeThread(leadOrdinaryId, now, { tags: [LEAD_THREAD_TAG], modelSelection }),
+            ),
+            runEvent(
+              "unread:r2",
+              "run.created",
+              makeRun(leadOrdinaryId, leadOrdinaryRunId, now, {
+                status: "interrupted",
+                completedAt: now,
+                modelSelection,
+              }),
+            ),
+            turnItemUpdatedEvent("unread:i2", ordinaryItem),
+          ],
+        });
+
+        // In-memory check and SQL recovery query must agree.
+        assert.isTrue(isUnreadReport(holdItem));
+        assert.isFalse(isUnreadReport(ordinaryItem));
+        const recoveryIds = yield* projections.getRecoveryThreadIds("unread-steers");
+        assert.include(recoveryIds, leadHoldId);
+        assert.notInclude(recoveryIds, leadOrdinaryId);
+      }).pipe(Effect.provide(makePersistenceLayers().layerAll)),
+  );
+
+  it.effect(
+    "does not bring back a joined quota-hold wake after restart once the wait has ended",
+    () => {
+      const instanceId = ProviderInstanceId.make("codex");
+      const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+      const adapter = {
+        instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+        openSession: () => Effect.die("No provider process needed"),
+      } as ProviderAdapter.ProviderAdapter["Service"];
+      const database = SqlitePersistence.layerMemory;
+      const harness = ProviderReplayHarness.layerWithRegistry(
+        { name: "quota-hold-stale-restart" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: database, runEffectWorker: false },
+      );
+      return Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const leadId = ThreadId.make("thread:lead-stale-restart");
+        const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
+
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("stale:create-lead"),
+          threadId: leadId,
+          projectId: ProjectId.make("project:stale"),
+          title: "Lead",
+          modelSelection,
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+          ...modes,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make("stale:tag-lead"),
+          threadId: leadId,
+          tag: LEAD_THREAD_TAG,
+          tagged: true,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("stale:send-lead"),
+          threadId: leadId,
+          messageId: MessageId.make("message:stale-lead"),
+          text: "Delegate work",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const leadRun = {
+          ...(yield* projections.getThreadRecords(leadId, ["runs"])).runs[0]!,
+          status: "running" as const,
+          startedAt: now,
+        };
+        yield* eventSink.write({
+          events: [runEvent("stale:lead-running", "run.updated", leadRun, now)],
+        });
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("stale:delegate"),
+          parentThreadId: leadId,
+          parentRunId: leadRun.id,
+          parentNodeId: leadRun.rootNodeId!,
+          task: "Do work",
+          completionWake: "always",
+          modelSelection,
+          createdBy: "agent",
+          creationSource: "mcp",
+          ...modes,
+        });
+        const task = (yield* projections.getThreadRecords(leadId, ["subagents"])).subagents[0]!;
+        const childId = task.childThreadId!;
+        const childRun = (yield* projections.getThreadRecords(childId, ["runs"])).runs[0]!;
+        const wakeMessageId = MessageId.make(
+          `message:delegated-quota-hold:${leadId}:${childRun.id}`,
+        );
+
+        // While the child run is still starting with a long hold, a requeued wake goes through.
+        yield* eventSink.write({
+          events: [
+            runEvent(
+              "stale:child-held",
+              "run.updated",
+              {
+                ...childRun,
+                status: "starting",
+                quotaHold: {
+                  account: TrimmedNonEmptyString.make("Account Alpha"),
+                  resetAt: isoAt(nowMs + 45 * 60_000),
+                },
+              },
+              now,
+            ),
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("stale:requeue-while-held"),
+          threadId: leadId,
+          messageId: wakeMessageId,
+          text: "Delegated task is waiting for account Alpha",
+          notification: {
+            source: { kind: "subagent", childThreadId: childId },
+            outcome: "updated",
+            summary: TrimmedNonEmptyString.make("Delegated task waiting on Account Alpha"),
+          },
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        const runsWhileHeld = (yield* projections.getThreadRecords(leadId, ["runs"])).runs.filter(
+          (run) => run.userMessageId === wakeMessageId,
+        );
+        assert.equal(runsWhileHeld.length, 1);
+
+        // Once the wait has ended (child started running), a restart requeue is dropped as stale.
+        yield* eventSink.write({
+          events: [
+            runEvent(
+              "stale:child-started",
+              "run.updated",
+              { ...childRun, status: "running", startedAt: now },
+              now,
+            ),
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("stale:requeue-after-ended"),
+          threadId: leadId,
+          messageId: wakeMessageId,
+          text: "Delegated task is waiting for account Alpha",
+          notification: {
+            source: { kind: "subagent", childThreadId: childId },
+            outcome: "updated",
+            summary: TrimmedNonEmptyString.make("Delegated task waiting on Account Alpha"),
+          },
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        const runsAfterEnded = (yield* projections.getThreadRecords(leadId, ["runs"])).runs.filter(
+          (run) => run.userMessageId === wakeMessageId,
+        );
+        assert.equal(runsAfterEnded.length, 1);
+      }).pipe(Effect.provide(harness));
     },
   );
 });

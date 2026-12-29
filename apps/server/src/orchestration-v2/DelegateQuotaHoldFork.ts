@@ -31,13 +31,14 @@ import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import type { LaunchSlot } from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
+import { LONG_HOLD_NOTIFY_MS, QUOTA_HOLD_MESSAGE_PREFIX } from "./LeadReportsFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /** Short waits (normal starts or refills seconds away) stay silent. */
 export const MIN_VISIBLE_HOLD_MS = 30_000;
 /** Waits longer than this wake the delegating parent once so it can cancel and pick another account. */
-export const LONG_HOLD_NOTIFY_MS = 10 * 60_000;
+export { LONG_HOLD_NOTIFY_MS };
 /** Waits longer than this (e.g. weekly quota) or unknown resets warn the parent immediately that the account cannot take work. */
 export const VERY_LONG_HOLD_MS = 6 * 60 * 60_000;
 
@@ -325,7 +326,7 @@ function quotaHoldCommandId(parentThreadId: ThreadId, runKey: string) {
 }
 
 function quotaHoldMessageId(parentThreadId: ThreadId, runKey: string) {
-  return MessageId.make(`message:delegated-quota-hold:${parentThreadId}:${runKey}`);
+  return MessageId.make(`${QUOTA_HOLD_MESSAGE_PREFIX}${parentThreadId}:${runKey}`);
 }
 
 type QuotaHoldDispatch<E> = (
