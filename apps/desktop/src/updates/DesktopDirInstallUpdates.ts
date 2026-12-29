@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Electron from "electron";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -28,6 +29,18 @@ export const DIR_DEPLOY_MARKER_FILE = ".t3code-deploy-sha";
 
 const POLL_INTERVAL = Duration.minutes(1);
 const SHUTDOWN_TIMEOUT = Duration.seconds(10);
+const QUIT_FALLBACK_TIMEOUT = Duration.seconds(2);
+
+/** Test seam for emitting Electron's before-quit-for-update event without a running Electron. */
+export const EmitBeforeQuitForUpdate = Context.Reference<Effect.Effect<void>>(
+  "@t3tools/desktop/updates/DesktopDirInstallUpdates/EmitBeforeQuitForUpdate",
+  {
+    defaultValue: () =>
+      Effect.sync(() => {
+        Electron.autoUpdater.emit("before-quit-for-update");
+      }),
+  },
+);
 
 const { logInfo, logWarning } = DesktopObservability.makeComponentLogger(
   "desktop-dir-install-updater",
@@ -199,29 +212,63 @@ const relaunch = Effect.gen(function* () {
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const shutdown = yield* DesktopShutdown.DesktopShutdown;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const emitBeforeQuitForUpdate = yield* EmitBeforeQuitForUpdate;
   // Startup already acted on the app link that launched it; passing it on replays it.
   const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
   const args = yield* HostProcess.Arguments;
   const execPath = yield* HostProcess.ExecutablePath;
   const relaunchArgs = args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix));
 
-  yield* desktopWindow.flushMainWindowBounds.pipe(
-    Effect.catchCause((cause) =>
-      logWarning("failed to flush main window bounds before relaunch", { cause }),
+  // Schedule relaunch before tearing anything down: if this fails, the app stays intact and
+  // DesktopUpdates.recoverFailedInstall can restore it.
+  yield* electronApp.relaunch({ execPath, args: relaunchArgs });
+
+  if (environment.platform !== "linux") {
+    // Windows was never affected by DesktopLifecycle's Linux isInstallActive before-quit guard;
+    // the ordinary quit runs graceful shutdown and relaunches once this process exits.
+    yield* electronApp.quit;
+    return;
+  }
+
+  // Once relaunch is scheduled, teardown is uninterruptible and falls back to exit(0) on defect
+  // so it cannot abort into recoverFailedInstall or leave a relaunch armed for a later quit.
+  yield* Effect.uninterruptible(
+    Effect.gen(function* () {
+      yield* desktopWindow.flushMainWindowBounds.pipe(
+        Effect.catchCause((cause) =>
+          logWarning("failed to flush main window bounds before relaunch", { cause }),
+        ),
+      );
+      yield* electronWindow.destroyAll.pipe(
+        Effect.catchCause((cause) =>
+          logWarning("failed to close windows before relaunch", { cause }),
+        ),
+      );
+      yield* shutdown.request;
+      const completed = yield* shutdown.awaitComplete.pipe(Effect.timeoutOption(SHUTDOWN_TIMEOUT));
+      if (Option.isSome(completed)) {
+        // Closing scopedProgram already unregistered DesktopLifecycle's before-quit guard, so
+        // app.quit() runs Chromium's full will-quit storage flush and layerDesktopRuntime finalizers.
+        yield* electronApp.quit;
+        return;
+      }
+      // On timeout, DesktopLifecycle's listeners are still attached; before-quit-for-update sets
+      // quit.phase = "allowed" so app.quit() proceeds and process.on("exit") does not kill the
+      // relaunched child. exit(0) runs only if app.quit() itself stalls.
+      yield* logWarning("desktop shutdown timed out before relaunch; forcing quit");
+      yield* emitBeforeQuitForUpdate;
+      yield* electronApp.quit;
+      yield* Effect.sleep(QUIT_FALLBACK_TIMEOUT);
+      yield* electronApp.exit(0);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        logWarning("unexpected failure during relaunch teardown; exiting", { cause }).pipe(
+          Effect.andThen(emitBeforeQuitForUpdate.pipe(Effect.ignore)),
+          Effect.andThen(electronApp.exit(0)),
+        ),
+      ),
     ),
   );
-  yield* electronWindow.destroyAll.pipe(
-    Effect.catchCause((cause) => logWarning("failed to close windows before relaunch", { cause })),
-  );
-  yield* shutdown.request;
-  const completed = yield* shutdown.awaitComplete.pipe(Effect.timeoutOption(SHUTDOWN_TIMEOUT));
-  if (Option.isNone(completed)) {
-    yield* logWarning("desktop shutdown timed out before relaunch; exiting anyway");
-  }
-  // DesktopLifecycle ignores Linux before-quit while an update install is active, so exit
-  // directly after graceful shutdown instead of calling app.quit().
-  yield* electronApp.relaunch({ execPath, args: relaunchArgs });
-  yield* electronApp.exit(0);
 });
 
 /** Swaps DesktopUpdates' electron-updater for the directory-install updater when it applies. */
