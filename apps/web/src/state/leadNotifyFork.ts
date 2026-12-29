@@ -177,7 +177,12 @@ function display(input: {
 }
 
 const screen: LeadNotifyScreen = {
-  idleMs: () => Date.now() - usedAt,
+  idleMs: async () => {
+    const systemIdleMs = await window.desktopBridge?.getSystemIdleMs?.().catch(() => null);
+    return typeof systemIdleMs === "number" && Number.isFinite(systemIdleMs)
+      ? systemIdleMs
+      : Date.now() - usedAt;
+  },
   isLookingAt: (lead) => {
     if (isThreadPopoutFocused(lead)) return true;
     const params: { readonly environmentId?: string; readonly threadId?: string } =

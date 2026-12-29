@@ -21,7 +21,7 @@ const makeScreen = (over: Partial<LeadNotifyScreen> = {}) => ({
 });
 
 it("says how long ago it was used without showing anything", async () => {
-  const screen = makeScreen();
+  const screen = makeScreen({ idleMs: async () => 1_200.4 });
   expect(await answerLeadNotify(screen, { type: "ask", id: "ask" }, m02)).toEqual({
     id: "ask",
     idleMs: 1_200,
