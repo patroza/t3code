@@ -54,7 +54,12 @@ import {
   withQuotaHoldSlot,
 } from "./DelegateQuotaHoldFork.ts";
 import * as EventSink from "./EventSink.ts";
-import { isUnreadReport, isUrgent, leadReportRoute } from "./LeadReportsFork.ts";
+import {
+  isStaleQuotaHoldWake,
+  isUnreadReport,
+  isUrgent,
+  leadReportRoute,
+} from "./LeadReportsFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -1276,5 +1281,106 @@ describe("DelegateQuotaHoldFork", () => {
         assert.equal(runsAfterEnded.length, 1);
       }).pipe(Effect.provide(harness));
     },
+  );
+
+  it.effect(
+    "isStaleQuotaHoldWake keeps the wake on read failure or missing run, and checks remote task state",
+    () =>
+      Effect.gen(function* () {
+        const localMessageId = MessageId.make(
+          `message:delegated-quota-hold:${parentThreadId}:run:child-1`,
+        );
+        const localNotification = {
+          source: { kind: "subagent" as const, childThreadId },
+          outcome: "updated" as const,
+          summary: TrimmedNonEmptyString.make("Delegated task waiting on Account Alpha"),
+        };
+        const readError = new ProjectionStore.ProjectionStoreReadError({
+          threadId: childThreadId,
+          cause: "db busy",
+        });
+
+        // Local child: read failure -> keep wake (false); missing run -> keep wake (false)
+        assert.isFalse(
+          yield* isStaleQuotaHoldWake(
+            {
+              getRun: () => Effect.fail(readError),
+              getThreadRecords: () => Effect.die("unused"),
+            },
+            parentThreadId,
+            localMessageId,
+            localNotification,
+          ),
+        );
+        assert.isFalse(
+          yield* isStaleQuotaHoldWake(
+            {
+              getRun: () => Effect.undefined,
+              getThreadRecords: () => Effect.die("unused"),
+            },
+            parentThreadId,
+            localMessageId,
+            localNotification,
+          ),
+        );
+
+        // Remote child: open -> kept (false), terminal -> dropped (true), read failed -> kept (false)
+        const remoteThreadId = ThreadId.make("thread:remote-child");
+        const remoteRunId = RunId.make("run:remote-1");
+        const remoteMessageId = MessageId.make(
+          `message:delegated-quota-hold:${parentThreadId}:${remoteThreadId}:${remoteRunId}`,
+        );
+        const remoteNotification = {
+          source: { kind: "subagent" as const },
+          outcome: "updated" as const,
+          summary: TrimmedNonEmptyString.make("Delegated task waiting on Remote Account"),
+        };
+        const remoteProjections = (status: "running" | "cancelled") =>
+          ({
+            getRun: () => Effect.die("unused"),
+            getThreadRecords: () =>
+              Effect.succeed({
+                subagents: [
+                  {
+                    status,
+                    remoteChild: {
+                      environmentId: "env:remote",
+                      threadId: remoteThreadId,
+                      label: "Remote",
+                      runId: remoteRunId,
+                    },
+                  },
+                ],
+              }),
+          }) as unknown as Parameters<typeof isStaleQuotaHoldWake>[0];
+
+        assert.isFalse(
+          yield* isStaleQuotaHoldWake(
+            remoteProjections("running"),
+            parentThreadId,
+            remoteMessageId,
+            remoteNotification,
+          ),
+        );
+        assert.isTrue(
+          yield* isStaleQuotaHoldWake(
+            remoteProjections("cancelled"),
+            parentThreadId,
+            remoteMessageId,
+            remoteNotification,
+          ),
+        );
+        assert.isFalse(
+          yield* isStaleQuotaHoldWake(
+            {
+              getRun: () => Effect.die("unused"),
+              getThreadRecords: () => Effect.fail(readError),
+            },
+            parentThreadId,
+            remoteMessageId,
+            remoteNotification,
+          ),
+        );
+      }),
   );
 });

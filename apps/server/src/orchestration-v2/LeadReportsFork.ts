@@ -84,11 +84,8 @@ export const isStaleQuotaHoldWake = Effect.fn("LeadReportsFork.isStaleQuotaHoldW
     const childRun = yield* projections
       .getRun(childThreadId, RunId.make(runKey))
       .pipe(Effect.orElseSucceed(() => undefined));
-    if (
-      childRun === undefined ||
-      childRun.status !== "starting" ||
-      childRun.quotaHold === undefined
-    ) {
+    if (childRun === undefined) return false;
+    if (childRun.status !== "starting" || childRun.quotaHold === undefined) {
       return true;
     }
     if (childRun.quotaHold.resetAt === null) return false;
