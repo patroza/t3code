@@ -12,6 +12,7 @@ import * as ElectronPowerMonitor from "../../electron/ElectronPowerMonitor.ts";
 import { GET_SYSTEM_IDLE_MS_CHANNEL } from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
+  isWaylandSession,
   resolveWaylandSocketPath,
   startWaylandIdleMonitor,
   type WaylandIdleMonitor,
@@ -46,7 +47,8 @@ export const makeSystemIdleReader = Effect.fn("desktop.ipc.makeSystemIdleReader"
     });
   }
 
-  const waylandSocket = platform === "linux" ? resolveWaylandSocketPath(env) : null;
+  const isWayland = platform === "linux" && isWaylandSession(env);
+  const waylandSocket = isWayland ? resolveWaylandSocketPath(env) : null;
   let waylandMonitor: WaylandIdleMonitor | null = null;
   if (waylandSocket !== null) {
     waylandMonitor = startWaylandIdleMonitor({ socketPath: waylandSocket });
@@ -58,9 +60,9 @@ export const makeSystemIdleReader = Effect.fn("desktop.ipc.makeSystemIdleReader"
     const state =
       powerMonitor === null ? null : yield* powerMonitor.getSystemIdleState(IDLE_THRESHOLD_SECONDS);
     if (state === "locked") return LOCKED_IDLE_MS;
-    if (waylandSocket !== null) {
+    if (isWayland) {
       // On Linux Wayland, Electron's powerMonitor.getSystemIdleTime() stays stuck at 0
-      // without Mutter/ScreenSaver, so only trust the Wayland ext_idle_notifier_v1 monitor.
+      // without Mutter/ScreenSaver, so never fall through to it.
       return waylandMonitor?.readIdleMs() ?? null;
     }
     if (powerMonitor === null || state === "unknown") return null;

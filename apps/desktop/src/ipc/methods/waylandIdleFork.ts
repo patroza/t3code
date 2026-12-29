@@ -13,7 +13,16 @@ const WL_SEAT_ID = 4;
 const EXT_IDLE_NOTIFIER_ID = 5;
 const EXT_IDLE_NOTIFICATION_ID = 6;
 
+const EXT_IDLE_NOTIFIER_MIN_VERSION = 2;
+const EXT_IDLE_NOTIFIER_GET_INPUT_IDLE_OPCODE = 2;
 const DEFAULT_TIMEOUT_MS = 5_000;
+const MAX_BUFFER_BYTES = 64 * 1024;
+
+export function isWaylandSession(env: NodeJS.ProcessEnv): boolean {
+  return (
+    Boolean(env.WAYLAND_DISPLAY?.trim()) || env.XDG_SESSION_TYPE?.trim().toLowerCase() === "wayland"
+  );
+}
 
 export interface WaylandIdleMonitor {
   /** Null when the compositor does not expose `ext_idle_notifier_v1` or the connection closed. */
@@ -74,6 +83,7 @@ export function startWaylandIdleMonitor(options: {
   let closed = false;
   let seatName: number | null = null;
   let idleNotifierName: number | null = null;
+  let idleNotifierVersion = 0;
   let buffer: Buffer = Buffer.alloc(0);
 
   const socket = NodeNet.createConnection(options.socketPath);
@@ -83,13 +93,18 @@ export function startWaylandIdleMonitor(options: {
     if (closed) return;
     closed = true;
     available = false;
+    idleSinceMs = null;
+    buffer = Buffer.alloc(0);
     socket.destroy();
   };
 
   socket.on("error", stop);
+  socket.on("end", stop);
   socket.on("close", () => {
     available = false;
+    idleSinceMs = null;
     closed = true;
+    buffer = Buffer.alloc(0);
   });
 
   socket.on("connect", () => {
@@ -106,13 +121,22 @@ export function startWaylandIdleMonitor(options: {
   });
 
   socket.on("data", (chunk: Buffer) => {
+    if (closed) return;
     buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
+    if (buffer.length > MAX_BUFFER_BYTES) {
+      stop();
+      return;
+    }
     while (buffer.length >= 8) {
       const objectId = buffer.readUInt32LE(0);
       const word = buffer.readUInt32LE(4);
       const size = word >>> 16;
       const opcode = word & 0xffff;
-      if (size < 8 || buffer.length < size) break;
+      if (size < 8 || (size & 3) !== 0 || size > MAX_BUFFER_BYTES) {
+        stop();
+        return;
+      }
+      if (buffer.length < size) break;
       const payload = buffer.subarray(8, size);
       buffer = buffer.subarray(size);
 
@@ -123,14 +147,22 @@ export function startWaylandIdleMonitor(options: {
       if (objectId === WL_REGISTRY_ID && opcode === 0 && payload.length >= 12) {
         const name = payload.readUInt32LE(0);
         const strLen = payload.readUInt32LE(4);
-        if (strLen === 0 || 8 + strLen > payload.length) continue;
+        const padded = (strLen + 3) & ~3;
+        if (strLen === 0 || 8 + padded + 4 > payload.length) continue;
         const iface = payload.subarray(8, 8 + strLen - 1).toString("utf8");
+        const version = payload.readUInt32LE(8 + padded);
         if (iface === "wl_seat" && seatName === null) seatName = name;
         else if (iface === "ext_idle_notifier_v1" && idleNotifierName === null) {
           idleNotifierName = name;
+          idleNotifierVersion = version;
         }
       } else if (objectId === WL_SYNC_CALLBACK_ID && opcode === 0) {
-        if (seatName === null || idleNotifierName === null) {
+        // Require v2 for get_input_idle_notification, which ignores idle inhibitors.
+        if (
+          seatName === null ||
+          idleNotifierName === null ||
+          idleNotifierVersion < EXT_IDLE_NOTIFIER_MIN_VERSION
+        ) {
           stop();
           return;
         }
@@ -141,8 +173,17 @@ export function startWaylandIdleMonitor(options: {
         socket.write(
           Buffer.concat([
             encodeBind(seatName, "wl_seat", 1, WL_SEAT_ID),
-            encodeBind(idleNotifierName, "ext_idle_notifier_v1", 1, EXT_IDLE_NOTIFIER_ID),
-            encodeMessage(EXT_IDLE_NOTIFIER_ID, 1, getNotification),
+            encodeBind(
+              idleNotifierName,
+              "ext_idle_notifier_v1",
+              EXT_IDLE_NOTIFIER_MIN_VERSION,
+              EXT_IDLE_NOTIFIER_ID,
+            ),
+            encodeMessage(
+              EXT_IDLE_NOTIFIER_ID,
+              EXT_IDLE_NOTIFIER_GET_INPUT_IDLE_OPCODE,
+              getNotification,
+            ),
           ]),
         );
         available = true;

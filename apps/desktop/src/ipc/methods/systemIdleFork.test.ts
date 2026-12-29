@@ -68,7 +68,7 @@ describe("waylandIdleFork", () => {
                 encodeEvent(3, 0, Buffer.alloc(4)),
               ]),
             );
-          } else if (objId === 5 && opcode === 1) {
+          } else if (objId === 5 && opcode === 2) {
             notificationSubscribed = true;
           }
         }
@@ -98,6 +98,97 @@ describe("waylandIdleFork", () => {
 
     clientSocket!.write(encodeEvent(6, 1));
     await expect.poll(() => monitor.readIdleMs(now)).toBe(0);
+
+    // Dropping the Wayland connection must immediately report unknown (null), never a frozen 0.
+    clientSocket!.destroy();
+    await expect.poll(() => monitor.readIdleMs(now)).toBeNull();
+  });
+
+  it("returns null when ext_idle_notifier_v1 is only version 1 (affected by idle inhibitors)", async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-wayland-v1-idle-"));
+    const socketPath = NodePath.join(dir, "wayland-test");
+    let clientClosed = false;
+
+    const server = NodeNet.createServer((socket) => {
+      socket.on("close", () => {
+        clientClosed = true;
+      });
+      let buf = Buffer.alloc(0);
+      socket.on("data", (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        while (buf.length >= 8) {
+          const objId = buf.readUInt32LE(0);
+          const word = buf.readUInt32LE(4);
+          const size = word >>> 16;
+          const opcode = word & 0xffff;
+          if (size < 8 || buf.length < size) break;
+          buf = buf.subarray(size);
+          if (objId === 1 && opcode === 0) {
+            socket.write(
+              Buffer.concat([
+                encodeGlobal(1, "wl_seat", 9),
+                encodeGlobal(25, "ext_idle_notifier_v1", 1),
+                encodeEvent(3, 0, Buffer.alloc(4)),
+              ]),
+            );
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    cleanups.push(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    });
+
+    const monitor = startWaylandIdleMonitor({ socketPath });
+    cleanups.push(async () => monitor.close());
+
+    await expect.poll(() => clientClosed).toBe(true);
+    expect(monitor.readIdleMs()).toBeNull();
+  });
+
+  it("closes and returns null on an invalid frame size below 8", async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-wayland-bad-frame-"));
+    const socketPath = NodePath.join(dir, "wayland-test");
+    let clientClosed = false;
+
+    const server = NodeNet.createServer((socket) => {
+      socket.on("close", () => {
+        clientClosed = true;
+      });
+      let buf = Buffer.alloc(0);
+      socket.on("data", (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        while (buf.length >= 8) {
+          const objId = buf.readUInt32LE(0);
+          const word = buf.readUInt32LE(4);
+          const size = word >>> 16;
+          const opcode = word & 0xffff;
+          if (size < 8 || buf.length < size) break;
+          buf = buf.subarray(size);
+          if (objId === 1 && opcode === 0) {
+            const malformed = Buffer.allocUnsafe(8);
+            malformed.writeUInt32LE(1, 0);
+            malformed.writeUInt32LE((4 << 16) | 0, 4);
+            socket.write(malformed);
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    cleanups.push(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    });
+
+    const monitor = startWaylandIdleMonitor({ socketPath });
+    cleanups.push(async () => monitor.close());
+
+    await expect.poll(() => clientClosed).toBe(true);
+    expect(monitor.readIdleMs()).toBeNull();
   });
 
   it("returns null when the compositor does not advertise ext_idle_notifier_v1", async () => {
@@ -196,6 +287,50 @@ describe("makeSystemIdleReader", () => {
           ),
         ),
       );
+    },
+  );
+
+  effectIt.effect(
+    "never falls back to powerMonitor on Linux Wayland when no socket path is available",
+    () => {
+      let getSystemIdleTimeCalls = 0;
+
+      const powerLayer = Layer.succeed(
+        ElectronPowerMonitor.ElectronPowerMonitor,
+        ElectronPowerMonitor.ElectronPowerMonitor.of({
+          isOnBatteryPower: Effect.succeed(false),
+          getSystemIdleTime: Effect.sync(() => {
+            getSystemIdleTimeCalls += 1;
+            return 0;
+          }),
+          getSystemIdleState: () => Effect.succeed("active"),
+          getCurrentThermalState: Effect.succeed("nominal"),
+          onSimpleEvent: () => Effect.void,
+          onThermalStateChange: () => Effect.void,
+          onSpeedLimitChange: () => Effect.void,
+        }),
+      );
+
+      return Effect.gen(function* () {
+        for (const env of [{ XDG_SESSION_TYPE: "wayland" }, { WAYLAND_DISPLAY: "wayland-1" }]) {
+          const idleMs = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const readSystemIdleMs = yield* makeSystemIdleReader();
+              return yield* readSystemIdleMs();
+            }),
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                powerLayer,
+                Layer.succeed(HostProcess.Platform, "linux"),
+                Layer.succeed(HostProcess.Environment, env),
+              ),
+            ),
+          );
+          expect(idleMs).toBeNull();
+        }
+        expect(getSystemIdleTimeCalls).toBe(0);
+      });
     },
   );
 });
