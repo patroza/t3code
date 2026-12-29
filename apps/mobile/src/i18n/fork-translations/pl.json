@@ -167,6 +167,8 @@
   "62580a33fad60aa7": ["Odłożone: ", ["count"]],
   "6939b9c7ff78839a": "Odłożyłeś to pytanie. Wątek kontynuuje bez niego.",
   "3231c95cc113eb0d": ["Odłożyłeś to pytanie do ", ["time"], ". Wątek kontynuuje bez niego."],
+  "20cef1fe3cfa7f57": ["Nieznany czas resetu, oczekiwanie na ", ["account"]],
+  "142e12eb58b1ddeb": ["Wolne ponownie o ", ["time"], ", oczekiwanie na ", ["account"]],
   "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
   "d0658380bc59b404": "Własność",
   "54e490eb92751d43": "Moje obejmują",

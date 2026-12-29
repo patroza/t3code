@@ -169,6 +169,8 @@
     ["time"],
     ". Le fil continue sans elle."
   ],
+  "20cef1fe3cfa7f57": ["Heure de réinitialisation inconnue, en attente de ", ["account"]],
+  "142e12eb58b1ddeb": ["Libre à nouveau à ", ["time"], ", en attente de ", ["account"]],
   "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
   "d0658380bc59b404": "Propriété",
   "54e490eb92751d43": "Les miens incluent",

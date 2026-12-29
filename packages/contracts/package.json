@@ -63,6 +63,7 @@
     "./project": "./src/project.ts",
     "./projectClone": "./src/projectClone.ts",
     "./provider": "./src/provider.ts",
+    "./quotaHoldFork": "./src/quotaHoldFork.ts",
     "./providerInstance": "./src/providerInstance.ts",
     "./providerPolicy": "./src/providerPolicy.ts",
     "./providerRuntime": "./src/providerRuntime.ts",

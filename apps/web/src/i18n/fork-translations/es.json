@@ -118,6 +118,8 @@
   "62580a33fad60aa7": ["Pospuestas: ", ["count"]],
   "6939b9c7ff78839a": "Pospusiste esta pregunta. El hilo sigue sin ella.",
   "3231c95cc113eb0d": ["Pospusiste esta pregunta hasta ", ["time"], ". El hilo sigue sin ella."],
+  "20cef1fe3cfa7f57": ["Hora de restablecimiento desconocida, esperando a ", ["account"]],
+  "142e12eb58b1ddeb": ["Libre de nuevo a las ", ["time"], ", esperando a ", ["account"]],
   "93eddcd766ccd7c7": ["Respondido por un agente: ", ["answer"]],
   "45e4e9049e9dc0ad": "No enviado: no se pudo subir una imagen. Reinténtalo o quítala.",
   "a579cd1f44bbc670": [["count"], " hilos líderes te necesitan"],

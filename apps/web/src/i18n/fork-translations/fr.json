@@ -122,6 +122,8 @@
     ["time"],
     ". Le fil continue sans elle."
   ],
+  "20cef1fe3cfa7f57": ["Heure de réinitialisation inconnue, en attente de ", ["account"]],
+  "142e12eb58b1ddeb": ["Libre à nouveau à ", ["time"], ", en attente de ", ["account"]],
   "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
   "45e4e9049e9dc0ad": "Non envoyé : une image n’a pas pu être téléversée. Réessayez ou retirez-la.",
   "a579cd1f44bbc670": [["count"], " fils principaux ont besoin de vous"],

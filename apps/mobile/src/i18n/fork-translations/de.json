@@ -169,6 +169,8 @@
     ["time"],
     " zurückgestellt. Der Thread macht ohne sie weiter."
   ],
+  "20cef1fe3cfa7f57": ["Rücksetzzeit unbekannt, warte auf ", ["account"]],
+  "142e12eb58b1ddeb": ["Ab ", ["time"], " wieder frei, warte auf ", ["account"]],
   "93eddcd766ccd7c7": ["Von einem Agenten beantwortet: ", ["answer"]],
   "d0658380bc59b404": "Zuständigkeit",
   "54e490eb92751d43": "Meine umfasst",

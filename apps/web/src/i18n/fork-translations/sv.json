@@ -122,6 +122,8 @@
     ["time"],
     ". Tråden fortsätter utan den."
   ],
+  "20cef1fe3cfa7f57": ["Återställningstid okänd, väntar på ", ["account"]],
+  "142e12eb58b1ddeb": ["Ledigt igen kl. ", ["time"], ", väntar på ", ["account"]],
   "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]],
   "45e4e9049e9dc0ad": "Skickades inte: en bild kunde inte laddas upp. Försök igen eller ta bort den.",
   "a579cd1f44bbc670": [["count"], " ledartrådar behöver dig"],

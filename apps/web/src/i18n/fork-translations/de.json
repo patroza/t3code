@@ -122,6 +122,8 @@
     ["time"],
     " zurückgestellt. Der Thread macht ohne sie weiter."
   ],
+  "20cef1fe3cfa7f57": ["Rücksetzzeit unbekannt, warte auf ", ["account"]],
+  "142e12eb58b1ddeb": ["Ab ", ["time"], " wieder frei, warte auf ", ["account"]],
   "93eddcd766ccd7c7": ["Von einem Agenten beantwortet: ", ["answer"]],
   "45e4e9049e9dc0ad": "Nicht gesendet: Ein Bild konnte nicht hochgeladen werden. Versuche es erneut oder entferne es.",
   "a579cd1f44bbc670": [["count"], " Leads brauchen dich"],

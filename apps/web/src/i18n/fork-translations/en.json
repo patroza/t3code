@@ -122,6 +122,8 @@
     ["time"],
     ". The thread goes on without it."
   ],
+  "20cef1fe3cfa7f57": ["Reset time unknown, waiting for ", ["account"]],
+  "142e12eb58b1ddeb": ["Free again at ", ["time"], ", waiting for ", ["account"]],
   "93eddcd766ccd7c7": ["Answered by an agent: ", ["answer"]],
   "45e4e9049e9dc0ad": "Not sent: an image could not be uploaded. Retry or remove it.",
   "a579cd1f44bbc670": [["count"], " leads need you"],
