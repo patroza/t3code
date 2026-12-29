@@ -197,6 +197,7 @@ apps/web/src/routes/__root.tsx  # identity: mounts IdentityClaimGate; message-ou
 apps/web/src/speech/voiceInputSession.ts  # lead threads: says whether a failed recording of a card answer can still be retried
 apps/web/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts); instant-answers: withInstantAnswers closes a question or approval at the press and sends through client-runtime's state/cardAnswers.ts; question-snooze: the approvals of child threads leave out those that were put away (awakeRequestsAtom)
 apps/web/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
+apps/web/vite.config.ts  # browser-wait-default: loads test/browserWaitDefaultFork.ts in the browser project to raise vi.waitFor/vi.waitUntil default timeout from 1 s to 5 s
 docs/operations/04_observability.md  # sqlite-write-volume: document fork 50 ms fast-span local trace sampling (including 10-50 ms SQLite/routine spans) and t3 trace summary / Diagnostics skew
 evals/package.json  # lead-threads: the script of the fork-only lead-threads eval
 knip.jsonc  # tooling: entry for scripts/agent-gh.mjs, which only the generated gh shim runs; i18n: entry for upstream scripts/i18n-check.ts, which fork-i18n.ts replaces
