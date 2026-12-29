@@ -115,7 +115,7 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 
 ### Where it appears
 
-- **On the computer you used last,** while you use T3 Code there. Typing, clicking, scrolling or moving the mouse in it counts. An app that is only open does not.
+- **On the computer you used last,** while you use it. In the desktop app, activity anywhere on that computer counts while it is awake and unlocked; in a browser, typing, clicking, scrolling or moving the mouse in T3 Code counts. An app that is only open does not.
 - **On your iPhone** when you are not at a computer: after 3 minutes without input, or about a minute after the app closed, the laptop went to sleep or the connection was lost. It also goes there when you used the iPhone app last.
 - **First on the computer, then on the iPhone,** when you leave without answering. That happens once, and not if the question was answered or taken back.
 - When the computer does not show it, for example because its system blocks notifications, the iPhone gets it at once.
