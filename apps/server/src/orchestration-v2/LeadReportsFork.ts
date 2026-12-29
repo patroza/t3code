@@ -2,7 +2,7 @@
  * Fork: how reports, all messages not from the user, reach a lead. They wait in the thread's queue.
  * When a turn starts, the others join its prompt as steers do: unread ones are queued again.
  */
-import type { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2Command,
   OrchestrationV2ConversationMessage,
@@ -19,6 +19,7 @@ import { notificationTurnItem } from "@t3tools/provider-core/server/notification
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { isLeadThread } from "@t3tools/shared/leadThreads";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -36,6 +37,78 @@ type EventWithoutId = Omit<OrchestrationV2DomainEvent, "id">;
 
 export const IDLE_WAIT_MS = 2 * 60_000;
 export const ANSWER_WAIT_MS = 5 * 60_000;
+export const LONG_HOLD_NOTIFY_MS = 10 * 60_000;
+export const QUOTA_HOLD_MESSAGE_PREFIX = "message:delegated-quota-hold:";
+const QUOTA_HOLD_TURN_ITEM_PREFIX = IdAllocator.derive.userTurnItem({
+  messageId: MessageId.make(QUOTA_HOLD_MESSAGE_PREFIX),
+});
+
+/** Recognises a quota-hold wake message/command or its notification turn item without matching other subagent updates. */
+const isQuotaHoldWake = (
+  candidate:
+    | (Pick<OrchestrationV2ConversationMessage, "notification"> & {
+        readonly id?: string;
+        readonly messageId?: string;
+      })
+    | Extract<OrchestrationV2TurnItem, { readonly type: "notification" }>,
+): boolean => {
+  if ("source" in candidate) {
+    return (
+      candidate.source.kind === "subagent" &&
+      candidate.outcome === "updated" &&
+      candidate.id.startsWith(QUOTA_HOLD_TURN_ITEM_PREFIX)
+    );
+  }
+  const id = candidate.messageId ?? candidate.id ?? "";
+  return (
+    candidate.notification?.source.kind === "subagent" &&
+    candidate.notification.outcome === "updated" &&
+    id.startsWith(QUOTA_HOLD_MESSAGE_PREFIX)
+  );
+};
+
+/** True when a quota-hold wake's wait has already ended so a restart must not requeue it. */
+export const isStaleQuotaHoldWake = Effect.fn("LeadReportsFork.isStaleQuotaHoldWake")(function* (
+  projections: Pick<ProjectionStoreV2Shape, "getRun" | "getThreadRecords">,
+  parentThreadId: ThreadId,
+  messageId: MessageId,
+  notification: OrchestrationV2ConversationMessage["notification"],
+) {
+  if (!isQuotaHoldWake({ messageId, notification })) return false;
+  const prefix = `${QUOTA_HOLD_MESSAGE_PREFIX}${parentThreadId}:`;
+  if (!messageId.startsWith(prefix)) return false;
+  const runKey = messageId.slice(prefix.length);
+  const childThreadId =
+    notification?.source.kind === "subagent" ? notification.source.childThreadId : undefined;
+  if (childThreadId !== undefined) {
+    const childRun = yield* projections
+      .getRun(childThreadId, RunId.make(runKey))
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (childRun === undefined) return false;
+    if (childRun.status !== "starting" || childRun.quotaHold === undefined) {
+      return true;
+    }
+    if (childRun.quotaHold.resetAt === null) return false;
+    const resetMs = Date.parse(childRun.quotaHold.resetAt);
+    const now = yield* Clock.currentTimeMillis;
+    return !Number.isFinite(resetMs) || resetMs - now <= LONG_HOLD_NOTIFY_MS;
+  }
+  const parent = yield* projections
+    .getThreadRecords(parentThreadId, ["subagents"])
+    .pipe(Effect.orElseSucceed(() => null));
+  if (parent === null) return false;
+  const matching = parent.subagents.filter(
+    (task) =>
+      task.remoteChild !== undefined &&
+      (task.remoteChild.runId !== undefined
+        ? runKey === `${task.remoteChild.threadId}:${task.remoteChild.runId}`
+        : runKey.startsWith(`${task.remoteChild.threadId}:`)),
+  );
+  if (matching.length === 0) return false;
+  return matching.every((task) =>
+    ["completed", "failed", "cancelled", "interrupted"].includes(task.status),
+  );
+});
 /** One prompt holds this much; what is left follows directly. */
 const MAX_JOINED_CHARS = 60_000;
 const MAX_JOINED = 25;
@@ -87,13 +160,14 @@ export const waitsForLead = (
 
 type Tasks = ReadonlyArray<Pick<OrchestrationV2Subagent, "id" | "status">>;
 
-/** Failures, questions and approvals never wait. */
+/** Failures, questions, quota holds and approvals never wait. */
 export const isUrgent = (
-  message: Pick<ReportMessage, "notification" | "delegatedCompletion">,
+  message: Pick<ReportMessage, "id" | "messageId" | "notification" | "delegatedCompletion">,
   tasks: Tasks,
 ): boolean =>
   message.notification?.outcome === "failed" ||
   message.notification?.source.kind === "delegated_task" ||
+  isQuotaHoldWake(message) ||
   (message.delegatedCompletion?.taskIds ?? []).some(
     (id) => tasks.find((task) => task.id === id)?.status === "failed",
   );
@@ -332,14 +406,15 @@ export const leftItsRun = (
 ): boolean => leadReportsOn() && message.runId !== null && message.runId !== runId;
 
 /**
- * A joined pull request update or question the provider did not get, for `isUnreadSteer`.
+ * A joined pull request update, question or quota hold the provider did not get, for `isUnreadSteer`.
  * T3 Code itself brings back a child's unread result (`isDelegatedResultItem`).
  */
 export const isUnreadReport = (item: OrchestrationV2TurnItem): boolean =>
   item.type === "notification" &&
   item.status === "pending" &&
   ((item.source.kind === "monitor" && item.source.pullRequest !== undefined) ||
-    (item.source.kind === "delegated_task" && item.outcome === "updated"));
+    (item.source.kind === "delegated_task" && item.outcome === "updated") ||
+    isQuotaHoldWake(item));
 
 /** `isUnreadReport` for the threads a restart looks through, on a turn item `item`. */
 export const unreadReportRows = (sql: SqlClient.SqlClient) => sql`(
@@ -347,6 +422,17 @@ export const unreadReportRows = (sql: SqlClient.SqlClient) => sql`(
     (
       json_extract(item.payload_json, '$.source.kind') = 'delegated_task'
       AND json_extract(item.payload_json, '$.outcome') = 'updated'
+    )
+    OR (
+      (
+        json_extract(item.payload_json, '$.source.kind') = 'subagent'
+        OR (
+          json_extract(item.payload_json, '$.source.kind') = 'background_task'
+          AND json_extract(item.payload_json, '$.source.work') = 'subagent'
+        )
+      )
+      AND json_extract(item.payload_json, '$.outcome') = 'updated'
+      AND substr(item.turn_item_id, 1, ${QUOTA_HOLD_TURN_ITEM_PREFIX.length}) = ${QUOTA_HOLD_TURN_ITEM_PREFIX}
     )
     OR (
       json_extract(item.payload_json, '$.source.kind') = 'monitor'
