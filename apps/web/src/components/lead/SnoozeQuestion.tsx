@@ -1,7 +1,7 @@
 /** Fork: puts a question away until later, and leads to the ones that are. */
 import { useAtomValue } from "@effect/atom-react";
 import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
-import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, useMessages } from "gt-react";
@@ -15,7 +15,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { leadThreads } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { requestCustomSnooze, type SnoozeChoice } from "../customSnoozeDialogStore";
-import { pickSnoozePreset, resolveSnoozePresets, snoozeWakeLabel } from "../Sidebar.snooze";
+import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -162,9 +162,7 @@ export function SnoozedUntil({
   return (
     <span className="ms-auto flex shrink-0 items-center gap-1 ps-2">
       <span>
-        {isIndefiniteSnooze(until)
-          ? gt({ context: "thread status" })`Snoozed`
-          : gt`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`}
+        {snoozeRemainingLabel(until, { now }, m) ?? gt({ context: "thread status" })`Snoozed`}
       </span>
       {told ? (
         <span data-testid="snoozed-thread-told" className="text-muted-foreground">

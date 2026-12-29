@@ -2,7 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { threadTitleSnoozes } from "@t3tools/client-runtime/state/thread-list";
-import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigation } from "@react-navigation/native";
@@ -129,9 +129,7 @@ export function SnoozedUntil({
   return (
     <View className="ml-auto shrink-0 flex-row items-center pl-2">
       <Text className="text-xs text-foreground-muted">
-        {isIndefiniteSnooze(until)
-          ? gt({ context: "thread status" })`Snoozed`
-          : gt`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`}
+        {snoozeRemainingLabel(until, { now }, m) ?? gt({ context: "thread status" })`Snoozed`}
       </Text>
       {told ? (
         <Text testID="snoozed-thread-told" className="text-xs text-foreground-muted">
