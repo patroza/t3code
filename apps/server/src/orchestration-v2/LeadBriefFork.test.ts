@@ -567,12 +567,12 @@ it("keeps how far the rule for a wish is, and asks only for what has no state", 
   const first = briefOf({
     decisions: [{ message: 6, quote: "green", about: "" }],
     ruleStates: [
-      { ids: ["[3]", "9", "promise-3"], state: "planned", detail: "no word gratis" },
+      { ids: ["[3]", "9", "promise-3"], state: "unasked", detail: "no word gratis" },
       { ids: ["3.2", "passed-2"], state: "None ", detail: "" },
       { ids: ["6"], state: "building", detail: "acme/app#7" },
     ],
   });
-  assert.deepEqual(statesOf(first), ["6 building", "3 planned", "passed-2 none", "3.2 none"]);
+  assert.deepEqual(statesOf(first), ["6 building", "3 unasked", "passed-2 none", "3.2 none"]);
   assert.isNull(askedIn(first));
   const prompt = notePrompt({ previous: first, statements: [], problem: null });
   assert.include(prompt, "- building: 6 | acme/app#7");
@@ -583,14 +583,152 @@ it("keeps how far the rule for a wish is, and asks only for what has no state", 
     {
       ruleStates: [
         { ids: ["6"], state: "working", detail: "rule all-green" },
-        { ids: ["3.2"], state: "planned", detail: "" },
+        { ids: ["3.2"], state: "asked", detail: "card ask-user:1" },
         { ids: ["passed-2"], state: "done", detail: "" },
       ],
       finished: [{ id: "3", why: "live" }],
     },
     first,
   );
-  assert.deepEqual(statesOf(next), ["3.2 planned", "6 working", "passed-2 none"]);
+  assert.deepEqual(statesOf(next), ["3.2 asked", "6 working", "passed-2 none"]);
+});
+
+it("blocks regressing agreed, building, and working while allowing explicit asked and once transitions", () => {
+  const initial = briefOf({
+    decisions: [{ message: 6, quote: "green", about: "" }],
+    ruleStates: [
+      { ids: ["3"], state: "agreed", detail: "rule gratis" },
+      { ids: ["3.2"], state: "once", detail: "only for this page" },
+      { ids: ["passed-2"], state: "asked", detail: "card ask-user:2" },
+      { ids: ["6"], state: "building", detail: "acme/app#7" },
+    ],
+  });
+  // Omitting them keeps every state.
+  assert.deepEqual(statesOf(briefOf({}, initial)), [
+    "6 building",
+    "3 agreed",
+    "passed-2 asked",
+    "3.2 once",
+  ]);
+  // Reporting an earlier state for agreed/building/working is ignored,
+  // while asked -> unasked and once -> unasked/asked are allowed when explicit.
+  const regressed = briefOf(
+    {
+      ruleStates: [
+        { ids: ["3", "6"], state: "unasked", detail: "" },
+        { ids: ["3", "6"], state: "asked", detail: "" },
+        { ids: ["passed-2"], state: "unasked", detail: "card withdrawn" },
+        { ids: ["3.2"], state: "asked", detail: "re-asked" },
+      ],
+    },
+    initial,
+  );
+  assert.deepEqual(statesOf(regressed), [
+    "6 building",
+    "3 agreed",
+    "3.2 asked",
+    "passed-2 unasked",
+  ]);
+  // once -> unasked is also allowed explicitly, while working stays protected.
+  const withWorking = briefOf(
+    {
+      ruleStates: [
+        { ids: ["6"], state: "working", detail: "rule-x" },
+        { ids: ["3.2"], state: "once", detail: "only once" },
+      ],
+    },
+    regressed,
+  );
+  const explicitOnceBack = briefOf(
+    {
+      ruleStates: [
+        { ids: ["6"], state: "asked", detail: "" },
+        { ids: ["3.2"], state: "unasked", detail: "user repeated strongly" },
+      ],
+    },
+    withWorking,
+  );
+  assert.deepEqual(statesOf(explicitOnceBack), [
+    "3 agreed",
+    "passed-2 unasked",
+    "3.2 unasked",
+    "6 working",
+  ]);
+  // Moving forward or explicitly changing mind (once -> agreed, agreed -> once) still works.
+  const moved = briefOf(
+    {
+      ruleStates: [
+        { ids: ["passed-2"], state: "agreed", detail: "user said yes" },
+        { ids: ["3"], state: "once", detail: "user changed mind" },
+        { ids: ["3.2"], state: "agreed", detail: "now wants a rule" },
+      ],
+    },
+    explicitOnceBack,
+  );
+  assert.deepEqual(statesOf(moved), ["passed-2 agreed", "3.2 agreed", "6 working", "3 once"]);
+});
+
+it("keeps legacy planned briefs readable and asks the lead to sort them on fresh start", () => {
+  const legacy: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [
+      { id: "3", state: "planned", detail: "no word gratis" },
+      { id: "3.2", state: "none", detail: "" },
+    ],
+  };
+  assert.deepEqual(parseBrief(renderBrief(legacy)), legacy);
+  const fresh = freshPrompt(legacy, []);
+  assert.include(fresh, "at most ONE short card");
+  assert.include(fresh, "Leave one alone while a card about it is open.");
+  assert.include(fresh, "marked `planned`");
+  assert.include(fresh, "general yes to cleaning up the brief does not");
+  assert.include(fresh, "Follow up means: without asking the user again");
+  assert.include(fresh, "planned: no word gratis");
+  // A later note can sort legacy planned into agreed, unasked, once or none.
+  const sorted = briefOf({ ruleStates: [{ ids: ["3"], state: "agreed", detail: "yes" }] }, legacy);
+  assert.deepEqual(statesOf(sorted), ["3 agreed", "3.2 none"]);
+});
+
+it("keeps fresh start silent for once/working, checks asked, collects unasked on one card, and follows up agreed", () => {
+  const quiet: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [
+      { id: "3.2", state: "once", detail: "" },
+      { id: "passed-2", state: "working", detail: "rule x" },
+    ],
+  };
+  assert.notInclude(freshPrompt(quiet, []), "unfinished_rules");
+
+  const askedOnly: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [{ id: "3", state: "asked", detail: "card open" }],
+  };
+  const askedFresh = freshPrompt(askedOnly, []);
+  assert.include(askedFresh, "Leave one alone while a card about it is open.");
+  assert.include(askedFresh, "marked `asked`");
+  assert.include(askedFresh, "Follow up means: without asking the user again");
+  assert.include(askedFresh, "at most ONE short card");
+
+  const unaskedOnly: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [
+      { id: "3", state: "unasked", detail: "rule a" },
+      { id: "3.2", state: "unasked", detail: "rule b" },
+    ],
+  };
+  const unaskedFresh = freshPrompt(unaskedOnly, []);
+  assert.include(unaskedFresh, "at most ONE short card");
+  assert.include(unaskedFresh, "Build nothing and start no child");
+  assert.notInclude(unaskedFresh, "already agreed");
+
+  const agreedOnly: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [{ id: "3", state: "agreed", detail: "rule a" }],
+  };
+  const agreedFresh = freshPrompt(agreedOnly, []);
+  assert.include(agreedFresh, "already agreed");
+  assert.include(agreedFresh, "without asking the user again");
+  assert.notInclude(agreedFresh, "ONE short card");
 });
 
 it("takes no state from the number of a message that holds several decisions", () => {
@@ -600,7 +738,7 @@ it("takes no state from the number of a message that holds several decisions", (
       { message: 6, quote: "green", about: "" },
     ],
     ruleStates: [
-      { ids: ["6"], state: "planned", detail: "" },
+      { ids: ["6"], state: "unasked", detail: "" },
       { ids: ["6"], state: "none", detail: "" },
     ],
   });
@@ -609,17 +747,17 @@ it("takes no state from the number of a message that holds several decisions", (
   const each = briefOf(
     {
       ruleStates: [
-        { ids: ["6"], state: "planned", detail: "" },
+        { ids: ["6"], state: "unasked", detail: "" },
         { ids: ["6.2"], state: "none", detail: "" },
       ],
     },
     two,
   );
-  assert.deepEqual(statesOf(each), ["6 planned", "6.2 none"]);
+  assert.deepEqual(statesOf(each), ["6 unasked", "6.2 none"]);
   // The same when an earlier note already kept one of that message.
   const later = briefOf({
     decisions: [{ message: 3, quote: "Please", about: "" }],
-    ruleStates: [{ ids: ["3"], state: "planned", detail: "" }],
+    ruleStates: [{ ids: ["3"], state: "unasked", detail: "" }],
   });
   assert.deepEqual(statesOf(later), []);
 });
@@ -643,12 +781,30 @@ it("hands the state of a wish to the one that says it too", () => {
   assert.deepEqual(states([building, working]), [working]);
   // The other wish may say more, so somebody has to look at it.
   assert.isUndefined(states([{ id: "3.2", state: "none", detail: "" }]));
+  // "once" on the older wish must not override the newer wish's own state.
+  assert.deepEqual(
+    states([
+      { id: "3.2", state: "once", detail: "only once" },
+      { id: "3", state: "unasked", detail: "new wish" },
+    ]),
+    [{ id: "3", state: "unasked", detail: "new wish" }],
+  );
+  assert.deepEqual(
+    states([
+      { id: "3.2", state: "once", detail: "only once" },
+      { id: "3", state: "asked", detail: "card open" },
+    ]),
+    [{ id: "3", state: "asked", detail: "card open" }],
+  );
   // What the note says itself counts.
   const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
   assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);
 });
 
-const manyWishes = (count: number, state?: "planned" | "building"): StoredBrief => {
+const manyWishes = (
+  count: number,
+  state?: "planned" | "unasked" | "agreed" | "building",
+): StoredBrief => {
   const decisions = Array.from({ length: count }, (_, index) => ({
     id: String(index + 1),
     at: at(1),
@@ -686,16 +842,16 @@ it("spreads hundreds of old wishes over the notes, and never refuses one for a m
 
 it("gives a fresh lead a few unfinished rules at a time, those being built first", () => {
   const listed = (brief: StoredBrief) =>
-    [...freshPrompt(brief, []).matchAll(/"wish (\d+)" (?:planned|building): rule/g)].map(([, id]) =>
+    [...freshPrompt(brief, []).matchAll(/"wish (\d+)" (?:agreed|building): rule/g)].map(([, id]) =>
       Number(id),
     );
-  const planned = manyWishes(40, "planned");
-  assert.deepEqual(listed(planned).slice(0, 2), [40, 39]);
-  assert.lengthOf(listed(planned), 3);
-  assert.include(freshPrompt(planned, []), "37 more come up at later");
-  assert.deepEqual(listed(manyWishes(1, "planned")), [1]);
-  assert.deepEqual(listed(manyWishes(2, "planned")), [2, 1]);
-  const few = manyWishes(5, "planned");
+  const agreed = manyWishes(40, "agreed");
+  assert.deepEqual(listed(agreed).slice(0, 2), [40, 39]);
+  assert.lengthOf(listed(agreed), 3);
+  assert.include(freshPrompt(agreed, []), "37 more come up at later");
+  assert.deepEqual(listed(manyWishes(1, "agreed")), [1]);
+  assert.deepEqual(listed(manyWishes(2, "agreed")), [2, 1]);
+  const few = manyWishes(5, "agreed");
   const ruleStates = few.ruleStates!.map((one) =>
     one.id === "1" ? { ...one, state: "building" as const } : one,
   );

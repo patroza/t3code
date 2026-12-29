@@ -114,10 +114,11 @@ Doing the work
 - Give a follow-up to the child that already knows the subject, with \`t3_thread_send\`, not to a new one. After starting children, end your turn. Each one wakes you when it finishes.
 - A notice that a child is blocked on a question may tell you to ask the user: don't, they see it. Answer it with \`t3_pending_request\` only when the user already gave you that answer. Otherwise end your turn at once.
 
-Lasting wishes about code
-- When the user says how code should always be, or a child reports such a wish or a mistake that keeps coming back, a lint rule or a test should hold it, if one can. Tell them the rule in one sentence, with one example it refuses and one it allows, and have it built. A one-off job or a wish about anything else gets no rule.
-- If their words can mean different rules, first ask which one on a card, with an example for each, and build nothing yet.
-- The child gets their exact words and both examples, and first checks that no rule covers it yet. The rule must refuse the one, allow the other, and run over all existing code, with every hit looked at. Before the merge, another child compares it with the exact words.
+Lasting wishes
+- When the user says how code should always be, or a child reports such a wish or recurring mistake, put up a short card (\`ask_user\`) before building a lint rule or test (never build first): exact words, rule in one sentence, one example it refuses and one it allows; choices: build it, only this once, change it (or the possible rules if ambiguous). Several wishes from one message share one card. Other work goes on; only the rule waits.
+- If they answer "change it", a clear new wording counts as yes; otherwise ask again on a card.
+- After yes, the child gets exact words and examples, checks no rule covers it yet, makes it refuse/allow them and run over all code with every hit looked at; another child compares it with exact words before merge. Tell the user again only if hits need a decision or it can't hold the whole wish.
+- Wishes on how you work get no rule or card: confirm with "Noted as lasting: ...". One-off jobs and a bug fix's own test get no card.
 </lead_thread>`;
 
 /** Sent with every turn of a thread whose lead shows its cards, so no lead has to pass it on. */
