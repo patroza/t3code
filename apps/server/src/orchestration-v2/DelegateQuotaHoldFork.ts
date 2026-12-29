@@ -49,7 +49,7 @@ export function quotaHoldField(
     : {};
 }
 
-export function sameQuotaHold(
+function sameQuotaHold(
   left: OrchestrationV2QuotaHold | undefined,
   right: OrchestrationV2QuotaHold | undefined,
 ): boolean {
@@ -228,47 +228,45 @@ export const clearPendingQuotaHold = (job: PendingQuotaJob): Effect.Effect<void>
   return job.slot.onQuotaHold(undefined).pipe(Effect.ignoreCause({ log: true }));
 };
 
-export const syncRunQuotaHold = Effect.fn("DelegateQuotaHoldFork.syncRunQuotaHold")(
-  function* (input: {
-    readonly eventSink: EventSink.EventSinkV2["Service"];
-    readonly projectionStore: ProjectionStore.ProjectionStoreV2["Service"];
-    readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly threadId: ThreadId;
-    readonly runId: RunId;
-    readonly attemptId: RunAttemptId;
-    readonly hold: OrchestrationV2QuotaHold | undefined;
-  }) {
-    const run = yield* input.projectionStore
-      .getRun(input.threadId, input.runId)
-      .pipe(Effect.orElseSucceed(() => null));
-    if (!run || run.status !== "starting" || run.activeAttemptId !== input.attemptId) return;
-    if (sameQuotaHold(run.quotaHold, input.hold)) return;
-    const { quotaHold: _previous, ...rest } = run;
-    const updated: OrchestrationV2Run =
-      input.hold === undefined ? rest : { ...rest, quotaHold: input.hold };
-    const eventId = yield* input.idAllocator.allocate
-      .event({ threadId: input.threadId })
-      .pipe(Effect.orElseSucceed(() => null));
-    if (eventId === null) return;
-    const now = yield* DateTime.now;
-    yield* input.eventSink
-      .writeWithEffects({
-        events: [
-          {
-            id: eventId,
-            type: "run.updated",
-            threadId: input.threadId,
-            runId: input.runId,
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: now,
-            payload: updated,
-          },
-        ],
-        effects: [],
-      })
-      .pipe(Effect.ignoreCause({ log: true }));
-  },
-);
+const syncRunQuotaHold = Effect.fn("DelegateQuotaHoldFork.syncRunQuotaHold")(function* (input: {
+  readonly eventSink: EventSink.EventSinkV2["Service"];
+  readonly projectionStore: ProjectionStore.ProjectionStoreV2["Service"];
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly attemptId: RunAttemptId;
+  readonly hold: OrchestrationV2QuotaHold | undefined;
+}) {
+  const run = yield* input.projectionStore
+    .getRun(input.threadId, input.runId)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (!run || run.status !== "starting" || run.activeAttemptId !== input.attemptId) return;
+  if (sameQuotaHold(run.quotaHold, input.hold)) return;
+  const { quotaHold: _previous, ...rest } = run;
+  const updated: OrchestrationV2Run =
+    input.hold === undefined ? rest : { ...rest, quotaHold: input.hold };
+  const eventId = yield* input.idAllocator.allocate
+    .event({ threadId: input.threadId })
+    .pipe(Effect.orElseSucceed(() => null));
+  if (eventId === null) return;
+  const now = yield* DateTime.now;
+  yield* input.eventSink
+    .writeWithEffects({
+      events: [
+        {
+          id: eventId,
+          type: "run.updated",
+          threadId: input.threadId,
+          runId: input.runId,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: updated,
+        },
+      ],
+      effects: [],
+    })
+    .pipe(Effect.ignoreCause({ log: true }));
+});
 
 export function withQuotaHoldSlot(
   slot: LaunchSlot,
@@ -402,44 +400,44 @@ export const notifyParentOfQuotaHold = Effect.fn("DelegateQuotaHoldFork.notifyPa
   },
 );
 
-export const cancelQueuedQuotaHoldWake = Effect.fn(
-  "DelegateQuotaHoldFork.cancelQueuedQuotaHoldWake",
-)(function* <E>(input: {
-  readonly dispatch: QuotaHoldDispatch<E>;
-  readonly projections: ProjectionStore.ProjectionStoreV2["Service"];
-  readonly parentThreadId: ThreadId;
-  readonly runKey: string;
-}) {
-  const parent = yield* input.projections
-    .getThreadRecords(input.parentThreadId, ["runs"], { runStatuses: ["queued"] })
-    .pipe(Effect.orElseSucceed(() => null));
-  if (parent === null) return;
-  const messageId = quotaHoldMessageId(input.parentThreadId, input.runKey);
-  const queued = parent.runs.find(
-    (run) => run.status === "queued" && run.userMessageId === messageId,
-  );
-  if (queued === undefined) return;
-  yield* input
-    .dispatch({
-      type: "queued-run.cancel",
-      commandId: CommandId.make(
-        `server:delegated-quota-hold-cancel:${input.parentThreadId}:${input.runKey}`,
-      ),
-      threadId: input.parentThreadId,
-      runId: queued.id,
-    })
-    .pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("cancelling a delegated quota hold wake failed", {
-          parentThreadId: input.parentThreadId,
-          runKey: input.runKey,
-          cause,
-        }),
-      ),
+const cancelQueuedQuotaHoldWake = Effect.fn("DelegateQuotaHoldFork.cancelQueuedQuotaHoldWake")(
+  function* <E>(input: {
+    readonly dispatch: QuotaHoldDispatch<E>;
+    readonly projections: ProjectionStore.ProjectionStoreV2["Service"];
+    readonly parentThreadId: ThreadId;
+    readonly runKey: string;
+  }) {
+    const parent = yield* input.projections
+      .getThreadRecords(input.parentThreadId, ["runs"], { runStatuses: ["queued"] })
+      .pipe(Effect.orElseSucceed(() => null));
+    if (parent === null) return;
+    const messageId = quotaHoldMessageId(input.parentThreadId, input.runKey);
+    const queued = parent.runs.find(
+      (run) => run.status === "queued" && run.userMessageId === messageId,
     );
-});
+    if (queued === undefined) return;
+    yield* input
+      .dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make(
+          `server:delegated-quota-hold-cancel:${input.parentThreadId}:${input.runKey}`,
+        ),
+        threadId: input.parentThreadId,
+        runId: queued.id,
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("cancelling a delegated quota hold wake failed", {
+            parentThreadId: input.parentThreadId,
+            runKey: input.runKey,
+            cause,
+          }),
+        ),
+      );
+  },
+);
 
-export const handleQuotaHoldRunEvent = Effect.fn("DelegateQuotaHoldFork.handleQuotaHoldRunEvent")(
+const handleQuotaHoldRunEvent = Effect.fn("DelegateQuotaHoldFork.handleQuotaHoldRunEvent")(
   function* (
     engine: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch">,
     projections: ProjectionStore.ProjectionStoreV2["Service"],
