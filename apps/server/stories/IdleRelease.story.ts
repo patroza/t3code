@@ -8,7 +8,6 @@ const story = Story.make({
   providers: {
     claude: {
       driver: "claudeAgent",
-      idleTimeoutMs: 2 * 60_000,
       capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } },
     },
   },

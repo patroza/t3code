@@ -94,6 +94,7 @@ vi.mock("../../native/native-layout-metrics", () => ({ useDeviceType: () => "pho
 vi.mock("../../native/use-native-mail-search-toolbar", () => ({
   useNativeMailSearchToolbar: () => false,
 }));
+vi.mock("../../native/TitleMenuTapArea.ios", () => ({ TitleMenuTapArea: () => null }));
 vi.mock("../../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => vi.fn() }));
 vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
   useAdaptiveWorkspaceLayout: () => ({ layout: { usesSplitView: false } }),

@@ -70,6 +70,7 @@ export async function openLeadQuickAdd(): Promise<void> {
     sheet,
     mNow(msg("Quick add")),
     "",
+    true,
     () => {},
     () => {
       if (appAtomRegistry.get(sessionAtom) === session) appAtomRegistry.set(sessionAtom, null);

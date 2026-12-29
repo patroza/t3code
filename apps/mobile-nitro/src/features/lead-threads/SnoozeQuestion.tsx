@@ -2,7 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { threadTitleSnoozes } from "@t3tools/client-runtime/state/thread-list";
-import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
@@ -107,9 +107,8 @@ export function SnoozedUntil({
       leadCommandSucceeded(result, m, m(msg("Could not bring the question back")));
     }
   };
-  const status = isIndefiniteSnooze(until)
-    ? m(msg({ context: "thread status" })`Snoozed`)
-    : m(msg`Snoozed, ${{ remaining: snoozeWakeLabel(until, { now }, m) }} left`);
+  const status =
+    snoozeRemainingLabel(until, { now }, m) ?? m(msg({ context: "thread status" })`Snoozed`);
   return (
     <>
       <Text fontSize={12} color={theme.muted} numberOfLines={1} layout={{ flexShrink: 0 }}>
