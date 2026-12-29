@@ -593,7 +593,7 @@ it("keeps how far the rule for a wish is, and asks only for what has no state", 
   assert.deepEqual(statesOf(next), ["3.2 asked", "6 working", "passed-2 none"]);
 });
 
-it("never regresses asked, agreed, building, working or once back to unasked", () => {
+it("blocks regressing agreed, building, and working while allowing explicit asked and once transitions", () => {
   const initial = briefOf({
     decisions: [{ message: 6, quote: "green", about: "" }],
     ruleStates: [
@@ -610,17 +610,50 @@ it("never regresses asked, agreed, building, working or once back to unasked", (
     "passed-2 asked",
     "3.2 once",
   ]);
-  // Reporting an earlier state is ignored.
+  // Reporting an earlier state for agreed/building/working is ignored,
+  // while asked -> unasked and once -> unasked/asked are allowed when explicit.
   const regressed = briefOf(
     {
       ruleStates: [
-        { ids: ["3", "3.2", "passed-2", "6"], state: "unasked", detail: "" },
-        { ids: ["3", "3.2", "6"], state: "asked", detail: "" },
+        { ids: ["3", "6"], state: "unasked", detail: "" },
+        { ids: ["3", "6"], state: "asked", detail: "" },
+        { ids: ["passed-2"], state: "unasked", detail: "card withdrawn" },
+        { ids: ["3.2"], state: "asked", detail: "re-asked" },
       ],
     },
     initial,
   );
-  assert.deepEqual(statesOf(regressed), ["6 building", "3 agreed", "passed-2 asked", "3.2 once"]);
+  assert.deepEqual(statesOf(regressed), [
+    "6 building",
+    "3 agreed",
+    "3.2 asked",
+    "passed-2 unasked",
+  ]);
+  // once -> unasked is also allowed explicitly, while working stays protected.
+  const withWorking = briefOf(
+    {
+      ruleStates: [
+        { ids: ["6"], state: "working", detail: "rule-x" },
+        { ids: ["3.2"], state: "once", detail: "only once" },
+      ],
+    },
+    regressed,
+  );
+  const explicitOnceBack = briefOf(
+    {
+      ruleStates: [
+        { ids: ["6"], state: "asked", detail: "" },
+        { ids: ["3.2"], state: "unasked", detail: "user repeated strongly" },
+      ],
+    },
+    withWorking,
+  );
+  assert.deepEqual(statesOf(explicitOnceBack), [
+    "3 agreed",
+    "passed-2 unasked",
+    "3.2 unasked",
+    "6 working",
+  ]);
   // Moving forward or explicitly changing mind (once -> agreed, agreed -> once) still works.
   const moved = briefOf(
     {
@@ -630,9 +663,9 @@ it("never regresses asked, agreed, building, working or once back to unasked", (
         { ids: ["3.2"], state: "agreed", detail: "now wants a rule" },
       ],
     },
-    regressed,
+    explicitOnceBack,
   );
-  assert.deepEqual(statesOf(moved), ["6 building", "passed-2 agreed", "3.2 agreed", "3 once"]);
+  assert.deepEqual(statesOf(moved), ["passed-2 agreed", "3.2 agreed", "6 working", "3 once"]);
 });
 
 it("keeps legacy planned briefs readable and asks the lead to sort them on fresh start", () => {
@@ -645,24 +678,36 @@ it("keeps legacy planned briefs readable and asks the lead to sort them on fresh
   };
   assert.deepEqual(parseBrief(renderBrief(legacy)), legacy);
   const fresh = freshPrompt(legacy, []);
-  assert.include(fresh, "ONE short card");
+  assert.include(fresh, "at most ONE short card");
+  assert.include(fresh, "Leave one alone while a card about it is open.");
   assert.include(fresh, "marked `planned`");
+  assert.include(fresh, "general yes to cleaning up the brief does not");
+  assert.include(fresh, "Follow up means: without asking the user again");
   assert.include(fresh, "planned: no word gratis");
   // A later note can sort legacy planned into agreed, unasked, once or none.
   const sorted = briefOf({ ruleStates: [{ ids: ["3"], state: "agreed", detail: "yes" }] }, legacy);
   assert.deepEqual(statesOf(sorted), ["3 agreed", "3.2 none"]);
 });
 
-it("keeps fresh start silent for asked and once, collects unasked on one card, and follows up agreed", () => {
+it("keeps fresh start silent for once/working, checks asked, collects unasked on one card, and follows up agreed", () => {
   const quiet: StoredBrief = {
     ...PREVIOUS,
     ruleStates: [
-      { id: "3", state: "asked", detail: "card open" },
       { id: "3.2", state: "once", detail: "" },
       { id: "passed-2", state: "working", detail: "rule x" },
     ],
   };
   assert.notInclude(freshPrompt(quiet, []), "unfinished_rules");
+
+  const askedOnly: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [{ id: "3", state: "asked", detail: "card open" }],
+  };
+  const askedFresh = freshPrompt(askedOnly, []);
+  assert.include(askedFresh, "Leave one alone while a card about it is open.");
+  assert.include(askedFresh, "marked `asked`");
+  assert.include(askedFresh, "Follow up means: without asking the user again");
+  assert.include(askedFresh, "at most ONE short card");
 
   const unaskedOnly: StoredBrief = {
     ...PREVIOUS,
@@ -672,7 +717,7 @@ it("keeps fresh start silent for asked and once, collects unasked on one card, a
     ],
   };
   const unaskedFresh = freshPrompt(unaskedOnly, []);
-  assert.include(unaskedFresh, "ONE short card");
+  assert.include(unaskedFresh, "at most ONE short card");
   assert.include(unaskedFresh, "Build nothing and start no child");
   assert.notInclude(unaskedFresh, "already agreed");
 
@@ -736,6 +781,21 @@ it("hands the state of a wish to the one that says it too", () => {
   assert.deepEqual(states([building, working]), [working]);
   // The other wish may say more, so somebody has to look at it.
   assert.isUndefined(states([{ id: "3.2", state: "none", detail: "" }]));
+  // "once" on the older wish must not override the newer wish's own state.
+  assert.deepEqual(
+    states([
+      { id: "3.2", state: "once", detail: "only once" },
+      { id: "3", state: "unasked", detail: "new wish" },
+    ]),
+    [{ id: "3", state: "unasked", detail: "new wish" }],
+  );
+  assert.deepEqual(
+    states([
+      { id: "3.2", state: "once", detail: "only once" },
+      { id: "3", state: "asked", detail: "card open" },
+    ]),
+    [{ id: "3", state: "asked", detail: "card open" }],
+  );
   // What the note says itself counts.
   const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
   assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);

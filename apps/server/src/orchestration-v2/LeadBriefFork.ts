@@ -478,11 +478,10 @@ function traceShortAnswers(
   return { ...brief, decisions, passedOn, retired };
 }
 
-/** A later note must not silently send an asked, agreed or refused wish back to an earlier stage. */
+/** A later note must not silently send an agreed, building or working wish back to unasked/asked. */
 const regressesRuleState = (from: RuleState["state"], to: RuleState["state"]): boolean =>
-  (from === "asked" && (to === "unasked" || to === "planned")) ||
-  ((from === "agreed" || from === "building" || from === "working" || from === "once") &&
-    (to === "unasked" || to === "planned" || to === "asked"));
+  (from === "agreed" || from === "building" || from === "working") &&
+  (to === "unasked" || to === "planned" || to === "asked");
 
 /** The states known before and the note's, for wishes that are still kept. Never refuses anything. */
 function mergeRuleStates(input: {
@@ -545,6 +544,7 @@ const TAKE_OVER_ORDER: ReadonlyArray<RuleState["state"]> = [
  */
 function takeOver(from: RuleState, own: RuleState | undefined, id: string): RuleState {
   const state = from.state === "working" ? "building" : from.state;
+  if (from.state === "once" && own !== undefined) return own;
   if (own === undefined || own.state === "none") return { ...from, id, state };
   if (TAKE_OVER_ORDER.indexOf(own.state) > TAKE_OVER_ORDER.indexOf(state)) return own;
   const detail =
@@ -569,7 +569,11 @@ const withoutState = ({ decisions, passedOn, ruleStates = [] }: Kept): ReadonlyA
 };
 
 const isAgreedWork = ({ state }: RuleState): boolean => state === "agreed" || state === "building";
-const isUnaskedWish = ({ state }: RuleState): boolean => state === "unasked" || state === "planned";
+const isUnaskedWish = ({ state }: RuleState): boolean =>
+  state === "unasked" || state === "asked" || state === "planned";
+
+const FOLLOW_UP_STEPS =
+  "without asking the user again, and look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it. Otherwise write to the child that had it, or start one.";
 
 /** Picks up to `RULES_AT_ONCE`, rotating the last place so stuck ones hold up nobody for good. */
 const pickRules = (
@@ -608,16 +612,27 @@ function unfinishedRules(brief: StoredBrief): string | null {
     const next = pickRules(inOrder, brief.writtenAt);
     const waiting = agreedOpen.length - next.length;
     parts.push(
-      `The user already agreed to a lint rule or test for these wishes, and none holds them yet:\n${format(next)}\nFollow each up before you end this turn, without asking the user again, and look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it. Otherwise write to the child that had it, or start one.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't start those now.`}`,
+      `The user already agreed to a lint rule or test for these wishes, and none holds them yet:\n${format(next)}\nFollow each up before you end this turn, ${FOLLOW_UP_STEPS}${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't start those now.`}`,
     );
   }
   if (unaskedOpen.length > 0) {
     // Newest first: what the user said last matters most.
     const next = pickRules(unaskedOpen.toReversed(), brief.writtenAt);
     const waiting = unaskedOpen.length - next.length;
+    const hasAsked = next.some(({ state }) => state === "asked");
     const hasPlanned = next.some(({ state }) => state === "planned");
+    const askedNote = hasAsked
+      ? " For any marked `asked`: leave it alone while a card about it is open or if the user chose only this once; if the user answered yes, follow it up; if no open card and no answer from the user can be found, it counts as `unasked`."
+      : "";
+    const plannedNote = hasPlanned
+      ? " For any marked `planned` (from an older brief): check your brief's decisions first. Only a decision that says yes to a rule for that very wish, or to building rules for the listed wishes, counts as a yes (a general yes to cleaning up the brief does not); if such a yes exists, follow it up, otherwise it counts as `unasked`."
+      : "";
+    const followUpHint =
+      agreedOpen.length === 0 && (hasAsked || hasPlanned)
+        ? ` Follow up means: ${FOLLOW_UP_STEPS}`
+        : "";
     parts.push(
-      `These lasting wishes about code have no lint rule or test yet, and need the user's yes before anything is built:\n${format(next)}\nPut them together on ONE short card with \`ask_user\` before you end this turn: exact words, one-sentence rule, one example it refuses and one it allows, with choices to build, only this once, or change. Build nothing and start no child for them until the user says yes.${hasPlanned ? " For any marked `planned` (from an older brief), check your brief's decisions first: if the user already said yes to a rule for it, follow it up instead; otherwise include it on that same one card." : ""} They may hear about the rule, just not about your fresh start.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't ask about those now.`}`,
+      `These lasting wishes about code have no lint rule or test yet, and need the user's yes before anything is built:\n${format(next)}\nLeave one alone while a card about it is open.${askedNote}${plannedNote}${followUpHint} Put all remaining \`unasked\` wishes together on at most ONE short card with \`ask_user\` before you end this turn: exact words, one-sentence rule, one example it refuses and one it allows, with choices to build it, only this once, or change it. Build nothing and start no child for them until the user says yes. They may hear about the rule, just not about your fresh start.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't ask about those now.`}`,
     );
   }
   return `<unfinished_rules>\n${parts.join("\n\n")}\n</unfinished_rules>`;
@@ -1185,7 +1200,7 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
 - A wish about the code may leave the brief when a lint rule or a test enforces it, under enforced: the user agreed to that, and you have seen on the main branch that this check fails when the wish is broken, all of it and not only a part. A guide, one of your rules, or code that does it already is not enough. What no check can hold, such as an approval or how you work, never leaves this way. In doubt it stays.
 - That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this and for nothing else. Never name a message of the user that is about something else.
-- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. Use "unasked", "asked", "agreed", "building", "working", "once" or "none" (only how all code is written gets a rule; product behavior/UI, how you work and one-offs are "none").
+- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. Use "unasked", "asked", "agreed", "building", "working", "once" or "none" (only how all code is written gets a rule; product behavior/UI, how you work and one-offs are "none"). Update any \`asked\` wish whose card was answered, withdrawn or settled in a message.
 - A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
 - The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
 - Room, in characters:
