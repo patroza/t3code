@@ -81,6 +81,7 @@ interface PendingQuotaAccount {
 }
 
 const lastReportedHold = new WeakMap<PendingQuotaJob, OrchestrationV2QuotaHold | undefined>();
+const clearedHold = new WeakSet<PendingQuotaJob>();
 
 function matchingModelResetMs(
   modelResets: ReadonlyMap<string, PendingQuotaHoldState>,
@@ -113,21 +114,7 @@ export function computePendingQuotaHold(input: {
   const label = accountLabel.trim();
   if (!label) return undefined;
 
-  let accountResetMs = 0;
-  let unknownReset = false;
-  const quota = account.quota;
-  if (quota) {
-    if (quota.reset > now) {
-      accountResetMs = quota.reset;
-    } else if (quota.probeUntil !== undefined && quota.probeUntil > now) {
-      if (quota.candidateUntil !== undefined && quota.candidateUntil > now) {
-        accountResetMs = quota.candidateUntil;
-      } else if (quota.candidateUntil === undefined || quota.candidateUntil === 0) {
-        unknownReset = true;
-      }
-    }
-  }
-
+  const accountResetMs = account.quota && account.quota.reset > now ? account.quota.reset : 0;
   const modelResetMs = matchingModelResetMs(account.modelResets, model, now);
   const effectiveResetMs = Math.max(accountResetMs, modelResetMs);
 
@@ -138,13 +125,6 @@ export function computePendingQuotaHold(input: {
       account: TrimmedNonEmptyString.make(label),
       resetAt: IsoDateTime.make(DateTime.formatIso(DateTime.makeUnsafe(effectiveResetMs))),
       ...(modelOnly ? { model: TrimmedNonEmptyString.make(model.trim()) } : {}),
-    };
-  }
-
-  if (unknownReset) {
-    return {
-      account: TrimmedNonEmptyString.make(label),
-      resetAt: null,
     };
   }
 
@@ -194,8 +174,7 @@ export const syncPendingQuotaHolds = Effect.fn("DelegateQuotaHoldFork.syncPendin
       for (const job of account.pending) {
         if (!job.slot.onQuotaHold) continue;
         const mightBeHeld =
-          (account.quota !== undefined &&
-            Math.max(account.quota.probeUntil ?? 0, account.quota.reset) > now) ||
+          (account.quota !== undefined && account.quota.reset > now) ||
           account.modelResets.size > 0;
         let next: OrchestrationV2QuotaHold | undefined;
         if (mightBeHeld) {
@@ -214,7 +193,10 @@ export const syncPendingQuotaHolds = Effect.fn("DelegateQuotaHoldFork.syncPendin
         const previous = lastReportedHold.get(job);
         if (sameQuotaHold(previous, next)) continue;
         if (next === undefined) lastReportedHold.delete(job);
-        else lastReportedHold.set(job, next);
+        else {
+          clearedHold.delete(job);
+          lastReportedHold.set(job, next);
+        }
         yield* job.slot.onQuotaHold(next).pipe(Effect.ignoreCause({ log: true }));
       }
     }
@@ -223,7 +205,8 @@ export const syncPendingQuotaHolds = Effect.fn("DelegateQuotaHoldFork.syncPendin
 
 export const clearPendingQuotaHold = (job: PendingQuotaJob): Effect.Effect<void> => {
   if (!job.slot.onQuotaHold) return Effect.void;
-  if (lastReportedHold.get(job) === undefined) return Effect.void;
+  if (clearedHold.has(job)) return Effect.void;
+  clearedHold.add(job);
   lastReportedHold.delete(job);
   return job.slot.onQuotaHold(undefined).pipe(Effect.ignoreCause({ log: true }));
 };
@@ -251,7 +234,11 @@ const syncRunQuotaHold = Effect.fn("DelegateQuotaHoldFork.syncRunQuotaHold")(fun
   if (eventId === null) return;
   const now = yield* DateTime.now;
   yield* input.eventSink
-    .writeWithEffects({
+    .writeIfRunCurrent({
+      threadId: input.threadId,
+      runId: input.runId,
+      activeAttemptId: input.attemptId,
+      expectedStatus: "starting",
       events: [
         {
           id: eventId,
@@ -263,7 +250,6 @@ const syncRunQuotaHold = Effect.fn("DelegateQuotaHoldFork.syncRunQuotaHold")(fun
           payload: updated,
         },
       ],
-      effects: [],
     })
     .pipe(Effect.ignoreCause({ log: true }));
 });
@@ -302,10 +288,19 @@ export function quotaHoldWakeMessage(input: {
   readonly now: number;
 }): { readonly text: string; readonly summary: string } | null {
   const { taskId, hold, now } = input;
+  const isModelOnly = hold.model !== undefined;
+  const targetStart = isModelOnly
+    ? `model ${hold.model} (account ${hold.account})`
+    : `account ${hold.account}`;
+  const targetWait = isModelOnly
+    ? `model ${hold.model} on account ${hold.account}`
+    : `account ${hold.account}`;
+  const alternative = isModelOnly ? "another model or account" : "another account";
+  const summaryTarget = isModelOnly ? `${hold.model} on ${hold.account}` : hold.account;
   if (hold.resetAt === null) {
     return {
-      text: `Delegated task ${taskId} cannot start on account ${hold.account}: its quota is exhausted and the reset time is unknown. The thread is still held and can be cancelled with task_cancel if you want to choose another account.`,
-      summary: `Delegated task waiting on ${hold.account} (reset time unknown)`,
+      text: `Delegated task ${taskId} cannot start on ${targetStart}: its quota is exhausted and the reset time is unknown. The thread is still held and can be cancelled with task_cancel if you want to choose ${alternative}.`,
+      summary: `Delegated task waiting on ${summaryTarget} (reset time unknown)`,
     };
   }
   const resetMs = Date.parse(hold.resetAt);
@@ -315,13 +310,13 @@ export function quotaHoldWakeMessage(input: {
   const duration = formatHoldDuration(waitMs);
   if (waitMs > VERY_LONG_HOLD_MS) {
     return {
-      text: `Delegated task ${taskId} cannot start on account ${hold.account}: its quota is exhausted until ${hold.resetAt} (${duration}). The thread is still held and can be cancelled with task_cancel if you want to choose another account.`,
-      summary: `Delegated task waiting on ${hold.account} until ${hold.resetAt}`,
+      text: `Delegated task ${taskId} cannot start on ${targetStart}: its quota is exhausted until ${hold.resetAt} (${duration}). The thread is still held and can be cancelled with task_cancel if you want to choose ${alternative}.`,
+      summary: `Delegated task waiting on ${summaryTarget} until ${hold.resetAt}`,
     };
   }
   return {
-    text: `Delegated task ${taskId} is waiting for account ${hold.account}, which is out of quota until ${hold.resetAt} (${duration}). The thread is still held and will start automatically at refill, or you can cancel it with task_cancel and choose another account.`,
-    summary: `Delegated task waiting on ${hold.account} until ${hold.resetAt}`,
+    text: `Delegated task ${taskId} is waiting for ${targetWait}, which is out of quota until ${hold.resetAt} (${duration}). The thread is still held and will start automatically at refill, or you can cancel it with task_cancel and choose ${alternative}.`,
+    summary: `Delegated task waiting on ${summaryTarget} until ${hold.resetAt}`,
   };
 }
 
@@ -350,7 +345,15 @@ export const notifyParentOfQuotaHold = Effect.fn("DelegateQuotaHoldFork.notifyPa
   }) {
     const now = input.now ?? (yield* Clock.currentTimeMillis);
     const wake = quotaHoldWakeMessage({ taskId: input.taskId, hold: input.hold, now });
-    if (wake === null) return;
+    if (wake === null) {
+      yield* cancelQueuedQuotaHoldWake({
+        dispatch: input.dispatch,
+        projections: input.projections,
+        parentThreadId: input.parentThreadId,
+        runKey: input.runKey,
+      });
+      return;
+    }
     const parent = yield* input.projections
       .getThreadRecords(input.parentThreadId, ["subagents"], { subagentIds: [input.taskId] })
       .pipe(Effect.orElseSucceed(() => null));
@@ -376,8 +379,7 @@ export const notifyParentOfQuotaHold = Effect.fn("DelegateQuotaHoldFork.notifyPa
         text: wake.text,
         notification: {
           source: {
-            kind: "delegated_task",
-            taskIds: [input.taskId],
+            kind: "subagent",
             ...(input.childThreadId === null ? {} : { childThreadId: input.childThreadId }),
           },
           outcome: "updated",
@@ -501,6 +503,33 @@ export const syncRemoteQuotaHold = Effect.fn("DelegateQuotaHoldFork.syncRemoteQu
         projections: input.projections,
         parentThreadId: input.parentThreadId,
         runKey: input.runKey,
+      });
+    }
+  },
+);
+
+export const clearRemoteQuotaHold = Effect.fn("DelegateQuotaHoldFork.clearRemoteQuotaHold")(
+  function* <E>(input: {
+    readonly dispatch: QuotaHoldDispatch<E>;
+    readonly projections: ProjectionStore.ProjectionStoreV2["Service"];
+    readonly parentThreadId: ThreadId;
+    readonly taskId: NodeId;
+    readonly runKeys: ReadonlySet<string>;
+  }) {
+    const keys = new Set(input.runKeys);
+    const parent = yield* input.projections
+      .getThreadRecords(input.parentThreadId, ["subagents"], { subagentIds: [input.taskId] })
+      .pipe(Effect.orElseSucceed(() => null));
+    const remote = parent?.subagents[0]?.remoteChild;
+    if (remote !== undefined) {
+      keys.add(`${remote.threadId}:${remote.runId ?? input.taskId}`);
+    }
+    for (const runKey of keys) {
+      yield* cancelQueuedQuotaHoldWake({
+        dispatch: input.dispatch,
+        projections: input.projections,
+        parentThreadId: input.parentThreadId,
+        runKey,
       });
     }
   },

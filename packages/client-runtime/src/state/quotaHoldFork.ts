@@ -71,8 +71,8 @@ export function quotaHoldStarting(
   const { account, resetAt } = run.quotaHold;
   const label =
     resetAt === null
-      ? msg`Waiting for ${{ account }} (reset time unknown)`
-      : msg`Waiting for ${{ account }}, free again at ${{ time: formatQuotaHoldTime(resetAt, now) }}`;
+      ? msg`Reset time unknown, waiting for ${{ account }}`
+      : msg`Free again at ${{ time: formatQuotaHoldTime(resetAt, now) }}, waiting for ${{ account }}`;
   const provider = providers?.find((candidate) => candidate.instanceId === run.providerInstanceId);
   const driver = session?.driver ?? provider?.driver;
   return {

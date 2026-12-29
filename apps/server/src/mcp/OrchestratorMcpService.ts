@@ -2750,11 +2750,16 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    const remoteState =
+      task.result === null
+        ? remoteDelegation.runState
+          ? yield* remoteDelegation.runState(scope, task)
+          : { status: yield* remoteDelegation.runStatus(scope, task) }
+        : undefined;
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
         ? workingTaskStatus(
-            (yield* remoteDelegation.runStatus(scope, task)) ??
-              (task.status === "pending" ? "queued" : "running"),
+            remoteState?.status ?? (task.status === "pending" ? "queued" : "running"),
           )
         : task.status === "completed" ||
             task.status === "failed" ||
@@ -2763,10 +2768,7 @@ const make = Effect.gen(function* () {
           ? task.status
           : "completed";
     const terminal = isTerminalTaskStatus(status);
-    const remoteQuotaHold =
-      status === "starting" && remoteDelegation.runQuotaHold
-        ? yield* remoteDelegation.runQuotaHold(scope, task)
-        : undefined;
+    const remoteQuotaHold = status === "starting" ? remoteState?.quotaHold : undefined;
     if (
       acknowledgeTerminal &&
       terminal &&

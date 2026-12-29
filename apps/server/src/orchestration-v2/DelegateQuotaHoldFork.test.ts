@@ -1,6 +1,10 @@
 import {
+  CommandId,
+  EventId,
   IsoDateTime,
+  MessageId,
   NodeId,
+  ProjectId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
@@ -8,29 +12,49 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { OrchestrationV2QuotaHold } from "@t3tools/contracts/quotaHoldFork";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  makeRun,
+  makeThread,
+  runEvent,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import {
   LONG_HOLD_NOTIFY_MS,
   MIN_VISIBLE_HOLD_MS,
   VERY_LONG_HOLD_MS,
+  clearRemoteQuotaHold,
   computePendingQuotaHold,
   formatHoldDuration,
+  layerReactor,
   notifyParentOfQuotaHold,
   quotaHoldField,
   quotaHoldWakeMessage,
   syncRemoteQuotaHold,
+  withQuotaHoldSlot,
 } from "./DelegateQuotaHoldFork.ts";
+import * as EventSink from "./EventSink.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 
 const parentThreadId = ThreadId.make("thread:parent");
 const childThreadId = ThreadId.make("thread:child");
@@ -156,7 +180,10 @@ describe("DelegateQuotaHoldFork", () => {
 
       yield* TestClock.adjust("16 seconds");
       yield* Fiber.join(shortFiber);
-      assert.deepEqual(shortHolds, []);
+      assert.deepEqual(
+        shortHolds.filter((hold) => hold !== undefined),
+        [],
+      );
 
       // Longer hold interrupted (cancelled): clears hold via acquireRelease finalizer
       const now2 = yield* Clock.currentTimeMillis;
@@ -294,23 +321,21 @@ describe("DelegateQuotaHoldFork", () => {
     ),
   );
 
-  it("computes unknown-reset holds and enforces wake thresholds", () => {
+  it("stays silent during the startup probe and enforces wake thresholds and model wording", () => {
     const now = Date.parse("2026-12-29T03:24:00.000Z");
 
-    // Unknown reset time during probe without candidateUntil
-    const unknown = computePendingQuotaHold({
-      account: {
-        quota: { reset: 0, probeUntil: now + 20_000 },
-        modelResets: new Map(),
-      },
-      model: undefined,
-      now,
-      accountLabel: "Account Alpha",
-    });
-    assert.deepEqual(unknown, {
-      account: TrimmedNonEmptyString.make("Account Alpha"),
-      resetAt: null,
-    });
+    // During the 30s startup probe after a restart without a confirmed reset -> show nothing, tell nobody
+    assert.isUndefined(
+      computePendingQuotaHold({
+        account: {
+          quota: { reset: 0, probeUntil: now + 20_000 },
+          modelResets: new Map(),
+        },
+        model: undefined,
+        now,
+        accountLabel: "Account Alpha",
+      }),
+    );
 
     // Under 30s -> no visible hold
     assert.isUndefined(
@@ -346,9 +371,23 @@ describe("DelegateQuotaHoldFork", () => {
       now,
     });
     assert.isNotNull(mediumWake);
-    assert.include(mediumWake!.text, "Account Alpha");
+    assert.include(mediumWake!.text, "account Account Alpha");
     assert.include(mediumWake!.text, "52m");
     assert.include(mediumWake!.text, "task_cancel");
+
+    // Single-model hold names the model instead of blaming the whole account
+    const modelWake = quotaHoldWakeMessage({
+      taskId,
+      hold: {
+        account: TrimmedNonEmptyString.make("Account Alpha"),
+        resetAt: isoAt(now + 52 * 60_000),
+        model: TrimmedNonEmptyString.make("claude-opus-4-6"),
+      },
+      now,
+    });
+    assert.isNotNull(modelWake);
+    assert.include(modelWake!.text, "model claude-opus-4-6 on account Account Alpha");
+    assert.include(modelWake!.text, "another model or account");
 
     // > 6 hours (weekly quota) -> immediate cannot-start warning
     const weeklyWake = quotaHoldWakeMessage({
@@ -495,5 +534,436 @@ describe("DelegateQuotaHoldFork", () => {
         assert.include(dispatched[1]!.text ?? "", "Remote Account");
         assert.include(dispatched[1]!.text ?? "", "reset time is unknown");
       }),
+  );
+
+  it.effect(
+    "uses conditional writeIfRunCurrent against real EventSink/ProjectionStore so concurrent cancel or start is never overwritten",
+    () =>
+      Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:cond-write");
+        const instanceId = ProviderInstanceId.make("antigravity-alpha");
+        const modelSelection = { instanceId, model: "gemini-4-neon" };
+
+        yield* eventSink.write({
+          events: [
+            threadCreatedEvent(
+              "cond:thread",
+              makeThread(threadId, now, {
+                projectId: ProjectId.make("project:cond"),
+                title: "Child",
+                modelSelection,
+              }),
+            ),
+          ],
+        });
+
+        const hold: OrchestrationV2QuotaHold = {
+          account: TrimmedNonEmptyString.make("Account Alpha"),
+          resetAt: IsoDateTime.make("2026-12-29T04:16:00.000Z"),
+        };
+
+        // Case 1: run cancelled between projectionStore.getRun and eventSink.writeIfRunCurrent
+        const run1Id = RunId.make("run:cond-cancel");
+        const attempt1Id = RunAttemptId.make("attempt:cond-cancel");
+        const run1 = makeRun(threadId, run1Id, now, {
+          ordinal: 1,
+          providerInstanceId: instanceId,
+          modelSelection,
+          activeAttemptId: attempt1Id,
+          status: "starting",
+        });
+        yield* eventSink.write({ events: [runEvent("cond:run1", "run.created", run1)] });
+
+        const cancelInBetweenAllocator: IdAllocator.IdAllocatorV2["Service"] = {
+          ...idAllocator,
+          allocate: {
+            ...idAllocator.allocate,
+            event: (args) =>
+              Effect.gen(function* () {
+                yield* eventSink
+                  .write({
+                    events: [
+                      runEvent("cond:run1-cancelled", "run.updated", {
+                        ...run1,
+                        status: "cancelled",
+                        completedAt: now,
+                      }),
+                    ],
+                  })
+                  .pipe(Effect.orDie);
+                return yield* idAllocator.allocate.event(args);
+              }),
+          },
+        };
+
+        const slot1 = withQuotaHoldSlot(
+          { capacity: 1, release: Effect.void },
+          {
+            eventSink,
+            projectionStore,
+            idAllocator: cancelInBetweenAllocator,
+            threadId,
+            runId: run1Id,
+            attemptId: attempt1Id,
+          },
+        );
+        yield* slot1.onQuotaHold!(hold);
+        const afterCancel = yield* projectionStore.getRun(threadId, run1Id);
+        assert.equal(afterCancel?.status, "cancelled");
+        assert.isUndefined(afterCancel?.quotaHold);
+
+        // Case 2: run starts ("running") between projectionStore.getRun and clearing the hold
+        const run2Id = RunId.make("run:cond-start");
+        const attempt2Id = RunAttemptId.make("attempt:cond-start");
+        const run2 = makeRun(threadId, run2Id, now, {
+          ordinal: 2,
+          providerInstanceId: instanceId,
+          modelSelection,
+          activeAttemptId: attempt2Id,
+          status: "starting",
+          quotaHold: hold,
+        });
+        yield* eventSink.write({ events: [runEvent("cond:run2", "run.created", run2)] });
+
+        const startInBetweenAllocator: IdAllocator.IdAllocatorV2["Service"] = {
+          ...idAllocator,
+          allocate: {
+            ...idAllocator.allocate,
+            event: (args) =>
+              Effect.gen(function* () {
+                yield* eventSink
+                  .write({
+                    events: [
+                      runEvent("cond:run2-running", "run.updated", {
+                        ...run2,
+                        status: "running",
+                        startedAt: now,
+                      }),
+                    ],
+                  })
+                  .pipe(Effect.orDie);
+                return yield* idAllocator.allocate.event(args);
+              }),
+          },
+        };
+
+        const slot2 = withQuotaHoldSlot(
+          { capacity: 1, release: Effect.void },
+          {
+            eventSink,
+            projectionStore,
+            idAllocator: startInBetweenAllocator,
+            threadId,
+            runId: run2Id,
+            attemptId: attempt2Id,
+          },
+        );
+        yield* slot2.onQuotaHold!(undefined);
+        const afterStart = yield* projectionStore.getRun(threadId, run2Id);
+        assert.equal(afterStart?.status, "running");
+      }).pipe(Effect.provide(makePersistenceLayers().layerAll)),
+  );
+
+  it.effect(
+    "clears a pre-restart persisted quotaHold from SQLite when the job is granted with empty lastReportedHold",
+    () =>
+      Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:restart-clear");
+        const runId = RunId.make("run:restart-clear");
+        const attemptId = RunAttemptId.make("attempt:restart-clear");
+        const instanceId = ProviderInstanceId.make("antigravity-free");
+        const modelSelection = { instanceId, model: "gemini-4-neon" };
+        const persistedHold: OrchestrationV2QuotaHold = {
+          account: TrimmedNonEmptyString.make("Account Alpha"),
+          resetAt: IsoDateTime.make("2026-12-29T04:16:00.000Z"),
+        };
+
+        yield* eventSink.write({
+          events: [
+            threadCreatedEvent(
+              "restart-clear:thread",
+              makeThread(threadId, now, {
+                projectId: ProjectId.make("project:restart-clear"),
+                title: "Child",
+                modelSelection,
+              }),
+            ),
+            runEvent(
+              "restart-clear:run",
+              "run.created",
+              makeRun(threadId, runId, now, {
+                ordinal: 1,
+                providerInstanceId: instanceId,
+                modelSelection,
+                activeAttemptId: attemptId,
+                status: "starting",
+                quotaHold: persistedHold,
+              }),
+            ),
+          ],
+        });
+
+        const { valid } = yield* launches.acquire(
+          instanceId,
+          parentThreadId,
+          attemptId,
+          withQuotaHoldSlot(
+            { capacity: 2, release: Effect.void },
+            { eventSink, projectionStore, idAllocator, threadId, runId, attemptId },
+          ),
+        );
+        assert.isTrue(yield* valid);
+        const afterGrant = yield* projectionStore.getRun(threadId, runId);
+        assert.equal(afterGrant?.status, "starting");
+        assert.isUndefined(afterGrant?.quotaHold);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            makePersistenceLayers().layerAll,
+            DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "reactor delivers one single wake across deadline changes and restarts, and withdraws a queued wake when shortened or cleared",
+    () => {
+      const instanceId = ProviderInstanceId.make("codex");
+      const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+      const adapter = {
+        instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+        openSession: () => Effect.die("No provider process needed"),
+      } as ProviderAdapter.ProviderAdapter["Service"];
+      const database = SqlitePersistence.layerMemory;
+      const harness = ProviderReplayHarness.layerWithRegistry(
+        { name: "quota-hold-reactor" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: database, runEffectWorker: false },
+      );
+      const layer = layerReactor.pipe(Layer.provideMerge(harness));
+      return Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const parentId = ThreadId.make("thread:reactor-parent");
+        const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
+
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("reactor:create-parent"),
+          threadId: parentId,
+          projectId: ProjectId.make("project:reactor"),
+          title: "Parent",
+          modelSelection,
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+          ...modes,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("reactor:send-parent"),
+          threadId: parentId,
+          messageId: MessageId.make("message:reactor-parent"),
+          text: "Delegate work",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const parentRun = {
+          ...(yield* projections.getThreadRecords(parentId, ["runs"])).runs[0]!,
+          status: "running" as const,
+          startedAt: now,
+        };
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("reactor:parent-running"),
+              type: "run.updated",
+              threadId: parentId,
+              runId: parentRun.id,
+              occurredAt: now,
+              payload: parentRun,
+            },
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("reactor:delegate"),
+          parentThreadId: parentId,
+          parentRunId: parentRun.id,
+          parentNodeId: parentRun.rootNodeId!,
+          task: "Do work",
+          completionWake: "always",
+          modelSelection,
+          createdBy: "agent",
+          creationSource: "mcp",
+          ...modes,
+        });
+
+        const task = (yield* projections.getThreadRecords(parentId, ["subagents"])).subagents[0]!;
+        const childId = task.childThreadId!;
+        const childRun = (yield* projections.getThreadRecords(childId, ["runs"])).runs[0]!;
+        const startingChildRun = { ...childRun, status: "starting" as const };
+
+        const parentWakeRuns = () =>
+          projections
+            .getThreadRecords(parentId, ["runs"])
+            .pipe(
+              Effect.map(({ runs }) =>
+                runs.filter((run) => run.userMessageId.startsWith("message:delegated-quota-hold:")),
+              ),
+            );
+
+        const waitForParentWakeStatus = (afterSeq: number, status: "queued" | "cancelled") =>
+          orchestrator.streamReactorEvents("lifecycle", afterSeq).pipe(
+            Stream.filter(
+              (event) =>
+                event.threadId === parentId &&
+                (event.type === "run.created" || event.type === "run.updated") &&
+                event.payload.userMessageId.startsWith("message:delegated-quota-hold:") &&
+                event.payload.status === status,
+            ),
+            Stream.runHead,
+          );
+
+        // Let the forked reactor subscribe to streamReactorEvents before publishing child updates.
+        yield* TestClock.adjust("1 millis");
+        for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
+
+        // 1. Long hold (45m) -> reactor queues exactly 1 wake on the busy parent
+        const seqBeforeHold = yield* eventSink.latestSequence();
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("reactor:hold-1"),
+              type: "run.updated",
+              threadId: childId,
+              runId: childRun.id,
+              occurredAt: now,
+              payload: {
+                ...startingChildRun,
+                quotaHold: {
+                  account: TrimmedNonEmptyString.make("Account Alpha"),
+                  resetAt: isoAt(nowMs + 45 * 60_000),
+                },
+              },
+            },
+          ],
+        });
+        yield* waitForParentWakeStatus(seqBeforeHold, "queued");
+        const wakesAfterFirst = yield* parentWakeRuns();
+        assert.equal(wakesAfterFirst.length, 1);
+        assert.equal(wakesAfterFirst[0]?.status, "queued");
+
+        // 2. Deadline shifts to 55m (or a restarted reactor replays) -> still 1 wake
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("reactor:hold-2"),
+              type: "run.updated",
+              threadId: childId,
+              runId: childRun.id,
+              occurredAt: now,
+              payload: {
+                ...startingChildRun,
+                quotaHold: {
+                  account: TrimmedNonEmptyString.make("Account Alpha"),
+                  resetAt: isoAt(nowMs + 55 * 60_000),
+                },
+              },
+            },
+          ],
+        });
+        // Simulated restart: a fresh notifyParentOfQuotaHold call against the same DB
+        yield* notifyParentOfQuotaHold({
+          dispatch: orchestrator.dispatch,
+          projections,
+          parentThreadId: parentId,
+          taskId: task.id,
+          childThreadId: childId,
+          runKey: childRun.id,
+          hold: {
+            account: TrimmedNonEmptyString.make("Account Alpha"),
+            resetAt: isoAt(nowMs + 60 * 60_000),
+          },
+          now: nowMs,
+        });
+        assert.equal((yield* parentWakeRuns()).length, 1);
+
+        // 3. Deadline shortens to 5m (<= 10m) -> queued wake is withdrawn
+        const seqBeforeShorten = yield* eventSink.latestSequence();
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("reactor:hold-short"),
+              type: "run.updated",
+              threadId: childId,
+              runId: childRun.id,
+              occurredAt: now,
+              payload: {
+                ...startingChildRun,
+                quotaHold: {
+                  account: TrimmedNonEmptyString.make("Account Alpha"),
+                  resetAt: isoAt(nowMs + 5 * 60_000),
+                },
+              },
+            },
+          ],
+        });
+        yield* waitForParentWakeStatus(seqBeforeShorten, "cancelled");
+        const wakesAfterShorten = yield* parentWakeRuns();
+        assert.equal(wakesAfterShorten.length, 1);
+        assert.equal(wakesAfterShorten[0]?.status, "cancelled");
+
+        // 4. Remote task wake queued while parent is busy is withdrawn by clearRemoteQuotaHold
+        const remoteRunKey = "remote-thread-1:remote-run-1";
+        yield* syncRemoteQuotaHold({
+          dispatch: orchestrator.dispatch,
+          projections,
+          parentThreadId: parentId,
+          taskId: task.id,
+          runKey: remoteRunKey,
+          status: "starting",
+          quotaHold: {
+            account: TrimmedNonEmptyString.make("Remote Account"),
+            resetAt: isoAt(nowMs + 45 * 60_000),
+          },
+        });
+        const remoteWakeBefore = (yield* parentWakeRuns()).find((run) =>
+          run.userMessageId.endsWith(remoteRunKey),
+        );
+        assert.equal(remoteWakeBefore?.status, "queued");
+        yield* clearRemoteQuotaHold({
+          dispatch: orchestrator.dispatch,
+          projections,
+          parentThreadId: parentId,
+          taskId: task.id,
+          runKeys: new Set([remoteRunKey]),
+        });
+        const remoteWakeAfter = (yield* parentWakeRuns()).find((run) =>
+          run.userMessageId.endsWith(remoteRunKey),
+        );
+        assert.equal(remoteWakeAfter?.status, "cancelled");
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    },
   );
 });

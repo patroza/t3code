@@ -114,7 +114,9 @@ describe("quotaHoldFork", () => {
       makeProjection({ status: "starting", quotaHold: hold, sessionStatus: "ready" }),
       providers,
     );
-    expect(starting?.providerStartingLabel).toMatch(/^Waiting for Account Alpha, free again at /);
+    expect(starting?.providerStartingLabel).toMatch(
+      /^Free again at .+, waiting for Account Alpha$/,
+    );
     expect(starting?.providerStarting?.driver).toBe("antigravity");
 
     // Unknown reset time
@@ -125,7 +127,7 @@ describe("quotaHoldFork", () => {
       }),
       providers,
     );
-    expect(unknown?.providerStartingLabel).toBe("Waiting for Account Alpha (reset time unknown)");
+    expect(unknown?.providerStartingLabel).toBe("Reset time unknown, waiting for Account Alpha");
 
     // Normal start without hold -> normal Starting label
     const normal = deriveThreadActivityRun(makeProjection({ status: "starting" }), providers);
