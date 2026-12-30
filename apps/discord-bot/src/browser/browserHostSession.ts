@@ -3,7 +3,6 @@ import { PREVIEW_AUTOMATION_HOST_WS_METHODS } from "@t3tools/contracts/previewAu
 import type { RpcSession } from "@t3tools/client-runtime/rpc";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import {
@@ -11,18 +10,17 @@ import {
   browserResponseAfterDeliveryFailure,
 } from "./BrowserAutomationHost.ts";
 
-const causeMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const REGISTER_AGAIN_MS = 1_000;
+const MAX_RETRY_MS = 60_000;
 
 /**
- * Serves the server's browser requests from `host`. The server ends the stream when it evicts
- * an unresponsive host, so a clean end re-registers; a failure stops the host.
+ * Serves the server's browser requests from `host` until interrupted. The server ends the stream
+ * when it evicts an unresponsive host, so a clean end re-registers. A failure does too, waiting
+ * longer each time until a connection succeeds; closing the host is up to the session.
  */
-export const serveBrowserHost = (
-  client: RpcSession["client"],
-  host: BrowserAutomationHost,
-  onStopped: () => void,
-) =>
-  Stream.suspend(() =>
+export const serveBrowserHost = (client: RpcSession["client"], host: BrowserAutomationHost) => {
+  let failures = 0;
+  return Stream.suspend(() =>
     client[PREVIEW_AUTOMATION_HOST_WS_METHODS.previewAutomationConnect](host.registration()),
   ).pipe(
     Stream.runForEach((event) =>
@@ -30,6 +28,7 @@ export const serveBrowserHost = (
         const startedAt = yield* Clock.currentTimeMillis;
         const response = yield* Effect.promise(() => host.consume(event));
         if (event.type === "connected") {
+          failures = 0;
           const focusHost = client[PREVIEW_AUTOMATION_HOST_WS_METHODS.previewAutomationFocusHost];
           yield* Effect.forEach(host.reclaims(), (claim) => focusHost(claim), {
             discard: true,
@@ -63,18 +62,19 @@ export const serveBrowserHost = (
         );
       }),
     ),
-    Effect.repeat(Schedule.spaced("1 second")),
-    Effect.catchCause((cause) =>
-      Effect.sync(onStopped).pipe(
-        Effect.andThen(Effect.promise(() => host.close())),
-        Effect.ignore,
-        Effect.andThen(
-          Effect.logError(`Bot browser automation host stopped: ${causeMessage(cause)}`),
-        ),
-      ),
-    ),
-    Effect.asVoid,
+    Effect.as(REGISTER_AGAIN_MS),
+    Effect.catchCause((cause) => {
+      const delayMs = Math.min(REGISTER_AGAIN_MS * 2 ** failures, MAX_RETRY_MS);
+      failures += 1;
+      return Effect.logWarning("Bot browser automation host disconnected; connecting again.", {
+        delayMs,
+        cause,
+      }).pipe(Effect.as(delayMs));
+    }),
+    Effect.flatMap((delayMs) => Effect.sleep(delayMs)),
+    Effect.forever,
   );
+};
 
 /** Routes the thread's browser tool calls to this bot's browser instead of the server's. */
 export const claimBrowserHostThread = Effect.fn("BotBrowserHost.claimThread")(

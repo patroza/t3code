@@ -671,11 +671,7 @@ export const makeT3Session = (botConfig: DiscordBotConfig) =>
               try {
                 const host = await BrowserAutomationHost.launch(botConfig, environmentId);
                 browserHost = host;
-                browserFiber = runtime.runFork(
-                  serveBrowserHost(connected.client, host, () => {
-                    if (browserHost === host) browserHost = null;
-                  }),
-                );
+                browserFiber = runtime.runFork(serveBrowserHost(connected.client, host));
                 await runtime.runPromise(
                   Effect.logInfo("Bot browser automation host active", {
                     profile: botConfig.browserProfile,

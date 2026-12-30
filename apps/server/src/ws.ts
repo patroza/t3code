@@ -368,7 +368,10 @@ import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { makeIdentityWsSession } from "./identity/identityWsHandlers.ts";
-import { makePreviewAutomationHostWsHandlers } from "./preview/forkPreviewAutomationHost.ts";
+import {
+  makePreviewAutomationHostWsHandlers,
+  PreviewAutomationExternalHosts,
+} from "./preview/forkPreviewAutomationHost.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
@@ -5370,6 +5373,7 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    const externalHosts = yield* PreviewAutomationExternalHosts;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
@@ -5436,6 +5440,7 @@ export const layer = Layer.unwrap(
             ),
           ),
         ),
+        Effect.provideService(PreviewAutomationExternalHosts, externalHosts),
       ),
     );
   }),
