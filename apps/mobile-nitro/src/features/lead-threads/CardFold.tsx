@@ -19,6 +19,7 @@ import {
   type PlaceRequest,
   placeMarkAtom,
   placeRequestAtom,
+  quoteMissingAtom,
 } from "@t3tools/client-runtime/state/question-place";
 import { threadFeedEntryMatchesSource } from "@t3tools/client-runtime/work-log/thread-feed";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -33,8 +34,8 @@ import { findQuestionPlace, leadThreads } from "../../state/leadThreads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
-import { useTheme } from "../../ui/theme.ts";
-import { dismissKeyboard, showToast } from "../../ui/uikit.ts";
+import { colorWithAlpha, useTheme } from "../../ui/theme.ts";
+import { dismissKeyboard } from "../../ui/uikit.ts";
 
 /** The thread that asks opens at the question, with the card open. */
 export function askPlace(card: LeadCard) {
@@ -207,23 +208,46 @@ export function OnTyping(props: {
   ) : null;
 }
 
-function showNotice(message: string) {
-  const hide = showToast({ message, actionTitle: "", onAction: () => {}, onDismiss: () => {} });
-  setTimeout(hide, PLACE_NOTICE_MS);
+// Not a native toast: that one attaches to the quote's sheet and closes along with it.
+function QuoteMissing() {
+  const theme = useTheme();
+  const m = useMessages();
+  useEffect(() => {
+    const timer = setTimeout(() => appAtomRegistry.set(quoteMissingAtom, null), PLACE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <View
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        marginLeft: 12,
+        marginRight: 12,
+        marginBottom: 8,
+        padding: 12,
+      }}
+      style={{ background: theme.groupedCard, cornerRadius: 16 }}
+    >
+      <Icon name="exclamationmark.triangle" size={16} color={theme.icon} />
+      <Text fontSize={14} fontWeight="medium" color={theme.foreground} layout={{ flex: 1 }}>
+        {m(msg("Couldn't find this message in the conversation"))}
+      </Text>
+    </View>
+  );
 }
 
 function PlaceSearch({ request }: { readonly request: PlaceRequest }) {
-  const m = useMessages();
   useEffect(
     () =>
       findQuestionPlace(appAtomRegistry, request, (place) => {
         appAtomRegistry.set(placeRequestAtom, null);
         if (place !== null) jumpToPlace(appAtomRegistry, request.thread, place);
         else if (request.messageId !== undefined) {
-          showNotice(m(msg("Couldn't find this message in the conversation")));
+          appAtomRegistry.set(quoteMissingAtom, scopedThreadKey(request.thread));
         }
       }),
-    [request, m],
+    [request],
   );
   return null;
 }
@@ -231,9 +255,11 @@ function PlaceSearch({ request }: { readonly request: PlaceRequest }) {
 /** Reads the timeline only while a place is asked for. */
 export function PlaceJump({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const request = useAtomValue(placeRequestAtom);
-  return request !== null && scopedThreadKey(request.thread) === scopedThreadKey(threadRef) ? (
-    <PlaceSearch request={request} />
-  ) : null;
+  const isMissing = useAtomValue(quoteMissingAtom) === scopedThreadKey(threadRef);
+  if (request !== null && scopedThreadKey(request.thread) === scopedThreadKey(threadRef)) {
+    return <PlaceSearch request={request} />;
+  }
+  return isMissing ? <QuoteMissing /> : null;
 }
 
 function Marked({ children }: { readonly children: ReactNode }) {
@@ -242,7 +268,11 @@ function Marked({ children }: { readonly children: ReactNode }) {
     const timer = setTimeout(() => appAtomRegistry.set(placeMarkAtom, null), PLACE_MARK_MS);
     return () => clearTimeout(timer);
   }, []);
-  return <View style={{ background: theme.cardAlt, cornerRadius: 12 }}>{children}</View>;
+  return (
+    <View style={{ background: colorWithAlpha(theme.primary, 0.1), cornerRadius: 12 }}>
+      {children}
+    </View>
+  );
 }
 
 /** The timeline's hook around every row: tints the message a question's place was found at, briefly. */
