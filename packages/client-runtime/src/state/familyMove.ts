@@ -252,6 +252,51 @@ type Move = NonNullable<ReturnType<typeof familyMoveOf>>;
 const stateIn = ({ parts }: Move, { environmentId, threadId }: ScopedThreadRef) =>
   parts.get(environmentId)?.states.get(threadId);
 
+type Phase = "moving" | "moved" | "partly" | "stopped" | "not";
+
+const titleWithRoot = (phase: Phase, title: string, place: string): FamilyText => {
+  switch (phase) {
+    case "moving":
+      return msg`Moving ${{ title }} to ${{ place }}`;
+    case "moved":
+      return msg`Moved to ${{ place }}`;
+    case "partly":
+      return msg`Partly moved to ${{ place }}`;
+    case "stopped":
+      return msg`Stopped moving to ${{ place }}`;
+    case "not":
+      return msg`Not moved to ${{ place }}`;
+  }
+};
+
+/** When the thread the dialog was opened on stays, only the threads that move are counted. */
+const titleOf = (phase: Phase, moved: number, count: number, place: string): FamilyText => {
+  switch (phase) {
+    case "moving":
+      return msg`${plural(count, {
+        one: part`Moving ${{ count }} thread to ${{ place }}`,
+        other: part`Moving ${{ count }} threads to ${{ place }}`,
+      })}`;
+    case "moved":
+      return msg`${plural(count, {
+        one: part`Moved ${{ count }} thread to ${{ place }}`,
+        other: part`Moved ${{ count }} threads to ${{ place }}`,
+      })}`;
+    case "partly":
+      return msg`Moved ${{ moved }} of ${{ count }} threads to ${{ place }}`;
+    case "stopped":
+      return msg`${plural(count, {
+        one: part`Stopped moving ${{ count }} thread to ${{ place }}`,
+        other: part`Stopped moving ${{ count }} threads to ${{ place }}`,
+      })}`;
+    case "not":
+      return msg`${plural(count, {
+        one: part`${{ count }} thread not moved to ${{ place }}`,
+        other: part`${{ count }} threads not moved to ${{ place }}`,
+      })}`;
+  }
+};
+
 /** What the dialog shows once a move began. */
 export function familyProgress(input: {
   readonly move: Move;
@@ -416,17 +461,22 @@ export function familyProgress(input: {
   const unreachable = new Set(
     left.filter(({ environmentId }) => !isConnected(environmentId)).map(({ machine }) => machine),
   );
+  const root = byKey.get(threadKey(plan.root));
+  const phase = !again
+    ? isDone
+      ? "moved"
+      : "moving"
+    : count("stopped") > 0
+      ? "stopped"
+      : moved > 0
+        ? "partly"
+        : "not";
   return {
     kind: "progress",
-    title: again
-      ? count("stopped") > 0
-        ? msg`Stopped moving to ${{ place: to }}`
-        : moved > 0
-          ? msg`Partly moved to ${{ place: to }}`
-          : msg`Not moved to ${{ place: to }}`
-      : isDone
-        ? msg`Moved to ${{ place: to }}`
-        : msg`Moving ${{ title: byKey.get(threadKey(plan.root))?.title ?? moving[0]?.title ?? "" }} to ${{ place: to }}`,
+    title:
+      root?.moves === true
+        ? titleWithRoot(phase, root.title, to)
+        : titleOf(phase, moved, total, to),
     alert: paused
       ? {
           title: msg`${{ place: to }} is not answering`,

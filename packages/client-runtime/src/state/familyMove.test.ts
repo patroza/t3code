@@ -345,10 +345,13 @@ const progressOf = (
     paused = false,
     connected = true,
     mayBeThere,
+    picked,
   }: {
     readonly paused?: boolean;
     readonly connected?: boolean;
     readonly mayBeThere?: string;
+    /** What moves, when that is not everything on the laptop. */
+    readonly picked?: ReadonlyArray<string>;
   } = {},
 ) => {
   const machines = family();
@@ -365,7 +368,7 @@ const progressOf = (
       parent: node.parent,
       pointer: node.pointer,
       isLead: node.isLead,
-      moves: node.machine === LAPTOP,
+      moves: picked?.includes(node.title) ?? node.machine === LAPTOP,
     })),
   };
   const job: FamilyMoveJob = {
@@ -464,6 +467,21 @@ it("says when the other machine is off, and offers a failed thread again", () =>
   );
 });
 
+it.each<[title: string, ...states: ReadonlyArray<FamilyMoveThreadState["state"]>]>([
+  ["Moving 2 threads to Workshop", "moved", "finishing"],
+  ["Moved 2 threads to Workshop", "moved", "moved"],
+  ["Moved 1 of 2 threads to Workshop", "moved", "failed"],
+  ["Stopped moving 2 threads to Workshop", "moved", "stopped"],
+  ["2 threads not moved to Workshop", "failed", "failed"],
+  ["Moving 1 thread to Workshop", "waiting"],
+])("says what moves when the lead stays: %s", (title, ...states) => {
+  const picked = ["Receipt emails", "Payment form"].slice(0, states.length);
+  const { view } = progressOf(Object.fromEntries(picked.map((name, at) => [name, states[at]!])), {
+    picked,
+  });
+  expect(say(view.title)).toBe(title);
+});
+
 it("leads back to the choices when a machine never got its part, or has forgotten it", async () => {
   const { registry, session, view, machinesAtom, jobsAtom, started } = openDialog();
   session.setChoice(registry, "everywhere");
@@ -551,8 +569,7 @@ it("shows the next move too, once the lead is on the other machine", async () =>
   // The clock of the first one's machine runs ahead.
   registry.set(jobsAtom, { [LAPTOP]: [older, first, jobOf(second, () => "moving", 3)] });
   later();
-  expect(say(view("progress").title)).toBe("Moving Release 4.2 to Workshop");
-  expect(say(view("progress").count)).toBe("0 of 1 moved");
+  expect(say(view("progress").title)).toBe("Moving 1 thread to Workshop");
 
   registry.set(jobsAtom, { [LAPTOP]: [older, first, jobOf(second, () => "failed", 3)] });
   later();

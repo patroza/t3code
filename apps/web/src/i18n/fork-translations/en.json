@@ -53,11 +53,56 @@
   "0018cccbb2cfc7f4": ["Left on ", ["machine"], ": pictures and files in messages."],
   "987ffa3c28ace030": [["machine"], " to ", ["place"]],
   "69c66d062b9f0648": ["Stays on ", ["machine"]],
+  "dfc7a40462acfd5d": ["Moving ", ["title"], " to ", ["place"]],
+  "ad57a44ed43a271a": ["Moved to ", ["place"]],
+  "f5b5396031ce2850": ["Partly moved to ", ["place"]],
+  "7448849efa0aea7e": ["Stopped moving to ", ["place"]],
+  "61441f547b5f858c": ["Not moved to ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Moving ", ["count"], " thread to ", ["place"]],
+        "other": ["Moving ", ["count"], " threads to ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Moved ", ["count"], " thread to ", ["place"]],
+        "other": ["Moved ", ["count"], " threads to ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": ["Moved ", ["moved"], " of ", ["count"], " threads to ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Stopped moving ", ["count"], " thread to ", ["place"]],
+        "other": ["Stopped moving ", ["count"], " threads to ", ["place"]]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread not moved to ", ["place"]],
+        "other": [["count"], " threads not moved to ", ["place"]]
+      }
+    ]
+  ],
   "b2411cf5fed82fd2": "Waiting for its subagents to finish",
   "e89de3c42d10eee8": ["No longer on ", ["machine"]],
   "e10f6ebe7222a81b": ["Not started on ", ["machine"]],
   "847e1063bba2c785": [["machine"], " is not connected"],
-  "ad57a44ed43a271a": ["Moved to ", ["place"]],
   "af575f62d404f2af": "Could not move",
   "543f899ab0683d16": ["Paused until ", ["place"], " answers"],
   "239fa5c9632e1335": ["Moving to ", ["place"], "…"],
@@ -69,10 +114,6 @@
   "ec99e580d7554ca2": "Keeps working, moves last",
   "43b7fc31723dca62": ["Keeps working, moves after ", ["title"]],
   "c62ab7cede6c923a": "New since the start, so it is not part of this move.",
-  "7448849efa0aea7e": ["Stopped moving to ", ["place"]],
-  "f5b5396031ce2850": ["Partly moved to ", ["place"]],
-  "61441f547b5f858c": ["Not moved to ", ["place"]],
-  "dfc7a40462acfd5d": ["Moving ", ["title"], " to ", ["place"]],
   "64cdfcc1588521f1": [["place"], " is not answering"],
   "03decfcac2bb43dd": ["The move goes on by itself when ", ["place"], " is back."],
   "9c4dcf852beca433": [["moved"], " of ", ["total"], " moved"],

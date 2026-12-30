@@ -125,11 +125,56 @@
   "c6a908935a3d206c": ["Bleibt auf ", ["machine"], ": Dateien, die Git ignoriert."],
   "0018cccbb2cfc7f4": ["Bleibt auf ", ["machine"], ": Bilder und Dateien in Nachrichten."],
   "987ffa3c28ace030": [["machine"], " nach ", ["place"]],
+  "dfc7a40462acfd5d": [["title"], " wird nach ", ["place"], " verschoben"],
+  "ad57a44ed43a271a": ["Nach ", ["place"], " verschoben"],
+  "f5b5396031ce2850": ["Teilweise nach ", ["place"], " verschoben"],
+  "7448849efa0aea7e": ["Umzug nach ", ["place"], " gestoppt"],
+  "61441f547b5f858c": ["Nicht nach ", ["place"], " verschoben"],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread wird nach ", ["place"], " verschoben"],
+        "other": [["count"], " Threads werden nach ", ["place"], " verschoben"]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread nach ", ["place"], " verschoben"],
+        "other": [["count"], " Threads nach ", ["place"], " verschoben"]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " von ", ["count"], " Threads nach ", ["place"], " verschoben"],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Umzug von ", ["count"], " Thread nach ", ["place"], " gestoppt"],
+        "other": ["Umzug von ", ["count"], " Threads nach ", ["place"], " gestoppt"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread nicht nach ", ["place"], " verschoben"],
+        "other": [["count"], " Threads nicht nach ", ["place"], " verschoben"]
+      }
+    ]
+  ],
   "b2411cf5fed82fd2": "Wartet, bis seine Subagenten fertig sind",
   "e89de3c42d10eee8": ["Nicht mehr auf ", ["machine"]],
   "e10f6ebe7222a81b": ["Auf ", ["machine"], " nicht gestartet"],
   "847e1063bba2c785": [["machine"], " ist nicht verbunden"],
-  "ad57a44ed43a271a": ["Nach ", ["place"], " verschoben"],
   "af575f62d404f2af": "Konnte nicht verschoben werden",
   "543f899ab0683d16": ["Pausiert, bis ", ["place"], " antwortet"],
   "239fa5c9632e1335": ["Wird nach ", ["place"], " verschoben…"],
@@ -141,10 +186,6 @@
   "ec99e580d7554ca2": "Arbeitet weiter, geht als Letzter",
   "43b7fc31723dca62": ["Arbeitet weiter, geht nach ", ["title"]],
   "c62ab7cede6c923a": "Neu seit dem Start, gehört also nicht zu diesem Umzug.",
-  "7448849efa0aea7e": ["Umzug nach ", ["place"], " gestoppt"],
-  "f5b5396031ce2850": ["Teilweise nach ", ["place"], " verschoben"],
-  "61441f547b5f858c": ["Nicht nach ", ["place"], " verschoben"],
-  "dfc7a40462acfd5d": [["title"], " wird nach ", ["place"], " verschoben"],
   "64cdfcc1588521f1": [["place"], " antwortet nicht"],
   "03decfcac2bb43dd": ["Der Umzug geht von selbst weiter, wenn ", ["place"], " wieder da ist."],
   "9c4dcf852beca433": [["moved"], " von ", ["total"], " verschoben"],

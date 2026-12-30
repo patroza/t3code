@@ -125,11 +125,56 @@
   "c6a908935a3d206c": ["Stannar på ", ["machine"], ": filer som Git ignorerar."],
   "0018cccbb2cfc7f4": ["Stannar på ", ["machine"], ": bilder och filer i meddelanden."],
   "987ffa3c28ace030": [["machine"], " till ", ["place"]],
+  "dfc7a40462acfd5d": ["Flyttar ", ["title"], " till ", ["place"]],
+  "ad57a44ed43a271a": ["Flyttad till ", ["place"]],
+  "f5b5396031ce2850": ["Delvis flyttad till ", ["place"]],
+  "7448849efa0aea7e": ["Flytten till ", ["place"], " stoppades"],
+  "61441f547b5f858c": ["Inte flyttad till ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Flyttar ", ["count"], " tråd till ", ["place"]],
+        "other": ["Flyttar ", ["count"], " trådar till ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " tråd flyttad till ", ["place"]],
+        "other": [["count"], " trådar flyttade till ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " av ", ["count"], " trådar flyttade till ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Flytten av ", ["count"], " tråd till ", ["place"], " stoppades"],
+        "other": ["Flytten av ", ["count"], " trådar till ", ["place"], " stoppades"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " tråd inte flyttad till ", ["place"]],
+        "other": [["count"], " trådar inte flyttade till ", ["place"]]
+      }
+    ]
+  ],
   "b2411cf5fed82fd2": "Väntar på att dess underagenter blir klara",
   "e89de3c42d10eee8": ["Inte längre på ", ["machine"]],
   "e10f6ebe7222a81b": ["Inte startad på ", ["machine"]],
   "847e1063bba2c785": [["machine"], " är inte ansluten"],
-  "ad57a44ed43a271a": ["Flyttad till ", ["place"]],
   "af575f62d404f2af": "Kunde inte flyttas",
   "543f899ab0683d16": ["Pausad tills ", ["place"], " svarar"],
   "239fa5c9632e1335": ["Flyttar till ", ["place"], "…"],
@@ -141,10 +186,6 @@
   "ec99e580d7554ca2": "Arbetar vidare, flyttas sist",
   "43b7fc31723dca62": ["Arbetar vidare, flyttas efter ", ["title"]],
   "c62ab7cede6c923a": "Ny sedan starten, så den ingår inte i den här flytten.",
-  "7448849efa0aea7e": ["Flytten till ", ["place"], " stoppades"],
-  "f5b5396031ce2850": ["Delvis flyttad till ", ["place"]],
-  "61441f547b5f858c": ["Inte flyttad till ", ["place"]],
-  "dfc7a40462acfd5d": ["Flyttar ", ["title"], " till ", ["place"]],
   "64cdfcc1588521f1": [["place"], " svarar inte"],
   "03decfcac2bb43dd": ["Flytten fortsätter av sig själv när ", ["place"], " är tillbaka."],
   "9c4dcf852beca433": [["moved"], " av ", ["total"], " flyttade"],

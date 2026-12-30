@@ -53,11 +53,56 @@
   "0018cccbb2cfc7f4": ["Se queda en ", ["machine"], ": imágenes y archivos de los mensajes."],
   "987ffa3c28ace030": ["De ", ["machine"], " a ", ["place"]],
   "69c66d062b9f0648": ["Se queda en ", ["machine"]],
+  "dfc7a40462acfd5d": ["Moviendo ", ["title"], " a ", ["place"]],
+  "ad57a44ed43a271a": ["Movido a ", ["place"]],
+  "f5b5396031ce2850": ["Movido en parte a ", ["place"]],
+  "7448849efa0aea7e": ["Traslado a ", ["place"], " detenido"],
+  "61441f547b5f858c": ["No se movió a ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Moviendo ", ["count"], " hilo a ", ["place"]],
+        "other": ["Moviendo ", ["count"], " hilos a ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " hilo movido a ", ["place"]],
+        "other": [["count"], " hilos movidos a ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " de ", ["count"], " hilos movidos a ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Traslado de ", ["count"], " hilo a ", ["place"], " detenido"],
+        "other": ["Traslado de ", ["count"], " hilos a ", ["place"], " detenido"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " hilo no movido a ", ["place"]],
+        "other": [["count"], " hilos no movidos a ", ["place"]]
+      }
+    ]
+  ],
   "b2411cf5fed82fd2": "Esperando a que terminen sus subagentes",
   "e89de3c42d10eee8": ["Ya no está en ", ["machine"]],
   "e10f6ebe7222a81b": ["No iniciado en ", ["machine"]],
   "847e1063bba2c785": [["machine"], " no está conectado"],
-  "ad57a44ed43a271a": ["Movido a ", ["place"]],
   "af575f62d404f2af": "No se pudo mover",
   "543f899ab0683d16": ["En pausa hasta que ", ["place"], " responda"],
   "239fa5c9632e1335": ["Moviendo a ", ["place"], "…"],
@@ -69,10 +114,6 @@
   "ec99e580d7554ca2": "Sigue trabajando, se mueve al final",
   "43b7fc31723dca62": ["Sigue trabajando, se mueve después de ", ["title"]],
   "c62ab7cede6c923a": "Nuevo desde el inicio, así que no forma parte de este traslado.",
-  "7448849efa0aea7e": ["Traslado a ", ["place"], " detenido"],
-  "f5b5396031ce2850": ["Movido en parte a ", ["place"]],
-  "61441f547b5f858c": ["No se movió a ", ["place"]],
-  "dfc7a40462acfd5d": ["Moviendo ", ["title"], " a ", ["place"]],
   "64cdfcc1588521f1": [["place"], " no responde"],
   "03decfcac2bb43dd": ["El traslado sigue solo cuando ", ["place"], " vuelva."],
   "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],

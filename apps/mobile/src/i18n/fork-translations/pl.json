@@ -129,11 +129,64 @@
   "c6a908935a3d206c": ["Zostaje na ", ["machine"], ": pliki ignorowane przez Git."],
   "0018cccbb2cfc7f4": ["Zostaje na ", ["machine"], ": obrazy i pliki w wiadomościach."],
   "987ffa3c28ace030": ["Z ", ["machine"], " na ", ["place"]],
+  "dfc7a40462acfd5d": ["Przenoszenie ", ["title"], " na ", ["place"]],
+  "ad57a44ed43a271a": ["Przeniesiono na ", ["place"]],
+  "f5b5396031ce2850": ["Częściowo przeniesiono na ", ["place"]],
+  "7448849efa0aea7e": ["Zatrzymano przenoszenie na ", ["place"]],
+  "61441f547b5f858c": ["Nie przeniesiono na ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Przenoszenie ", ["count"], " wątku na ", ["place"]],
+        "few": ["Przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "many": ["Przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "other": ["Przenoszenie ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Przeniesiono ", ["count"], " wątek na ", ["place"]],
+        "few": ["Przeniesiono ", ["count"], " wątki na ", ["place"]],
+        "many": ["Przeniesiono ", ["count"], " wątków na ", ["place"]],
+        "other": ["Przeniesiono ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": ["Przeniesiono ", ["moved"], " z ", ["count"], " wątków na ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Zatrzymano przenoszenie ", ["count"], " wątku na ", ["place"]],
+        "few": ["Zatrzymano przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "many": ["Zatrzymano przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "other": ["Zatrzymano przenoszenie ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Nie przeniesiono ", ["count"], " wątku na ", ["place"]],
+        "few": ["Nie przeniesiono ", ["count"], " wątków na ", ["place"]],
+        "many": ["Nie przeniesiono ", ["count"], " wątków na ", ["place"]],
+        "other": ["Nie przeniesiono ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
   "b2411cf5fed82fd2": "Czeka, aż skończą jego subagenci",
   "e89de3c42d10eee8": ["Już nie na ", ["machine"]],
   "e10f6ebe7222a81b": ["Nie rozpoczęto na ", ["machine"]],
   "847e1063bba2c785": [["machine"], ": brak połączenia"],
-  "ad57a44ed43a271a": ["Przeniesiono na ", ["place"]],
   "af575f62d404f2af": "Nie udało się przenieść",
   "543f899ab0683d16": ["Wstrzymano, aż ", ["place"], " odpowie"],
   "239fa5c9632e1335": ["Przenoszenie na ", ["place"], "…"],
@@ -145,10 +198,6 @@
   "ec99e580d7554ca2": "Pracuje dalej, przenosi się na końcu",
   "43b7fc31723dca62": ["Pracuje dalej, przenosi się po: ", ["title"]],
   "c62ab7cede6c923a": "Nowy od rozpoczęcia, więc nie należy do tego przenoszenia.",
-  "7448849efa0aea7e": ["Zatrzymano przenoszenie na ", ["place"]],
-  "f5b5396031ce2850": ["Częściowo przeniesiono na ", ["place"]],
-  "61441f547b5f858c": ["Nie przeniesiono na ", ["place"]],
-  "dfc7a40462acfd5d": ["Przenoszenie ", ["title"], " na ", ["place"]],
   "64cdfcc1588521f1": [["place"], " nie odpowiada"],
   "03decfcac2bb43dd": ["Przenoszenie będzie kontynuowane samo, gdy ", ["place"], " wróci."],
   "9c4dcf852beca433": ["Przeniesiono ", ["moved"], " z ", ["total"]],

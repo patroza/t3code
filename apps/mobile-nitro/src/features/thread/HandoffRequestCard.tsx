@@ -388,7 +388,7 @@ function PendingHandoffRequest(props: {
       <MoveWithThreads
         threadRef={{ environmentId: props.environmentId, threadId: item.threadId }}
         turnItemId={item.id}
-        destination={chosen?.environmentId}
+        destination={wanted}
         threads={item.threads}
         disabled={busy !== null || outboxWaiting || !canMove || toLink !== undefined}
       />

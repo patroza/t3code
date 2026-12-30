@@ -125,11 +125,56 @@
   "c6a908935a3d206c": ["Fica em ", ["machine"], ": arquivos que o Git ignora."],
   "0018cccbb2cfc7f4": ["Fica em ", ["machine"], ": imagens e arquivos das mensagens."],
   "987ffa3c28ace030": ["De ", ["machine"], " para ", ["place"]],
+  "dfc7a40462acfd5d": ["Movendo ", ["title"], " para ", ["place"]],
+  "ad57a44ed43a271a": ["Movido para ", ["place"]],
+  "f5b5396031ce2850": ["Movido em parte para ", ["place"]],
+  "7448849efa0aea7e": ["Mudança para ", ["place"], " interrompida"],
+  "61441f547b5f858c": ["Não movido para ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Movendo ", ["count"], " thread para ", ["place"]],
+        "other": ["Movendo ", ["count"], " threads para ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread movida para ", ["place"]],
+        "other": [["count"], " threads movidas para ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " de ", ["count"], " threads movidas para ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Mudança de ", ["count"], " thread para ", ["place"], " interrompida"],
+        "other": ["Mudança de ", ["count"], " threads para ", ["place"], " interrompida"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread não movida para ", ["place"]],
+        "other": [["count"], " threads não movidas para ", ["place"]]
+      }
+    ]
+  ],
   "b2411cf5fed82fd2": "Aguardando seus subagentes terminarem",
   "e89de3c42d10eee8": ["Não está mais em ", ["machine"]],
   "e10f6ebe7222a81b": ["Não iniciado em ", ["machine"]],
   "847e1063bba2c785": [["machine"], " não está conectada"],
-  "ad57a44ed43a271a": ["Movido para ", ["place"]],
   "af575f62d404f2af": "Não foi possível mover",
   "543f899ab0683d16": ["Pausado até ", ["place"], " responder"],
   "239fa5c9632e1335": ["Movendo para ", ["place"], "…"],
@@ -141,10 +186,6 @@
   "ec99e580d7554ca2": "Continua trabalhando, vai por último",
   "43b7fc31723dca62": ["Continua trabalhando, vai depois de ", ["title"]],
   "c62ab7cede6c923a": "Novo desde o início, então não faz parte desta mudança.",
-  "7448849efa0aea7e": ["Mudança para ", ["place"], " interrompida"],
-  "f5b5396031ce2850": ["Movido em parte para ", ["place"]],
-  "61441f547b5f858c": ["Não movido para ", ["place"]],
-  "dfc7a40462acfd5d": ["Movendo ", ["title"], " para ", ["place"]],
   "64cdfcc1588521f1": [["place"], " não está respondendo"],
   "03decfcac2bb43dd": ["A mudança continua sozinha quando ", ["place"], " voltar."],
   "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],

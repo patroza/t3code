@@ -125,11 +125,56 @@
   "c6a908935a3d206c": ["Reste sur ", ["machine"], " : les fichiers ignorés par Git."],
   "0018cccbb2cfc7f4": ["Reste sur ", ["machine"], " : les images et fichiers des messages."],
   "987ffa3c28ace030": ["De ", ["machine"], " à ", ["place"]],
+  "dfc7a40462acfd5d": ["Déplacement de ", ["title"], " vers ", ["place"]],
+  "ad57a44ed43a271a": ["Déplacé vers ", ["place"]],
+  "f5b5396031ce2850": ["Déplacé en partie vers ", ["place"]],
+  "7448849efa0aea7e": ["Déplacement vers ", ["place"], " arrêté"],
+  "61441f547b5f858c": ["Non déplacé vers ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Déplacement de ", ["count"], " fil vers ", ["place"]],
+        "other": ["Déplacement de ", ["count"], " fils vers ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " fil déplacé vers ", ["place"]],
+        "other": [["count"], " fils déplacés vers ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " fils sur ", ["count"], " déplacés vers ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Déplacement de ", ["count"], " fil vers ", ["place"], " arrêté"],
+        "other": ["Déplacement de ", ["count"], " fils vers ", ["place"], " arrêté"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " fil non déplacé vers ", ["place"]],
+        "other": [["count"], " fils non déplacés vers ", ["place"]]
+      }
+    ]
+  ],
   "b2411cf5fed82fd2": "Attend la fin de ses sous-agents",
   "e89de3c42d10eee8": ["N’est plus sur ", ["machine"]],
   "e10f6ebe7222a81b": ["Pas commencé sur ", ["machine"]],
   "847e1063bba2c785": [["machine"], " n’est pas connectée"],
-  "ad57a44ed43a271a": ["Déplacé vers ", ["place"]],
   "af575f62d404f2af": "Impossible à déplacer",
   "543f899ab0683d16": ["En pause jusqu’à ce que ", ["place"], " réponde"],
   "239fa5c9632e1335": ["Déplacement vers ", ["place"], "…"],
@@ -141,10 +186,6 @@
   "ec99e580d7554ca2": "Continue à travailler, part en dernier",
   "43b7fc31723dca62": ["Continue à travailler, part après ", ["title"]],
   "c62ab7cede6c923a": "Nouveau depuis le début, donc hors de ce déplacement.",
-  "7448849efa0aea7e": ["Déplacement vers ", ["place"], " arrêté"],
-  "f5b5396031ce2850": ["Déplacé en partie vers ", ["place"]],
-  "61441f547b5f858c": ["Non déplacé vers ", ["place"]],
-  "dfc7a40462acfd5d": ["Déplacement de ", ["title"], " vers ", ["place"]],
   "64cdfcc1588521f1": [["place"], " ne répond pas"],
   "03decfcac2bb43dd": ["Le déplacement reprend tout seul quand ", ["place"], " revient."],
   "9c4dcf852beca433": [["moved"], " sur ", ["total"], " déplacés"],

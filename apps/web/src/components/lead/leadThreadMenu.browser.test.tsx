@@ -6,11 +6,13 @@ import {
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
-import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, RunId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { FAMILY_MOVE_WS_METHODS } from "@t3tools/contracts/familyMoveRpc";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfigStreamEvent } from "@t3tools/contracts/server";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type * as Stream from "effect/Stream";
+import * as Stream from "effect/Stream";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -27,6 +29,7 @@ import {
   type WebQueuedThreadMessage,
 } from "~/state/threadOutboxFork";
 import {
+  answerRpc,
   dispatchedCommands,
   ENVIRONMENT_ID,
   type FakeDriver,
@@ -52,9 +55,17 @@ vi.mock(
       import("effect/Layer"),
       import("effect/Stream"),
     ]);
+    const withMoves = (environment: unknown) => {
+      const known = environment as { readonly capabilities: object };
+      return {
+        ...known,
+        capabilities: { ...known.capabilities, peerLinks: true, familyMove: true },
+      };
+    };
     const withFlag = <T extends object>(config: T) => ({
       ...config,
       featureFlags: { leadThreads: server.leadThreads },
+      ...("environment" in config ? { environment: withMoves(config.environment) } : {}),
     });
     const withFlagEvent = (event: ServerConfigStreamEvent) =>
       event.type === "snapshot" ? { ...event, config: withFlag(event.config) } : event;
@@ -392,4 +403,46 @@ it("shows and sends only the user's own queued messages in a lead", async () => 
   const ref = { environmentId: ENVIRONMENT_ID, threadId: lead.id };
   appAtomRegistry.set(leadThreads.workShownAtom(ref), true);
   await expect.element(page.getByText("Report from a child")).toBeVisible();
+});
+
+it("moves a family nowhere by itself when the machine its agent named is not linked", async () => {
+  server.leadThreads = true;
+  const [lead, child] = [threadWithHistory("lead", 1), threadWithHistory("plain", 1)];
+  const { messageId: _message, ...item } = lead.items[1] as Extract<
+    (typeof lead.items)[number],
+    { readonly type: "assistant_message" }
+  >;
+  using _environment = installFakeEnvironment([
+    {
+      ...lead,
+      items: [
+        ...lead.items,
+        {
+          ...item,
+          id: TurnItemId.make("ask"),
+          ordinal: 2,
+          type: "handoff_request",
+          environmentId: EnvironmentId.make("gone"),
+          label: "Old laptop",
+          handoffStatus: "pending",
+        },
+      ],
+    },
+    {
+      ...child,
+      delegatedFrom: { environmentId: ENVIRONMENT_ID, threadId: lead.id, title: lead.title },
+    },
+  ]);
+  const linked = { environmentId: EnvironmentId.make("mini"), label: "Mac mini" };
+  using _options = answerRpc(WS_METHODS.threadHandoffOptions, () =>
+    Effect.succeed({ options: [{ ...linked, projectId: null, reason: null }] }),
+  );
+  using _jobs = answerRpc(FAMILY_MOVE_WS_METHODS.subscribe, () => Stream.make([]));
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/lead`);
+
+  await page.getByRole("button", { name: "Move with its threads…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Continue on another machine" });
+  await expect.element(dialog.getByText(/is not linked\. Choose another one\./)).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: /^Move/ })).toBeDisabled();
 });
