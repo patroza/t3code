@@ -644,7 +644,7 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   { state: "needs-you", label: msg("Needs you") },
   { state: "ready", label: msg("Ready to merge") },
   { state: "working", label: msg("Working") },
-  { state: "open", label: msg({ context: "lead thread list section" })`Open` },
+  { state: "open", label: msg({ context: "lead thread list section" })`Active` },
   { state: "settled", label: msg({ context: "thread list section" })`Settled` },
 ];
 
