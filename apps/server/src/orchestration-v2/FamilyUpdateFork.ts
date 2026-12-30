@@ -176,15 +176,37 @@ export const reportingHere = Effect.fn("FamilyUpdate.reportingHere")(function* <
  * Whether this message cannot begin a task of the parent. A thread that only names its parent is
  * the user's to talk to, so that parent hears of what it asked for itself and of nothing else.
  */
-export const startsNoTaskOf = (
-  thread: Reporting,
+export const startsNoTaskOf = Effect.fn("FamilyUpdate.startsNoTaskOf")(function* (
+  projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
+  thread: Reporting & Pick<OrchestrationV2AppThread, "id">,
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-): boolean =>
-  namesTaskParent(thread) &&
-  command.usageLimitContinuationOfRunId === undefined &&
-  (command.createdBy !== "agent" ||
-    command.linkedSender !== undefined ||
-    command.senderThreadId !== thread.delegatedFrom?.threadId);
+) {
+  if (!namesTaskParent(thread)) return false;
+  const parentId = thread.delegatedFrom?.threadId;
+  const continued = command.usageLimitContinuationOfRunId;
+  if (continued === undefined)
+    return (
+      command.createdBy !== "agent" ||
+      command.linkedSender !== undefined ||
+      command.senderThreadId !== parentId
+    );
+  // It goes on with a task if the limit ended one. The first task's run has no name of it, so
+  // what tells is that the parent got its result from that run.
+  const { runs, contextTransfers } = yield* projections.getThreadRecords(
+    thread.id,
+    ["runs", "contextTransfers"],
+    { runIds: [continued] },
+  );
+  return !(
+    runs.some(({ id, delegatedTaskId }) => id === continued && delegatedTaskId !== undefined) ||
+    contextTransfers.some(
+      ({ type, targetThreadId, sourcePoint }) =>
+        type === "subagent_result" &&
+        targetThreadId === parentId &&
+        sourcePoint.runId === continued,
+    )
+  );
+});
 
 /** Those a restart has to look at too, as the search for subagents leaves them out. */
 export const reportingThreadRows = (sql: SqlClient.SqlClient) => sql`

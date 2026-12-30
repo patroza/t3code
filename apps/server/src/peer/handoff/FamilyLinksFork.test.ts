@@ -5,6 +5,7 @@ import {
   NodeId,
   RuntimeRequestId,
   type ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -320,93 +321,97 @@ it.live.each([
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+/** A lead and a child the user made a lead too, which came to its machine with work of it waiting. */
+const leadsTogether = Effect.fn("leadsTogether")(function* () {
+  const net = yield* makeNetwork();
+  const a = yield* net.machine("Alpha");
+  const b = yield* net.machine("Beta");
+  yield* net.link(a, b);
+  yield* net.link(b, a);
+  const { lead, far } = yield* family(a, b);
+  yield* b.orchestrator.dispatch({
+    type: "thread.tag.set",
+    commandId: CommandId.make("command:mark"),
+    threadId: far,
+    tag: LEAD_THREAD_TAG,
+    tagged: true,
+  });
+  const ask = (on: Machine, to: ThreadId, text: string, sender?: ThreadId) =>
+    on.orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "agent",
+      creationSource: "mcp",
+      ...(sender === undefined ? {} : { senderThreadId: sender }),
+      commandId: CommandId.make(`command:ask:${text}`),
+      threadId: to,
+      messageId: MessageId.make(`message:ask:${text}`),
+      text,
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+    });
+  const tasks = Effect.map(a.projections.getThreadRecords(lead, ["subagents"]), ({ subagents }) =>
+    subagents
+      .filter(({ title }) => title !== "thread:near")
+      .map(({ prompt, status, result, childThreadId }) => ({
+        prompt,
+        status,
+        result,
+        childThreadId,
+      })),
+  );
+
+  // The parent's agent gives it more, which waits there as its turn has not begun.
+  yield* ask(b, far, "Later");
+  const { runs } = yield* b.projections.getThreadRecords(far, ["runs"]);
+  const queued = runs.find(({ status }) => status === "queued")!;
+  yield* say(a, lead, "Go on");
+  yield* finished(a, lead);
+  const { subagents } = yield* a.projections.getThreadRecords(lead, ["subagents"]);
+  yield* (yield* a.remote).followUp(
+    {
+      environmentId: a.environmentId,
+      requestNamespace: "test:later",
+      thread: {
+        threadId: lead,
+        providerSessionId: "session",
+        providerInstanceId: subagents[0]!.providerInstanceId,
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+    } as never,
+    b.environmentId,
+    { message: "Later" },
+    {
+      threadId: far,
+      messageId: queued.userMessageId,
+      runId: queued.id,
+      delivery: "queued",
+    } as never,
+  );
+  expect((yield* tasks).map(({ prompt, result }) => [prompt, result])).toEqual([
+    ["Do far.", "Beta replied."],
+    ["Later", null],
+  ]);
+
+  const home = yield* move(b, far, a);
+  const { thread } = yield* a.projections.getThreadRecords(home, []);
+  expect(isLeadThread(thread)).toBe(true);
+  expect(thread.lineage.relationshipToParent).toBeNull();
+  yield* until(a, lead, ({ subagents: all }) => all.every(({ result }) => result !== null));
+  yield* settle(a, b);
+  const later = { prompt: "Later", status: "completed", result: "Alpha replied." };
+  expect(yield* tasks).toEqual([
+    { prompt: "Do far.", status: "completed", result: "Beta replied.", childThreadId: home },
+    { ...later, childThreadId: home },
+  ]);
+  return { a, lead, home, ask, tasks, later };
+});
+
 it.live("a child the user made a lead still reports to its parent once they are together", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const net = yield* makeNetwork();
-      const a = yield* net.machine("Alpha");
-      const b = yield* net.machine("Beta");
-      yield* net.link(a, b);
-      yield* net.link(b, a);
-      const { lead, far } = yield* family(a, b);
-      yield* b.orchestrator.dispatch({
-        type: "thread.tag.set",
-        commandId: CommandId.make("command:mark"),
-        threadId: far,
-        tag: LEAD_THREAD_TAG,
-        tagged: true,
-      });
-      const ask = (on: Machine, to: ThreadId, text: string, sender?: ThreadId) =>
-        on.orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "agent",
-          creationSource: "mcp",
-          ...(sender === undefined ? {} : { senderThreadId: sender }),
-          commandId: CommandId.make(`command:ask:${text}`),
-          threadId: to,
-          messageId: MessageId.make(`message:ask:${text}`),
-          text,
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
-      const tasks = Effect.map(
-        a.projections.getThreadRecords(lead, ["subagents"]),
-        ({ subagents }) =>
-          subagents
-            .filter(({ title }) => title !== "thread:near")
-            .map(({ prompt, status, result, childThreadId }) => ({
-              prompt,
-              status,
-              result,
-              childThreadId,
-            })),
-      );
-
-      // The parent's agent gives it more, which waits there as its turn has not begun.
-      yield* ask(b, far, "Later");
-      const { runs } = yield* b.projections.getThreadRecords(far, ["runs"]);
-      const queued = runs.find(({ status }) => status === "queued")!;
-      yield* say(a, lead, "Go on");
-      yield* finished(a, lead);
-      const { subagents } = yield* a.projections.getThreadRecords(lead, ["subagents"]);
-      yield* (yield* a.remote).followUp(
-        {
-          environmentId: a.environmentId,
-          requestNamespace: "test:later",
-          thread: {
-            threadId: lead,
-            providerSessionId: "session",
-            providerInstanceId: subagents[0]!.providerInstanceId,
-          },
-          client: undefined,
-          capabilities: new Set(["orchestration"]),
-          issuedAt: 0,
-        } as never,
-        b.environmentId,
-        { message: "Later" },
-        {
-          threadId: far,
-          messageId: queued.userMessageId,
-          runId: queued.id,
-          delivery: "queued",
-        } as never,
-      );
-      expect((yield* tasks).map(({ prompt, result }) => [prompt, result])).toEqual([
-        ["Do far.", "Beta replied."],
-        ["Later", null],
-      ]);
-
-      const home = yield* move(b, far, a);
-      const { thread } = yield* a.projections.getThreadRecords(home, []);
-      expect(isLeadThread(thread)).toBe(true);
-      expect(thread.lineage.relationshipToParent).toBeNull();
-      yield* until(a, lead, ({ subagents: all }) => all.every(({ result }) => result !== null));
-      yield* settle(a, b);
-      const later = { prompt: "Later", status: "completed", result: "Alpha replied." };
-      expect(yield* tasks).toEqual([
-        { prompt: "Do far.", status: "completed", result: "Beta replied.", childThreadId: home },
-        { ...later, childThreadId: home },
-      ]);
+      const { a, lead, home, ask, tasks, later } = yield* leadsTogether();
 
       // A server that stopped before it could tell the parent does so when it is back.
       yield* a.sql`
@@ -457,6 +462,151 @@ it.live("a child the user made a lead still reports to its parent once they are 
       ]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a question of a lead under another lead outlives the turn the user stops", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, home } = yield* leadsTogether();
+      const release = yield* holdTurns(a);
+      yield* say(a, home, "Between us");
+      const { runs } = yield* running(a, home);
+      const run = runs.find(({ status }) => status === "running")!;
+      const question = RuntimeRequestId.make("ask-user:00000000-0000-4000-8000-000000000002");
+      const asked = cardEvents(home, question, "Which color?", 99, yield* DateTime.now);
+      yield* a.sink.write({
+        events: asked.map((event) =>
+          event.type === "node.updated"
+            ? { ...event, runId: run.id, payload: { ...event.payload, runId: run.id } }
+            : event,
+        ),
+      });
+      yield* a.orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("command:user-stop"),
+        threadId: home,
+        runId: run.id,
+      });
+      yield* release;
+      yield* until(a, home, (all) =>
+        all.runs.some(({ id, status }) => id === run.id && status === "interrupted"),
+      );
+      // Its reaction is through once a later turn is.
+      yield* a.orchestrator.recoverDelegatedTasks;
+      yield* say(a, home, "Go on");
+      yield* until(a, home, (all) => all.runs.at(-1)?.status === "completed");
+      const { runtimeRequests } = yield* a.projections.getThreadRecords(home, ["runtimeRequests"]);
+      expect(runtimeRequests.find(({ id }) => id === question)?.status).toBe("pending");
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "a turn that goes on after a usage limit reports to the parent only if it was its task",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { a, lead, home, ask, tasks } = yield* leadsTogether();
+        /** The newest turn there ended at a limit, which is over, so it goes on by itself. */
+        const goOnAfterLimit = Effect.fnUntraced(function* () {
+          const { thread, runs } = yield* a.projections.getThreadRecords(home, ["runs"]);
+          const run = runs.at(-1)!;
+          const resetAt = DateTime.formatIso(DateTime.add(run.completedAt!, { milliseconds: 1 }));
+          const place = { threadId: home, runId: run.id, occurredAt: run.completedAt! };
+          yield* a.sink.write({
+            events: [
+              {
+                ...place,
+                id: EventId.make(`seed:limit:${run.id}`),
+                type: "turn-item.updated",
+                payload: {
+                  id: TurnItemId.make(`turn-item:limit:${run.id}`),
+                  threadId: home,
+                  runId: run.id,
+                  nodeId: run.rootNodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1_000 + run.ordinal,
+                  status: "failed",
+                  title: null,
+                  startedAt: run.completedAt,
+                  completedAt: run.completedAt,
+                  updatedAt: run.completedAt!,
+                  type: "error",
+                  failure: {
+                    class: "usage_limit",
+                    message: "Usage limit reached.",
+                    code: null,
+                    retryable: null,
+                    resetAt,
+                  },
+                },
+              },
+              {
+                ...place,
+                id: EventId.make(`seed:limited:${run.id}`),
+                type: "run.updated",
+                payload: { ...run, status: "failed" },
+              },
+              {
+                ...place,
+                id: EventId.make(`seed:recovery:${run.id}`),
+                type: "thread.metadata-updated",
+                payload: {
+                  ...thread,
+                  limitRecovery: { runId: run.id, resetAt, autoResume: true, snooze: false },
+                },
+              },
+            ],
+          });
+          yield* a.orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "server",
+            commandId: CommandId.make(`command:go-on:${run.id}`),
+            threadId: home,
+            messageId: MessageId.make(`message:go-on:${run.id}`),
+            usageLimitContinuationOfRunId: run.id,
+            text: `Go on with ${run.ordinal}.`,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* until(
+            a,
+            home,
+            (all) => all.runs.length > runs.length && all.runs.at(-1)?.status === "completed",
+          );
+          return `Go on with ${run.ordinal}.`;
+        });
+        const prompts = Effect.map(tasks, (all) => all.map(({ prompt }) => prompt));
+        const answered = (prompt: string) =>
+          until(a, lead, ({ subagents }) =>
+            subagents.some((task) => task.prompt === prompt && task.result !== null),
+          );
+
+        // The work that came along, whose turn does not name its task.
+        const first = yield* goOnAfterLimit();
+        yield* answered(first);
+        expect(yield* prompts).toEqual(["Do far.", "Later", first]);
+
+        yield* say(a, home, "Between us");
+        yield* until(a, home, ({ runs }) => runs.length === 3 && runs[2]?.status === "completed");
+        yield* goOnAfterLimit();
+        expect(yield* prompts).toEqual(["Do far.", "Later", first]);
+
+        yield* say(a, lead, "Ask it again");
+        yield* finished(a, lead);
+        yield* ask(a, home, "Once more", lead);
+        yield* say(a, home, "Go");
+        yield* answered("Once more");
+        yield* quiet(a, home);
+        const again = yield* goOnAfterLimit();
+        yield* answered(again);
+        expect(yield* prompts).toEqual(["Do far.", "Later", first, "Once more", again]);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a lead finds its moved child, and what waited there still reports to it", () =>

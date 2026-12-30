@@ -13007,7 +13007,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    if (startsNoTaskOf(thread, command)) return;
+    if (yield* startsNoTaskOf(projectionStore, thread, command)) return;
     const owner = followUpOwnerRun(parent.runs);
     // Fork: a moved thread may have had no turn here yet (FamilyLinksFork.ts tells it the result).
     if (owner === null && parent.thread.movedFrom !== undefined) {
@@ -19709,6 +19709,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
+    // Fork: a lead's cards are for the user and outlive its turns.
+    if (child.thread.lineage.relationshipToParent !== "subagent") return;
     // Only the run a cancelled task settled from ends with it. The row read above has no
     // such run yet when this call settled the task, from the same result run.
     const { resultRun } = progress;
