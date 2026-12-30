@@ -28,6 +28,7 @@ apps/mobile-nitro/src/features/newChat/NewChatScreen.tsx  # lead-threads: mounts
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
 apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows, on the page per host and the page per machine
 apps/mobile-nitro/src/features/sharing/incomingShareRuntime.ts  # lead-threads: offerShareToLead asks where a share goes while there are leads (features/lead-threads/quickAddActions.ts)
+apps/mobile-nitro/src/features/thread/AssistantCitationSheet.tsx  # question-place: "Go to message" asks the fork's finder, which knows what a lead was told, loads history and says when the message is gone (client-runtime state/questionPlace.ts)
 apps/mobile-nitro/src/features/thread/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou); in a lead, the heading leads to where the approval came up (useApprovalHeading)
 apps/mobile-nitro/src/features/thread/Composer.tsx  # card-answer-box: useAnsweringComposer gives focus, label and placeholder; no banner about a queued message (features/lead-threads/AnsweringCard.tsx); an error goes with the draft it was about
 apps/mobile-nitro/src/features/thread/HandoffRequestCard.tsx  # whole-thread-move: ThreadMoveNotes says what a move leaves behind
@@ -50,6 +51,7 @@ apps/mobile/fingerprint.config.js  # watch: hash resolved watch copy translation
 apps/mobile/package.json  # tooling: eas-build-pre-install script for the trimmed EAS archive (.easignore); i18n: i18n:generate runs scripts/fork-i18n.ts
 apps/mobile/src/App.tsx  # identity: mounts IdentityClaimGate; lead-push: installLeadPush keeps the servers in step with the phone's switch (state/leadPush.ts); lead-threads: installCardAnswers sends the card answers that still waited (state/cardAnswers.ts)
 apps/mobile/src/Stack.tsx  # lead-threads: registers and titles the NeedsYou screen; routes are typed from this object (features/lead-threads/NeedsYouScreen.tsx), and the LeadQuickAdd sheet (features/lead-threads/LeadQuickAdd.tsx); lead-push: the NeedsYou screen has a link, so a notification can open it
+apps/mobile/src/components/AssistantCitationSheet.tsx  # question-place: "Go to message" asks the fork's finder, which knows what a lead was told, loads history and says when the message is gone (client-runtime state/questionPlace.ts)
 apps/mobile/src/components/ui/AppBar.tsx  # lead-threads: forwards AppBarMenuItem.inline to StackHeaderMenuIOS.displayInline so the open-thread title menu separates its sections on iOS
 apps/mobile/src/connection/environment-owned-data-cleanup.ts  # lead-threads: removing an environment drops the card answers that wait for it (forgetCardAnswers, client-runtime state/cardAnswerState.ts)
 apps/mobile/src/connection/runtime.ts  # lead-wire: turns on the fork's subscription options (client-runtime state/leadWire.ts)

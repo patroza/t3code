@@ -32,6 +32,7 @@ import { isThreadWorking } from "./threadInbox.ts";
 import {
   createLeadThreadAtoms,
   leadActivityLabel,
+  leadBarSummary,
   type LeadChild,
   leadChildPresentation,
   leadChildReason,
@@ -392,6 +393,23 @@ it("says what needs the user before what is at work", () => {
   const asking = { ...row, pendingSubagentRequest: "user_input" as const };
   expect(leadStatus({ ...counts, "needs-you": 1 }, "", asking).needsYou).toBe(true);
   expect(leadStatus(counts, "", row).needsYou).toBe(false);
+
+  const bar = (over: Partial<typeof counts>, lead = row) => {
+    const rows = Object.entries({ ...counts, ...over }).flatMap(([state, count]) =>
+      Array.from({ length: count }, () => ({ state: state as keyof typeof counts })),
+    );
+    const { parts, spoken } = leadBarSummary(rows, lead, mSource);
+    return [parts.map(({ text }) => text).join(""), spoken];
+  };
+  const none = { ready: 0, working: 0, open: 0, settled: 0 };
+  expect(bar({ "needs-you": 1 })).toEqual([
+    "1 needs you · 2 working · 2 active / 6",
+    "1 thread needs you, 2 threads working, 2 threads active, 6 threads in total",
+  ]);
+  // The lead asks something itself, so no thread in the list does.
+  expect(bar({}, asking)[0]).toBe("Needs you · 2 working · 2 active / 5");
+  expect(bar({ ...none, settled: 3 })[0]).toBe("No threads working / 3");
+  expect(bar(none)[0]).toBe("No threads yet");
 });
 
 it("tells a lead that waits for something from one that is idle", () => {

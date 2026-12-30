@@ -89,10 +89,58 @@
   "0a2d2c2ed88f3a05": [["count"], " threads need you"],
   "4af5cfa691f2d7fc": "1 thread working",
   "5f93186c4e2967fe": [["count"], " threads working"],
-  "994a0b6f18a4d6c6": "1 thread",
-  "b1fbd3b63e44a0b0": [["count"], " threads"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " needs you"],
+        "other": [["count"], " need you"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " working"],
+        "other": [["count"], " working"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active"],
+        "other": [["count"], " active"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread active"],
+        "other": [["count"], " threads active"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread in total"],
+        "other": [["count"], " threads in total"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Ready to merge",
-  "232f5f67a3168ff1": "Open",
+  "c52b64720ac5b154": "Active",
   "f8d9f7cd7fdae259": "Settled",
   "837877995e6e6075": "Updates from threads are on hold",
   "b1dfaebd1b4670f7": [
@@ -238,6 +286,7 @@
   "b21db68f074d210f": "It waits for something only you can do.",
   "5446be9ca1be05f9": "A workflow on its machine waits for your answer.",
   "739de0b4be26d671": "This question is closed. Your answer was not sent. ✕ makes it a message.",
+  "16dc0a75ca7d53e2": "Couldn't find this message in the conversation",
   "ff1728d6a7065373": "Working",
   "43258e7f35c83899": "Nothing is waiting for you.",
   "1b7c524fccf06537": "Needs you",

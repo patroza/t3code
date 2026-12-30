@@ -1,13 +1,14 @@
 // oxlint-disable effecttsgo/global-date -- called from a client's handlers and effects, outside an Effect runtime
 /**
- * Fork: opens a thread where one of its questions came up. The thread asked for looks the place up
- * itself, loading earlier history only as far as the question, so every other visit costs nothing.
+ * Fork: opens a thread where one of its questions came up, or at a quoted message. The thread asked
+ * for looks the place up itself, loading earlier history only as far as needed, so every other
+ * visit costs nothing.
  */
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { askedByRequestId, rowsBeforeQuestion } from "@t3tools/shared/leadView";
-import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
-import { isUserCardId } from "@t3tools/shared/userCards";
+import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
+import { answeredCardOf, isUserCardId } from "@t3tools/shared/userCards";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -27,6 +28,8 @@ export interface PlaceRequest {
   readonly requestId: string | null;
   /** In epoch milliseconds. Null when an older server does not say, which means its latest. */
   readonly askedAt: number | null;
+  /** Set for a quote: this message itself, or the tool item that sent it. */
+  readonly messageId?: string;
   readonly at: number;
 }
 
@@ -72,6 +75,18 @@ export const approvalPlace = (
   at: now,
 });
 
+/** From a quote: the message it was taken from. */
+export const quotePlace = (
+  { environmentId, threadId, messageId }: ScopedThreadRef & { readonly messageId: string },
+  now: number,
+): PlaceRequest => ({
+  thread: { environmentId, threadId },
+  requestId: null,
+  askedAt: null,
+  messageId,
+  at: now,
+});
+
 type Row = Pick<OrchestrationV2ProjectedTurnItem, "item">;
 
 function agentMessage({ item }: Row): QuestionPlace | null {
@@ -97,6 +112,42 @@ export type PlaceStep =
   | { readonly _tag: "show"; readonly place: QuestionPlace | null }
   /** Through an entry, or without one the next older page. */
   | { readonly _tag: "load"; readonly throughEntryId?: string };
+
+function quotedMessage(rows: ReadonlyArray<Row>, messageId: string): QuestionPlace | null {
+  for (const { item } of rows) {
+    if (item.type === "user_message" || item.type === "assistant_message") {
+      // An answered card's own row is gone: its question moved into the message with the answer.
+      const card = item.type === "user_message" ? answeredCardOf(item.messageId) : null;
+      if (item.messageId === messageId || (card !== null && `turn-item:${card}` === messageId)) {
+        return { id: item.messageId, text: item.text };
+      }
+    } else if (item.id === messageId) {
+      const text =
+        openCardText(item) ??
+        (item.type === "dynamic_tool" ? sentMessageFromToolItem(item) : undefined);
+      if (text !== undefined) return { id: messageId, text };
+      if (
+        item.type === "proposed_plan" ||
+        (item.type === "dynamic_tool" && htmlRenderFromToolItem(item) !== undefined)
+      ) {
+        return { id: messageId, text: "" };
+      }
+    }
+  }
+  return null;
+}
+
+/** The next step towards a quoted message. It never settles for another one. */
+function quotePlaceStep(
+  messageId: string,
+  { rows, hasUnloaded }: Pick<PlaceSource, "rows" | "hasUnloaded">,
+  canLoad: boolean,
+): PlaceStep {
+  const place = quotedMessage(rows, messageId);
+  return place === null && canLoad && hasUnloaded
+    ? { _tag: "load", throughEntryId: messageId }
+    : { _tag: "show", place };
+}
 
 /** The next step towards a question's place. `canLoad` is false once loading brings no more. */
 export function questionPlaceStep(
@@ -138,6 +189,8 @@ export function questionPlaceStep(
 // A request nobody took lapses, so a later plain visit does not jump.
 const PENDING_MS = 30_000;
 const MAX_LOADS = 6;
+// One load opens only a few folded turns, and a quote names no turn to look in.
+const MAX_QUOTE_LOADS = 20;
 
 type LeadRowsView = "all" | "idle" | "working";
 
@@ -154,21 +207,26 @@ export function createPlaceFinder(input: {
     throughEntryId: string | undefined,
   ) => Promise<ThreadHistoryLoadEarlierResult["_tag"]>;
 }) {
-  const sourceAtom = (ref: ScopedThreadRef) =>
+  const sourceAtom = (ref: ScopedThreadRef, quoted: string | undefined) =>
     Atom.make((get): PlaceSource | null => {
       const { data, status, history } = get(input.stateAtom(ref));
-      if (Option.isNone(data) || status !== "live" || history.loading) return null;
+      if (Option.isNone(data)) return null;
+      const isSettled = status === "live" && !history.loading;
+      if (!isSettled && quoted === undefined) return null;
       const { visibleTurnItems, turnItems } = data.value;
       const view = get(input.viewAtom(ref));
       const hasGaps = (history.gaps?.length ?? 0) > 0;
+      const rows =
+        view === "all"
+          ? visibleTurnItems
+          : leadTurnItems([...get(input.earlierMessagesAtom(ref)), ...visibleTurnItems], {
+              isWorking: view === "working",
+              leadSince: get(input.sinceAtom(ref)),
+            });
+      // A message on screen is there to show, even offline or while the thread catches up.
+      if (!isSettled && (quoted === undefined || quotedMessage(rows, quoted) === null)) return null;
       return {
-        rows:
-          view === "all"
-            ? visibleTurnItems
-            : leadTurnItems([...get(input.earlierMessagesAtom(ref)), ...visibleTurnItems], {
-                isWorking: view === "working",
-                leadSince: get(input.sinceAtom(ref)),
-              }),
+        rows,
         hidesWork: view !== "all",
         items: turnItems,
         hasGaps,
@@ -185,7 +243,9 @@ export function createPlaceFinder(input: {
     request: PlaceRequest,
     onPlace: (place: QuestionPlace | null) => void,
   ): (() => void) => {
-    const atom = sourceAtom(request.thread);
+    const { messageId } = request;
+    const atom = sourceAtom(request.thread, messageId);
+    const maxLoads = messageId === undefined ? MAX_LOADS : MAX_QUOTE_LOADS;
     let loads = 0;
     let isLoading = false;
     let isDone = false;
@@ -199,7 +259,10 @@ export function createPlaceFinder(input: {
       if (isDone || isLoading) return;
       const source = registry.get(atom);
       if (source === null) return;
-      const next = questionPlaceStep(request, source, loads < MAX_LOADS);
+      const next =
+        messageId === undefined
+          ? questionPlaceStep(request, source, loads < maxLoads)
+          : quotePlaceStep(messageId, source, loads < maxLoads);
       if (next._tag === "show") {
         stop();
         onPlace(next.place);
@@ -209,7 +272,7 @@ export function createPlaceFinder(input: {
       isLoading = true;
       const result = await input.loadEarlier(registry, request.thread, next.throughEntryId);
       isLoading = false;
-      if (result === "error" || result === "noop") loads = MAX_LOADS;
+      if (result === "error" || result === "noop") loads = maxLoads;
       void step();
     };
     const unsubscribe = registry.subscribe(atom, () => void step());
@@ -225,6 +288,10 @@ export function createPlaceFinder(input: {
     return stop;
   };
 }
+
+/** The key of the thread that says it could not find a quoted message. */
+export const quoteMissingAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
+export const PLACE_NOTICE_MS = 4_000;
 
 let placed: string | null = null;
 

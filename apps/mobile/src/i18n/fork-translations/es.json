@@ -8,6 +8,7 @@
   "e72fde0355deef79": "Enviar respuesta",
   "80f7630ac601bc2b": "Mostrar en la conversación",
   "8f1a2389b4177224": ["Abrir la pregunta: ", ["line"]],
+  "16dc0a75ca7d53e2": "No se encontró este mensaje en la conversación",
   "f21fecfafa0f1279": "A la espera de enviarse",
   "edb27978bbcf0233": "Retirar",
   "e2db01cec7ce378d": "Resumen",
@@ -147,10 +148,58 @@
   "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],
   "4af5cfa691f2d7fc": "1 hilo trabajando",
   "5f93186c4e2967fe": [["count"], " hilos trabajando"],
-  "994a0b6f18a4d6c6": "1 hilo",
-  "b1fbd3b63e44a0b0": [["count"], " hilos"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " para ti"],
+        "other": [["count"], " para ti"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en curso"],
+        "other": [["count"], " en curso"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " activo"],
+        "other": [["count"], " activos"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo activo"],
+        "other": [["count"], " hilos activos"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo en total"],
+        "other": [["count"], " hilos en total"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Lista para fusionar",
-  "232f5f67a3168ff1": "Abiertos",
+  "c52b64720ac5b154": "Activos",
   "837877995e6e6075": "Las novedades de los hilos están en pausa",
   "b1dfaebd1b4670f7": [
     [

@@ -5,9 +5,8 @@ import {
   type LeadChild,
   type LeadCard,
   type LeadChildMark,
-  leadActivityLabel,
-  leadStatus,
-  leadThreadCountLabel,
+  leadBarSummary,
+  type LeadBarPart,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -356,6 +355,40 @@ function Questions(props: {
   );
 }
 
+/** One line. What does not fit wraps out of sight whole, the total first, so no number is cut. */
+function SummaryLine(props: { readonly parts: ReadonlyArray<LeadBarPart> }) {
+  const theme = useTheme();
+  const colors: Partial<Record<LeadBarPart["key"], string>> = {
+    "needs-you": theme.warningForeground,
+    total: theme.muted,
+  };
+  return (
+    <View layout={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
+      {/* As high as one line at the phone's text size. */}
+      <Text fontSize={12} color="transparent">
+        0
+      </Text>
+      <View
+        layout={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+        }}
+      >
+        {props.parts.map(({ key, text }) => (
+          <Text key={key} fontSize={12} color={colors[key] ?? theme.foreground} numberOfLines={1}>
+            {text}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const theme = useTheme();
   const m = useMessages();
@@ -365,11 +398,7 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const [listShown, setListShown] = useState(false);
   const cardFold = useCardFold(props.threadRef);
   const isFolded = cardFold.page?.isFolded === true && !composerAsks && !listShown;
-  const status = leadStatus(
-    useAtomValue(leadThreads.countsAtom(props.threadRef)),
-    leadActivityLabel(lead),
-    lead,
-  );
+  const summary = leadBarSummary(rows, lead, m);
   return (
     <View layout={{ gap: 6 }}>
       <OnTyping
@@ -388,24 +417,12 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
           <LeadCatchUp threadRef={props.threadRef} />
           <LeadUpdates threadRef={props.threadRef} />
           <Pressable
-            accessibilityTitle={[leadThreadCountLabel(rows.length), status.label]
-              .map((label) => m(label))
-              .join(", ")}
+            accessibilityTitle={summary.spoken}
             onPress={() => setListShown(!listShown)}
             layout={{ ...ROW_LAYOUT, gap: 8 }}
           >
             <Icon name="point.3.connected.trianglepath.dotted" size={13} color={theme.muted} />
-            <Text fontSize={12} color={theme.foreground}>
-              {m(leadThreadCountLabel(rows.length))}
-            </Text>
-            <Text
-              fontSize={12}
-              color={status.needsYou ? theme.warningForeground : theme.muted}
-              numberOfLines={1}
-              layout={{ flex: 1 }}
-            >
-              {rows.length === 0 && !status.needsYou ? "" : m(status.label)}
-            </Text>
+            <SummaryLine parts={summary.parts} />
             <Icon
               name={listShown ? "chevron.down" : "chevron.up"}
               size={11}

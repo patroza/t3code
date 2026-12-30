@@ -84,15 +84,63 @@
   "a18593e05f80b743": ["Nicht verknüpft mit ", ["machine"]],
   "13392ea7d64b130b": ["T3 Code aktualisieren auf ", ["machine"]],
   "aed395b885491bcc": [["machine"], " erlaubt die Änderung nicht"],
-  "bc4a8040fe52e7c0": "Keine Threads aktiv",
+  "bc4a8040fe52e7c0": "Kein Thread arbeitet",
   "d15a75b3e4f823e1": "1 Thread braucht dich",
   "0a2d2c2ed88f3a05": [["count"], " Threads brauchen dich"],
   "4af5cfa691f2d7fc": "1 Thread arbeitet",
   "5f93186c4e2967fe": [["count"], " Threads arbeiten"],
-  "994a0b6f18a4d6c6": "1 Thread",
-  "b1fbd3b63e44a0b0": [["count"], " Threads"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fragt"],
+        "other": [["count"], " fragen"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arbeitet"],
+        "other": [["count"], " arbeiten"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv"],
+        "other": [["count"], " aktiv"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread aktiv"],
+        "other": [["count"], " Threads aktiv"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["insgesamt ", ["count"], " Thread"],
+        "other": ["insgesamt ", ["count"], " Threads"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Bereit zum Mergen",
-  "232f5f67a3168ff1": "Offen",
+  "c52b64720ac5b154": "Aktiv",
   "f8d9f7cd7fdae259": "Erledigt",
   "837877995e6e6075": "Updates der Threads sind angehalten",
   "b1dfaebd1b4670f7": [
@@ -244,6 +292,7 @@
   "b21db68f074d210f": "Es wartet auf etwas, das nur du tun kannst.",
   "5446be9ca1be05f9": "Ein Workflow auf dem zugehörigen Rechner wartet auf deine Antwort.",
   "739de0b4be26d671": "Diese Frage ist geschlossen. Deine Antwort wurde nicht gesendet. ✕ macht daraus eine Nachricht.",
+  "16dc0a75ca7d53e2": "Diese Nachricht ist in der Unterhaltung nicht zu finden",
   "ff1728d6a7065373": "In Arbeit",
   "43258e7f35c83899": "Nichts wartet auf dich.",
   "1b7c524fccf06537": "Braucht dich",
