@@ -948,6 +948,8 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
     environmentId: EnvironmentId,
     threadId: ThreadId,
     handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+    /** Fork: the sender names who wrote each prompt. Without it, an agent's would pass for the user's. */
+    authorsKnown: Schema.optionalKey(Schema.Literal(true)),
   }),
   /** A No project move carries its folder as a pending tar upload instead of a project. */
   projectId: Schema.optional(ProjectId),

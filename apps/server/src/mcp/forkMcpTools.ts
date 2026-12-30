@@ -4,6 +4,7 @@ import * as AskUserTool from "./AskUserTool.ts";
 import * as DiscordLinkedChannelTool from "./DiscordLinkedChannelTool.ts";
 import * as DiscordRenameThreadTool from "./DiscordRenameThreadTool.ts";
 import * as LeadFreshLimitTool from "./LeadFreshLimitTool.ts";
+import * as ThreadImportPartTool from "./ThreadImportPartTool.ts";
 import type { toolkitRegistration, toolVisibility } from "./McpHttpServer.ts";
 
 /**
@@ -21,6 +22,7 @@ export const forkMcpTools = (
       register(AskUserTool.AskUserToolkit, AskUserTool.layer),
       register(LeadFreshLimitTool.LeadFreshLimitToolkit, LeadFreshLimitTool.layer),
     ).pipe(Layer.provide(visibility(AskUserTool.listedToLeads).layer)),
+    register(ThreadImportPartTool.ThreadImportPartToolkit, ThreadImportPartTool.layer),
     register(DiscordRenameThreadTool.DiscordRenameThreadToolkit, DiscordRenameThreadTool.layer),
     register(DiscordLinkedChannelTool.DiscordLinkedChannelToolkit, DiscordLinkedChannelTool.layer),
   );

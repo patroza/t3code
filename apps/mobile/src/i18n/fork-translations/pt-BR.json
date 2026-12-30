@@ -54,6 +54,7 @@
   "d0bd49a7b51ea82d": "Ignorar revisões, verificações e a fila de mesclagem obrigatórias?",
   "f3e1b519bac6935c": "Ações de PR do GitHub neste dispositivo",
   "b71a331e44fbecbd": "Envia seu token ao servidor selecionado para ações e permissões de PR no GitHub.com. As verificações em segundo plano usam a conta do servidor.",
+  "c6ccd6adb1eecab8": "Salvo. Digite um novo token para substituí-lo",
   "93feeede8aa09e82": "Token de acesso pessoal",
   "f3884f4e29e50718": "Entrar com GitHub",
   "21acacd3d18b43a5": "Copiar código e abrir GitHub",
@@ -63,6 +64,7 @@
   "15b6b31e1bad4bbe": "1 arquivo",
   "77160d499a814870": [["count"], " arquivos"],
   "c37cfca8e204dc7c": "Resposta não enviada: a thread não está na lista",
+  "c1e04ee240740d68": "Esta conversa foi movida para outra máquina. Responda à pergunta lá.",
   "5ddade4fe685db07": "Não foi possível enviar a resposta.",
   "d5d33a49c91a61b5": "Não enviada: esta pergunta já foi respondida ou retirada.",
   "478146a89eb4dd1d": ["Não está mais anexado: ", ["files"]],
@@ -166,6 +168,20 @@
   "3231c95cc113eb0d": ["Você adiou esta pergunta até ", ["time"], ". A thread continua sem ela."],
   "20cef1fe3cfa7f57": ["Horário de redefinição desconhecido, aguardando ", ["account"]],
   "142e12eb58b1ddeb": ["Livre novamente às ", ["time"], ", aguardando ", ["account"]],
+  "15f72dcada241494": "Fica nesta máquina",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensagem antiga de agentes"],
+        "other": [["count"], " mensagens antigas de agentes"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Imagens e arquivos nas mensagens",
+  "9145467939bfdfc8": "Arquivos que o Git ignora",
+  "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
   "93eddcd766ccd7c7": ["Respondido por um agente: ", ["answer"]],
   "d0658380bc59b404": "Propriedade",
   "54e490eb92751d43": "Meus inclui",
@@ -264,6 +280,5 @@
   "0ae32ae5b49bc042": "Inclui uma imagem. Abra no iPhone para visualizar.",
   "466831d08dffd01e": "Inclui imagens. Abra no iPhone para visualizar.",
   "38c44edd0ea80fb8": ["Mostrar só ", ["project"], ", precisa de você"],
-  "1cbfaef1298f4455": ["Mostrar só ", ["project"]],
-  "c6ccd6adb1eecab8": "Salvo. Digite um novo token para substituí-lo"
+  "1cbfaef1298f4455": ["Mostrar só ", ["project"]]
 }

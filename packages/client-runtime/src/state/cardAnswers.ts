@@ -54,6 +54,7 @@ import {
 } from "./cardAnswerBox.ts";
 import type { CardAnswerStorage } from "./cardAnswerStorage.ts";
 import { threadKey } from "./entities.ts";
+import { movedAnswerPlace } from "./movedCardAnswer.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import { createLeadQuickAddOutbox, type SendOutcome } from "./leadQuickAddOutbox.ts";
 import type { RespondToThreadUserInputInput } from "../operations/commands.ts";
@@ -179,7 +180,11 @@ export function createCardAnswers(deps: {
   readonly messages: () => Promise<M>;
   readonly threadShellAtom: (
     thread: ScopedThreadRef,
-  ) => Atom.Atom<Pick<EnvironmentThreadShell, "archivedAt"> | null>;
+  ) => Atom.Atom<
+    | (Pick<EnvironmentThreadShell, "archivedAt"> &
+        Partial<Pick<EnvironmentThreadShell, "handoff">>)
+    | null
+  >;
   /** Tells the user what was not sent when no card can. Calls `closed` once they have seen it. */
   readonly notify: (title: string, text: string, closed: () => void) => void;
   /** What was picked on a card. By default `cardDraftsAtom`. */
@@ -350,8 +355,22 @@ export function createCardAnswers(deps: {
     },
     readyAtom,
     send: async (answer, signal): Promise<SendOutcome> => {
-      const { environmentId, threadId, requestId, commandId, answers } = answer;
+      const { requestId: askedAs, commandId, answers } = answer;
+      const { environmentId, threadId, requestId } = movedAnswerPlace(
+        answer,
+        (thread) => registry.get(deps.threadShellAtom(thread))?.handoff,
+      );
       const m = await deps.messages();
+      if (
+        environmentId !== answer.environmentId &&
+        (registry.get(deps.connectionPhaseAtom(environmentId)) === undefined ||
+          answer.attachmentsByQuestionId !== undefined)
+      ) {
+        return {
+          _tag: "Refused",
+          reason: m(msg("This thread moved to another machine. Answer its question there.")),
+        };
+      }
       const session = sessionOf(registry.get(deps.sessionStateAtom(environmentId)));
       if (session === null) return { _tag: "Retry" };
       if (!sessionGrantsScope(session, AuthOrchestrationOperateScope)) {
@@ -360,7 +379,7 @@ export function createCardAnswers(deps: {
       if (deps.storage.isGone?.(answer)) {
         // Taken back in another window, or delivered from there: then the server lists no card.
         restore(answer);
-        reopen([requestId]);
+        reopen([askedAs]);
         tellCaller(answer.messageId, Effect.interrupt);
         return { _tag: "Sent" };
       }

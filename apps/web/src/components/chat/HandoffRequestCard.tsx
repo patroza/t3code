@@ -28,6 +28,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
+import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
 
@@ -249,6 +250,7 @@ function PendingHandoffRequest(props: {
           </div>
         ) : null}
         {project.picker}
+        <ThreadMoveNotes leaves={targets.data?.leaves} />
         {needsProject && project.picker === null && project.clone === undefined ? (
           <p className="px-1 text-xs text-muted-foreground">
             {chosen?.reason ?? gt`No project is available on this machine.`}

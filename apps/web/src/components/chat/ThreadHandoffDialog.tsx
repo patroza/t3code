@@ -29,6 +29,7 @@ import {
 } from "../ui/dialog";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
+import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
@@ -174,6 +175,7 @@ function ThreadHandoffDialog({
             </RadioGroup>
           )}
           {project.picker}
+          <ThreadMoveNotes leaves={targets.data?.leaves} />
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>

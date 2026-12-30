@@ -26,6 +26,7 @@ import {
   staysSettled,
   worksWhileSettled,
 } from "./LeadThreadSettledFork.ts";
+import { historyMoveBlocks, releasesQueue, runsBlockingMove } from "./ThreadMoveGuardFork.ts";
 import {
   answeredByAgent,
   answerSender,
@@ -8252,6 +8253,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.targetThreadId} is archived or deleted.`,
       });
     }
+    const mergeBlocked = historyMoveBlocks(targetProjection.thread, "merging back");
+    if (mergeBlocked !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: mergeBlocked,
+      });
+    }
     // Queued runs cannot consume merge-back context. Refuse under the target's
     // command lock before a pending transfer can block its ordinary messages.
     if (targetProjection.runs.some((run) => isActiveRun(run) || run.status === "queued")) {
@@ -13158,8 +13167,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
       const next = command.handoff?.state ?? null;
-      if (next === "departing" && projection.runs.length > 0) {
+      if (next === "departing" && runsBlockingMove(projection.runs, command.handoff).length > 0) {
         return yield* reject("A thread moves only while no turn runs or waits on it.");
+      }
+      if (
+        (current === null || current === "failed") &&
+        next !== null &&
+        (yield* pendingRollback(thread).pipe(mapDispatchError(command)))
+      ) {
+        return yield* reject("Wait for the thread to finish rewinding before moving it.");
       }
       const now = yield* DateTime.now;
       if (command.acceptRequestId !== undefined) {
@@ -18343,6 +18359,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} is archived.`,
         });
       }
+      const rewindBlocked = historyMoveBlocks(projection.thread, "rewinding");
+      if (rewindBlocked !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: rewindBlocked,
+        });
+      }
       const providerThread = projection.providerThreads.find(
         (candidate) => candidate.id === projection.thread.activeProviderThreadId,
       );
@@ -21282,8 +21306,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) ||
       (command.type === "thread.handoff.update" &&
-        command.expected === "pending" &&
-        (command.handoff === null || command.handoff.state === "failed"))
+        (releasesQueue(command) ||
+          (command.expected === "pending" &&
+            (command.handoff === null || command.handoff.state === "failed"))))
     ) {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, { latestRunEnded: true }),

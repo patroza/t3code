@@ -355,6 +355,7 @@
     "./state/lead-notify": "./src/state/leadNotify.ts",
     "./state/lead-push": "./src/state/leadPush.ts",
     "./state/lead-wire": "./src/state/leadWire.ts",
+    "./state/thread-move": "./src/state/threadMoveFork.ts",
     "./state/open-requests": "./src/state/openRequests.ts",
     "./state/question-snooze": "./src/state/questionSnooze.ts",
     "./state/lead-row": "./src/state/leadRow.ts",

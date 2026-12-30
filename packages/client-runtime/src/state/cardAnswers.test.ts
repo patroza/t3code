@@ -17,6 +17,7 @@ import type {
 } from "@t3tools/contracts/providerPolicy";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { snoozeTag } from "@t3tools/shared/questionSnooze";
+import { movedRequestId } from "@t3tools/shared/movedThread";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -108,7 +109,7 @@ function setup(
     over.connected === false ? "reconnecting" : "connected",
   ).pipe(Atom.keepAlive);
   const listed = Atom.make(["one", "two"]).pipe(Atom.keepAlive);
-  const listing = Atom.make<{ readonly archivedAt: string | null } | null>({
+  const listing = Atom.make<Atom.Type<ReturnType<Deps["threadShellAtom"]>>>({
     archivedAt: null,
   }).pipe(Atom.keepAlive);
   const notify = vi.fn<Deps["notify"]>();
@@ -162,7 +163,7 @@ function setup(
       upload,
       backToList,
     },
-    threadShellAtom: () => listing,
+    threadShellAtom: (ref) => (ref.environmentId === environmentId ? listing : Atom.make(null)),
     notify,
     randomId: () => `press-${(presses += 1)}`,
   });
@@ -272,6 +273,31 @@ it("brings the card back with its text and the reason when the server refuses", 
   await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
   // A new press is a new command, or the server would repeat its refusal.
   expect(sent.mock.calls[0]![0].input.commandId).not.toBe(sent.mock.calls[1]![0].input.commandId);
+});
+
+it("sends the answer to where the thread moved, for the card it has there", async () => {
+  const { cards, card, registry, listing, listed, sent, saved } = setup(accepted);
+  const there = {
+    environmentId: EnvironmentId.make("environment-workshop"),
+    threadId: ThreadId.make("thread:import:moved"),
+  };
+  registry.set(listing, {
+    archivedAt: null,
+    handoff: { state: "departed", handoffId: "move", label: "Workshop", ...there },
+  });
+  const uuid = "00000000-0000-4000-8000-000000000001";
+  registry.set(listed, [uuid]);
+  cards.answer(thread, card(uuid), answers, drafts);
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  expect(sent.mock.calls[0]![0]).toMatchObject({
+    environmentId: there.environmentId,
+    input: {
+      threadId: there.threadId,
+      requestId: movedRequestId(there.threadId, `ask-user:${uuid}`),
+      answers,
+    },
+  });
+  await vi.waitFor(() => expect(saved).toEqual([]));
 });
 
 it("keeps a refused answer on a card even when its question is gone", async () => {

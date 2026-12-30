@@ -228,6 +228,7 @@
     "./identityAvatar": "./src/identityAvatar.ts",
     "./leadAskKind": "./src/leadAskKind.ts",
     "./leadThreads": "./src/leadThreads.ts",
+    "./movedThread": "./src/movedThread.ts",
     "./leadView": "./src/leadView.ts",
     "./pullRequestLinkPatch": "./src/pullRequestLinkPatch.ts",
     "./questionSnooze": "./src/questionSnooze.ts",

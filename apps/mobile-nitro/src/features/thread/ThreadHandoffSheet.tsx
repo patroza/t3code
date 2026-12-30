@@ -25,6 +25,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
+import { ThreadMoveNotes } from "./ThreadMoveNotes.tsx";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
 /**
@@ -106,6 +107,7 @@ export function ThreadHandoffSheet() {
           ),
         )}
       </Text>
+      <ThreadMoveNotes leaves={targetsData?.leaves} />
       {outboxWaiting ? (
         <Text fontSize={14} color={theme.danger}>
           {m(msg("A message is still waiting to send from this device. Send or discard it first."))}

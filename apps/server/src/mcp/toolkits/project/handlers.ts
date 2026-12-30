@@ -63,6 +63,7 @@ import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
+import { hasUnknownAuthors, unknownAuthors } from "../../importAuthorsFork.ts";
 import {
   launchCommandId,
   loadCaller,
@@ -786,6 +787,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message: "Every message needs a createdAt that is a date.",
           });
+        if (hasUnknownAuthors(input)) return yield* unknownAuthors;
         const handoffs = yield* HandoffImport.HandoffImport;
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
         const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);

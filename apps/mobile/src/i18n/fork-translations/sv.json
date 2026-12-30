@@ -54,6 +54,7 @@
   "d0bd49a7b51ea82d": "Hoppa över obligatoriska granskningar, kontroller och sammanslagningskön?",
   "f3e1b519bac6935c": "GitHub-åtgärder för PR på den här enheten",
   "b71a331e44fbecbd": "Skickar din token till den valda servern för PR-åtgärder och behörigheter på GitHub.com. Bakgrundskontroller använder serverkontot.",
+  "c6ccd6adb1eecab8": "Sparad. Ange en ny token för att ersätta den",
   "93feeede8aa09e82": "Personlig åtkomsttoken",
   "f3884f4e29e50718": "Logga in med GitHub",
   "21acacd3d18b43a5": "Kopiera kod och öppna GitHub",
@@ -63,6 +64,7 @@
   "15b6b31e1bad4bbe": "1 fil",
   "77160d499a814870": [["count"], " filer"],
   "c37cfca8e204dc7c": "Svaret skickades inte: tråden finns inte i listan",
+  "c1e04ee240740d68": "Den här tråden har flyttat till en annan dator. Svara på frågan där.",
   "5ddade4fe685db07": "Svaret kunde inte skickas.",
   "d5d33a49c91a61b5": "Inte skickat: frågan har redan besvarats eller dragits tillbaka.",
   "478146a89eb4dd1d": ["Inte längre bifogat: ", ["files"]],
@@ -170,6 +172,20 @@
   ],
   "20cef1fe3cfa7f57": ["Återställningstid okänd, väntar på ", ["account"]],
   "142e12eb58b1ddeb": ["Ledigt igen kl. ", ["time"], ", väntar på ", ["account"]],
+  "15f72dcada241494": "Stannar på den här datorn",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " äldre meddelande från agenter"],
+        "other": [["count"], " äldre meddelanden från agenter"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Bilder och filer i meddelanden",
+  "9145467939bfdfc8": "Filer som Git ignorerar",
+  "655417a81dda68e3": "Den flyttade tråden får ett nytt tråd-ID. Rättigheter som andra verktyg gett det gamla ID:t följer inte med.",
   "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]],
   "d0658380bc59b404": "Ägarskap",
   "54e490eb92751d43": "Mina omfattar",
@@ -264,6 +280,5 @@
   "0ae32ae5b49bc042": "Innehåller en bild. Öppna på iPhone för att visa.",
   "466831d08dffd01e": "Innehåller bilder. Öppna på iPhone för att visa.",
   "38c44edd0ea80fb8": ["Visa bara ", ["project"], ", behöver dig"],
-  "1cbfaef1298f4455": ["Visa bara ", ["project"]],
-  "c6ccd6adb1eecab8": "Sparad. Ange en ny token för att ersätta den"
+  "1cbfaef1298f4455": ["Visa bara ", ["project"]]
 }

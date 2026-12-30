@@ -54,6 +54,7 @@
   "d0bd49a7b51ea82d": "Pominąć wymagane recenzje, kontrole i kolejkę scalania?",
   "f3e1b519bac6935c": "Działania na PR-ach GitHub na tym urządzeniu",
   "b71a331e44fbecbd": "Wysyła Twój token do wybranego serwera przy działaniach na PR-ach i sprawdzaniu uprawnień na GitHub.com. Kontrole w tle używają konta serwera.",
+  "c6ccd6adb1eecab8": "Zapisano. Wpisz nowy token, aby go zastąpić",
   "93feeede8aa09e82": "Osobisty token dostępu",
   "f3884f4e29e50718": "Zaloguj przez GitHub",
   "21acacd3d18b43a5": "Skopiuj kod i otwórz GitHub",
@@ -63,6 +64,7 @@
   "15b6b31e1bad4bbe": "1 plik",
   "77160d499a814870": [["count"], " plików"],
   "c37cfca8e204dc7c": "Odpowiedź niewysłana: jej wątku nie ma na liście",
+  "c1e04ee240740d68": "Ten wątek został przeniesiony na inny komputer. Odpowiedz na jego pytanie tam.",
   "5ddade4fe685db07": "Nie udało się wysłać odpowiedzi.",
   "d5d33a49c91a61b5": "Nie wysłano: na to pytanie już odpowiedziano albo je wycofano.",
   "478146a89eb4dd1d": ["Już niezałączone: ", ["files"]],
@@ -168,6 +170,22 @@
   "3231c95cc113eb0d": ["Odłożyłeś to pytanie do ", ["time"], ". Wątek kontynuuje bez niego."],
   "20cef1fe3cfa7f57": ["Nieznany czas resetu, oczekiwanie na ", ["account"]],
   "142e12eb58b1ddeb": ["Wolne ponownie o ", ["time"], ", oczekiwanie na ", ["account"]],
+  "15f72dcada241494": "Zostaje na tym komputerze",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " starsza wiadomość agentów"],
+        "few": [["count"], " starsze wiadomości agentów"],
+        "many": [["count"], " starszych wiadomości agentów"],
+        "other": [["count"], " starszej wiadomości agentów"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Obrazy i pliki w wiadomościach",
+  "9145467939bfdfc8": "Pliki ignorowane przez Git",
+  "655417a81dda68e3": "Przeniesiony wątek dostaje nowy identyfikator. Uprawnienia, które inne narzędzia nadały staremu identyfikatorowi, nie przechodzą.",
   "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
   "d0658380bc59b404": "Własność",
   "54e490eb92751d43": "Moje obejmują",
@@ -266,6 +284,5 @@
   "0ae32ae5b49bc042": "Zawiera obraz. Otwórz na iPhonie, aby zobaczyć.",
   "466831d08dffd01e": "Zawiera obrazy. Otwórz na iPhonie, aby zobaczyć.",
   "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
-  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]],
-  "c6ccd6adb1eecab8": "Zapisano. Wpisz nowy token, aby go zastąpić"
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]]
 }

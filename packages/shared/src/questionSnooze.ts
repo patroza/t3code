@@ -35,6 +35,10 @@ export const snoozeTag = (
 
 export const isSnoozeTag = (tag: string): boolean => tag.startsWith(SNOOZE_TAG_PREFIX);
 
+/** The same snooze for the id its question has after a move. */
+export const retagSnooze = (tag: string, requestId: string): string =>
+  `${tag.slice(0, tag.indexOf(":", SNOOZE_TAG_PREFIX.length))}:${idInTag(requestId)}`;
+
 const parseSnoozeTag = (
   tag: string,
 ): { readonly id: string; readonly until: number; readonly told: boolean } | null => {

@@ -54,6 +54,7 @@
   "d0bd49a7b51ea82d": "Bypass required reviews, checks and the merge queue?",
   "f3e1b519bac6935c": "GitHub PR actions on this device",
   "b71a331e44fbecbd": "Sends your token to the selected server for GitHub.com PR actions and permissions. Background checks use the server account.",
+  "c6ccd6adb1eecab8": "Saved. Enter a new token to replace it",
   "93feeede8aa09e82": "Personal access token",
   "f3884f4e29e50718": "Sign in with GitHub",
   "21acacd3d18b43a5": "Copy code and open GitHub",
@@ -63,6 +64,7 @@
   "15b6b31e1bad4bbe": "1 file",
   "77160d499a814870": [["count"], " files"],
   "c37cfca8e204dc7c": "Answer not sent: its thread is not in the list",
+  "c1e04ee240740d68": "This thread moved to another machine. Answer its question there.",
   "5ddade4fe685db07": "The answer could not be sent.",
   "d5d33a49c91a61b5": "Not sent: this question was already answered or taken back.",
   "478146a89eb4dd1d": ["No longer attached: ", ["files"]],
@@ -170,6 +172,20 @@
   ],
   "20cef1fe3cfa7f57": ["Reset time unknown, waiting for ", ["account"]],
   "142e12eb58b1ddeb": ["Free again at ", ["time"], ", waiting for ", ["account"]],
+  "15f72dcada241494": "Stays on this machine",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " older message by agents"],
+        "other": [["count"], " older messages by agents"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Pictures and files in messages",
+  "9145467939bfdfc8": "Files that Git ignores",
+  "655417a81dda68e3": "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
   "93eddcd766ccd7c7": ["Answered by an agent: ", ["answer"]],
   "d0658380bc59b404": "Ownership",
   "54e490eb92751d43": "Mine includes",
@@ -268,6 +284,5 @@
   "0ae32ae5b49bc042": "Includes an image. Open on iPhone to view.",
   "466831d08dffd01e": "Includes images. Open on iPhone to view.",
   "38c44edd0ea80fb8": ["Show only ", ["project"], ", needs you"],
-  "1cbfaef1298f4455": ["Show only ", ["project"]],
-  "c6ccd6adb1eecab8": "Saved. Enter a new token to replace it"
+  "1cbfaef1298f4455": ["Show only ", ["project"]]
 }

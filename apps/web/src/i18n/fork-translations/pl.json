@@ -2,6 +2,7 @@
   "15b6b31e1bad4bbe": "1 plik",
   "77160d499a814870": [["count"], " plików"],
   "c37cfca8e204dc7c": "Odpowiedź niewysłana: jej wątku nie ma na liście",
+  "c1e04ee240740d68": "Ten wątek został przeniesiony na inny komputer. Odpowiedz na jego pytanie tam.",
   "c6fddc4b4b84daae": "To połączenie nie może przesłać odpowiedzi.",
   "5ddade4fe685db07": "Nie udało się wysłać odpowiedzi.",
   "d5d33a49c91a61b5": "Nie wysłano: na to pytanie już odpowiedziano albo je wycofano.",
@@ -122,6 +123,22 @@
   "3231c95cc113eb0d": ["Odłożyłeś to pytanie do ", ["time"], ". Wątek kontynuuje bez niego."],
   "20cef1fe3cfa7f57": ["Nieznany czas resetu, oczekiwanie na ", ["account"]],
   "142e12eb58b1ddeb": ["Wolne ponownie o ", ["time"], ", oczekiwanie na ", ["account"]],
+  "15f72dcada241494": "Zostaje na tym komputerze",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " starsza wiadomość agentów"],
+        "few": [["count"], " starsze wiadomości agentów"],
+        "many": [["count"], " starszych wiadomości agentów"],
+        "other": [["count"], " starszej wiadomości agentów"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Obrazy i pliki w wiadomościach",
+  "9145467939bfdfc8": "Pliki ignorowane przez Git",
+  "655417a81dda68e3": "Przeniesiony wątek dostaje nowy identyfikator. Uprawnienia, które inne narzędzia nadały staremu identyfikatorowi, nie przechodzą.",
   "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
   "45e4e9049e9dc0ad": "Nie wysłano: nie udało się przesłać obrazu. Ponów próbę lub usuń go.",
   "a579cd1f44bbc670": ["Wątki prowadzące, które Cię potrzebują: ", ["count"]],

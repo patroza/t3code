@@ -32,6 +32,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ImportedHistory from "./importedHistory.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { ThreadArrival } from "../peer/handoff/ThreadArrivalFork.ts";
 
 const IMPORT_EVENT_PREFIX = "thread-import:v1";
 const MAX_KEPT_FAILURES = 100;
@@ -127,6 +128,8 @@ const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const crypto = yield* Digest.Digest;
+  // Fork: what came ahead of the thread (ThreadArrivalFork.ts).
+  const arrival = Option.getOrUndefined(yield* Effect.serviceOption(ThreadArrival));
   const running = yield* FiberMap.make<
     ThreadId,
     OrchestratorMcpThreadImportResult,
@@ -172,12 +175,14 @@ const make = Effect.gen(function* () {
     let landed = existing;
     let workspace: ImportedWorkspace | undefined;
     if (existing === null) {
+      const arrived = arrival === undefined ? undefined : yield* arrival.land(threadId, input);
       workspace =
         input.workspace === undefined
           ? undefined
-          : yield* input
-              .workspace(threadId)
-              .pipe(Effect.tapError((failure) => keepFailure(threadId, input, failure)));
+          : yield* input.workspace(threadId).pipe(
+              Effect.tapError((failure) => keepFailure(threadId, input, failure)),
+              Effect.tapError(() => arrival?.discard(threadId) ?? Effect.void),
+            );
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         createdBy: "agent",
@@ -220,6 +225,7 @@ const make = Effect.gen(function* () {
         activeOrderKey: null,
         lastVisitedAt: null,
         deletedAt: null,
+        ...arrived?.thread,
       };
       landed = yield* sink
         .write({
@@ -233,6 +239,7 @@ const make = Effect.gen(function* () {
               payload: thread,
             },
             ...historyEvents(threadId, input.messages),
+            ...(arrived?.events ?? []),
           ],
         })
         .pipe(
@@ -280,6 +287,7 @@ const make = Effect.gen(function* () {
       yield* workspace.commit;
     }
     const runId = yield* startContinuation(threadId, input);
+    if (arrival !== undefined) yield* arrival.settle(threadId, input);
     return { threadId, projectId: input.projectId, created: landed === null, runId };
   });
 

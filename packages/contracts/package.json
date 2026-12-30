@@ -42,6 +42,7 @@
     "./identity": "./src/identity.ts",
     "./identityRpc": "./src/identityRpc.ts",
     "./leadThreadRpc": "./src/leadThreadRpc.ts",
+    "./threadMoveFork": "./src/threadMoveFork.ts",
     "./ipc": "./src/ipc.ts",
     "./issue": "./src/issue.ts",
     "./keybindings": "./src/keybindings.ts",

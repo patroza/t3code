@@ -373,6 +373,17 @@ const requestKey = (thread: OrchestrationV2ThreadShell, requestId: string, now: 
   const since = dueSince(thread, requestId, now);
   return since === null ? requestId : `${requestId}@snoozed:${since}`;
 };
+/** The user heard of it on the machine this thread moved from, unless it is due again since. */
+const toldBeforeMove = (thread: OrchestrationV2ThreadShell, key: string): boolean => {
+  if (thread.movedFrom === undefined) return false;
+  const request = thread.pendingRuntimeRequest;
+  const asked = [...(request === null ? [] : [request]), ...(request?.open ?? [])].find(
+    ({ id }) => id === key,
+  );
+  if (asked === undefined) return false;
+  const at = DateTime.make(asked.createdAt);
+  return Option.isSome(at) && DateTime.isLessThan(at.value, thread.createdAt);
+};
 const requestOfKey = (key: string) => key.replace(/@snoozed:\d+$/, "");
 
 const askKeys = (thread: OrchestrationV2ThreadShell, now: number): ReadonlyArray<string> => {
@@ -558,9 +569,11 @@ export const make = Effect.gen(function* () {
     const chain = new Set<string>();
     const lead: WaitingLead | null = yield* leadOf(thread, chain, told);
     if (lead === null) return null;
+    const keys = askKeys(thread, now).filter((key) => !toldBeforeMove(thread, key));
+    if (keys.length === 0) return null;
     return {
       threadId: thread.id,
-      keys: askKeys(thread, now),
+      keys,
       questions: questionsOf(thread, now),
       lead,
       chain: [...chain],

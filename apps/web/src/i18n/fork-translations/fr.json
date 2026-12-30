@@ -2,6 +2,7 @@
   "15b6b31e1bad4bbe": "1 fichier",
   "77160d499a814870": [["count"], " fichiers"],
   "c37cfca8e204dc7c": "Réponse non envoyée : son fil n’est pas dans la liste",
+  "c1e04ee240740d68": "Ce fil a été déplacé vers une autre machine. Répondez à sa question là-bas.",
   "c6fddc4b4b84daae": "Cette connexion ne peut pas envoyer de réponses.",
   "5ddade4fe685db07": "La réponse n'a pas pu être envoyée.",
   "d5d33a49c91a61b5": "Non envoyée : cette question a déjà reçu une réponse ou a été retirée.",
@@ -124,6 +125,20 @@
   ],
   "20cef1fe3cfa7f57": ["Heure de réinitialisation inconnue, en attente de ", ["account"]],
   "142e12eb58b1ddeb": ["Libre à nouveau à ", ["time"], ", en attente de ", ["account"]],
+  "15f72dcada241494": "Reste sur cette machine",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ancien message d’agents"],
+        "other": [["count"], " anciens messages d’agents"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Images et fichiers dans les messages",
+  "9145467939bfdfc8": "Fichiers ignorés par Git",
+  "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
   "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
   "45e4e9049e9dc0ad": "Non envoyé : une image n’a pas pu être téléversée. Réessayez ou retirez-la.",
   "a579cd1f44bbc670": [["count"], " fils principaux ont besoin de vous"],
