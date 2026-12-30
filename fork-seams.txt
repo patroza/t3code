@@ -267,3 +267,4 @@ scripts/install.test.ts  # tooling: SHELL "" instead of unset; where /bin/sh is 
 scripts/release-smoke.ts  # discord: adds apps/discord-bot/package.json to the smoke workspace so the dfx patch in pnpm-workspace.yaml is used
 scripts/setup-worktree.ts  # shared-store: sharedStoreFlag() installs a new worktree from pnpm's shared store (lib/shared-store-fork.ts)
 vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare
+vite.package.config.ts  # shared-store: undeclaredImports() lets tests of packages without their own test config load what packages in pnpm's shared store use but do not declare
