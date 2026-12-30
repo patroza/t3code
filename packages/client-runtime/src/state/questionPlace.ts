@@ -138,7 +138,7 @@ function quotedMessage(rows: ReadonlyArray<Row>, messageId: string): QuestionPla
 }
 
 /** The next step towards a quoted message. It never settles for another one. */
-export function quotePlaceStep(
+function quotePlaceStep(
   messageId: string,
   { rows, hasUnloaded }: Pick<PlaceSource, "rows" | "hasUnloaded">,
   canLoad: boolean,
