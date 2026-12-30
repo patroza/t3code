@@ -263,7 +263,13 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
       <LeadThreadQuestions threadRef={lead} onOpenThread={onOpenThread} />
     </>,
   );
-  await expect.element(screen.getByRole("heading", { name: "4 threads" })).toBeInTheDocument();
+  await expect
+    .element(
+      screen.getByRole("heading", {
+        name: "2 threads need you, 2 threads active, 4 threads in total",
+      }),
+    )
+    .toHaveTextContent("2 need you · 2 active / 4");
   await expect.element(screen.getByRole("list", { name: "Ready to merge" })).toBeInTheDocument();
   await expect.element(screen.getByText("PR #3414 in review")).toBeInTheDocument();
   await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();

@@ -84,8 +84,56 @@
   "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],
   "4af5cfa691f2d7fc": "1 hilo trabajando",
   "5f93186c4e2967fe": [["count"], " hilos trabajando"],
-  "994a0b6f18a4d6c6": "1 hilo",
-  "b1fbd3b63e44a0b0": [["count"], " hilos"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " te espera"],
+        "other": [["count"], " te esperan"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en curso"],
+        "other": [["count"], " en curso"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " activo"],
+        "other": [["count"], " activos"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo activo"],
+        "other": [["count"], " hilos activos"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo en total"],
+        "other": [["count"], " hilos en total"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Lista para fusionar",
   "232f5f67a3168ff1": "Abiertos",
   "f8d9f7cd7fdae259": "Resueltos",

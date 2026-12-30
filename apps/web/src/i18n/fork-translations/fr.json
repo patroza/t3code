@@ -84,8 +84,56 @@
   "0a2d2c2ed88f3a05": [["count"], " fils ont besoin de vous"],
   "4af5cfa691f2d7fc": "1 fil en cours",
   "5f93186c4e2967fe": [["count"], " fils en cours"],
-  "994a0b6f18a4d6c6": "1 fil",
-  "b1fbd3b63e44a0b0": [["count"], " fils"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " attend"],
+        "other": [["count"], " attendent"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en cours"],
+        "other": [["count"], " en cours"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " actif"],
+        "other": [["count"], " actifs"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil actif"],
+        "other": [["count"], " fils actifs"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil au total"],
+        "other": [["count"], " fils au total"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Prête à fusionner",
   "232f5f67a3168ff1": "Ouverts",
   "f8d9f7cd7fdae259": "Clos",

@@ -5,9 +5,8 @@ import {
   type LeadCard,
   type LeadChild,
   type LeadChildMark,
-  leadActivityLabel,
-  leadStatus,
-  leadThreadCountLabel,
+  leadBarSummary,
+  type LeadBarPart,
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigation } from "@react-navigation/native";
@@ -305,6 +304,31 @@ function Questions(props: {
   );
 }
 
+const PART_CLASSES: Record<LeadBarPart["key"], string> = {
+  "needs-you": "text-2xs text-warning-foreground",
+  working: "text-2xs",
+  active: "text-2xs",
+  activity: "text-2xs",
+  total: "text-2xs text-foreground-muted",
+};
+
+/** One line. What does not fit wraps out of sight whole, the total first, so no number is cut. */
+function SummaryLine(props: { readonly parts: ReadonlyArray<LeadBarPart> }) {
+  return (
+    <View className="min-w-0 flex-1 overflow-hidden">
+      {/* As high as one line at the phone's text size. */}
+      <Text className="text-2xs opacity-0"> </Text>
+      <View className="absolute inset-0 flex-row flex-wrap">
+        {props.parts.map(({ key, text }) => (
+          <Text key={key} className={PART_CLASSES[key]} numberOfLines={1}>
+            {text}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function Dock(props: {
   readonly threadRef: ScopedThreadRef;
   readonly maxHeight: DerivedValue<number>;
@@ -318,11 +342,7 @@ function Dock(props: {
   const { maxHeight } = props;
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value }));
-  const status = leadStatus(
-    useAtomValue(leadThreads.countsAtom(props.threadRef)),
-    leadActivityLabel(lead),
-    lead,
-  );
+  const summary = leadBarSummary(rows, lead, m);
   return (
     // Opaque, because the timeline scrolls underneath.
     <Animated.View
@@ -349,8 +369,9 @@ function Dock(props: {
           <Pressable
             testID="lead-thread-dock"
             accessibilityRole="button"
+            accessibilityLabel={summary.spoken}
             accessibilityState={{ expanded: listShown }}
-            className="min-h-11 flex-row items-center gap-2 px-4 active:opacity-70"
+            className="min-h-11 flex-row items-center gap-2 px-3 active:opacity-70"
             onPress={() => setListShown(!listShown)}
           >
             <SymbolView
@@ -358,20 +379,7 @@ function Dock(props: {
               size={13}
               tintColorClassName="accent-foreground-muted"
             />
-            <Text className="text-xs">{m(leadThreadCountLabel(rows.length))}</Text>
-            {rows.length === 0 && !status.needsYou ? null : (
-              <Text
-                className={
-                  status.needsYou
-                    ? "min-w-0 shrink text-xs text-warning-foreground"
-                    : "min-w-0 shrink text-xs text-foreground-muted"
-                }
-                numberOfLines={1}
-              >
-                {m(status.label)}
-              </Text>
-            )}
-            <View className="flex-1" />
+            <SummaryLine parts={summary.parts} />
             <SymbolView
               name={listShown ? "chevron.down" : "chevron.up"}
               size={11}

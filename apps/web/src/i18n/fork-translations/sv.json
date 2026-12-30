@@ -84,8 +84,56 @@
   "0a2d2c2ed88f3a05": [["count"], " trådar behöver dig"],
   "4af5cfa691f2d7fc": "1 tråd arbetar",
   "5f93186c4e2967fe": [["count"], " trådar arbetar"],
-  "994a0b6f18a4d6c6": "1 tråd",
-  "b1fbd3b63e44a0b0": [["count"], " trådar"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " väntar"],
+        "other": [["count"], " väntar"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arbetar"],
+        "other": [["count"], " arbetar"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv"],
+        "other": [["count"], " aktiva"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd aktiv"],
+        "other": [["count"], " trådar aktiva"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd totalt"],
+        "other": [["count"], " trådar totalt"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Redo att mergas",
   "232f5f67a3168ff1": "Öppna",
   "f8d9f7cd7fdae259": "Klara",

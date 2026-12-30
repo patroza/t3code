@@ -84,8 +84,51 @@
   "0a2d2c2ed88f3a05": ["스레드 ", ["count"], "개가 응답을 기다림"],
   "4af5cfa691f2d7fc": "스레드 1개 작업 중",
   "5f93186c4e2967fe": ["스레드 ", ["count"], "개 작업 중"],
-  "994a0b6f18a4d6c6": "스레드 1개",
-  "b1fbd3b63e44a0b0": ["스레드 ", ["count"], "개"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 조치 필요"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 작업 중"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 활성"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["스레드 ", ["count"], "개 활성"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["스레드 총 ", ["count"], "개"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "병합 준비됨",
   "232f5f67a3168ff1": "미완료",
   "f8d9f7cd7fdae259": "정리됨",

@@ -55,7 +55,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 
   The pull request states are those T3 Code last read from GitHub, so they can be some minutes old. An optional check that fails or runs also keeps a thread out of **Ready to merge**. On other hosts than GitHub, and on machines with an older server, a thread is never called ready. It says “checks passed” or “approved” instead.
 
-  Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. On mobile, tap the thread count above the composer to open the list.
+  Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. The line above the list sums it up, such as “1 needs you · 8 working · 3 active / 193”. Active threads are those under **Ready to merge** and **Open**. The last number is all threads, also settled ones. On mobile, this line is above the composer: tap it to open the list.
 
 - **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting. See below for the section it is in. A lead's row is laid out like your other rows, with two differences: the project's place shows the icon of the lead's own project and how many more its open threads are in, such as +2 (point at it for the names), and the machine's place says what its threads are doing.
 
