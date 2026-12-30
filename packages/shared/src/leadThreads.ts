@@ -2,8 +2,6 @@
  * Fork: lead threads. A lead is an ordinary thread carrying one reserved tag, so upstream stores,
  * syncs and migrates it, and dropping the feature leaves a normal thread behind.
  */
-import { isSnoozeTellMessageId } from "./questionSnooze.ts";
-
 export const LEAD_THREAD_TAG = "fork:lead";
 
 interface TaggedThread {
@@ -45,7 +43,6 @@ export function withoutWaitingReports<Projection extends LeadProjection>(
       const message = messages.find(({ id }) => id === run.userMessageId);
       return (
         message === undefined ||
-        isSnoozeTellMessageId(message.id) ||
         (message.createdBy === "user" && message.scheduledTaskId === undefined)
       );
     }),

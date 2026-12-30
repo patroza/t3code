@@ -1,5 +1,4 @@
 import { makeLeadAwayTags } from "./LeadThreadCatchUpFork.ts";
-import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import {
   alreadyIntentionallyHeld,
   blocksUnattendedHoldRelease,
@@ -1212,7 +1211,6 @@ function mayStartSubagentFollowup(
     );
   return (
     command.createdBy === "user" ||
-    isSnoozeTellMessageId(command.messageId) ||
     command.creationSource === "mcp" ||
     command.usageLimitContinuationOfRunId !== undefined
   );
@@ -6318,7 +6316,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .filter(
             (message) =>
               message.role === "user" &&
-              !isSnoozeTellMessageId(message.id) &&
               (message.createdBy !== "user" ||
                 message.scheduledTaskId !== undefined ||
                 message.notification !== undefined ||

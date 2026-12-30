@@ -37,7 +37,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeLeadThreadWsHandlers } from "./LeadThreadMessagesFork.ts";
 import { staysSettled } from "./LeadThreadSettledFork.ts";
-import { isReport } from "./LeadReportsFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -209,9 +208,6 @@ it.effect(
         const message = harness.state.dispatched[0]!;
         if (message.type !== "message.dispatch") return;
         assert.strictEqual(message.messageId, snoozeTellMessageId(requestId));
-        // T3 Code's words, not the user's, and no report that waits for a lead's turn to end.
-        assert.strictEqual(message.createdBy, "agent");
-        assert.isFalse(isReport(message));
         assert.include(message.text, "This is NOT an answer");
         assert.include(message.text, "neither yes, nor no, nor a choice of the recommended option");
         assert.include(message.text, "Do NOT do anything that needed this answer");

@@ -26,7 +26,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
-import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import { waitsForLead } from "./LeadReportsFork.ts";
 import { withRestartHold } from "./RestartQueueReleaseFork.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
@@ -517,7 +516,6 @@ export const make = Effect.gen(function* () {
           .filter(
             (message) =>
               (message.createdBy === "user" ||
-                isSnoozeTellMessageId(message.id) ||
                 (launchedForUser &&
                   message.createdBy === "agent" &&
                   preparingMessageIds.has(message.id))) &&

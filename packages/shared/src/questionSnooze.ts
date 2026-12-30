@@ -76,7 +76,7 @@ export function canTellSnoozedRequest(request: {
   return request.kind === "user_input" && request.responseCapability.type === "message";
 }
 
-/** Such a message is T3 Code's notice. Older ones are stored as the user's, so ask the id. */
+/** Stored as the user's, so that it is delivered like their message, but not their words. */
 export const SNOOZE_TELL_MESSAGE_PREFIX = "snooze-tell:";
 
 export const snoozeTellMessageId = (requestId: string): string =>

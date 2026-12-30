@@ -48,13 +48,16 @@ export const waitsAsReport = (sql: SqlClient.SqlClient, alias: string, thread?: 
     SELECT 1 FROM orchestration_v2_projection_messages report
     WHERE report.message_id = json_extract(${run}.payload_json, '$.userMessageId')
       AND report.thread_id = ${run}.thread_id
-      AND report.message_id NOT LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}
       AND (
         json_extract(report.payload_json, '$.createdBy') IS NOT 'user'
         OR json_extract(report.payload_json, '$.scheduledTaskId') IS NOT NULL
       )
   ) AND ${ofLead} END)`;
 };
+
+/** SQL twin of isSnoozeTellMessageId, for reads of what the user said. */
+export const isSnoozeNotice = (sql: SqlClient.SqlClient, messageId: string) =>
+  sql`${sql.literal(messageId)} LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}`;
 
 /** A settled lead still runs its threads, so they are not abandoned work. */
 export const leadWorksWhileSettled = (sql: SqlClient.SqlClient, alias: string) =>
@@ -138,7 +141,7 @@ export const leadReplies = (sql: SqlClient.SqlClient) =>
               WHERE asked.run_id = answered.run_id AND asked.role = 'user'
                 AND json_extract(asked.payload_json, '$.createdBy') = 'user'
                 AND json_extract(asked.payload_json, '$.scheduledTaskId') IS NULL
-                AND asked.message_id NOT LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}
+                AND NOT ${isSnoozeNotice(sql, "asked.message_id")}
             )
           ORDER BY answered.ordinal DESC LIMIT 1
         ),

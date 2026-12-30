@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
-import { snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
@@ -38,7 +37,7 @@ it.effect("finds the user's conversation behind hundreds of turns its threads st
     });
     const tool = (toolName: string, output: object) => ({ toolName, input: {}, output });
 
-    yield* add(1, "user_message", "ship it", { createdBy: "user", messageId: "message:1" });
+    yield* add(1, "user_message", "ship it", { createdBy: "user" });
     yield* add(1, "assistant_message", "Looking.");
     yield* add(1, "assistant_message", "Shipped.");
     yield* add(2, "user_message", "and the docs?", { createdBy: "user" });
@@ -52,10 +51,6 @@ it.effect("finds the user's conversation behind hundreds of turns its threads st
       yield* add(run, "dynamic_tool", "read", read, 1);
       yield* add(run, "assistant_message", "Nothing for the user.");
     }
-    yield* add(400, "user_message", "postponed", {
-      createdBy: "agent",
-      messageId: snoozeTellMessageId("card"),
-    });
     const oldestLoaded = yield* add(400, "user_message", "a thread finished", {
       createdBy: "agent",
     });
@@ -75,7 +70,6 @@ it.effect("finds the user's conversation behind hundreds of turns its threads st
       "Shipped.",
       "and the docs?",
       "Docs are up",
-      "postponed",
     ]);
     assert.deepEqual(yield* read(TurnItemId.make("item-4")), ["ship it", "Shipped."]);
     assert.deepEqual(yield* read(TurnItemId.make("item-1")), []);

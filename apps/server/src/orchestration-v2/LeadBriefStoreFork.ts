@@ -3,7 +3,6 @@ import type { LeadBrief } from "@t3tools/contracts/leadThreadRpc";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
-import { SNOOZE_TELL_MESSAGE_PREFIX } from "@t3tools/shared/questionSnooze";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -12,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { LEAD_FRESH_MESSAGE_PREFIX, LEAD_NOTE_MESSAGE_PREFIX } from "@t3tools/shared/leadThreads";
 import { parseBrief, type StoredBrief, type UserStatement } from "./LeadBriefFork.ts";
+import { isSnoozeNotice } from "./LeadThreadShellFork.ts";
 
 export {
   LEAD_FRESH_MESSAGE_PREFIX as FRESH_MESSAGE_PREFIX,
@@ -106,8 +106,7 @@ const answerText = ({ questions, answers }: typeof Answered.Type): string =>
 
 /**
  * Everything the user said to this lead that reached it, their answers to its questions included.
- * Rows that did not reach it, and snooze notices once stored as the user's, still take a number,
- * so numbers never shift.
+ * Rows that did not reach it and snooze notices still take a number, so numbers never shift.
  */
 export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (threadId: ThreadId) {
   const sql = yield* SqlClient.SqlClient;
@@ -120,7 +119,7 @@ export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (t
   }>`
     SELECT m.created_at AS at, json_extract(m.payload_json, '$.text') AS text,
       json_array_length(m.payload_json, '$.attachments') AS attachments,
-      (${reached(sql)} AND m.message_id NOT LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}) AS reached,
+      (${reached(sql)} AND NOT ${isSnoozeNotice(sql, "m.message_id")}) AS reached,
       m.run_id AS "runId"
     FROM orchestration_v2_projection_messages m
     LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = m.run_id
@@ -250,7 +249,8 @@ export const noticesSince = Effect.fn("LeadBrief.noticesSince")(function* (
       AND MAX(m.created_at, COALESCE(json_extract(r.payload_json, '$.startedAt'), ''))
         > ${DateTime.formatIso(since)}
       AND m.run_id IS NOT ${exceptRunId}
-      AND json_extract(m.payload_json, '$.createdBy') <> 'user'
+      AND (json_extract(m.payload_json, '$.createdBy') <> 'user'
+        OR ${isSnoozeNotice(sql, "m.message_id")})
       AND m.message_id NOT LIKE ${`${LEAD_NOTE_MESSAGE_PREFIX}%`}
       AND m.message_id NOT LIKE ${`${LEAD_FRESH_MESSAGE_PREFIX}%`}
       AND ${reached(sql)}

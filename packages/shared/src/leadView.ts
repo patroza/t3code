@@ -159,19 +159,15 @@ const ADDRESSED_ITEM_TYPES: ReadonlySet<string> = new Set([
 export const leadReplyKind = (text: string | undefined): LeadRowKind =>
   text === undefined || /[\p{L}\p{N}]/u.test(text) ? "reply" : "hidden";
 
-/** A check-in carries the user's name too, but T3 Code sent it. A snooze notice stays visible. */
+/** A check-in carries the user's name too, but T3 Code sent it. */
 export const leadFromUserKind = (message: {
-  readonly id?: string | undefined;
-  readonly messageId?: string | undefined;
   readonly createdBy?: string | undefined;
   readonly scheduledTaskId?: string | undefined;
 }): LeadRowKind =>
-  isSnoozeTellMessageId(message.messageId ?? message.id)
-    ? "notice"
-    : (message.createdBy === undefined || message.createdBy === "user") &&
-        !isCheckInTask(message.scheduledTaskId)
-      ? "user"
-      : "hidden";
+  (message.createdBy === undefined || message.createdBy === "user") &&
+  !isCheckInTask(message.scheduledTaskId)
+    ? "user"
+    : "hidden";
 
 export const leadItemTypeKind = (type: string | undefined): LeadRowKind =>
   type === "error"

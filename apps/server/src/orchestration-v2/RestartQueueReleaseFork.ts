@@ -11,7 +11,6 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
-import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import * as Effect from "effect/Effect";
 
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
@@ -127,14 +126,9 @@ export function queuedHoldFlags(input: {
 }
 
 const isUserMessage = (
-  message:
-    | Pick<OrchestrationV2ConversationMessage, "id" | "createdBy" | "scheduledTaskId">
-    | undefined,
+  message: Pick<OrchestrationV2ConversationMessage, "createdBy" | "scheduledTaskId"> | undefined,
 ): boolean =>
-  message !== undefined &&
-  // Not the user's words, but no report may go before it either.
-  (isSnoozeTellMessageId(message.id) ||
-    (message.createdBy === "user" && message.scheduledTaskId === undefined));
+  message !== undefined && message.createdBy === "user" && message.scheduledTaskId === undefined;
 
 const latestExecuted = (
   runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal" | "status" | "startedAt">>,

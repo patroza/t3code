@@ -1195,30 +1195,32 @@ it.effect("reads a lead's messages without holding up the server's writes", () =
   }).pipe(Effect.provide(layerReaderDatabase)),
 );
 
-it.effect(
-  "a snoozed question leaves no words of the user, and a stored notice keeps its number",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const lead = ThreadId.make("lead");
-      const note = formatSnoozeTellMessage({ untilMs: DateTime.toEpochMillis(at(50)) });
-      const add = (minute: number, id: string, createdBy: string, text: string) =>
-        sql`INSERT INTO orchestration_v2_projection_messages
+it.effect("a snoozed question leaves no words of the user, but still reaches a fresh start", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const lead = ThreadId.make("lead");
+    const note = formatSnoozeTellMessage({ untilMs: DateTime.toEpochMillis(at(50)) });
+    const add = (minute: number, id: string, text: string) =>
+      sql`INSERT INTO orchestration_v2_projection_messages
         (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
         VALUES (${id}, ${lead}, 'user', 0, ${DateTime.formatIso(at(minute))},
           ${DateTime.formatIso(at(minute))},
-          ${JSON.stringify({ createdBy, text, attachments: [] })})`;
-      yield* add(1, "message:1", "user", "Ship it on Friday.");
-      yield* add(2, snoozeTellMessageId("stored"), "user", note);
-      yield* add(3, snoozeTellMessageId("new"), "agent", note);
-      yield* add(4, "message:2", "user", "And keep the logo red.");
+          ${JSON.stringify({ createdBy: "user", text, attachments: [] })})`;
+    yield* add(1, "message:1", "Ship it on Friday.");
+    yield* add(2, snoozeTellMessageId("card"), note);
+    yield* add(3, "message:2", "And keep the logo red.");
 
-      assert.deepEqual(
-        (yield* userStatements(lead)).map(({ number, text }) => [number, text]),
-        [
-          [1, "Ship it on Friday."],
-          [3, "And keep the logo red."],
-        ],
-      );
-    }).pipe(Effect.provide(layerReaderDatabase)),
+    // The notice keeps its number, or stored briefs would point at the wrong messages.
+    assert.deepEqual(
+      (yield* userStatements(lead)).map(({ number, text }) => [number, text]),
+      [
+        [1, "Ship it on Friday."],
+        [3, "And keep the logo red."],
+      ],
+    );
+    assert.deepEqual(
+      (yield* noticesSince(lead, at(1), "run")).map(({ text }) => text),
+      [note],
+    );
+  }).pipe(Effect.provide(layerReaderDatabase)),
 );

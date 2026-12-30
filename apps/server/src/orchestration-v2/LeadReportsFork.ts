@@ -19,7 +19,6 @@ import { notificationTurnItem } from "@t3tools/provider-core/server/notification
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { isLeadThread } from "@t3tools/shared/leadThreads";
-import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -138,11 +137,10 @@ type ReportMessage = Pick<
 const isAnswer = ({ id, messageId }: ReportMessage): boolean =>
   (messageId ?? id ?? "").startsWith("async-answer:");
 
-/** T3 Code's own upkeep, snooze notices and the provider's own wakes are not reports. */
+/** T3 Code's own upkeep and the provider's own background wakes are not reports. */
 export const isReport = (message: ReportMessage): boolean =>
   message.askingProviderThreadId === undefined &&
   !isAnswer(message) &&
-  !isSnoozeTellMessageId(message.messageId ?? message.id) &&
   message.idleCompaction === undefined &&
   !isSlashCommand(message) &&
   message.creationSource !== "provider" &&
@@ -289,7 +287,7 @@ const mayJoin = (run: OrchestrationV2Run, message: OrchestrationV2ConversationMe
   run.usageLimitContinuationOfRunId === undefined;
 
 /**
- * Which of a lead's queued runs starts next: the user's own message or snooze before reports that came
+ * Which of a lead's queued runs starts next: the user's own message before reports that came
  * earlier, which follow together. Nothing passes a turn of T3 Code's own, such as a continuation.
  */
 export function nextForLead(
@@ -301,11 +299,7 @@ export function nextForLead(
   for (const run of runs) {
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
     if (message === undefined) break;
-    if (
-      isSnoozeTellMessageId(message.id) ||
-      (message.createdBy === "user" && message.scheduledTaskId === undefined)
-    )
-      return run;
+    if (message.createdBy === "user" && message.scheduledTaskId === undefined) return run;
     if (!mayJoin(run, message)) break;
   }
   return runs[0];

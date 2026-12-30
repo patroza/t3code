@@ -12,7 +12,6 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { FRESH_START_TAG, LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
-import { snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -109,14 +108,6 @@ it("falls back to the last reply when a finished turn sent the user nothing", ()
   expect(leadTimelineEntries([user, reply, work, last], idle)).toEqual([user, last]);
   expect(leadTimelineEntries([user, reply, work, last], working)).toEqual([user]);
   expect(leadTimelineEntries([user, sent, wake, reply], idle)).toEqual([user, sent]);
-  // A snooze notice stays in view, but asks nothing. Older ones carry the user's name.
-  for (const createdBy of ["user", "agent"]) {
-    const notice = {
-      ...user,
-      message: { ...user.message, id: snoozeTellMessageId("card"), createdBy },
-    };
-    expect(leadTimelineEntries([user, sent, notice, reply], idle)).toEqual([user, sent, notice]);
-  }
 });
 
 it("never shows a lead's notes, however little of its history is loaded", () => {
@@ -816,18 +807,12 @@ it("shows only the user's own queued messages in a lead, in their order", () => 
       queued("first", "user"),
       queued("schedule", "user", "task"),
       queued("restart note", "system"),
-      { id: "snoozed", message: { id: snoozeTellMessageId("card"), createdBy: "agent" } },
       queued("second", "user"),
       { id: "not loaded", message: undefined },
     ],
   };
   const shown = leadQueue(queue, "working");
-  expect(shown.queuedRuns.map(({ id }) => id)).toEqual([
-    "first",
-    "snoozed",
-    "second",
-    "not loaded",
-  ]);
+  expect(shown.queuedRuns.map(({ id }) => id)).toEqual(["first", "second", "not loaded"]);
   expect(shown.canSendNow).toBe(true);
   expect(leadQueue(queue, "all")).toBe(queue);
 });
