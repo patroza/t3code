@@ -62,6 +62,7 @@ vi.mock("../../components/ui/Button", () => ({
     return <button type="button">{label}</button>;
   },
 }));
+vi.mock("../../components/ui/Toast", () => ({ Toast: () => null }));
 vi.mock("../../components/ui/ListSection", () => ({
   ListSection: ({ children }: BoxProps) => <div>{children}</div>,
 }));
