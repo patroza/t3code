@@ -19,7 +19,7 @@ export const PULL_REQUEST_REVIEW_DESCRIPTION =
   "Review a PR (approve, request changes, comment), optional line comments (reviewer App). Approving needs expectedHeadSha (from pull_request_read); refuses if head moved.";
 
 export const PULL_REQUEST_MERGE_DESCRIPTION =
-  "Merge a PR (opener App). Copy expectedHeadSha from pull_request_read headSha. Set settleThread false for work left, questions or a keep-open request, true when done.";
+  "Merge a PR as opener App. Copy expectedHeadSha from pull_request_read headSha. Set settleThread false for work left, questions or a keep-open request, true when done.";
 
 export interface GitHubRepositoryTarget {
   readonly host: string;
