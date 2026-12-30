@@ -125,6 +125,7 @@ vi.mock("../threads/use-thread-list-now", () => ({
   useThreadListNow: () => "2026-01-01T00:00:00.000Z",
 }));
 vi.mock("../threads/useCanShareWithGuest", () => ({ useCanShareWithGuest: () => false }));
+vi.mock("../threads/useThreadServersMenu", () => ({ useThreadServersMenu: () => null }));
 vi.mock("../threads/useThreadWorkspace", () => ({ useCanMoveThreadWorkspace: () => false }));
 vi.mock("../threads/turnThreadIntoProject", () => ({
   canTurnThreadIntoProject: () => false,

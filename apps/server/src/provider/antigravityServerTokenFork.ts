@@ -13,3 +13,9 @@ export const antigravityServerToken = (logFile: string) =>
  */
 export const antigravityServerTokenEnvironment = (logFile: string | undefined) =>
   logFile === undefined ? {} : { ANTIGRAVITY_SERVER_CSRF_TOKEN: antigravityServerToken(logFile) };
+
+/** Every spawn gets a token of its own, which must not keep threads from sharing one process. */
+export const withoutAntigravityServerToken = ({
+  ANTIGRAVITY_SERVER_CSRF_TOKEN: _token,
+  ...environment
+}: NodeJS.ProcessEnv): NodeJS.ProcessEnv => environment;

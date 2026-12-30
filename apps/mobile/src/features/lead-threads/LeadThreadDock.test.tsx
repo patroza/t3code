@@ -76,6 +76,9 @@ vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));
 vi.mock("../threads/QuestionAttachments", () => ({ QuestionAttachments: () => null }));
+vi.mock("../threads/useLiveThreadLinkLabels", () => ({
+  useLiveThreadLinkLabels: (markdown: string) => markdown,
+}));
 vi.mock("./LeadCheckIns", () => ({ LeadCheckIns: () => null }));
 vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
@@ -103,7 +106,6 @@ vi.mock("../threads/CustomSnoozeSheet", () => ({ CustomSnoozeSheet: () => null }
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
 vi.mock("../../state/entities", () => ({
   useProject: () => null,
-  useLiveThreadLinkLabels: (markdown: string) => markdown,
   useQuietThreadShell: () => ({ pendingSubagentRequest: "user_input" }),
 }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: vi.fn() }) }));
