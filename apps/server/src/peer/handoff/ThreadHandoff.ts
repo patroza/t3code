@@ -1640,6 +1640,16 @@ const make = Effect.gen(function* () {
             message: SUBAGENTS_STILL_WORK,
           });
         }
+        if (
+          input.family !== undefined &&
+          departure !== undefined &&
+          (yield* departure.isStopped(input.threadId, input.family))
+        ) {
+          return yield* new ThreadHandoffError({
+            reason: "refused",
+            message: "The move was stopped.",
+          });
+        }
         const moving: OrchestrationV2ThreadHandoff = {
           state: "departing",
           ...base,

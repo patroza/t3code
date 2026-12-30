@@ -96,6 +96,7 @@
   "81fccddc24520010": "Sua decisão não valeu",
   "649680a3f4cc0e37": "Esta pergunta foi encerrada, por isso sua resposta não foi enviada. Ela continua aqui.",
   "fde18c6f8b0427f7": "Sua gravação ainda não terminou. Pare-a primeiro.",
+  "d45f9093f75d8fa1": "Sua pasta não é um repositório Git ou ainda não tem nenhum commit.",
   "f139489631e2484b": [
     [
       "_gt_1",
@@ -140,6 +141,9 @@
   "ec99e580d7554ca2": "Continua trabalhando, vai por último",
   "43b7fc31723dca62": ["Continua trabalhando, vai depois de ", ["title"]],
   "c62ab7cede6c923a": "Novo desde o início, então não faz parte desta mudança.",
+  "7448849efa0aea7e": ["Mudança para ", ["place"], " interrompida"],
+  "f5b5396031ce2850": ["Movido em parte para ", ["place"]],
+  "61441f547b5f858c": ["Não movido para ", ["place"]],
   "dfc7a40462acfd5d": ["Movendo ", ["title"], " para ", ["place"]],
   "64cdfcc1588521f1": [["place"], " não está respondendo"],
   "03decfcac2bb43dd": ["A mudança continua sozinha quando ", ["place"], " voltar."],
@@ -171,6 +175,13 @@
     "O que foi movido fica em ",
     ["place"],
     " e continua respondendo ao seu líder."
+  ],
+  "b43a8f6b5d8860ed": [
+    "Este app não está conectado a ",
+    ["machines"],
+    ". As threads de lá ainda podem ser movidas para ",
+    ["place"],
+    "."
   ],
   "107852318473379a": "O que não pôde ser movido continua trabalhando onde está e respondendo ao seu líder.",
   "fff7c923551dab70": ["Iniciar em ", ["machines"]],
@@ -210,6 +221,11 @@
     " estiver ligada, e o líder não pode dirigi-los."
   ],
   "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
+  "a6dc48c5eab922b7": [
+    "Uma mensagem para ",
+    ["title"],
+    " ainda está aguardando envio neste dispositivo. Envie ou descarte primeiro."
+  ],
   "3329d8fa70ab9e51": "Mover threads",
   "7b6983672049406f": [
     [

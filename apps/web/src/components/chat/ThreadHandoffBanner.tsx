@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections";
+import { familyText, moveFailure } from "@t3tools/client-runtime/state/family-move";
 import {
   threadAwaitsAdoption,
   threadHandoffClosesComposer,
@@ -11,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import { mSource, msg, useGT } from "gt-react";
+import { mSource, msg, useGT, useMessages } from "gt-react";
 import { ArrowUpRightIcon, MonitorUpIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -85,6 +86,7 @@ export function useThreadHandoffBannerItem(
   shell: HandoffShell | null | undefined,
 ): ComposerBannerStackItem | null {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
   const adopt = useAtomCommand(threadHandoffEnvironment.adopt, { reportFailure: false });
@@ -242,7 +244,7 @@ export function useThreadHandoffBannerItem(
         variant: "error",
         icon: <TriangleAlertIcon />,
         title: gt`Could not move to ${{ machine }}`,
-        description: handoff.lastError,
+        description: familyText(moveFailure(handoff.lastError), m),
         ...(canMove
           ? {
               actions: (

@@ -23,6 +23,7 @@
   "81fccddc24520010": "Twoja decyzja nie została uwzględniona",
   "649680a3f4cc0e37": "To pytanie jest zamknięte, więc odpowiedź nie została wysłana. Nadal tu jest.",
   "fde18c6f8b0427f7": "Nagranie jeszcze się nie zakończyło. Najpierw je zatrzymaj.",
+  "d45f9093f75d8fa1": "Jego folder nie jest repozytorium Git albo nie ma jeszcze żadnego commita.",
   "f139489631e2484b": [
     [
       "_gt_1",
@@ -72,6 +73,9 @@
   "ec99e580d7554ca2": "Pracuje dalej, przenosi się na końcu",
   "43b7fc31723dca62": ["Pracuje dalej, przenosi się po: ", ["title"]],
   "c62ab7cede6c923a": "Nowy od rozpoczęcia, więc nie należy do tego przenoszenia.",
+  "7448849efa0aea7e": ["Zatrzymano przenoszenie na ", ["place"]],
+  "f5b5396031ce2850": ["Częściowo przeniesiono na ", ["place"]],
+  "61441f547b5f858c": ["Nie przeniesiono na ", ["place"]],
   "dfc7a40462acfd5d": ["Przenoszenie ", ["title"], " na ", ["place"]],
   "64cdfcc1588521f1": [["place"], " nie odpowiada"],
   "03decfcac2bb43dd": ["Przenoszenie będzie kontynuowane samo, gdy ", ["place"], " wróci."],
@@ -103,6 +107,13 @@
     "To, co przeniesiono, zostaje na ",
     ["place"],
     " i nadal raportuje swojemu liderowi."
+  ],
+  "b43a8f6b5d8860ed": [
+    "Ta aplikacja nie jest połączona z ",
+    ["machines"],
+    ". Tamtejsze wątki mogą jeszcze zostać przeniesione na ",
+    ["place"],
+    "."
   ],
   "107852318473379a": "To, czego nie udało się przenieść, pracuje dalej na miejscu i nadal raportuje swojemu liderowi.",
   "fff7c923551dab70": ["Rozpocznij na ", ["machines"]],
@@ -144,7 +155,11 @@
     " jest włączony, a ich lider nie może nimi kierować."
   ],
   "655417a81dda68e3": "Przeniesiony wątek dostaje nowy identyfikator. Uprawnienia, które inne narzędzia nadały staremu identyfikatorowi, nie przechodzą.",
-  "a0f6a0dbc5d114e1": "Wiadomość nadal czeka na wysłanie z tego urządzenia. Najpierw ją wyślij lub odrzuć.",
+  "a6dc48c5eab922b7": [
+    "Wiadomość do ",
+    ["title"],
+    " nadal czeka na wysłanie z tego urządzenia. Najpierw ją wyślij lub odrzuć."
+  ],
   "3329d8fa70ab9e51": "Przenieś wątki",
   "7b6983672049406f": [
     [

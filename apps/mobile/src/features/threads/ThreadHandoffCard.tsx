@@ -5,9 +5,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections";
+import { familyText, moveFailure } from "@t3tools/client-runtime/state/family-move";
 import { threadAwaitsAdoption } from "@t3tools/client-runtime/state/peerLinks";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
@@ -89,6 +90,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
     threadHandoffEnvironment.adopt.permissionAtom(thread.environmentId),
   );
   const { presentationById } = useEnvironments();
+  const m = useMessages();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const [cancelling, setCancelling] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -182,7 +184,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
       : handoff.state === "departed"
         ? gt`This copy is read-only.`
         : handoff.state === "failed"
-          ? handoff.lastError
+          ? familyText(moveFailure(handoff.lastError), m)
           : null;
 
   return (

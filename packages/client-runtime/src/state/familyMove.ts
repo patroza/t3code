@@ -21,12 +21,14 @@ import {
 import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2Subagent,
+  OrchestrationV2ThreadHandoff,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadHandoffOption } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ThreadMoveLeaves } from "@t3tools/contracts/threadMoveFork";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -56,6 +58,18 @@ export type FamilyText = Msg | string | ((m: M) => string);
 /** Says one of these texts in the user's language. */
 export const familyText = (text: FamilyText, m: M): string =>
   typeof text === "function" ? text(m) : m(text as Msg);
+
+/** Says why a move failed, where the server's own words are for a log rather than a person. */
+export const moveFailure = (error: string): FamilyText =>
+  // HandoffNotARepositoryError, which names the folder's whole path.
+  error.endsWith(" is not a git checkout with a commit.")
+    ? msg("Its folder is not a Git repository, or has no commit yet.")
+    : error;
+
+/** Whether what the user sends now waits for the family's move instead of joining the turn. */
+export const waitsForFamilyMove = (
+  thread: { readonly handoff?: OrchestrationV2ThreadHandoff | null | undefined } | null | undefined,
+): boolean => thread?.handoff?.state === "pending" && thread.handoff.family !== undefined;
 
 export interface FamilyMoveRow {
   readonly key: string;
@@ -317,7 +331,7 @@ export function familyProgress(input: {
       case "moved":
         return say(msg`Moved to ${{ place: to }}`, "done");
       case "failed":
-        return say(msg("Could not move"), "error", [state.error ?? ""]);
+        return say(msg("Could not move"), "error", [moveFailure(state.error ?? "")]);
       case "gone":
         return say(msg`No longer on ${{ machine }}`, "muted");
       case "stopped":
@@ -392,11 +406,21 @@ export function familyProgress(input: {
   // A part nobody has, or that no machine will take any more, must not keep the user here.
   const isAtRest = left.every((thread) => stateIn(move, thread) === undefined);
   const failed = count("failed");
+  const again = isAtRest && moved < total;
+  const unreachable = new Set(
+    left.filter(({ environmentId }) => !isConnected(environmentId)).map(({ machine }) => machine),
+  );
   return {
     kind: "progress",
-    title: isDone
-      ? msg`Moved to ${{ place: to }}`
-      : msg`Moving ${{ title: byKey.get(threadKey(plan.root))?.title ?? moving[0]?.title ?? "" }} to ${{ place: to }}`,
+    title: again
+      ? count("stopped") > 0
+        ? msg`Stopped moving to ${{ place: to }}`
+        : moved > 0
+          ? msg`Partly moved to ${{ place: to }}`
+          : msg`Not moved to ${{ place: to }}`
+      : isDone
+        ? msg`Moved to ${{ place: to }}`
+        : msg`Moving ${{ title: byKey.get(threadKey(plan.root))?.title ?? moving[0]?.title ?? "" }} to ${{ place: to }}`,
     alert: paused
       ? {
           title: msg`${{ place: to }} is not answering`,
@@ -442,9 +466,11 @@ export function familyProgress(input: {
                       ),
                     ]),
               ].join(" ")
-          : isDone && failed > 0
-            ? msg("What could not move works on where it is, and still reports to its lead.")
-            : null,
+          : again && unreachable.size > 0
+            ? msg`This app is not connected to ${{ machines: [...unreachable].join(", ") }}. Threads there may still move to ${{ place: to }}.`
+            : isDone && failed > 0
+              ? msg("What could not move works on where it is, and still reports to its lead.")
+              : null,
     error,
     start: notStarted.size === 0 ? null : msg`Start on ${{ machines: [...notStarted].join(", ") }}`,
     stop:
@@ -453,7 +479,7 @@ export function familyProgress(input: {
         : from.size === 1
           ? msg`Stop, keep ${{ count: stays.length }} on ${{ machine: onlyFrom! }}`
           : msg`Stop, keep ${{ count: stays.length }} where they are`,
-    again: isAtRest && moved < total ? msg("Choose again") : null,
+    again: again ? msg("Choose again") : null,
   };
 }
 
@@ -690,11 +716,13 @@ export function createFamilyMoves(
     const targetAtom = Atom.make((get) => {
       const options = AsyncResult.getOrElse(get(optionsAtom), () => null)?.options ?? [];
       const picked = get(destinationAtom);
+      // What the user or the agent named never turns into another machine by itself.
       const target =
-        options.find(({ environmentId }) => environmentId === picked) ??
-        defaultHandoffTarget(options, picked) ??
-        options.find(({ reason }) => reason === null) ??
-        options[0];
+        picked !== null
+          ? options.find(({ environmentId }) => environmentId === picked)
+          : (defaultHandoffTarget(options, picked) ??
+            options.find(({ reason }) => reason === null) ??
+            options[0]);
       return target === undefined
         ? null
         : { environmentId: target.environmentId, label: target.label };
@@ -756,13 +784,32 @@ export function createFamilyMoves(
           .map(({ key }) => key),
       );
 
-    const moveAtom = Atom.make((get) => {
+    const moveAtom = Atom.make((get): Move | null => {
+      const left = get(chooseAgainAtom);
+      // Once shown, a move stays until the user leaves it: over, stopped, or its machine gone.
+      const last = Option.getOrNull(get.self<Move | null>());
+      const before = last?.plan.id === left ? null : last;
       const move = familyMoveOf(get(allJobsAtom), root);
-      if (move === null || get(chooseAgainAtom) === move.plan.id) return null;
-      return isUnfinished(move) || hasFailed(move) || get(startedAtom) === move.plan.id
+      if (move === null || move.plan.id === left) return before;
+      return isUnfinished(move) ||
+        hasFailed(move) ||
+        get(startedAtom) === move.plan.id ||
+        before?.plan.id === move.plan.id
         ? move
-        : null;
+        : before;
     });
+    /** Read by the view all the time, or what the user chose is dropped while a move shows. */
+    const sessionAtoms: ReadonlyArray<Atom.Atom<unknown>> = [
+      destinationAtom,
+      choiceAtom,
+      pickedAtom,
+      projectsAtom,
+      errorAtom,
+      startingAtom,
+      startedAtom,
+      chooseAgainAtom,
+      openedAtom,
+    ];
 
     const chooseView = (get: Atom.AtomContext): FamilyMoveView => {
       const options = get(optionsAtom);
@@ -927,9 +974,7 @@ export function createFamilyMoves(
           options._tag === "Failure"
             ? failureText(options)
             : unsent.length > 0
-              ? msg(
-                  "A message is still waiting to send from this device. Send or discard it first.",
-                )
+              ? msg`A message to ${{ title: unsent[0]!.node.title }} is still waiting to send from this device. Send or discard it first.`
               : get(errorAtom),
         action: {
           label:
@@ -972,6 +1017,7 @@ export function createFamilyMoves(
     };
 
     const viewAtom = Atom.make((get): FamilyMoveView => {
+      for (const atom of sessionAtoms) get(atom);
       const move = get(moveAtom);
       if (move === null) return chooseView(get);
       const connected = new Set(
@@ -1088,6 +1134,7 @@ export function createFamilyMoves(
           };
           // Set first, so that the dialog follows the move even when one machine's answer is lost.
           registry.set(startedAtom, plan.id);
+          registry.set(destinationAtom, target.environmentId);
           const failed = await send(registry, plan);
           adoptOnceDone(registry, plan.id, first.node.ref);
           return failed;
@@ -1120,8 +1167,29 @@ export function createFamilyMoves(
             await server.retry(registry, { environmentId, input: { id: move.plan.id, threadId } }),
           );
         }),
-      chooseAgain: (registry: AtomRegistry.AtomRegistry) =>
-        registry.set(chooseAgainAtom, registry.get(moveAtom)?.plan.id ?? null),
+      chooseAgain: (registry: AtomRegistry.AtomRegistry) => {
+        const move = registry.get(moveAtom);
+        if (move === null) return;
+        const { plan } = move;
+        registry.set(errorAtom, null);
+        registry.set(destinationAtom, plan.destination.environmentId);
+        // What it is compared with is the family as it is now.
+        registry.set(openedAtom, null);
+        registry.set(pickedAtom, null);
+        if (stateIn(move, plan.root)?.state === "moved") {
+          // Its own machine is another one now, so the choices by machine mean something else.
+          registry.set(choiceAtom, "own");
+          registry.set(
+            pickedAtom,
+            new Set(
+              plan.threads
+                .filter((thread) => thread.moves && stateIn(move, thread)?.state !== "moved")
+                .map(threadKey),
+            ),
+          );
+        }
+        registry.set(chooseAgainAtom, plan.id);
+      },
     };
   };
 

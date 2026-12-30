@@ -23,6 +23,7 @@
   "81fccddc24520010": "Tu decisión no contó",
   "649680a3f4cc0e37": "Esta pregunta está cerrada, así que tu respuesta no se envió. Sigue aquí.",
   "fde18c6f8b0427f7": "Tu grabación aún no ha terminado. Detenla primero.",
+  "d45f9093f75d8fa1": "Su carpeta no es un repositorio Git o todavía no tiene ningún commit.",
   "f139489631e2484b": [
     [
       "_gt_1",
@@ -68,6 +69,9 @@
   "ec99e580d7554ca2": "Sigue trabajando, se mueve al final",
   "43b7fc31723dca62": ["Sigue trabajando, se mueve después de ", ["title"]],
   "c62ab7cede6c923a": "Nuevo desde el inicio, así que no forma parte de este traslado.",
+  "7448849efa0aea7e": ["Traslado a ", ["place"], " detenido"],
+  "f5b5396031ce2850": ["Movido en parte a ", ["place"]],
+  "61441f547b5f858c": ["No se movió a ", ["place"]],
   "dfc7a40462acfd5d": ["Moviendo ", ["title"], " a ", ["place"]],
   "64cdfcc1588521f1": [["place"], " no responde"],
   "03decfcac2bb43dd": ["El traslado sigue solo cuando ", ["place"], " vuelva."],
@@ -99,6 +103,13 @@
     "Lo que se ha movido se queda en ",
     ["place"],
     " y sigue informando a su líder."
+  ],
+  "b43a8f6b5d8860ed": [
+    "Esta app no está conectada a ",
+    ["machines"],
+    ". Los hilos de allí aún pueden moverse a ",
+    ["place"],
+    "."
   ],
   "107852318473379a": "Lo que no se pudo mover sigue trabajando donde está y sigue informando a su líder.",
   "fff7c923551dab70": ["Iniciar en ", ["machines"]],
@@ -138,7 +149,11 @@
     " esté encendido, y su líder no puede dirigirlos."
   ],
   "655417a81dda68e3": "El hilo movido recibe un nuevo ID de hilo. Los permisos que otras herramientas dieron al ID anterior no se transfieren.",
-  "a0f6a0dbc5d114e1": "Un mensaje aún espera enviarse desde este dispositivo. Envíalo o descártalo primero.",
+  "a6dc48c5eab922b7": [
+    "Un mensaje para ",
+    ["title"],
+    " todavía espera a enviarse desde este dispositivo. Envíalo o descártalo primero."
+  ],
   "3329d8fa70ab9e51": "Mover hilos",
   "7b6983672049406f": [
     [

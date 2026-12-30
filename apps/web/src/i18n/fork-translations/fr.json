@@ -23,6 +23,7 @@
   "81fccddc24520010": "Votre décision n’a pas compté",
   "649680a3f4cc0e37": "Cette question est fermée, votre réponse n’a donc pas été envoyée. Elle est toujours ici.",
   "fde18c6f8b0427f7": "Votre enregistrement n’est pas encore terminé. Arrêtez-le d’abord.",
+  "d45f9093f75d8fa1": "Son dossier n’est pas un dépôt Git ou n’a pas encore de commit.",
   "f139489631e2484b": [
     [
       "_gt_1",
@@ -68,6 +69,9 @@
   "ec99e580d7554ca2": "Continue à travailler, part en dernier",
   "43b7fc31723dca62": ["Continue à travailler, part après ", ["title"]],
   "c62ab7cede6c923a": "Nouveau depuis le début, donc hors de ce déplacement.",
+  "7448849efa0aea7e": ["Déplacement vers ", ["place"], " arrêté"],
+  "f5b5396031ce2850": ["Déplacé en partie vers ", ["place"]],
+  "61441f547b5f858c": ["Non déplacé vers ", ["place"]],
   "dfc7a40462acfd5d": ["Déplacement de ", ["title"], " vers ", ["place"]],
   "64cdfcc1588521f1": [["place"], " ne répond pas"],
   "03decfcac2bb43dd": ["Le déplacement reprend tout seul quand ", ["place"], " revient."],
@@ -99,6 +103,13 @@
     "Ce qui a été déplacé reste sur ",
     ["place"],
     " et rend toujours compte à son responsable."
+  ],
+  "b43a8f6b5d8860ed": [
+    "Cette app n’est pas connectée à ",
+    ["machines"],
+    ". Les fils qui s’y trouvent peuvent encore être déplacés vers ",
+    ["place"],
+    "."
   ],
   "107852318473379a": "Ce qui n’a pas pu être déplacé continue où il est et rend toujours compte à son responsable.",
   "fff7c923551dab70": ["Démarrer sur ", ["machines"]],
@@ -138,7 +149,11 @@
     " est allumée, et leur responsable ne peut pas les diriger."
   ],
   "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
-  "a0f6a0dbc5d114e1": "Un message attend encore d’être envoyé depuis cet appareil. Envoyez-le ou supprimez-le d’abord.",
+  "a6dc48c5eab922b7": [
+    "Un message pour ",
+    ["title"],
+    " attend encore d’être envoyé depuis cet appareil. Envoyez-le ou supprimez-le d’abord."
+  ],
   "3329d8fa70ab9e51": "Déplacer les fils",
   "7b6983672049406f": [
     [

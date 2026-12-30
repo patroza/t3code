@@ -227,7 +227,8 @@ WHAT TO PRESS, AND WHAT SHOULD BE SEEN
     folder of "Receipt emails", and move. Only that one fails, with a reason and "Try again". Type
     repair  and press it: it moves. (Broken before the dialog opens, it is left out with a reason.)
  9. Press the stop button while "Payment form" is still waited for. What has moved stays on
-    Workshop. The rest stays on Laptop and works on.
+    Workshop. The rest stays on Laptop and works on. The dialog says that it stopped until you close
+    it or press "Choose again", which still has Workshop selected.
 10. Move "Changelog and docs" alone, and "Checkout rewrite" from its own menu. The first opens the
     old dialog for one thread, the second the new one with its two threads.
 11. Look at it in dark mode, at phone width, with large text, and once with a screen reader: each row

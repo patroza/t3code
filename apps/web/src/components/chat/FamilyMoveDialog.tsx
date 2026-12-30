@@ -7,6 +7,7 @@ import {
   type FamilyMoveView,
   familyText,
 } from "@t3tools/client-runtime/state/family-move";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { FamilyMoveChoice } from "@t3tools/contracts/familyMoveRpc";
@@ -17,6 +18,7 @@ import { use, useEffect, useState } from "react";
 import { cn } from "~/lib/utils";
 import { useEnvironmentMachines } from "~/state/environments";
 import { familyMoves } from "~/state/familyMove";
+import { familyMovesOnScreen } from "~/state/familyMovesOnScreenFork";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -47,6 +49,14 @@ export function FamilyMoveDialog({
   readonly onClose: () => void;
 }) {
   const [session] = useState(() => familyMoves.open(threadRef, suggested));
+  const isMoving = useAtomValue(session.viewAtom, ({ kind }) => kind === "progress");
+  const key = scopedThreadKey(threadRef);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the route listener outside React reads it
+  useEffect(() => {
+    if (!isMoving) return;
+    familyMovesOnScreen.add(key);
+    return () => void familyMovesOnScreen.delete(key);
+  }, [isMoving, key]);
   return <FamilyMoveWindow session={session} onClose={onClose} />;
 }
 

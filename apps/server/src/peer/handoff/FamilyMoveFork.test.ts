@@ -320,6 +320,71 @@ it.live("a machine that is off is waited for, and until then every thread works 
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+/** Queues messages behind the running turn, held by the user or by a restart of the server. */
+const queueHeld = Effect.fn("queueHeld")(function* (
+  on: Machine,
+  threadId: ThreadId,
+  messages: Readonly<Record<string, "user" | "restart">>,
+  /** Those queued before, which a restart held too. */
+  earlier = 0,
+) {
+  for (const text of Object.keys(messages))
+    yield* on.orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`command:hold:${text}`),
+      threadId,
+      messageId: `message:hold:${text}` as never,
+      text,
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+    });
+  const { runs } = yield* on.projections.getThreadRecords(threadId, ["runs"]);
+  const by = [...Array.from({ length: earlier }, () => "restart"), ...Object.values(messages)];
+  const occurredAt = yield* DateTime.now;
+  yield* on.sink.write({
+    events: runs.slice(-by.length).map((run, index) => ({
+      id: EventId.make(`seed:hold:${run.id}`),
+      type: "run.updated" as const,
+      threadId,
+      runId: run.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt,
+      payload: {
+        ...run,
+        queueHeld: true,
+        ...(by[index] === "restart" ? { queueHeldByRestart: true } : {}),
+      },
+    })),
+  });
+});
+const heldAt = (on: Machine, id: ThreadId) =>
+  Effect.map(on.projections.getThreadRecords(id, ["runs", "messages"]), ({ runs, messages }) =>
+    runs
+      .filter(({ status, queueHeld: isHeld }) => status === "queued" && isHeld === true)
+      .map((run) => messages.find(({ runId }) => runId === run.id)?.text),
+  );
+
+it.live("a message only a restart held does not start ahead of one the user holds", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, tree } = yield* plant();
+      const release = yield* holdTurns(a);
+      yield* say(a, tree.leaf.id, "A long one");
+      yield* running(a, tree.leaf.id);
+      yield* begin(a, planOf(tree, b, ["leaf"]));
+      yield* jobUntil(a, (job) => stateOf(job, tree.leaf) === "finishing");
+      yield* queueHeld(a, tree.leaf.id, { "Not yet": "user", "Only after that": "restart" });
+      yield* release;
+      yield* jobUntil(a, isOver);
+      const { id } = (yield* placesOf(tree, b)).get("leaf")!;
+      expect(yield* heldAt(b, id)).toEqual(["Not yet", "Only after that"]);
+      expect(yield* Ref.get(b.turns)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("a thread at work moves when its turn ends, with what was sent to it meanwhile", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -349,35 +414,7 @@ it.live("a thread at work moves when its turn ends, with what was sent to it mea
         deliveryIntent: "auto",
         dispatchMode: { type: "steer_active", targetRunId: run!.id },
       });
-      yield* a.orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:on-hold"),
-        threadId: tree.leaf.id,
-        messageId: "message:on-hold" as never,
-        text: "Not yet",
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-      });
-      const { runs: queue } = yield* a.projections.getThreadRecords(tree.leaf.id, ["runs"]);
-      const occurredAt = yield* DateTime.now;
-      // The user holds one. A restart of the server held the other, which goes on by itself.
-      yield* a.sink.write({
-        events: queue.slice(-2).map((one, index) => ({
-          id: EventId.make(`seed:hold:${index}`),
-          type: "run.updated" as const,
-          threadId: tree.leaf.id,
-          runId: one.id,
-          providerInstanceId: one.providerInstanceId,
-          occurredAt,
-          payload: {
-            ...one,
-            queueHeld: true,
-            ...(index === 0 ? { queueHeldByRestart: true } : {}),
-          },
-        })),
-      });
+      yield* queueHeld(a, tree.leaf.id, { "Not yet": "user" }, 1);
       yield* release;
       yield* jobUntil(a, isOver);
       const { id } = (yield* placesOf(tree, b)).get("leaf")!;
@@ -393,12 +430,7 @@ it.live("a thread at work moves when its turn ends, with what was sent to it mea
       expect(turn?.text).toContain("A long one");
       expect(others).toHaveLength(0);
       // What the user put on hold stays on hold.
-      const arrived = yield* b.projections.getThreadRecords(id, ["runs", "messages"]);
-      const held = arrived.messages.find(({ text }) => text === "Not yet");
-      expect(arrived.runs.find((one) => one.id === held?.runId)).toMatchObject({
-        status: "queued",
-        queueHeld: true,
-      });
+      expect(yield* heldAt(b, id)).toEqual(["Not yet"]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
@@ -567,15 +599,21 @@ it.live("a thread whose subagent still works keeps no other from going, and says
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live.each([{ server: "goes on" }, { server: "restarts" }] as const)(
-  "stopping also keeps a thread that was just being asked, when the server $server",
-  ({ server }) =>
+it.live.each([
+  { thread: "working", server: "goes on" },
+  { thread: "working", server: "restarts" },
+  { thread: "idle", server: "goes on" },
+] as const)(
+  "stopping also keeps the $thread thread that was just being asked, when the server $server",
+  ({ thread, server }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const { net, a, b, tree } = yield* plant();
         const release = yield* holdTurns(a);
-        yield* say(a, tree.leaf.id, "A long one");
-        yield* running(a, tree.leaf.id);
+        if (thread === "working") {
+          yield* say(a, tree.leaf.id, "A long one");
+          yield* running(a, tree.leaf.id);
+        }
         const goOn = yield* Deferred.make<void>();
         const asking = yield* net.stopAt({
           tool: "t3_project_list",

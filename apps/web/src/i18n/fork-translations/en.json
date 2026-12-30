@@ -23,6 +23,7 @@
   "81fccddc24520010": "Your decision did not count",
   "649680a3f4cc0e37": "This question is closed, so your answer was not sent. It is still here.",
   "fde18c6f8b0427f7": "Your recording is not finished yet. Stop it first.",
+  "d45f9093f75d8fa1": "Its folder is not a Git repository, or has no commit yet.",
   "f139489631e2484b": [
     [
       "_gt_1",
@@ -68,6 +69,9 @@
   "ec99e580d7554ca2": "Keeps working, moves last",
   "43b7fc31723dca62": ["Keeps working, moves after ", ["title"]],
   "c62ab7cede6c923a": "New since the start, so it is not part of this move.",
+  "7448849efa0aea7e": ["Stopped moving to ", ["place"]],
+  "f5b5396031ce2850": ["Partly moved to ", ["place"]],
+  "61441f547b5f858c": ["Not moved to ", ["place"]],
   "dfc7a40462acfd5d": ["Moving ", ["title"], " to ", ["place"]],
   "64cdfcc1588521f1": [["place"], " is not answering"],
   "03decfcac2bb43dd": ["The move goes on by itself when ", ["place"], " is back."],
@@ -96,6 +100,13 @@
     " threads that have not moved stay where they are."
   ],
   "29001049547e457c": ["What has moved stays on ", ["place"], " and still reports to its lead."],
+  "b43a8f6b5d8860ed": [
+    "This app is not connected to ",
+    ["machines"],
+    ". Threads there may still move to ",
+    ["place"],
+    "."
+  ],
   "107852318473379a": "What could not move works on where it is, and still reports to its lead.",
   "fff7c923551dab70": ["Start on ", ["machines"]],
   "2392a3aff89b00c3": ["Stop, keep ", ["count"], " on ", ["machine"]],
@@ -134,7 +145,11 @@
     " is on, and their lead cannot steer them."
   ],
   "655417a81dda68e3": "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
-  "a0f6a0dbc5d114e1": "A message is still waiting to send from this device. Send or discard it first.",
+  "a6dc48c5eab922b7": [
+    "A message to ",
+    ["title"],
+    " is still waiting to send from this device. Send or discard it first."
+  ],
   "3329d8fa70ab9e51": "Move threads",
   "7b6983672049406f": [
     [

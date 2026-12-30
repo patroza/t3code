@@ -153,7 +153,17 @@ const openDialog = (
   obstacles: Record<string, FamilyMoveInspected["obstacle"]> = {},
   leaves: Record<string, FamilyMoveInspected["leaves"]> = {},
 ) => {
-  const registry = AtomRegistry.make();
+  const tasks: Array<() => void> = [];
+  const registry = AtomRegistry.make({
+    scheduleTask: (task) => {
+      tasks.push(task);
+      return () => {};
+    },
+  });
+  /** Atoms that nothing reads are dropped a moment later. */
+  const later = () => {
+    for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
+  };
   const machinesAtom = Atom.make<Machines>(family());
   const jobsAtom = Atom.make<Record<string, ReadonlyArray<FamilyMoveJob>>>({});
   const answer = Atom.family((key: string) => {
@@ -235,7 +245,7 @@ const openDialog = (
     view("choose").rows.flatMap(({ title, machine, to }) =>
       to === null ? [] : [`${title}: ${machine} to ${to}`],
     );
-  return { registry, session, view, goes, machinesAtom, jobsAtom, started, refusing };
+  return { registry, later, session, view, goes, machinesAtom, jobsAtom, started, refusing };
 };
 
 it("starts with the threads on this machine, and shows for each choice what goes and what stays", () => {
@@ -329,7 +339,15 @@ it("begins nowhere when one machine sees another tree", async () => {
 /** A running move, with how far each thread of the laptop is. */
 const progressOf = (
   states: Record<string, FamilyMoveThreadState["state"]>,
-  { paused = false, mayBeThere }: { readonly paused?: boolean; readonly mayBeThere?: string } = {},
+  {
+    paused = false,
+    connected = true,
+    mayBeThere,
+  }: {
+    readonly paused?: boolean;
+    readonly connected?: boolean;
+    readonly mayBeThere?: string;
+  } = {},
 ) => {
   const machines = family();
   const nodes = familyTree(placesOf(machines), root);
@@ -355,7 +373,7 @@ const progressOf = (
     threads: Object.entries(states).map(([id, state]) => ({
       threadId: ThreadId.make(id),
       state,
-      ...(state === "failed" ? { error: "Its folder is gone." } : {}),
+      ...(state === "failed" ? { error: "/home/a/app is not a git checkout with a commit." } : {}),
       ...(mayBeThere === id ? { mayBeThere: true } : {}),
     })),
   };
@@ -363,7 +381,7 @@ const progressOf = (
   const view = familyProgress({
     move,
     nodes,
-    isConnected: () => true,
+    isConnected: () => connected,
     now: DateTime.toEpochMillis(v2Now) + 72 * 60_000,
     error: null,
   });
@@ -430,9 +448,18 @@ it("says when the other machine is off, and offers a failed thread again", () =>
   });
   const failed = view.rows.find(({ title }) => title === "Payment form")!;
   expect(failed.canRetry).toBe(true);
-  expect(failed.lines.map(say)).toEqual(["Its folder is gone."]);
+  expect(failed.lines.map(say)).toEqual([
+    "Its folder is not a Git repository, or has no commit yet.",
+  ]);
+  expect(say(view.title)).toBe("Partly moved to Workshop");
   expect(view.stop).toBeNull();
   expect(say(view.again!)).toBe("Choose again");
+
+  const cutOff = progressOf({ "Receipt emails": "moved" }, { connected: false });
+  expect(say(cutOff.view.again!)).toBe("Choose again");
+  expect(say(cutOff.view.footnote!)).toBe(
+    "This app is not connected to Laptop. Threads there may still move to Workshop.",
+  );
 });
 
 it("leads back to the choices when a machine never got its part, or has forgotten it", async () => {
@@ -469,4 +496,46 @@ it("leads back to the choices when a machine never got its part, or has forgotte
   const before = started.length;
   await session.start(registry);
   expect(started.slice(before).some(({ input }) => !input.check)).toBe(true);
+});
+
+it("stays with a move until the user leaves it, and with the machine they chose", async () => {
+  const { registry, later, session, view, machinesAtom, jobsAtom, started } = openDialog();
+  session.setDestination(registry, EnvironmentId.make(MINI));
+  await session.start(registry);
+  const { plan } = started[0]!.input;
+  const show = (stateOf: (title: string) => FamilyMoveThreadState["state"]) =>
+    registry.set(jobsAtom, {
+      [LAPTOP]: [
+        {
+          plan,
+          startedAt: "2026-06-20T00:00:00.000Z",
+          paused: false,
+          threads: plan.threads
+            .filter(({ moves }) => moves)
+            .map(({ threadId, title }) => ({ threadId, state: stateOf(title) })),
+        },
+      ],
+    });
+  show((title) => (title === "Receipt emails" ? "moving" : "waiting"));
+  later();
+  expect(say(view("progress").title)).toBe("Moving Release 4.2 to Mac mini");
+  show((title) =>
+    title === "Receipt emails" ? "moved" : title === "Payment form" ? "failed" : "stopped",
+  );
+  later();
+  expect(say(view("progress").title)).toBe("Stopped moving to Mac mini");
+  // The machine is gone for a moment.
+  registry.set(jobsAtom, {});
+  later();
+  expect(say(view("progress").count)).toBe("1 of 5 moved");
+
+  const all = family();
+  registry.set(machinesAtom, {
+    ...all,
+    [LAPTOP]: all[LAPTOP].filter(({ title }) => title !== "Receipt emails"),
+  });
+  session.chooseAgain(registry);
+  session.remember(registry);
+  later();
+  expect(view("choose")).toMatchObject({ destination: { label: MINI }, changed: null });
 });

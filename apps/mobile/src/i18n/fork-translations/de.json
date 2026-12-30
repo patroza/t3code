@@ -96,6 +96,7 @@
   "81fccddc24520010": "Deine Entscheidung zählte nicht",
   "649680a3f4cc0e37": "Diese Frage ist geschlossen, deshalb wurde deine Antwort nicht gesendet. Sie ist noch hier.",
   "fde18c6f8b0427f7": "Deine Aufnahme ist noch nicht fertig. Beende sie zuerst.",
+  "d45f9093f75d8fa1": "Sein Ordner ist kein Git-Repository oder hat noch keinen Commit.",
   "f139489631e2484b": [
     [
       "_gt_1",
@@ -140,6 +141,9 @@
   "ec99e580d7554ca2": "Arbeitet weiter, geht als Letzter",
   "43b7fc31723dca62": ["Arbeitet weiter, geht nach ", ["title"]],
   "c62ab7cede6c923a": "Neu seit dem Start, gehört also nicht zu diesem Umzug.",
+  "7448849efa0aea7e": ["Umzug nach ", ["place"], " gestoppt"],
+  "f5b5396031ce2850": ["Teilweise nach ", ["place"], " verschoben"],
+  "61441f547b5f858c": ["Nicht nach ", ["place"], " verschoben"],
   "dfc7a40462acfd5d": [["title"], " wird nach ", ["place"], " verschoben"],
   "64cdfcc1588521f1": [["place"], " antwortet nicht"],
   "03decfcac2bb43dd": ["Der Umzug geht von selbst weiter, wenn ", ["place"], " wieder da ist."],
@@ -171,6 +175,13 @@
     "Was umgezogen ist, bleibt auf ",
     ["place"],
     " und berichtet weiter an seinen Lead."
+  ],
+  "b43a8f6b5d8860ed": [
+    "Diese App ist nicht mit ",
+    ["machines"],
+    " verbunden. Threads dort können noch nach ",
+    ["place"],
+    " umziehen."
   ],
   "107852318473379a": "Was nicht umziehen konnte, arbeitet an seinem Ort weiter und berichtet weiter an seinen Lead.",
   "fff7c923551dab70": ["Auf ", ["machines"], " starten"],
@@ -210,6 +221,11 @@
     " an ist, und ihr Lead kann sie nicht steuern."
   ],
   "655417a81dda68e3": "Der verschobene Thread bekommt eine neue Thread-ID. Rechte, die andere Tools der alten ID gegeben haben, gehen nicht über.",
+  "a6dc48c5eab922b7": [
+    "Eine Nachricht an ",
+    ["title"],
+    " wartet auf diesem Gerät noch auf den Versand. Sende oder verwirf sie zuerst."
+  ],
   "3329d8fa70ab9e51": "Threads verschieben",
   "7b6983672049406f": [
     [

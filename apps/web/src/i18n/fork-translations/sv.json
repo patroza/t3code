@@ -23,6 +23,7 @@
   "81fccddc24520010": "Ditt beslut räknades inte",
   "649680a3f4cc0e37": "Frågan är stängd, så ditt svar skickades inte. Det finns kvar här.",
   "fde18c6f8b0427f7": "Din inspelning är inte klar än. Stoppa den först.",
+  "d45f9093f75d8fa1": "Dess mapp är inte ett Git-repo eller har ingen commit än.",
   "f139489631e2484b": [
     [
       "_gt_1",
@@ -68,6 +69,9 @@
   "ec99e580d7554ca2": "Arbetar vidare, flyttas sist",
   "43b7fc31723dca62": ["Arbetar vidare, flyttas efter ", ["title"]],
   "c62ab7cede6c923a": "Ny sedan starten, så den ingår inte i den här flytten.",
+  "7448849efa0aea7e": ["Flytten till ", ["place"], " stoppades"],
+  "f5b5396031ce2850": ["Delvis flyttad till ", ["place"]],
+  "61441f547b5f858c": ["Inte flyttad till ", ["place"]],
   "dfc7a40462acfd5d": ["Flyttar ", ["title"], " till ", ["place"]],
   "64cdfcc1588521f1": [["place"], " svarar inte"],
   "03decfcac2bb43dd": ["Flytten fortsätter av sig själv när ", ["place"], " är tillbaka."],
@@ -99,6 +103,13 @@
     "Det som har flyttats stannar på ",
     ["place"],
     " och rapporterar fortfarande till sin ledare."
+  ],
+  "b43a8f6b5d8860ed": [
+    "Den här appen är inte ansluten till ",
+    ["machines"],
+    ". Trådar där kan fortfarande flyttas till ",
+    ["place"],
+    "."
   ],
   "107852318473379a": "Det som inte kunde flyttas arbetar vidare där det är och rapporterar fortfarande till sin ledare.",
   "fff7c923551dab70": ["Starta på ", ["machines"]],
@@ -138,7 +149,11 @@
     " är på, och deras ledare kan inte styra dem."
   ],
   "655417a81dda68e3": "Den flyttade tråden får ett nytt tråd-ID. Rättigheter som andra verktyg gett det gamla ID:t följer inte med.",
-  "a0f6a0dbc5d114e1": "Ett meddelande väntar fortfarande på att skickas från den här enheten. Skicka eller släng det först.",
+  "a6dc48c5eab922b7": [
+    "Ett meddelande till ",
+    ["title"],
+    " väntar fortfarande på att skickas från den här enheten. Skicka eller släng det först."
+  ],
   "3329d8fa70ab9e51": "Flytta trådar",
   "7b6983672049406f": [
     [

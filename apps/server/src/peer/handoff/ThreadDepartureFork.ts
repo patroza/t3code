@@ -42,7 +42,10 @@ import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { ThreadImportPartTool } from "../../mcp/ThreadImportPartTool.ts";
 import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
-import { alreadyIntentionallyHeld } from "../../orchestration-v2/RestartQueueReleaseFork.ts";
+import {
+  alreadyIntentionallyHeld,
+  isRestartHeld,
+} from "../../orchestration-v2/RestartQueueReleaseFork.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
@@ -469,7 +472,8 @@ const make = Effect.gen(function* () {
       thread.id,
       queued.map((run) => run.userMessageId),
     );
-    const queue = yield* Effect.forEach(queued, (run) =>
+    const firstHeld = queued.findIndex(alreadyIntentionallyHeld);
+    const queue = yield* Effect.forEach(queued, (run, index) =>
       Effect.gen(function* () {
         const message = messages.get(run.userMessageId);
         // A child that asks is reported from here with its new task, for as long as it asks.
@@ -493,7 +497,11 @@ const make = Effect.gen(function* () {
             ...(message.followsThreadSelection === true
               ? {}
               : { modelSelection: run.modelSelection }),
-            ...(alreadyIntentionallyHeld(run) ? { held: true as const } : {}),
+            // One only a restart held starts by itself there, but not ahead of one the user holds.
+            ...(alreadyIntentionallyHeld(run) ||
+            (isRestartHeld(run) && firstHeld !== -1 && firstHeld < index)
+              ? { held: true as const }
+              : {}),
             // One about a subagent names a thread that stays here.
             ...(notification === undefined || notification.source.kind === "subagent"
               ? {}

@@ -49,7 +49,11 @@ export function retainThreadOverlaysForThread(threadKey: string | null): void {
 }
 
 /** Even the same thread can open the dialog again from another window. */
-export function createThreadDialog(label: string) {
+export function createThreadDialog(
+  label: string,
+  /** Fork: the route follows a thread that moves, which must not take its dialog away. */
+  stays: (threadKey: string) => boolean = () => false,
+) {
   type Request = { readonly id: number; readonly threadRef: ScopedThreadRef };
   const atom = Atom.make<Request | null>(null).pipe(Atom.keepAlive, Atom.withLabel(label));
   let id = 0;
@@ -61,7 +65,9 @@ export function createThreadDialog(label: string) {
   }
   registerThreadOverlay((shown) => {
     const request = appAtomRegistry.get(atom);
-    if (request && !shown(scopedThreadKey(request.threadRef))) close(request);
+    if (request === null) return;
+    const key = scopedThreadKey(request.threadRef);
+    if (!shown(key) && !stays(key)) close(request);
   });
   return { atom, open, close };
 }
