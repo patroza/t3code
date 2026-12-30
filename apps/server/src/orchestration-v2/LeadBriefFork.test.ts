@@ -781,36 +781,104 @@ it("hands the state of a wish to the one that says it too", () => {
   assert.deepEqual(states([building, working]), [working]);
   // The other wish may say more, so somebody has to look at it.
   assert.isUndefined(states([{ id: "3.2", state: "none", detail: "" }]));
-  // "once" on the older wish must not override the newer wish's own state.
-  assert.deepEqual(
-    states([
-      { id: "3.2", state: "once", detail: "only once" },
-      { id: "3", state: "unasked", detail: "new wish" },
-    ]),
-    [{ id: "3", state: "unasked", detail: "new wish" }],
-  );
-  assert.deepEqual(
-    states([
-      { id: "3.2", state: "once", detail: "only once" },
-      { id: "3", state: "asked", detail: "card open" },
-    ]),
-    [{ id: "3", state: "asked", detail: "card open" }],
-  );
-  // The newer wish was never asked about, so it still has to be.
-  const unknown = briefOf(
-    { repeated: [{ id: "3.2", sameAs: "3" }] },
-    { ...PREVIOUS, ruleStates: [{ id: "3.2", state: "once", detail: "only once" }] },
-  );
-  assert.deepEqual(statesOf(unknown), []);
-  assert.equal(askedIn(unknown), "3, passed-2");
-  // A yes to the other wish does not undo the user's "only this once" to this one.
-  const once = { id: "3", state: "once" as const, detail: "only once" };
-  for (const state of ["agreed", "building", "working"] as const) {
-    assert.deepEqual(states([{ ...building, state }, once]), [once]);
-  }
   // What the note says itself counts.
   const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
   assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);
+});
+
+it("lets the newer wish's answer count when two become one, whichever stays", () => {
+  type State = NonNullable<StoredBrief["ruleStates"]>[number]["state"];
+  const merged = (
+    first: State | null,
+    second: State | null,
+    dated: boolean,
+    stays: "3" | "3.2",
+    inNote: boolean,
+  ) => {
+    const leaves = stays === "3" ? "3.2" : "3";
+    const all = [
+      ...(first === null ? [] : [{ id: "3", state: first, detail: "" }]),
+      ...(second === null ? [] : [{ id: "3.2", state: second, detail: "" }]),
+    ];
+    const moved = inNote ? all.filter(({ id }) => id === leaves) : [];
+    const { ruleStates = [] } = briefOf(
+      {
+        repeated: [{ id: leaves, sameAs: stays }],
+        ruleStates: moved.map(({ id, state }) => ({ ids: [id], state, detail: "" })),
+      },
+      {
+        ...PREVIOUS,
+        decisions: PREVIOUS.decisions.map((one) =>
+          dated && one.id === "3.2" ? { ...one, at: at(4) } : one,
+        ),
+        ruleStates: all.filter((one) => !moved.includes(one)),
+      },
+    );
+    return ruleStates[0]?.state ?? null;
+  };
+  // Older, newer, the result, and the result when both come from one message.
+  const rows: ReadonlyArray<readonly [State | null, State | null, State, State]> = [
+    ["once", "agreed", "agreed", "unasked"],
+    ["once", "building", "building", "unasked"],
+    ["agreed", "once", "once", "unasked"],
+    ["building", "once", "once", "unasked"],
+    [null, "once", "once", "unasked"],
+    ["once", null, "unasked", "unasked"],
+    ["once", "unasked", "unasked", "unasked"],
+    ["once", "asked", "asked", "asked"],
+    ["asked", "once", "once", "asked"],
+    ["agreed", "asked", "asked", "asked"],
+    ["asked", "agreed", "agreed", "asked"],
+    ["agreed", null, "agreed", "agreed"],
+    ["building", "unasked", "building", "building"],
+  ];
+  for (const [older, newer, dated, unclear] of rows) {
+    for (const stays of ["3", "3.2"] as const) {
+      for (const inNote of [false, true]) {
+        const label = `${older} then ${newer}, ${stays} stays, in the note: ${inNote}`;
+        assert.equal(merged(older, newer, true, stays, inNote), dated, label);
+        assert.equal(merged(older, newer, false, stays, inNote), unclear, label);
+      }
+    }
+  }
+});
+
+it("keeps an outvoted answer visible, and lets the newest of several wishes count", () => {
+  const unclear = briefOf(
+    { repeated: [{ id: "3.2", sameAs: "3" }] },
+    {
+      ...PREVIOUS,
+      ruleStates: [
+        { id: "3", state: "agreed", detail: "acme/app#7" },
+        { id: "3.2", state: "once", detail: "only here" },
+      ],
+    },
+  );
+  assert.deepEqual(unclear.ruleStates, [
+    {
+      id: "3",
+      state: "unasked",
+      detail: "other wording agreed: acme/app#7; other wording once: only here",
+    },
+  ]);
+  const three = manyWishes(3);
+  const newest = briefOf(
+    {
+      repeated: [
+        { id: "3", sameAs: "1" },
+        { id: "2", sameAs: "1" },
+      ],
+    },
+    {
+      ...three,
+      decisions: three.decisions.map((one, index) => ({ ...one, at: at(index + 1) })),
+      ruleStates: [
+        { id: "2", state: "once", detail: "" },
+        { id: "3", state: "agreed", detail: "" },
+      ],
+    },
+  );
+  assert.deepEqual(statesOf(newest), ["1 agreed"]);
 });
 
 const manyWishes = (

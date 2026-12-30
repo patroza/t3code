@@ -488,21 +488,18 @@ function mergeRuleStates(input: {
   readonly before: StoredBrief | null;
   readonly noted: LeadNote["ruleStates"];
   readonly kept: ReadonlyArray<string>;
-  readonly added: ReadonlyArray<string>;
+  readonly added: ReadonlyArray<Decision>;
   readonly repeated: ReadonlyArray<{ readonly id: string; readonly sameAs: string }>;
 }): ReadonlyArray<RuleState> {
   const { before, noted, kept, added, repeated } = input;
   const states = new Map((before?.ruleStates ?? []).map((state) => [state.id, state]));
-  for (const { id, sameAs } of repeated) {
-    const from = states.get(id);
-    // "none" and "once" say nothing about what the other wish wants beyond this one.
-    if (from !== undefined && from.state !== "none" && from.state !== "once") {
-      states.set(sameAs, takeOver(from, states.get(sameAs), sameAs));
-    }
-  }
   const all = new Set([...(before?.decisions ?? []).map(({ id }) => id), ...kept]);
   const ofMessage = (id: string) =>
     [...all].filter((one) => one === id || one.startsWith(`${id}.`)).length;
+  const known = new Set([...all, ...(before?.passedOn ?? []).map(({ id }) => id)]);
+  const leaving = repeated.filter(({ id }) => known.has(id));
+  const stated = new Set([...kept, ...leaving.map(({ id }) => id)]);
+  const ruledOut = new Set<string>();
   for (const { ids, state: word, detail } of noted) {
     const state = NOTE_RULE_STATES.find((one) => one === word.trim().toLowerCase());
     if (state === undefined) continue;
@@ -510,12 +507,31 @@ function mergeRuleStates(input: {
       const id = bareId(listed.trim());
       // The number of a message says nothing about which of its decisions is meant.
       const unclear =
-        ofMessage(id) > 1 && added.some((one) => one === id || one.startsWith(`${id}.`));
-      if (unclear || !kept.includes(id)) continue;
+        ofMessage(id) > 1 && added.some((one) => one.id === id || one.id.startsWith(`${id}.`));
+      if (unclear || !stated.has(id)) continue;
       const existing = states.get(id);
       if (existing !== undefined && regressesRuleState(existing.state, state)) continue;
       states.set(id, { id, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) });
+      if (state === "none") ruledOut.add(id);
+      else ruledOut.delete(id);
     }
+  }
+  // Passed-on wishes have no date.
+  const saidAt = new Map(
+    [...(before?.decisions ?? []), ...added].map(({ id, at }) => [id, DateTime.toEpochMillis(at)]),
+  );
+  const dateOf = ({ id }: { readonly id: string }) => saidAt.get(id) ?? Number.MAX_SAFE_INTEGER;
+  // Oldest first, so that of several wishes merged into one the newest has the last word.
+  for (const { id, sameAs } of leaving.toSorted((a, b) => dateOf(a) - dateOf(b))) {
+    const at = saidAt.get(id);
+    const stayingAt = saidAt.get(sameAs);
+    const unclear = at === undefined || stayingAt === undefined || at === stayingAt;
+    const order = unclear ? "unclear" : at > stayingAt ? "newer" : "older";
+    if (at !== undefined && order === "newer") saidAt.set(sameAs, at);
+    // The note itself says that no rule can hold the wish that stays.
+    if (order !== "newer" && ruledOut.has(sameAs)) continue;
+    const merged = mergeTwoStates(states.get(id), states.get(sameAs), order);
+    if (merged !== undefined) states.set(sameAs, { ...merged, id: sameAs });
   }
   let room = MAX_RULE_DETAILS_CHARS;
   const inOrder = kept
@@ -527,8 +543,12 @@ function mergeRuleStates(input: {
   });
 }
 
-/** `once` is last: the user's no to a wish outweighs their yes to another one. */
-const TAKE_OVER_ORDER: ReadonlyArray<RuleState["state"]> = [
+type RuleStateWord = RuleState["state"];
+
+const isYes = (state: RuleStateWord): boolean =>
+  state === "agreed" || state === "building" || state === "working";
+
+const STATE_ORDER: ReadonlyArray<RuleStateWord> = [
   "none",
   "planned",
   "unasked",
@@ -536,22 +556,56 @@ const TAKE_OVER_ORDER: ReadonlyArray<RuleState["state"]> = [
   "agreed",
   "building",
   "working",
-  "once",
 ];
+const further = (a: RuleStateWord, b: RuleStateWord) =>
+  STATE_ORDER.indexOf(a) > STATE_ORDER.indexOf(b) ? a : b;
 
-/**
- * The state of a wish that another one says too. That one can say more, so a rule that holds all of
- * the first may hold only a part of it: somebody has to look again.
- */
-function takeOver(from: RuleState, own: RuleState | undefined, id: string): RuleState {
-  const state = from.state === "working" ? "building" : from.state;
-  if (own === undefined || own.state === "none") return { ...from, id, state };
-  if (TAKE_OVER_ORDER.indexOf(own.state) > TAKE_OVER_ORDER.indexOf(state)) return own;
-  const detail =
-    own.state === "building" && state === "building" && own.detail !== from.detail
-      ? [own.detail, from.detail].filter(Boolean).join("; ")
-      : from.detail;
-  return { id, state, detail: short(detail, MAX_RULE_DETAIL_CHARS) };
+/** The newer wish's answer or open card counts. Without one an older yes goes on, an older `once` never. */
+function stateAfter(older: RuleStateWord, newer: RuleStateWord): RuleStateWord {
+  if (isYes(newer) || newer === "once" || newer === "asked") return newer;
+  return older === "once" ? "unasked" : further(older, newer);
+}
+
+/** What both orders lead to. When they disagree, the user has to say it again. */
+function stateInAnyOrder(a: RuleStateWord, b: RuleStateWord): RuleStateWord {
+  const one = stateAfter(a, b);
+  const other = stateAfter(b, a);
+  if (one === other || (isYes(one) && isYes(other))) return further(one, other);
+  return one === "asked" || other === "asked" ? "asked" : "unasked";
+}
+
+/** The state of a wish that stays and says all of one that leaves. `order` is that of the leaving one. */
+function mergeTwoStates(
+  leaving: RuleState | undefined,
+  staying: RuleState | undefined,
+  order: "newer" | "older" | "unclear",
+): RuleState | undefined {
+  const own = staying?.state ?? "none";
+  let from = leaving?.state ?? "none";
+  // "none" says nothing about what the other wish wants. Only a "once" does not outlive it.
+  if (from === "none" && own !== "once") return staying;
+  // The wish that stays can say more than the other one's rule holds: somebody has to look again.
+  if (from === "working" && own !== "working") from = "building";
+  const state =
+    order === "unclear"
+      ? stateInAnyOrder(from, own)
+      : order === "newer"
+        ? stateAfter(own, from)
+        : stateAfter(from, own);
+  const both = [staying, leaving].filter((one) => one !== undefined);
+  const agrees = (one: RuleState) => one.state === state || (isYes(one.state) && isYes(state));
+  // An answer that no longer counts stays visible, and comes first so that it is not cut off.
+  const outvoted = both
+    .filter((one) => !agrees(one) && (isYes(one.state) || one.state === "once"))
+    .map(
+      ({ state, detail }) =>
+        `other wording ${state}${detail === "" ? "" : `: ${short(detail, 40)}`}`,
+    );
+  const details = (own === "working" && state === "working" ? both.slice(0, 1) : both)
+    .filter(agrees)
+    .map(({ detail }) => detail);
+  const detail = [...new Set([...outvoted, ...details])].filter(Boolean).join("; ");
+  return { id: "", state, detail: short(detail, MAX_RULE_DETAIL_CHARS) };
 }
 
 /** Active work and pending cards come first, so their details keep room. */
@@ -894,7 +948,7 @@ export function mergeNote(input: {
     before: previous,
     noted: note.ruleStates,
     kept: [...passedOn, ...decisions].map(({ id }) => id),
-    added: added.map(({ id }) => id),
+    added,
     repeated,
   });
   const items = (values: ReadonlyArray<string>) => values.map(oneLine).filter(Boolean);
