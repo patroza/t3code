@@ -88,7 +88,7 @@ On the web and desktop, it is also in the command palette. When nothing waits, t
 
 ## Snooze a question
 
-To answer later, select the clock on a question or approval, in the lead or in the list of everything that waits, and choose until when. The choices are the ones for snoozing a thread.
+To answer later, select the clock on a question or approval, in the lead or in the list of everything that waits, and choose until when. The choices are 5, 15 and 30 minutes, then the ones for snoozing a thread.
 
 - The question leaves your cards, the list and the count on all your devices, and its notification goes too. A lead with nothing but snoozed questions no longer shows that it needs you.
 - **Find it again.** “1 snoozed” above the message box of the lead, and at the end of the list of everything that waits, opens it. You can answer it there, choose another time, or select **Wake now**. Questions the thread was told about say **Thread told** there. When only snoozed questions are left, a clock takes the place of the question mark above the thread list.

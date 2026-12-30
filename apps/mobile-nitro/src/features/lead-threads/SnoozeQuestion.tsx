@@ -1,7 +1,10 @@
 /** Fork: puts a question away until later, and leads to the ones that are. */
 import { useAtomValue } from "@effect/atom-react";
-import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
-import { threadTitleSnoozes } from "@t3tools/client-runtime/state/thread-list";
+import {
+  questionSnoozes,
+  snoozedLabel,
+  snoozedShownAtom,
+} from "@t3tools/client-runtime/state/question-snooze";
 import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -29,7 +32,7 @@ interface QuestionRef {
   readonly requestId: string;
 }
 
-/** The card's one control for it, with the choices of snoozing a thread. */
+/** The card's one control for it, with short choices and those of snoozing a thread. */
 export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
   const theme = useTheme();
   const m = useMessages();
@@ -40,7 +43,7 @@ export function SnoozeQuestionButton({ thread, requestId }: QuestionRef) {
   if (!canSnooze || !canOperate || config === null) return null;
   const pickTime = async (title: string, allowTellBranch: boolean) => {
     const failed = m(msg("Could not snooze the question"));
-    const choices = threadTitleSnoozes(new Date(), config.settings.snoozePresets, m);
+    const choices = questionSnoozes(new Date(), { presets: config.settings.snoozePresets }, m);
     const items = [
       ...choices.map(({ title: label, subtitle }) => ({
         title: [label, subtitle].filter(Boolean).join(" · "),

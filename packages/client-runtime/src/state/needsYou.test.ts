@@ -17,12 +17,13 @@ import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { mSource } from "gt-i18n";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
 import { requestsFromRow } from "./openRequests.ts";
-import { snoozedRequestOf, withSnoozedQuestions } from "./questionSnooze.ts";
+import { questionSnoozes, snoozedRequestOf, withSnoozedQuestions } from "./questionSnooze.ts";
 import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import { createLeadThreadAtoms } from "./leadThreads.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
@@ -440,6 +441,32 @@ it("a snoozed question leaves the lead and the list, stays findable, and comes b
   vi.advanceTimersByTime(21 * 60_000);
   expect(app.leadCount("Checkout")).toEqual({ needsYou: 1, snoozed: 0 });
   expect(app.snoozed()).toEqual([]);
+});
+
+it("offers short snoozes first, once each, counted from the press", () => {
+  vi.useFakeTimers({ now: DateTime.toEpochMillis(minute(10)) });
+  onTestFinished(() => void vi.useRealTimers());
+  const choices = questionSnoozes(
+    DateTime.toDate(minute(10)),
+    {
+      presets: [
+        { kind: "after", minutes: 60 },
+        { kind: "after", minutes: 15 },
+        { kind: "after", minutes: 2 },
+      ],
+    },
+    mSource,
+  );
+  expect(choices.map(({ id }) => id)).toEqual([
+    "after:5",
+    "after:15",
+    "after:30",
+    "after:2",
+    "after:60",
+    "indefinite",
+  ]);
+  vi.advanceTimersByTime(3 * 60_000);
+  expect(choices[0]!.pick()).toBe(DateTime.formatIso(minute(18)));
 });
 
 it("a settled lead returns when a question snoozed before that is due", () => {
