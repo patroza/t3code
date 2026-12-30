@@ -98,6 +98,8 @@ export const FamilyMoveThreadState = Schema.Struct({
     /** It was moved or deleted by other means before its turn came. */
     "gone",
   ]),
+  /** Its turn is over or has come, and only this keeps it. */
+  waitsFor: Schema.optionalKey(Schema.Literal("subagents")),
   /** Where it is now, once it moved. */
   to: Schema.optionalKey(FamilyThread),
   error: Schema.optionalKey(Schema.String),

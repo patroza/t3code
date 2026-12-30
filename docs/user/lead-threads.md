@@ -293,9 +293,9 @@ The same menu entry moves a lead together with the threads under it. It works fo
 
 The list below shows every thread with the machine it is on, where it goes or that it stays, and why one cannot move. The button says how many go. Nothing moves before you press it, and what the list shows is what happens. If a thread was added or changed while you looked, the dialog says so first. One that is added after the start is shown, but not moved.
 
-- **One thread moves at a time, leads after their threads.** A thread that works or waits for your answer moves when its turn ends. Until then its leads go on working where they are.
+- **One thread moves at a time, leads after their threads.** A thread that works or waits for your answer moves when its turn ends. If its agent has subagents of its own still at work, it waits for them too, and the others go first. Until then its leads go on working where they are.
 - **What you send to a thread that is about to move** waits and moves with it. If you stop its turn, the message stays on hold at the new place until you send it.
-- **Finished threads stay finished.** Moving does not start a turn in them.
+- **Finished threads stay finished.** Moving does not start a turn in them, with one exception: large files that Git LFS stores do not travel with the code. If a thread's folder has such files, its agent starts once at the new place to download them. This goes for leads too.
 - **You can close the app.** The machines go on by themselves, also after a restart. Open the same menu entry again to see how far it is.
 - **If the other machine is off,** the threads that have not moved work on, and the move goes on when it is back.
 - **If one thread cannot move,** it stays where it is and still belongs to its lead. The list says why, and **Try again** moves just that one.

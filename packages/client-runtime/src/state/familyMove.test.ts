@@ -219,6 +219,7 @@ const openDialog = (
         }),
       ),
     linkNamesAtom: () => Atom.make(AsyncResult.success({ links: [] })),
+    outboxKeysAtom: Atom.make((): ReadonlySet<string> => new Set()),
     adopt: async () => AsyncResult.success({}),
     newId: () => "move",
   });
@@ -234,7 +235,7 @@ const openDialog = (
     view("choose").rows.flatMap(({ title, machine, to }) =>
       to === null ? [] : [`${title}: ${machine} to ${to}`],
     );
-  return { registry, session, view, goes, machinesAtom, started, refusing };
+  return { registry, session, view, goes, machinesAtom, jobsAtom, started, refusing };
 };
 
 it("starts with the threads on this machine, and shows for each choice what goes and what stays", () => {
@@ -432,4 +433,40 @@ it("says when the other machine is off, and offers a failed thread again", () =>
   expect(failed.lines.map(say)).toEqual(["Its folder is gone."]);
   expect(view.stop).toBeNull();
   expect(say(view.again!)).toBe("Choose again");
+});
+
+it("leads back to the choices when a machine never got its part, or has forgotten it", async () => {
+  const { registry, session, view, machinesAtom, jobsAtom, started } = openDialog();
+  session.setChoice(registry, "everywhere");
+  await session.start(registry);
+  const { plan } = started[0]!.input;
+  const partOf = (state: FamilyMoveThreadState["state"]): FamilyMoveJob => ({
+    plan,
+    startedAt: "2026-06-20T00:00:00.000Z",
+    paused: false,
+    threads: plan.threads
+      .filter(({ environmentId }) => environmentId === MINI)
+      .map(({ threadId }) => ({ threadId, state })),
+  });
+  registry.set(jobsAtom, { [MINI]: [partOf("moving")] });
+  expect(say(view("progress").start!)).toBe("Start on Laptop");
+  expect(view("progress").again).toBeNull();
+  registry.set(jobsAtom, { [MINI]: [partOf("moved")] });
+  expect(say(view("progress").start!)).toBe("Start on Laptop");
+  expect(say(view("progress").again!)).toBe("Choose again");
+  // What is no longer there cannot start there.
+  const all = family();
+  const there = { ...ref(WORKSHOP, "new"), handoffId: "h", label: WORKSHOP };
+  registry.set(machinesAtom, {
+    ...all,
+    [LAPTOP]: [{ ...all[LAPTOP][0]!, handoff: { ...there, state: "departed" } }],
+    [WORKSHOP]: [lead("new", { movedFrom: root })],
+  });
+  expect(view("progress").start).toBeNull();
+
+  registry.set(machinesAtom, family());
+  session.chooseAgain(registry);
+  const before = started.length;
+  await session.start(registry);
+  expect(started.slice(before).some(({ input }) => !input.check)).toBe(true);
 });

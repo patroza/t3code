@@ -42,6 +42,7 @@ import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { ThreadImportPartTool } from "../../mcp/ThreadImportPartTool.ts";
 import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
+import { alreadyIntentionallyHeld } from "../../orchestration-v2/RestartQueueReleaseFork.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
@@ -167,6 +168,8 @@ export class ThreadDeparture extends Context.Service<
     readonly left: (threadId: ThreadId) => Effect.Effect<void>;
     /** The tasks the copy left behind goes on following, so a move does not wait for them. */
     readonly followed: FamilyLinks.FamilyLinks["Service"]["followed"];
+    /** Whether the user stopped the family's move while this thread was being asked to leave. */
+    readonly isStopped: (threadId: ThreadId, family: string) => Effect.Effect<boolean>;
   }
 >()("t3/peer/handoff/ThreadDepartureFork/ThreadDeparture") {}
 
@@ -246,7 +249,7 @@ const make = Effect.gen(function* () {
     }
     if (stage === "confirming") return true;
     // A machine without family moves would start a message on hold.
-    if (peer.capabilities.familyMove !== true && queued.some((run) => run.queueHeld === true)) {
+    if (peer.capabilities.familyMove !== true && queued.some(alreadyIntentionallyHeld)) {
       return yield* refused(
         "A queued message is on hold. Send or remove it, then move the thread.",
       );
@@ -490,7 +493,7 @@ const make = Effect.gen(function* () {
             ...(message.followsThreadSelection === true
               ? {}
               : { modelSelection: run.modelSelection }),
-            ...(run.queueHeld === true ? { held: true as const } : {}),
+            ...(alreadyIntentionallyHeld(run) ? { held: true as const } : {}),
             // One about a subagent names a thread that stays here.
             ...(notification === undefined || notification.source.kind === "subagent"
               ? {}
@@ -601,6 +604,15 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.timeout("20 seconds"), Effect.ignore, Effect.andThen(family.stayed(threadId)));
 
+  const isStopped: ThreadDeparture["Service"]["isStopped"] = Effect.fn("ThreadDeparture.isStopped")(
+    function* (threadId, move) {
+      const rows = yield* sql`SELECT 1 FROM t3_fork_family_move_threads
+        WHERE move_id = ${move} AND thread_id = ${threadId} AND state = 'stopping'`;
+      return rows.length > 0;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   return ThreadDeparture.of({
     movesWhole,
     leaves,
@@ -608,6 +620,7 @@ const make = Effect.gen(function* () {
     giveUp,
     left: family.left,
     followed: family.followed,
+    isStopped,
   });
 });
 

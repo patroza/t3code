@@ -54,8 +54,19 @@ const PlanJson = Schema.fromJsonString(FamilyMovePlan);
 const encodePlan = Schema.encodeEffect(PlanJson);
 const decodePlan = Schema.decodeEffect(PlanJson);
 
-/** `starting`: asked to leave, and its own record does not say so yet. */
-type RowState = "waiting" | "starting" | "moving" | "moved" | "failed" | "stopped" | "gone";
+/**
+ * `starting`: asked to leave, and its own record does not say so yet. `stopping`: the user stopped
+ * the move meanwhile, so it stays unless it has left by then.
+ */
+type RowState =
+  | "waiting"
+  | "starting"
+  | "stopping"
+  | "moving"
+  | "moved"
+  | "failed"
+  | "stopped"
+  | "gone";
 interface Row {
   readonly move_id: string;
   readonly thread_id: ThreadId;
@@ -70,8 +81,9 @@ interface Job {
   readonly rows: ReadonlyArray<Row>;
 }
 
-const isOpen = ({ state }: Pick<Row, "state">) =>
-  state === "waiting" || state === "starting" || state === "moving";
+const isGoing = ({ state }: Pick<Row, "state">) =>
+  state === "starting" || state === "stopping" || state === "moving";
+const isOpen = (row: Pick<Row, "state">) => row.state === "waiting" || isGoing(row);
 const BUSY: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
   "preparing",
   "starting",
@@ -124,6 +136,8 @@ const make = Effect.gen(function* () {
   const shown = yield* SubscriptionRef.make<ReadonlyArray<FamilyMoveJob>>([]);
   /** Threads this process is asking to leave right now. */
   const starting = new Set<ThreadId>();
+  /** Threads that would go now if their subagents were done. */
+  const waitForSubagents = new Set<ThreadId>();
   const reached = new Map<EnvironmentId, { readonly at: number; readonly answers: boolean }>();
 
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -156,6 +170,27 @@ const make = Effect.gen(function* () {
         to_thread_id = ${more.to?.threadId ?? null}, changed_at = ${yield* nowIso}
       WHERE move_id = ${row.move_id} AND thread_id = ${row.thread_id}`;
   });
+  /** How asking a thread to leave ended. After a stop, `follow` finds out itself. */
+  const asked = Effect.fnUntraced(function* (row: Row, state: RowState, error?: string) {
+    yield* sql`
+      UPDATE t3_fork_family_move_threads SET state = ${state}, error = ${error ?? null},
+        changed_at = ${yield* nowIso}
+      WHERE move_id = ${row.move_id} AND thread_id = ${row.thread_id} AND state = 'starting'`;
+  });
+
+  /** Whether a subagent that could not follow it still works for this thread. */
+  const noteSubagents = Effect.fnUntraced(function* (
+    shell: OrchestrationV2ThreadShell,
+    destination: EnvironmentId,
+  ) {
+    const working = (shell.pendingBackgroundTasks ?? []).filter(({ kind }) => kind === "subagent");
+    const followed =
+      working.length === 0 ? undefined : yield* departure.followed(shell.id, destination);
+    const isKept = working.some(({ taskId }) => followed?.has(taskId) !== true);
+    if (isKept) waitForSubagents.add(shell.id);
+    else waitForSubagents.delete(shell.id);
+    return isKept;
+  });
 
   /** Asked again after a while only, as a thread can work for hours. */
   const answers = Effect.fnUntraced(function* (environmentId: EnvironmentId, now: boolean) {
@@ -177,12 +212,19 @@ const make = Effect.gen(function* () {
             ? {}
             : { to: { environmentId: row.to_environment_id, threadId: row.to_thread_id } }),
         };
-        if (row.state === "starting") return { ...base, state: "moving" as const };
+        const waitsFor = waitForSubagents.has(row.thread_id)
+          ? { waitsFor: "subagents" as const }
+          : {};
+        if (row.state === "waiting") return { ...base, ...waitsFor, state: row.state };
+        if (row.state === "starting" || row.state === "stopping")
+          return { ...base, state: "moving" as const };
         if (row.state !== "moving") return { ...base, state: row.state };
         const handoff = (yield* threads.getThreadShell(row.thread_id))?.handoff;
         return {
           ...base,
-          state: handoff?.state === "pending" ? ("finishing" as const) : ("moving" as const),
+          ...(handoff?.state === "pending"
+            ? { ...waitsFor, state: "finishing" as const }
+            : { state: "moving" as const }),
           ...(handoff?.state === "departing" && handoff.confirmingImport === true
             ? { mayBeThere: true }
             : {}),
@@ -205,6 +247,15 @@ const make = Effect.gen(function* () {
       yield* SubscriptionRef.set(shown, next);
   });
 
+  /** Ends its move for a stop. One that has left just now is followed on. */
+  const keep = (row: Row, handoffId: string) =>
+    handoffs
+      .cancel({ threadId: row.thread_id, handoffId })
+      .pipe(
+        Effect.andThen(set(row, "stopped")),
+        Effect.catchTags({ ThreadHandoffError: () => Effect.void }),
+      );
+
   /** What became of a thread that was asked to leave. */
   const follow = Effect.fnUntraced(function* (job: Job, row: Row) {
     if (starting.has(row.thread_id)) return;
@@ -220,17 +271,20 @@ const make = Effect.gen(function* () {
       case "departing":
         return row.state === "moving" ? undefined : yield* set(row, "moving");
       case "pending":
+        if (row.state === "stopping") return yield* keep(row, handoff.handoffId);
         // Nobody knows how long that machine is off, so until then it works on as before.
         if (!(yield* answers(environmentId, false))) {
           yield* handoffs.cancel({ threadId: row.thread_id, handoffId: handoff.handoffId });
           return yield* set(row, "waiting");
         }
         if (row.state !== "moving") yield* set(row, "moving");
+        if (BUSY.has(shell.status)) return void waitForSubagents.delete(row.thread_id);
+        if (yield* noteSubagents(shell, environmentId)) return;
         // Its turn may have ended while a subagent still kept it.
-        if (BUSY.has(shell.status)) return;
         return yield* Effect.asVoid(handoffs.settle(row.thread_id).pipe(Effect.forkIn(scope)));
       case "failed": {
         if (row.state === "starting") return yield* set(row, "waiting");
+        if (row.state === "stopping") return yield* keep(row, handoff.handoffId);
         if (yield* answers(environmentId, true))
           return yield* set(row, "failed", { error: handoff.lastError });
         yield* handoffs.cancel({ threadId: row.thread_id, handoffId: handoff.handoffId });
@@ -261,15 +315,15 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.asVoid,
-        Effect.andThen(set(row, "moving")),
+        Effect.andThen(asked(row, "moving")),
         Effect.catchTags({
           ThreadHandoffError: Effect.fnUntraced(function* (error) {
             // It began, so its own record says how it ended.
-            if ((yield* moveOf) !== before) return yield* set(row, "moving");
+            if ((yield* moveOf) !== before) return yield* asked(row, "moving");
             const isEarly =
               error.message === ThreadHandoff.SUBAGENTS_STILL_WORK ||
               !(yield* answers(environmentId, true));
-            yield* isEarly ? set(row, "waiting") : set(row, "failed", { error: error.message });
+            yield* isEarly ? asked(row, "waiting") : asked(row, "failed", error.message);
           }),
         }),
         Effect.ignoreCause({ log: true }),
@@ -284,11 +338,18 @@ const make = Effect.gen(function* () {
   });
 
   const step = Effect.fnUntraced(function* (job: Job) {
-    for (const row of job.rows)
-      if (row.state === "moving" || row.state === "starting") yield* follow(job, row);
+    for (const row of job.rows) if (isGoing(row)) yield* follow(job, row);
     const rows = (yield* jobs).find(({ plan }) => plan.id === job.plan.id)?.rows ?? [];
     const waiting = rows.filter(({ state }) => state === "waiting");
     if (waiting.length === 0) return;
+    if (!(yield* answers(job.plan.destination.environmentId, false))) return;
+    // One at a time, so until that one is there the others need no look.
+    for (const row of rows)
+      if (
+        isGoing(row) &&
+        (yield* threads.getThreadShell(row.thread_id))?.handoff?.state !== "pending"
+      )
+        return;
     const planned = new Map(
       job.plan.threads
         .filter((thread) => thread.environmentId === here)
@@ -320,16 +381,13 @@ const make = Effect.gen(function* () {
         yield* set(row, "gone", {
           to: { environmentId: shell.handoff.environmentId, threadId: shell.handoff.threadId },
         });
-      else if (BUSY.has(shell.status)) busy.push(row);
-      else idle ??= row;
+      else if (BUSY.has(shell.status)) {
+        waitForSubagents.delete(row.thread_id);
+        busy.push(row);
+      } else if (!(yield* noteSubagents(shell, job.plan.destination.environmentId))) idle ??= row;
     }
     if (idle === undefined && busy.length === 0) return;
-    if (!(yield* answers(job.plan.destination.environmentId, false))) return;
-    // One at a time. Only when nothing else can go, those that still work are asked to go next.
-    for (const row of rows) {
-      if (row.state !== "moving" && row.state !== "starting") continue;
-      if ((yield* threads.getThreadShell(row.thread_id))?.handoff?.state !== "pending") return;
-    }
+    // Only when nothing else can go, those that still work are asked to go next.
     for (const row of idle === undefined ? busy : [idle])
       yield* leave(job, row, planned.get(row.thread_id)!);
   });
@@ -557,16 +615,11 @@ const make = Effect.gen(function* () {
     function* (id) {
       for (const row of yield* rowsOf(id)) {
         if (row.state === "waiting") yield* set(row, "stopped");
+        if (row.state === "starting") yield* set(row, "stopping");
         if (row.state !== "moving") continue;
         const handoff = (yield* threads.getThreadShell(row.thread_id))?.handoff;
         // One that has left already cannot be called back: it may be there.
-        if (handoff?.state !== "pending") continue;
-        yield* handoffs
-          .cancel({ threadId: row.thread_id, handoffId: handoff.handoffId })
-          .pipe(
-            Effect.andThen(set(row, "stopped")),
-            Effect.catchTags({ ThreadHandoffError: () => Effect.void }),
-          );
+        if (handoff?.state === "pending") yield* keep(row, handoff.handoffId);
       }
       yield* show;
       yield* soon;

@@ -13,6 +13,7 @@ import type {
 import { familyPointer, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -360,19 +361,22 @@ it.live("a thread at work moves when its turn ends, with what was sent to it mea
         dispatchMode: { type: "queue_after_active" },
       });
       const { runs: queue } = yield* a.projections.getThreadRecords(tree.leaf.id, ["runs"]);
-      const last = queue.at(-1)!;
+      const occurredAt = yield* DateTime.now;
+      // The user holds one. A restart of the server held the other, which goes on by itself.
       yield* a.sink.write({
-        events: [
-          {
-            id: EventId.make("seed:hold"),
-            type: "run.updated",
-            threadId: tree.leaf.id,
-            runId: last.id,
-            providerInstanceId: last.providerInstanceId,
-            occurredAt: yield* DateTime.now,
-            payload: { ...last, queueHeld: true },
+        events: queue.slice(-2).map((one, index) => ({
+          id: EventId.make(`seed:hold:${index}`),
+          type: "run.updated" as const,
+          threadId: tree.leaf.id,
+          runId: one.id,
+          providerInstanceId: one.providerInstanceId,
+          occurredAt,
+          payload: {
+            ...one,
+            queueHeld: true,
+            ...(index === 0 ? { queueHeldByRestart: true } : {}),
           },
-        ],
+        })),
       });
       yield* release;
       yield* jobUntil(a, isOver);
@@ -440,7 +444,32 @@ it.live("a move its agent suggested waits for that turn, and only that agent goe
         (job) => stateOf(job, tree.near) === "finishing" && stateOf(job, tree.leaf) === "moved",
       );
       expect(yield* cardOf).toMatchObject({ handoffStatus: "accepted" });
+      const nearIs = (state: FamilyMoveThreadState["state"]) =>
+        jobUntil(a, (job) => stateOf(job, tree.near) === state);
+      const retry = Effect.flatMap(a.moves, (move) =>
+        move.retry({ id: "move", threadId: tree.near.id }),
+      );
+      // The card is answered once, however often the thread has to be asked again.
+      yield* b.turnOff;
+      yield* a.restart;
+      yield* nearIs("waiting");
+      yield* b.turnOn;
+      yield* a.restart;
+      yield* nearIs("finishing");
+      yield* Effect.flatMap(a.moves, (move) => move.stop("move"));
+      yield* retry;
+      yield* nearIs("finishing");
+      const folder = `${a.repo}-plain`;
+      yield* (yield* FileSystem.FileSystem).makeDirectory(folder);
+      const workIn = (path: string) => a.sql`
+        UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.worktreePath', ${path})
+        WHERE thread_id = ${tree.near.id}`;
+      yield* workIn(folder);
       yield* release;
+      yield* nearIs("failed");
+      yield* workIn(a.repo);
+      yield* retry;
       yield* jobUntil(a, isOver);
       const places = yield* placesOf(tree, b);
       yield* finished(b, places.get("near")!.id);
@@ -488,6 +517,83 @@ it.live("stopping keeps what has not moved, and starts what waited there", () =>
       yield* expectPlaces(tree, b, ["near"]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a thread whose subagent still works keeps no other from going, and says so", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, tree } = yield* plant();
+      const { providerThreads } = yield* a.projections.getThreadRecords(tree.leaf.id, [
+        "providerThreads",
+      ]);
+      const own = providerThreads.at(-1)!;
+      const works = (taskIds: ReadonlyArray<string>) =>
+        Effect.flatMap(DateTime.now, (now) =>
+          a.sink.write({
+            events: [
+              {
+                id: EventId.make(`seed:subagents:${taskIds.length}`),
+                type: "provider-thread.updated",
+                threadId: tree.leaf.id,
+                driver: own.driver,
+                providerInstanceId: own.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...own,
+                  pendingBackgroundTasks: taskIds.map((taskId) => ({
+                    taskId,
+                    kind: "subagent" as const,
+                    description: "Look around",
+                  })),
+                },
+              },
+            ],
+          }),
+        );
+      yield* works(["task"]);
+      // It comes before the other one.
+      yield* begin(a, planOf(tree, b, ["leaf", "near"]));
+      const job = yield* jobUntil(a, (now) => stateOf(now, tree.near) === "moved");
+      expect(job.threads.find(({ threadId }) => threadId === tree.leaf.id)).toMatchObject({
+        state: "waiting",
+        waitsFor: "subagents",
+      });
+      yield* works([]);
+      expect((yield* jobUntil(a, isOver)).threads.map(({ state }) => state)).toEqual([
+        "moved",
+        "moved",
+      ]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([{ server: "goes on" }, { server: "restarts" }] as const)(
+  "stopping also keeps a thread that was just being asked, when the server $server",
+  ({ server }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { net, a, b, tree } = yield* plant();
+        const release = yield* holdTurns(a);
+        yield* say(a, tree.leaf.id, "A long one");
+        yield* running(a, tree.leaf.id);
+        const goOn = yield* Deferred.make<void>();
+        const asking = yield* net.stopAt({
+          tool: "t3_project_list",
+          when: "before",
+          run: Deferred.await(goOn),
+        });
+        yield* begin(a, planOf(tree, b, ["leaf"]));
+        yield* asking;
+        yield* Effect.flatMap(a.moves, (move) => move.stop("move"));
+        if (server === "restarts") yield* a.restart;
+        yield* Deferred.succeed(goOn, undefined);
+        const job = yield* jobUntil(a, isOver);
+        expect(stateOf(job, tree.leaf)).toBe("stopped");
+        yield* release;
+        yield* finished(a, tree.leaf.id);
+        yield* expectPlaces(tree, b, []);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a tree that changed since the user looked starts nothing and says what changed", () =>

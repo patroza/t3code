@@ -1547,7 +1547,10 @@ const make = Effect.gen(function* () {
         input.turnItemId === undefined
           ? undefined
           : (yield* requestCards(input.threadId)).find((card) => card.id === input.turnItemId);
-      if (input.turnItemId !== undefined && request?.handoffStatus !== "pending") {
+      const accepts = request?.handoffStatus === "pending" ? request.id : undefined;
+      // Fork: a family's move asks a thread again after a pause, a stop or a failure.
+      const goesOn = input.family !== undefined && request?.handoffStatus === "accepted";
+      if (input.turnItemId !== undefined && accepts === undefined && !goesOn) {
         return yield* new ThreadHandoffError({
           reason: "refused",
           message: "This request to move the thread was already answered.",
@@ -1617,7 +1620,7 @@ const make = Effect.gen(function* () {
             ...base,
             acceptedAt: DateTime.formatIso(yield* DateTime.now),
           };
-          yield* setHandoff(input.threadId, current, pending, "pending", undefined, request?.id);
+          yield* setHandoff(input.threadId, current, pending, "pending", undefined, accepts);
           // The turn may have ended while the other machine was asked about its projects.
           yield* settle(input.threadId);
           const settled = yield* threads
@@ -1642,8 +1645,8 @@ const make = Effect.gen(function* () {
           ...base,
           ...(carriesQueue ? { carriesQueue: true } : {}),
         };
-        yield* setHandoff(input.threadId, current, moving, "departing", undefined, request?.id);
-        if (request === undefined) {
+        yield* setHandoff(input.threadId, current, moving, "departing", undefined, accepts);
+        if (accepts === undefined) {
           yield* closeOpenRequests(input.threadId).pipe(Effect.ignoreCause({ log: true }));
         }
         return (yield* depart(input.threadId)) ?? moving;
@@ -1726,6 +1729,14 @@ const make = Effect.gen(function* () {
         });
         const handoff = records.thread.handoff;
         if (handoff?.state !== "pending") return;
+        if (
+          handoff.family !== undefined &&
+          departure !== undefined &&
+          (yield* departure.isStopped(threadId, handoff.family))
+        ) {
+          yield* setHandoff(threadId, "pending", null, "cancel", handoff.handoffId);
+          return;
+        }
         const live = records.runs.some(
           (run) =>
             run.status === "running" ||

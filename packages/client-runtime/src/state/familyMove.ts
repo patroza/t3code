@@ -128,14 +128,13 @@ export type FamilyMoveView =
       /** Machines that never got their part, which one press starts. */
       readonly start: FamilyText | null;
       readonly stop: FamilyText | null;
-      /** Over, with something left: back to the choices. */
+      /** Nothing goes on by itself, with something left: back to the choices. */
       readonly again: FamilyText | null;
     };
 
 const CHOICES = ["thread", "machine", "everywhere", "own"] as const;
 /** So many threads are asked about at once, and the rows fill as the answers come. */
 const INSPECTED_AT_ONCE = 100;
-const NO_KEYS: ReadonlySet<string> = new Set();
 const MINUTE = 60_000;
 
 const countLabel = (count: number): FamilyText =>
@@ -247,9 +246,15 @@ export function familyProgress(input: {
   const to = plan.destination.label;
   const live = new Map(nodes.map((node) => [node.key, node]));
   const moving = plan.threads.filter(({ moves }) => moves);
+  /** No machine knows of its move, and it is not where it was. Its part may be forgotten by now. */
+  const hasLeft = (thread: FamilyMovePlanThread) =>
+    stateIn(move, thread) === undefined &&
+    isConnected(thread.environmentId) &&
+    nodes.length > 0 &&
+    !live.has(threadKey(thread));
   const isOver = (thread: FamilyMovePlanThread) => {
     const state = stateIn(move, thread)?.state;
-    return state !== undefined && OVER.has(state);
+    return state === undefined ? hasLeft(thread) : OVER.has(state);
   };
   const left = moving.filter((thread) => !isOver(thread));
   const byKey = new Map(plan.threads.map((thread) => [threadKey(thread), thread]));
@@ -272,10 +277,14 @@ export function familyProgress(input: {
   const paused = [...parts.values()].some(({ job }) => job.paused);
   const notStarted = new Set(
     moving
-      .filter(({ environmentId }) => !parts.has(environmentId) && isConnected(environmentId))
+      .filter(
+        (thread) =>
+          !parts.has(thread.environmentId) && isConnected(thread.environmentId) && !hasLeft(thread),
+      )
       .map(({ machine }) => machine),
   );
 
+  const subagentsWork = msg("Waiting for its subagents to finish");
   const rows = plan.threads.map((thread): FamilyMoveRow => {
     const { machine } = thread;
     const state = stateIn(move, thread);
@@ -301,6 +310,7 @@ export function familyProgress(input: {
     if (!thread.moves) return say(null, "muted");
     switch (state?.state) {
       case undefined:
+        if (hasLeft(thread)) return say(msg`No longer on ${{ machine }}`, "muted");
         return isConnected(thread.environmentId)
           ? say(msg`Not started on ${{ machine }}`, "warning")
           : say(msg`${{ machine }} is not connected`, "warning");
@@ -317,6 +327,7 @@ export function familyProgress(input: {
           ? say(msg`Paused until ${{ place: to }} answers`, "warning")
           : say(msg`Moving to ${{ place: to }}…`, "active");
       case "finishing": {
+        if (state.waitsFor === "subagents") return say(subagentsWork, "active");
         if (node?.status === "asking") return say(msg("Waits for your answer"), "active");
         const since = node?.workingSince ?? null;
         return since === null
@@ -326,7 +337,10 @@ export function familyProgress(input: {
       case "waiting": {
         const before = left.filter((other) => other !== thread && isUnder(other, thread));
         if (paused) return say(msg`Keeps working on ${{ machine }}`, "muted");
-        if (before.length === 0) return say(msg("Moves soon"), "muted");
+        if (before.length === 0)
+          return state.waitsFor === "subagents"
+            ? say(subagentsWork, "active")
+            : say(msg("Moves soon"), "muted");
         return before.length === left.length - 1
           ? say(msg("Keeps working, moves last"), "muted")
           : say(msg`Keeps working, moves after ${{ title: before[0]!.title }}`, "muted");
@@ -375,6 +389,8 @@ export function familyProgress(input: {
   const from = new Set(stays.map(({ machine }) => machine));
   const [onlyFrom] = from;
   const isDone = left.length === 0;
+  // A part nobody has, or that no machine will take any more, must not keep the user here.
+  const isAtRest = left.every((thread) => stateIn(move, thread) === undefined);
   const failed = count("failed");
   return {
     kind: "progress",
@@ -437,7 +453,7 @@ export function familyProgress(input: {
         : from.size === 1
           ? msg`Stop, keep ${{ count: stays.length }} on ${{ machine: onlyFrom! }}`
           : msg`Stop, keep ${{ count: stays.length }} where they are`,
-    again: isDone && moved < total ? msg("Choose again") : null,
+    again: isAtRest && moved < total ? msg("Choose again") : null,
   };
 }
 
@@ -549,7 +565,7 @@ export function createFamilyMoves(
       >
     >;
     /** Threads with a message that waits on this device, which a moved thread would refuse. */
-    readonly outboxKeysAtom?: Atom.Atom<ReadonlySet<string>>;
+    readonly outboxKeysAtom: Atom.Atom<ReadonlySet<string>>;
     /** Makes a thread that arrived over a limited link the user's own. */
     readonly adopt: Command<{ readonly threadId: ThreadId }>;
     readonly newId: () => string;
@@ -834,7 +850,7 @@ export function createFamilyMoves(
       const [only] = topStaying;
       const unlinked =
         target === null ? [] : unlinkedMachines(get, target.environmentId, topStaying);
-      const waitsHere = get(input.outboxKeysAtom ?? NO_OUTBOX);
+      const waitsHere = get(input.outboxKeysAtom);
       const unsent = going.filter(({ node }) => waitsHere.has(node.key));
       const seenProjects = new Set<string>();
       const projects = states.flatMap(({ node, obstacle, projectId }): Array<FamilyMoveProject> => {
@@ -1128,7 +1144,6 @@ export function createFamilyMoves(
   };
 }
 
-const NO_OUTBOX = Atom.make(NO_KEYS);
 export type FamilyMoves = ReturnType<typeof createFamilyMoves>;
 export type FamilyMoveSession = ReturnType<FamilyMoves["open"]>;
 export const familyKey = ({ environmentId, threadId }: ScopedThreadRef) =>

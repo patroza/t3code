@@ -85,6 +85,7 @@ const openWindow = () => {
       retry: done,
     },
     {
+      outboxKeysAtom: Atom.make((): ReadonlySet<string> => new Set()),
       serverConfigsAtom: Atom.make(
         new Map(
           [LAPTOP, WORKSHOP].map((label) => [
