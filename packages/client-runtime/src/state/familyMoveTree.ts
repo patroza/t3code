@@ -252,6 +252,10 @@ export function familyRows(input: {
   });
 }
 
+/** The server's words for a machine that is off: long, and with its web address (PeerMcpClient). */
+export const saysNoAnswer = (error: string): boolean =>
+  /did not answer at \S|the call (did not run|may still have run) there\./i.test(error);
+
 /** Why a thread stays although it was wanted, in plain words. Null while it is being checked. */
 export const familyObstacleLabel = (
   { obstacle, detail, node }: Pick<FamilyRowState, "obstacle" | "detail" | "node">,
@@ -292,6 +296,8 @@ export const familyObstacleLabel = (
     case "project":
       return msg`Choose its project on ${{ destination }} first.`;
     case "other":
+      if (detail !== undefined && saysNoAnswer(detail))
+        return familyObstacleLabel({ obstacle: "offline", detail, node }, destination);
       return msg`Can’t move. ${{ reason: detail ?? "" }}`;
   }
 };

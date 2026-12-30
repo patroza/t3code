@@ -48,6 +48,11 @@ vi.mock("./useHandoffProject", () => ({ useHandoffProject: () => ({}) }));
 vi.mock("../../state/presentation", () => ({
   threadListEnvironmentsAtom: Atom.make({ machineByEnvironmentId: new Map() }),
 }));
+vi.mock("../../state/leadThreads", () => ({
+  leadThreads: {
+    isLeadAtom: ({ threadId }: { threadId: string }) => Atom.make(() => threadId === "lead"),
+  },
+}));
 vi.mock("../../state/familyMove", () => ({
   familyMoves: {
     open: () => ({ viewAtom: Atom.make(() => state.view) }),
@@ -134,9 +139,10 @@ it("draws a box that cannot be ticked paler than one that can", () => {
   ]);
 });
 
-it("opens at full height for a family only", () => {
-  state.families.add(familyKey(ref("lead")));
+it("opens at full height for a family, and for a lead whose threads are not loaded, only", () => {
+  state.families.add(familyKey(ref("parent")));
   const plain = sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 });
   expect(threadHandoffRoute(ref("single"))).toEqual(plain);
-  expect(threadHandoffRoute(ref("lead"))).toEqual({ ...plain, sheetInitialDetentIndex: "last" });
+  for (const id of ["parent", "lead"])
+    expect(threadHandoffRoute(ref(id))).toEqual({ ...plain, sheetInitialDetentIndex: "last" });
 });

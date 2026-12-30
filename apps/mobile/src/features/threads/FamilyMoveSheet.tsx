@@ -5,6 +5,7 @@ import {
   type FamilyMoveRow,
   type FamilyMoveSession,
   type FamilyMoveView,
+  familyMovePage,
   familyText,
 } from "@t3tools/client-runtime/state/family-move";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
@@ -44,11 +45,14 @@ export function FamilyMoveSheet(props: {
   const insets = useSafeAreaInsets();
   const [session] = useState(() => familyMoves.open(props.threadRef, props.suggested));
   const view = useAtomValue(session.viewAtom);
-  const isShown = view.kind === "choose";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes what the user saw first, once it is on screen
+  const { kind } = view;
+  const [shown, setShown] = useState(() => familyMovePage(null, view));
+  const next = familyMovePage(shown, view);
+  if (next !== shown) setShown(next);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes that it is on screen, and what the user saw first
   useEffect(() => {
-    if (isShown) session.remember(registry);
-  }, [isShown, registry, session]);
+    session.remember(registry, kind);
+  }, [kind, registry, session]);
   if (view.kind === "loading")
     return (
       <SheetScrollView className="flex-1">
@@ -60,6 +64,7 @@ export function FamilyMoveSheet(props: {
   return (
     <View className="flex-1" testID="family-move-sheet">
       <LegendList
+        key={next.page}
         renderScrollComponent={NativeScrollView}
         className="flex-1"
         // iOS draws its bar over the list. Android's is above it.
@@ -172,7 +177,7 @@ function ChooseHeader({
           <ListChoiceRow
             key={id}
             label={familyText(label, m)}
-            description={familyText(count, m)}
+            {...(count === null ? {} : { description: familyText(count, m) })}
             selected={selected}
             separated={index > 0}
             onPress={() => session.setChoice(registry, id)}

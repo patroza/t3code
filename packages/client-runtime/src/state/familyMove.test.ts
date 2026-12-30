@@ -21,11 +21,13 @@ import { threadKey } from "./entities.ts";
 import {
   createFamilyMoves,
   familyMoveOf,
+  familyMovePage,
   type FamilyMoveView,
   familyProgress,
   familyText,
+  moveFailure,
 } from "./familyMove.ts";
-import { type FamilyPlace, familyTree } from "./familyMoveTree.ts";
+import { familyObstacleLabel, type FamilyPlace, familyTree } from "./familyMoveTree.ts";
 import { v2Now, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
 const LAPTOP = "Laptop";
@@ -168,9 +170,11 @@ const openDialog = (
   };
   const machinesAtom = Atom.make<Machines>(family());
   const jobsAtom = Atom.make<Record<string, ReadonlyArray<FamilyMoveJob>>>({});
+  const offAtom = Atom.make("");
+  const isAskingAtom = Atom.make(false);
   const answer = Atom.family((key: string) => {
     const { threadIds } = JSON.parse(key) as { threadIds: ReadonlyArray<ThreadId> };
-    return Atom.make(
+    return Atom.make(() =>
       AsyncResult.success(
         threadIds.map((threadId) => ({
           threadId,
@@ -202,6 +206,18 @@ const openDialog = (
     stop: done,
     retry: done,
   };
+  const optionsAtom = Atom.make((get) =>
+    get(isAskingAtom)
+      ? AsyncResult.initial(true)
+      : AsyncResult.success({
+          options: [MINI, WORKSHOP].map((label) => ({
+            environmentId: EnvironmentId.make(label),
+            label,
+            projectId: null,
+            reason: null,
+          })),
+        }),
+  );
   const moves = createFamilyMoves(server, {
     serverConfigsAtom: Atom.make(
       new Map(
@@ -217,19 +233,11 @@ const openDialog = (
           ({ threads: get(machinesAtom)[id] ?? [] }) as unknown as OrchestrationV2ShellSnapshot,
       ),
     ),
-    connectionPhaseAtom: () => Atom.make("connected" as const),
+    connectionPhaseAtom: Atom.family((id: EnvironmentId) =>
+      Atom.make((get) => (get(offAtom) === id ? ("offline" as const) : ("connected" as const))),
+    ),
     subagentsAtom: () => Atom.make(null),
-    optionsAtom: () =>
-      Atom.make(
-        AsyncResult.success({
-          options: [MINI, WORKSHOP].map((label) => ({
-            environmentId: EnvironmentId.make(label),
-            label,
-            projectId: null,
-            reason: null,
-          })),
-        }),
-      ),
+    optionsAtom: () => optionsAtom,
     linkNamesAtom: () => Atom.make(AsyncResult.success({ links: [] })),
     outboxKeysAtom: Atom.make((): ReadonlySet<string> => new Set()),
     adopt: async () => AsyncResult.success({}),
@@ -237,7 +245,7 @@ const openDialog = (
   });
   const session = moves.open(root, { destination: EnvironmentId.make(suggested) });
   registry.mount(session.viewAtom);
-  session.remember(registry);
+  session.remember(registry, "choose");
   const view = <Kind extends FamilyMoveView["kind"]>(kind: Kind) => {
     const now = registry.get(session.viewAtom);
     expect(now.kind).toBe(kind);
@@ -247,7 +255,20 @@ const openDialog = (
     view("choose").rows.flatMap(({ title, machine, to }) =>
       to === null ? [] : [`${title}: ${machine} to ${to}`],
     );
-  return { registry, later, session, view, goes, machinesAtom, jobsAtom, started, refusing };
+  return {
+    registry,
+    later,
+    moves,
+    session,
+    view,
+    goes,
+    machinesAtom,
+    jobsAtom,
+    offAtom,
+    isAskingAtom,
+    started,
+    refusing,
+  };
 };
 
 it("starts with the threads on this machine, and shows for each choice what goes and what stays", () => {
@@ -256,7 +277,7 @@ it("starts with the threads on this machine, and shows for each choice what goes
     { "Release 4.2": { olderMessages: 3100, ignoredFiles: false, attachments: false } },
   );
   const { choices, action, rows, notes } = view("choose");
-  expect(choices.map(({ label, count, selected }) => [say(label), say(count), selected])).toEqual([
+  expect(choices.map(({ label, count, selected }) => [say(label), say(count!), selected])).toEqual([
     ["Just this lead", "1 thread", false],
     ["Also its threads on Laptop", "5 threads", true],
     ["All its threads, everywhere", "7 of 8 threads", false],
@@ -609,8 +630,9 @@ it.each([
 
 it("says that the machine an agent named is not linked, and leaves the choice to the user", () => {
   const { registry, session, view } = openDialog({}, {}, "Old laptop");
-  const { destination, destinations, error, action } = view("choose");
+  const { destination, destinations, choices, error, action } = view("choose");
   expect(destination).toBeNull();
+  expect(choices.map(({ count }) => count)).toEqual([null, null, null, null]);
   expect(destinations).toHaveLength(2);
   expect(say(error!)).toBe("The machine chosen for this move is not linked. Choose another one.");
   expect(action.enabled).toBe(false);
@@ -655,7 +677,150 @@ it("stays with a move until the user leaves it, and with the machine they chose"
     [LAPTOP]: all[LAPTOP].filter(({ title }) => title !== "Receipt emails"),
   });
   session.chooseAgain(registry);
-  session.remember(registry);
+  session.remember(registry, "choose");
   later();
   expect(view("choose")).toMatchObject({ destination: { label: MINI }, changed: null });
+});
+
+it("keeps what has moved while its machine is away", async () => {
+  const { registry, later, session, view, machinesAtom, jobsAtom, offAtom, started } = openDialog();
+  session.setChoice(registry, "everywhere");
+  await session.start(registry);
+  const { plan } = started[0]!.input;
+  const partOf = (machine: string, state: FamilyMoveThreadState["state"]): FamilyMoveJob => {
+    const job = jobOf(
+      { ...plan, threads: plan.threads.filter((one) => one.environmentId === machine) },
+      () => state,
+    );
+    return {
+      ...job,
+      plan,
+      threads: job.threads.map((thread) =>
+        state === "moved" ? { ...thread, to: ref(WORKSHOP, `new ${thread.threadId}`) } : thread,
+      ),
+    };
+  };
+  const all = family();
+  registry.set(machinesAtom, {
+    ...all,
+    [WORKSHOP]: all[MINI].map((one) =>
+      shell(`new ${one.id}`, {
+        title: one.title,
+        ...(one.id === "iOS build" ? sentBy(LAPTOP, "Release 4.2") : below("new iOS build")),
+      }),
+    ),
+    [MINI]: [],
+  });
+  registry.set(jobsAtom, {
+    [LAPTOP]: [partOf(LAPTOP, "waiting")],
+    [MINI]: [partOf(MINI, "moved")],
+  });
+  later();
+  const see = () => [say(view("progress").count), view("progress").rows.length];
+  expect(see()).toEqual(["3 of 8 moved", 8]);
+  registry.set(offAtom, MINI);
+  later();
+  expect(see()).toEqual(["3 of 8 moved", 8]);
+});
+
+it("shows a move that still runs before a newer one that is over", async () => {
+  const { registry, later, session, view, goes, jobsAtom, started } = openDialog();
+  await session.start(registry);
+  const newer = jobOf(started[0]!.input.plan, () => "failed", 5);
+  const older = (state: FamilyMoveThreadState["state"]) =>
+    jobOf(
+      { ...newer.plan, id: "older", destination: { ...newer.plan.destination, label: MINI } },
+      () => state,
+      1,
+    );
+  registry.set(jobsAtom, { [LAPTOP]: [older("waiting"), newer] });
+  later();
+  expect(say(view("progress").title)).toBe("Moving Release 4.2 to Mac mini");
+
+  session.chooseAgain(registry);
+  later();
+  view("progress");
+
+  // The move that just brought this thread here still runs, and is not left with those over.
+  const arriving = (hasCome: boolean): FamilyMoveJob => {
+    const { plan } = newer;
+    const threads = plan.threads.flatMap((one) =>
+      one.environmentId === MINI ? [{ ...one, moves: true }] : [],
+    );
+    return {
+      ...older("waiting"),
+      plan: { ...plan, id: "arriving", root: threads[0]!, threads },
+      threads: threads.map(({ threadId }, index) =>
+        hasCome && index === 1
+          ? { threadId, state: "moved", to: root }
+          : { threadId, state: "waiting" },
+      ),
+    };
+  };
+  registry.set(jobsAtom, { [LAPTOP]: [older("failed"), newer], [MINI]: [arriving(false)] });
+  later();
+  session.chooseAgain(registry);
+  later();
+  expect(goes()).toHaveLength(5);
+  registry.set(jobsAtom, { [LAPTOP]: [older("failed"), newer], [MINI]: [arriving(true)] });
+  later();
+  view("progress");
+});
+
+it("forgets what an agent suggested once its dialog was open, even if only loading", () => {
+  const { registry, moves, isAskingAtom } = openDialog();
+  registry.set(isAskingAtom, true);
+  moves.suggest(root, { destination: EnvironmentId.make(MINI), choice: "thread" });
+  const first = moves.open(root);
+  const close = registry.mount(first.viewAtom);
+  expect(registry.get(first.viewAtom).kind).toBe("loading");
+  first.remember(registry, "loading");
+  close();
+
+  registry.set(isAskingAtom, false);
+  const second = moves.open(root);
+  registry.mount(second.viewAtom);
+  const view = registry.get(second.viewAtom);
+  expect(view.kind === "choose" && view.choices.find(({ selected }) => selected)?.id).toBe(
+    "machine",
+  );
+});
+
+it("asks again whether a thread can move when the user chooses again", async () => {
+  const obstacles: Record<string, FamilyMoveInspected["obstacle"]> = {
+    "Receipt emails": { code: "folder" },
+  };
+  const { registry, session, goes, jobsAtom, started } = openDialog(obstacles);
+  expect(goes()).toHaveLength(4);
+  await session.start(registry);
+  registry.set(jobsAtom, { [LAPTOP]: [jobOf(started[0]!.input.plan, () => "failed")] });
+  obstacles["Receipt emails"] = null;
+  session.chooseAgain(registry);
+  expect(goes()).toHaveLength(5);
+});
+
+it("says that a machine did not answer without its address", () => {
+  const error =
+    "Workshop did not answer at https://workshop.example.com. It may be offline or asleep, or its address may have changed, and the call did not run there.";
+  expect(say(moveFailure(error, WORKSHOP))).toBe("Workshop did not answer");
+  const [node] = familyTree(placesOf(family()), root);
+  expect(
+    say(familyObstacleLabel({ obstacle: "other", detail: error, node: node! }, WORKSHOP)!),
+  ).toBe("Can’t move now. Workshop does not answer Laptop.");
+});
+
+it("starts a page at its top when a move ends, not when it goes on", () => {
+  const all = (state: FamilyMoveThreadState["state"]) =>
+    progressOf({
+      "Release 4.2": state,
+      "Checkout rewrite": state,
+      "Payment form": state,
+      "Receipt emails": state,
+      "Changelog and docs": state,
+    }).view;
+  let shown = familyMovePage(null, { kind: "loading" });
+  const pages = [all("waiting"), all("failed"), all("waiting"), all("moved"), all("moved")].map(
+    (view) => (shown = familyMovePage(shown, view)).page,
+  );
+  expect(pages).toEqual([1, 2, 2, 3, 3]);
 });

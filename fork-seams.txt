@@ -47,6 +47,7 @@ apps/mobile-nitro/src/state/composerDrafts.ts  # card-answer-box: a card answer'
 apps/mobile-nitro/src/state/threadRequests.ts  # lead-threads: a card whose answer was refused shows its text again (refusedDrafts, client-runtime state/cardAnswerState.ts)
 apps/mobile-nitro/src/state/threadRun.ts  # card-answer-box: withCardAnswerBoxes lets the message box answer a question card as if it edited a queued message; saving that sends the answer; family-move: no steering while a thread waits for the move (waitsForFamilyMove)
 apps/mobile-nitro/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts); instant-answers: withInstantAnswers closes a question or approval at the press and sends through client-runtime's state/cardAnswers.ts; question-snooze: the approvals of child threads leave out those that were put away (awakeRequestsAtom)
+apps/mobile-nitro/src/ui/ScrollPage.tsx  # family-move: insetBehavior lets FamilyMovePage start below the header when it fits on the screen
 apps/mobile-nitro/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/fingerprint.config.js  # watch: hash resolved watch copy translations via watchFingerprintSources (plugins/withWatchFork.cjs)

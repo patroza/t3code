@@ -40,6 +40,7 @@ import { threadKey } from "./entities.ts";
 import {
   type FamilyNode,
   familyObstacleLabel,
+  saysNoAnswer,
   type FamilyPlace,
   familyProjectKey,
   familyRows,
@@ -60,7 +61,9 @@ export const familyText = (text: FamilyText, m: M): string =>
   typeof text === "function" ? text(m) : m(text as Msg);
 
 /** Says why a move failed, where the server's own words are for a log rather than a person. */
-export const moveFailure = (error: string): FamilyText =>
+export const moveFailure = (error: string, place: string): FamilyText =>
+  saysNoAnswer(error) ? msg`${{ label: place }} did not answer` : moveFailureThere(error);
+const moveFailureThere = (error: string): FamilyText =>
   // HandoffNotARepositoryError, which names the folder's whole path.
   error.endsWith(" is not a git checkout with a commit.")
     ? msg("Its folder is not a Git repository, or has no commit yet.")
@@ -116,7 +119,8 @@ export type FamilyMoveView =
       readonly choices: ReadonlyArray<{
         readonly id: FamilyMoveChoice;
         readonly label: FamilyText;
-        readonly count: FamilyText;
+        /** Null while no machine is chosen. */
+        readonly count: FamilyText | null;
         readonly selected: boolean;
       }>;
       readonly rows: ReadonlyArray<FamilyMoveRow>;
@@ -211,10 +215,20 @@ interface Part {
 
 /** The parts of one move, by machine. */
 type Parts = ReadonlyMap<EnvironmentId, Part>;
+type Jobs = ReadonlyMap<EnvironmentId, ReadonlyArray<FamilyMoveJob>>;
 
-/** The newest move this thread is part of, wherever its parts run. */
+/** Moves that a machine still works on. */
+const runningIn = (jobs: Jobs): ReadonlySet<string> =>
+  new Set(
+    [...jobs.values()]
+      .flat()
+      .filter(({ threads }) => threads.some(({ state }) => !OVER.has(state)))
+      .map(({ plan }) => plan.id),
+  );
+
+/** The move this thread is part of, wherever its parts run: one that still runs, else the newest. */
 export function familyMoveOf(
-  jobs: ReadonlyMap<EnvironmentId, ReadonlyArray<FamilyMoveJob>>,
+  jobs: Jobs,
   thread: ScopedThreadRef,
   /** Also this move, which may name the thread by the place an earlier one took it to. */
   id: string | null = null,
@@ -222,7 +236,12 @@ export function familyMoveOf(
   left: ReadonlySet<string> = new Set(),
 ): { readonly plan: FamilyMovePlan; readonly startedAt: string; readonly parts: Parts } | null {
   const key = threadKey(thread);
-  let newest: FamilyMoveJob | undefined;
+  const running = runningIn(jobs);
+  const isAhead = (job: FamilyMoveJob, of: FamilyMoveJob) =>
+    running.has(job.plan.id) === running.has(of.plan.id)
+      ? job.startedAt > of.startedAt
+      : running.has(job.plan.id);
+  let first: FamilyMoveJob | undefined;
   for (const all of jobs.values())
     for (const job of all) {
       if (left.has(job.plan.id)) continue;
@@ -231,10 +250,12 @@ export function familyMoveOf(
         job.plan.threads.some((one) => one.moves && threadKey(one) === key) ||
         job.threads.some(({ to }) => to !== undefined && threadKey(to) === key) ||
         threadKey(job.plan.root) === key;
-      if (isIn && (newest === undefined || job.startedAt > newest.startedAt)) newest = job;
+      if (isIn && (first === undefined || isAhead(job, first))) first = job;
     }
-  if (newest === undefined) return null;
-  const { plan, startedAt } = newest;
+  return first === undefined ? null : moveOf(jobs, first);
+}
+
+const moveOf = (jobs: Jobs, { plan, startedAt }: FamilyMoveJob) => {
   const parts = new Map<EnvironmentId, Part>();
   for (const [environmentId, all] of jobs) {
     const job = all.find((one) => one.plan.id === plan.id);
@@ -245,7 +266,7 @@ export function familyMoveOf(
       });
   }
   return { plan, startedAt, parts };
-}
+};
 
 type Move = NonNullable<ReturnType<typeof familyMoveOf>>;
 
@@ -382,7 +403,7 @@ export function familyProgress(input: {
       case "moved":
         return say(msg`Moved to ${{ place: to }}`, "done");
       case "failed":
-        return say(msg("Could not move"), "error", [moveFailure(state.error ?? "")]);
+        return say(msg("Could not move"), "error", [moveFailure(state.error ?? "", to)]);
       case "gone":
         return say(msg`No longer on ${{ machine }}`, "muted");
       case "stopped":
@@ -539,6 +560,17 @@ export function familyProgress(input: {
   };
 }
 
+/** Which page the dialog shows. Another one starts at its top, and so does a move once it ends. */
+export const familyMovePage = (
+  before: { readonly page: number; readonly kind: string; readonly isOver: boolean } | null,
+  view: FamilyMoveView,
+) => {
+  const isOver = view.kind === "progress" && (view.again !== null || view.moved === view.total);
+  if (before !== null && before.kind === view.kind && before.isOver === isOver) return before;
+  const isNext = before !== null && (before.kind !== view.kind || isOver);
+  return { page: (before?.page ?? 0) + (isNext ? 1 : 0), kind: view.kind, isOver };
+};
+
 /** Whether something of this move is still to happen. */
 const isUnfinished = (move: Move) =>
   move.plan.threads.some((thread) => {
@@ -673,8 +705,18 @@ export function createFamilyMoves(
   const treeOf = ({ environmentId, threadId }: ScopedThreadRef) =>
     treeAtom(JSON.stringify({ environmentId, threadId }));
 
-  const allJobsAtom = Atom.make((get): ReadonlyMap<EnvironmentId, ReadonlyArray<FamilyMoveJob>> => {
+  const allJobsAtom = Atom.make((get): Jobs => {
     const all = new Map<EnvironmentId, ReadonlyArray<FamilyMoveJob>>();
+    // Of a machine that is away, what was over stays so. What still ran is not known.
+    for (const [environmentId, jobs] of Option.getOrNull(get.self<Jobs>()) ?? [])
+      all.set(
+        environmentId,
+        jobs.map((job) => ({
+          ...job,
+          paused: false,
+          threads: job.threads.filter(({ state }) => OVER.has(state)),
+        })),
+      );
     for (const { environmentId, connected, able } of get(placesAtom)) {
       if (!connected || !able) continue;
       const jobs = AsyncResult.getOrElse(get(jobsAtom({ environmentId, input: {} })), () => null);
@@ -701,15 +743,13 @@ export function createFamilyMoves(
   };
 
   /** Follows a move this app started, and makes what arrived over a limited link the user's own. */
-  const adoptOnceDone = (
-    registry: AtomRegistry.AtomRegistry,
-    id: string,
-    root: ScopedThreadRef,
-  ) => {
+  const adoptOnceDone = (registry: AtomRegistry.AtomRegistry, id: string) => {
     const asked = new Set<string>();
     const readyAtom = Atom.make((get): ReadonlyArray<ScopedThreadRef> | null => {
-      const move = familyMoveOf(get(allJobsAtom), root);
-      if (move === null || move.plan.id !== id || isUnfinished(move)) return [];
+      const jobs = get(allJobsAtom);
+      const job = [...jobs.values()].flat().find(({ plan }) => plan.id === id);
+      const move = job === undefined ? null : moveOf(jobs, job);
+      if (move === null || isUnfinished(move)) return [];
       const places = get(placesAtom);
       const there = places.find(
         ({ environmentId }) => environmentId === move.plan.destination.environmentId,
@@ -785,11 +825,10 @@ export function createFamilyMoves(
         : { environmentId: target.environmentId, label: target.label };
     });
 
-    const inspectionAtom = Atom.make((get) => {
-      const answers = new Map<string, FamilyMoveInspected>();
-      const failed = new Map<EnvironmentId, string>();
+    /** What is asked about the threads, by machine: a quick answer, and one that takes longer. */
+    const asksAtom = Atom.make((get) => {
       const target = get(targetAtom);
-      if (target === null) return { answers, failed };
+      if (target === null) return [];
       const byMachine = new Map<EnvironmentId, Array<ThreadId>>();
       for (const { ref, place } of get(rootTree)) {
         if (place !== "ready" || ref.environmentId === target.environmentId) continue;
@@ -797,25 +836,32 @@ export function createFamilyMoves(
         if (ids === undefined) byMachine.set(ref.environmentId, [ref.threadId]);
         else ids.push(ref.threadId);
       }
-      for (const [environmentId, ids] of byMachine)
-        for (let from = 0; from < ids.length; from += INSPECTED_AT_ONCE) {
+      return [...byMachine].flatMap(([environmentId, ids]) =>
+        Array.from({ length: Math.ceil(ids.length / INSPECTED_AT_ONCE) }, (_, part) => {
+          const from = part * INSPECTED_AT_ONCE;
           const threadIds = ids.slice(from, from + INSPECTED_AT_ONCE);
           const ask = (leaves: boolean) =>
-            get(
-              inspectAtom({
-                environmentId,
-                input: { destination: target.environmentId, threadIds, leaves },
-              }),
-            );
-          const quick = ask(false);
-          if (quick._tag === "Failure") {
-            const error = Cause.squash(quick.cause);
-            failed.set(environmentId, error instanceof Error ? error.message : "");
-          }
-          const slow = AsyncResult.getOrElse(ask(true), () => null);
-          for (const one of slow ?? AsyncResult.getOrElse(quick, () => []))
-            answers.set(threadKey({ environmentId, threadId: one.threadId }), one);
+            inspectAtom({
+              environmentId,
+              input: { destination: target.environmentId, threadIds, leaves },
+            });
+          return { environmentId, quick: ask(false), slow: ask(true) };
+        }),
+      );
+    });
+    const inspectionAtom = Atom.make((get) => {
+      const answers = new Map<string, FamilyMoveInspected>();
+      const failed = new Map<EnvironmentId, string>();
+      for (const { environmentId, quick: quickAtom, slow: slowAtom } of get(asksAtom)) {
+        const quick = get(quickAtom);
+        if (quick._tag === "Failure") {
+          const error = Cause.squash(quick.cause);
+          failed.set(environmentId, error instanceof Error ? error.message : "");
         }
+        const slow = AsyncResult.getOrElse(get(slowAtom), () => null);
+        for (const one of slow ?? AsyncResult.getOrElse(quick, () => []))
+          answers.set(threadKey({ environmentId, threadId: one.threadId }), one);
+      }
       return { answers, failed };
     });
 
@@ -923,10 +969,10 @@ export function createFamilyMoves(
         });
       });
 
-      const countOf = (id: FamilyMoveChoice) =>
+      const countOf = (id: FamilyMoveChoice, destination: EnvironmentId) =>
         familyRows({
           nodes,
-          destination: target?.environmentId ?? first.ref.environmentId,
+          destination,
           inspected: answers,
           failed: get(inspectionAtom).failed,
           projects: get(projectsAtom),
@@ -987,7 +1033,7 @@ export function createFamilyMoves(
         choices: CHOICES.map((id) => ({
           id,
           label: labels[id],
-          count: ofLabel(countOf(id), totals[id]),
+          count: target === null ? null : ofLabel(countOf(id, target.environmentId), totals[id]),
           selected: id === choice,
         })),
         rows,
@@ -1140,10 +1186,13 @@ export function createFamilyMoves(
       }
     };
 
-    /** Keeps the tree the user sees first, to name what changes after it. */
-    const remember = (registry: AtomRegistry.AtomRegistry) => {
+    /**
+     * Once the dialog is on screen, and again when it shows the choices. What the agent suggested
+     * is this dialog's now. Keeps the tree the user sees first, to name what changes after it.
+     */
+    const remember = (registry: AtomRegistry.AtomRegistry, kind: FamilyMoveView["kind"]) => {
       suggestions.delete(threadKey(root));
-      if (registry.get(openedAtom) !== null) return;
+      if (registry.get(openedAtom) !== null || kind !== "choose") return;
       const nodes = registry.get(rootTree);
       if (nodes.length > 0)
         registry.set(openedAtom, new Map(nodes.map(({ key, title }) => [key, title])));
@@ -1196,7 +1245,7 @@ export function createFamilyMoves(
           registry.set(startedAtom, plan.id);
           registry.set(destinationAtom, target.environmentId);
           const failed = await send(registry, plan);
-          adoptOnceDone(registry, plan.id, first.node.ref);
+          adoptOnceDone(registry, plan.id);
           return failed;
         }),
       /** Gives machines their part that never got it. */
@@ -1209,10 +1258,18 @@ export function createFamilyMoves(
         act(registry, async () => {
           const move = registry.get(moveAtom);
           if (move === null) return null;
+          const away = new Set(
+            registry
+              .get(placesAtom)
+              .filter(({ connected }) => !connected)
+              .map(({ environmentId }) => environmentId),
+          );
           const results = await Promise.all(
-            [...move.parts.keys()].map((environmentId) =>
-              server.stop(registry, { environmentId, input: { id: move.plan.id } }),
-            ),
+            [...move.parts.keys()]
+              .filter((environmentId) => !away.has(environmentId))
+              .map((environmentId) =>
+                server.stop(registry, { environmentId, input: { id: move.plan.id } }),
+              ),
           );
           const failed = results.find(({ _tag }) => _tag === "Failure");
           return failed === undefined ? null : failureText(failed);
@@ -1231,6 +1288,9 @@ export function createFamilyMoves(
         const move = registry.get(moveAtom);
         if (move === null) return;
         const { plan } = move;
+        const jobs = registry.get(allJobsAtom);
+        const running = runningIn(jobs);
+        if (running.has(plan.id)) return;
         registry.set(errorAtom, null);
         registry.set(destinationAtom, plan.destination.environmentId);
         // What it is compared with is the family as it is now.
@@ -1252,8 +1312,15 @@ export function createFamilyMoves(
             ),
           );
         }
-        const known = [...registry.get(allJobsAtom).values()].flat().map((job) => job.plan.id);
-        registry.set(leftAtom, new Set([...registry.get(leftAtom), ...known, plan.id]));
+        const over = [...jobs.values()]
+          .flat()
+          .flatMap((job) => (running.has(job.plan.id) ? [] : [job.plan.id]));
+        registry.set(leftAtom, new Set([...registry.get(leftAtom), ...over, plan.id]));
+        // The user may have repaired what kept a thread here.
+        for (const { quick, slow } of registry.get(asksAtom)) {
+          registry.refresh(quick);
+          registry.refresh(slow);
+        }
       },
     };
   };

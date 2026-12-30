@@ -71,11 +71,11 @@ export function FamilyMoveWindow({
   const m = useMessages();
   const registry = use(RegistryContext);
   const view = useAtomValue(session.viewAtom);
-  const isShown = view.kind === "choose";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes what the user saw first, once it is on screen
+  const { kind } = view;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes that it is on screen, and what the user saw first
   useEffect(() => {
-    if (isShown) session.remember(registry);
-  }, [isShown, registry, session]);
+    session.remember(registry, kind);
+  }, [kind, registry, session]);
   return (
     <Dialog
       open
@@ -183,9 +183,11 @@ function ChooseThreads({
                 <span className={cn("min-w-0 flex-1", selected && "font-medium")}>
                   {familyText(label, m)}
                 </span>
-                <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-                  {familyText(count, m)}
-                </span>
+                {count === null ? null : (
+                  <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                    {familyText(count, m)}
+                  </span>
+                )}
               </label>
             ))}
           </RadioGroup>
@@ -202,7 +204,9 @@ function ChooseThreads({
               session={session}
             />
           ))}
-          <FamilyTree rows={view.rows} onToggle={(key) => session.toggle(registry, key)} />
+          {view.rows.length === 0 ? null : (
+            <FamilyTree rows={view.rows} onToggle={(key) => session.toggle(registry, key)} />
+          )}
           {view.notes.length === 0 ? null : (
             <div className="space-y-1.5 text-muted-foreground text-xs">
               {view.notes.map((note) => {

@@ -445,4 +445,7 @@ it("moves a family nowhere by itself when the machine its agent named is not lin
   const dialog = page.getByRole("dialog", { name: "Continue on another machine" });
   await expect.element(dialog.getByText(/is not linked\. Choose another one\./)).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: /^Move/ })).toBeDisabled();
+  // Nothing to say yet about what moves where.
+  await expect.element(dialog.getByRole("list")).not.toBeInTheDocument();
+  await expect.element(dialog.getByText(/^0 of/)).not.toBeInTheDocument();
 });
