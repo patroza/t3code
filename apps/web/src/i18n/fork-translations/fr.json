@@ -51,6 +51,8 @@
   ],
   "c6a908935a3d206c": ["Reste sur ", ["machine"], " : les fichiers ignorés par Git."],
   "0018cccbb2cfc7f4": ["Reste sur ", ["machine"], " : les images et fichiers des messages."],
+  "70dc4d4c22904743": "Fil sans titre connu",
+  "ed39677ee9239b06": "Reste sur une autre machine",
   "987ffa3c28ace030": ["De ", ["machine"], " à ", ["place"]],
   "69c66d062b9f0648": ["Reste sur ", ["machine"]],
   "dfc7a40462acfd5d": ["Déplacement de ", ["title"], " vers ", ["place"]],
@@ -114,20 +116,6 @@
   "ec99e580d7554ca2": "Continue à travailler, part en dernier",
   "43b7fc31723dca62": ["Continue à travailler, part après ", ["title"]],
   "c62ab7cede6c923a": "Nouveau depuis le début, donc hors de ce déplacement.",
-  "64cdfcc1588521f1": [["place"], " ne répond pas"],
-  "03decfcac2bb43dd": ["Le déplacement reprend tout seul quand ", ["place"], " revient."],
-  "9c4dcf852beca433": [["moved"], " sur ", ["total"], " déplacés"],
-  "1a9936e5b0c38c5f": [
-    "En attente de la fin du tour de ",
-    ["title"],
-    ". Les nouveaux messages attendent et partent avec lui."
-  ],
-  "e86dfd3bf8d455d8": [
-    "En attente de la fin du tour de ",
-    ["count"],
-    " fils. Les nouveaux messages attendent et partent avec eux."
-  ],
-  "e07045d4fa056181": "Les responsables continuent à travailler jusqu’à leur départ.",
   "3efe509556dc41db": [
     ["title"],
     " était en plein déplacement et est peut-être déjà sur ",
@@ -145,6 +133,7 @@
     ["place"],
     " et rend toujours compte à son responsable."
   ],
+  "107852318473379a": "Ce qui n’a pas pu être déplacé continue où il est et rend toujours compte à son responsable.",
   "b43a8f6b5d8860ed": [
     "Cette app n’est pas connectée à ",
     ["machines"],
@@ -152,7 +141,20 @@
     ["place"],
     "."
   ],
-  "107852318473379a": "Ce qui n’a pas pu être déplacé continue où il est et rend toujours compte à son responsable.",
+  "64cdfcc1588521f1": [["place"], " ne répond pas"],
+  "03decfcac2bb43dd": ["Le déplacement reprend tout seul quand ", ["place"], " revient."],
+  "9c4dcf852beca433": [["moved"], " sur ", ["total"], " déplacés"],
+  "1a9936e5b0c38c5f": [
+    "En attente de la fin du tour de ",
+    ["title"],
+    ". Les nouveaux messages attendent et partent avec lui."
+  ],
+  "e86dfd3bf8d455d8": [
+    "En attente de la fin du tour de ",
+    ["count"],
+    " fils. Les nouveaux messages attendent et partent avec eux."
+  ],
+  "e07045d4fa056181": "Les responsables continuent à travailler jusqu’à leur départ.",
   "fff7c923551dab70": ["Démarrer sur ", ["machines"]],
   "2392a3aff89b00c3": ["Arrêter, en garder ", ["count"], " sur ", ["machine"]],
   "08e015ea4f2d7749": ["Arrêter, en laisser ", ["count"], " où ils sont"],
@@ -162,6 +164,13 @@
   "de0dadded2d808b3": "Nouveau depuis l’ouverture.",
   "ebd78056abdc17e4": "Travaille. Part à la fin de son tour.",
   "68509e8168607094": "Attend votre réponse. Part à la fin de son tour.",
+  "849d8cb08ab5de78": [
+    "Son lien avec ",
+    ["parent"],
+    " ne sera peut-être pas mis à jour, car ",
+    ["from"],
+    " n’est pas liée à sa machine."
+  ],
   "0c2868d1998af7ae": "Seulement ce responsable",
   "d010c5cf3d6538c2": "Seulement ce fil",
   "b51f211e031f7c1b": ["Aussi ses fils sur ", ["machine"]],
@@ -207,8 +216,20 @@
       }
     ]
   ],
+  "80d51bfa9816e393": [
+    "Il y a peut-être d’autres fils sur ",
+    ["machines"],
+    ", que cette app ne peut pas voir."
+  ],
+  "519e3655d9ab463c": [
+    "Il y a peut-être d’autres fils sur d’autres machines. Pour les voir ici, mettez à jour T3 Code sur ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Il y a peut-être d’autres fils sur d’autres machines, que cette app ne peut pas voir.",
   "ea0773c081002859": "Vérification de la possibilité de déplacement…",
   "b1ea3a90eef4aaa9": ["Déjà sur ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Impossible à déplacer. Cette app n’est pas connectée à sa machine.",
   "b43fb573a98a8d29": ["Impossible à déplacer. Cette app n’est pas connectée à ", ["machine"], "."],
   "fd184c881052a5c2": [
     "Impossible à déplacer. Mettez d’abord à jour T3 Code sur ",

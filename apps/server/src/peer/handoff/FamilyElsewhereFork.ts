@@ -76,9 +76,9 @@ export const makeUnder = Effect.gen(function* () {
       if (isProviderNativeSubagentThread(shell)) continue;
       const { handoff, title } = shell;
       if (handoff?.state === "departed") {
-        // The copy it left behind still names its lead, and is all there is of a thread that only
+        // The copy it left behind still names its parent, and is all there is of a thread that only
         // had the lead's tag.
-        const parent = byTag.get(formerLedByTagOf(shell) ?? "");
+        const parent = byTag.get(formerLedByTagOf(shell) ?? "") ?? named;
         if (parent !== undefined && handoff.environmentId !== here)
           members.push({
             environmentId: handoff.environmentId,
@@ -182,6 +182,7 @@ export const makeElsewhere = Effect.gen(function* () {
   ) {
     const found = new Map<ThreadId, Array<FamilyMoveElsewhere["threads"][number]>>();
     const unasked = new Map<EnvironmentId, string>();
+    const names = new Map(linked.map(({ environmentId, label }) => [environmentId, label]));
     const peers = linked.filter(({ environmentId, status }) => {
       return environmentId !== here && status === "reachable";
     });
@@ -244,11 +245,17 @@ export const makeElsewhere = Effect.gen(function* () {
           unasked.set(environmentId, member.machine);
         const beside = found.get(parent.top) ?? [];
         found.set(parent.top, beside);
-        beside.push({ ...member, parent: parent.at, linked: isLinked.has(environmentId) });
+        beside.push({
+          ...member,
+          parent: parent.at,
+          machine: names.get(environmentId) ?? member.machine,
+          linked: isLinked.has(environmentId),
+        });
       }
     }
     return (threadId: ThreadId): FamilyMoveElsewhere => ({
       threads: found.get(threadId) ?? [],
+      answered: [...reachable],
       unasked: [...unasked].map(([environmentId, machine]) => ({ environmentId, machine })),
     });
   });

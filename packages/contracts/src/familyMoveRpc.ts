@@ -56,6 +56,8 @@ export const FamilyMoveElsewhere = Schema.Struct({
       linked: Schema.Boolean,
     }),
   ),
+  /** Machines that were asked. What they do not name is not under it any more. */
+  answered: Schema.Array(EnvironmentId),
   /** Machines that could not be asked, so threads there may be missing. */
   unasked: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, machine: Schema.String })),
 });

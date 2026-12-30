@@ -1,5 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
+  FamilyMoveElsewhere,
   FamilyMoveInspected,
   FamilyMoveJob,
   FamilyMovePlan,
@@ -155,6 +156,7 @@ const openDialog = (
   obstacles: Record<string, FamilyMoveInspected["obstacle"]> = {},
   leaves: Record<string, FamilyMoveInspected["leaves"]> = {},
   suggested = WORKSHOP,
+  elsewhere: Record<string, FamilyMoveElsewhere> = {},
 ) => {
   let ids = 0;
   const tasks: Array<() => void> = [];
@@ -175,7 +177,10 @@ const openDialog = (
   const isAskingAtom = Atom.make(false);
   const asked: Array<string> = [];
   const answer = Atom.family((key: string) => {
-    const { threadIds } = JSON.parse(key) as { threadIds: ReadonlyArray<ThreadId> };
+    const { threadIds, leaves: isSlow } = JSON.parse(key) as {
+      threadIds: ReadonlyArray<ThreadId>;
+      leaves: boolean;
+    };
     return Atom.make(() => {
       asked.push(key);
       return AsyncResult.success(
@@ -184,6 +189,9 @@ const openDialog = (
           projectId: ProjectId.make("project"),
           obstacle: obstacles[threadId] ?? null,
           ...(leaves[threadId] === undefined ? {} : { leaves: leaves[threadId] }),
+          ...(isSlow || elsewhere[threadId] === undefined
+            ? {}
+            : { elsewhere: elsewhere[threadId] }),
         })),
       );
     });
@@ -325,6 +333,138 @@ it("starts with the threads on this machine, and shows for each choice what goes
     checked: false,
     disabled: true,
   });
+});
+
+/** Machines this app was never connected to. */
+const ATTIC = "Attic";
+const CELLAR = "Cellar";
+const unseen = (
+  machine: string,
+  id: string,
+  parent: ReturnType<typeof ref>,
+  over: Partial<FamilyMoveElsewhere["threads"][number]> = {},
+): FamilyMoveElsewhere["threads"][number] => ({
+  ...ref(machine, id),
+  parent,
+  title: id,
+  machine,
+  isLead: false,
+  linked: true,
+  ...over,
+});
+const nothing: FamilyMoveElsewhere = { threads: [], answered: [], unasked: [] };
+const allSay = (says: Record<string, Partial<FamilyMoveElsewhere>>) =>
+  Object.fromEntries(
+    Object.values(family())
+      .flat()
+      .map(({ id }) => [id, { ...nothing, ...says[id] }]),
+  );
+
+it("shows the threads on machines it never saw, which stay, and says why", async () => {
+  const { registry, session, view, goes, machinesAtom, jobsAtom, started } = openDialog(
+    {},
+    {},
+    WORKSHOP,
+    allSay({
+      "Release 4.2": {
+        threads: [
+          unseen(ATTIC, "Store texts", root),
+          unseen(CELLAR, "nameless", root, { title: "", machine: "", linked: false }),
+        ],
+        unasked: [{ environmentId: EnvironmentId.make(CELLAR), machine: CELLAR }],
+      },
+      "iOS build": { threads: [unseen(ATTIC, "Screenshots", ref(MINI, "iOS build"))] },
+    }),
+  );
+  const rowOf = (title: string) => {
+    const row = view("choose").rows.find((one) => say(one.title) === title)!;
+    return { depth: row.depth, to: row.to, lines: row.lines.map(say), label: say(row.label) };
+  };
+  expect(rowOf("Store texts")).toEqual({
+    depth: 1,
+    to: null,
+    lines: ["Can’t move. This app is not connected to Attic."],
+    label: "Store texts. Stays on Attic. Can’t move. This app is not connected to Attic.",
+  });
+  expect(rowOf("Screenshots").depth).toBe(2);
+  expect(rowOf("Thread without a known title")).toMatchObject({
+    lines: [
+      "Can’t move. This app is not connected to its machine.",
+      "Its link to Release 4.2 may not be updated, because Laptop is not linked with its machine.",
+    ],
+    label: expect.stringContaining("Stays on another machine"),
+  });
+  expect(view("choose").choices.map(({ count }) => say(count!))).toEqual([
+    "1 thread",
+    "5 threads",
+    "8 of 11 threads",
+    "5 of 11 threads",
+  ]);
+  expect(view("choose").changed).toBeNull();
+  expect(view("choose").notes.map(say)).toContain(
+    "There may be more threads on Cellar, which this app can’t see.",
+  );
+  session.setChoice(registry, "own");
+  expect(view("choose").rows.find(({ title }) => title === "Store texts")!.check).toEqual({
+    checked: false,
+    disabled: true,
+  });
+
+  // Below one of them is a thread that this app does see. It can go, also before it has begun.
+  registry.set(machinesAtom, {
+    ...family(),
+    [MINI]: [...family()[MINI], shell("Translations", sentBy(ATTIC, "Store texts"))],
+  });
+  session.setChoice(registry, "everywhere");
+  expect(rowOf("Translations")).toMatchObject({ depth: 2, to: WORKSHOP });
+  expect(goes()).toHaveLength(9);
+  await session.start(registry);
+  const { plan } = started[0]!.input;
+  expect(plan.threads.find(({ threadId }) => threadId === "Store texts")).toMatchObject({
+    moves: false,
+  });
+  registry.set(jobsAtom, { [LAPTOP]: [jobOf(plan, () => "waiting")] });
+  expect(
+    view("progress")
+      .rows.filter(({ title }) => title === "Translations" || title === "Store texts")
+      .map(({ label }) => say(label)),
+  ).toEqual(["Store texts. Stays on Attic", "Translations. Not started on Mac mini"]);
+});
+
+it("believes a machine that was asked about its own threads, not an old record of them", () => {
+  const left = shell("Receipt texts", {
+    ...below("Release 4.2"),
+    handoff: { state: "departed", handoffId: "h", label: ATTIC, ...ref(ATTIC, "new") },
+  });
+  const places = placesOf({ [LAPTOP]: [lead("Release 4.2"), left] });
+  const titles = (answered: ReadonlyArray<string>) =>
+    familyTree(
+      places,
+      root,
+      [],
+      new Map([
+        [threadKey(root), { threads: [], answered: answered.map((id) => EnvironmentId.make(id)) }],
+      ]),
+    ).map(({ title, machine }) => [title, machine]);
+  expect(titles([])).toEqual([
+    ["Release 4.2", LAPTOP],
+    ["Receipt texts", ATTIC],
+  ]);
+  expect(titles([ATTIC])).toEqual([["Release 4.2", LAPTOP]]);
+});
+
+it("says that threads may be missing when a server is too old to name them", () => {
+  const { view } = openDialog();
+  expect(view("choose").notes.map(say)).toContain(
+    "There may be more threads on other machines. To see them here, update T3 Code on Laptop, Mac mini.",
+  );
+  const current = openDialog({}, {}, WORKSHOP, allSay({}));
+  expect(
+    current
+      .view("choose")
+      .notes.map(say)
+      .filter((note) => note.startsWith("There may")),
+  ).toEqual([]);
 });
 
 it("says what changed while it is open, and sends exactly what it shows", async () => {
@@ -622,7 +762,7 @@ it.each([
     session.setDestination(registry, EnvironmentId.make(destination));
     session.setChoice(registry, "own");
     for (const { key, title, check } of view("choose").rows)
-      if (check!.checked !== wanted.includes(title)) session.toggle(registry, key);
+      if (check!.checked !== wanted.includes(say(title))) session.toggle(registry, key);
     const picked = wanted.map((title) => `${title}: ${LAPTOP} to ${destination}`);
     expect(goes()).toEqual(picked);
 

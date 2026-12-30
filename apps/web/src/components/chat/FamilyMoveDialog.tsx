@@ -426,7 +426,7 @@ function FamilyTree({
                     row.tone === "muted" ? "text-muted-foreground" : "font-medium",
                   )}
                 >
-                  {row.title}
+                  {familyText(row.title, m)}
                 </span>
                 {row.isLead ? (
                   <span className="inline-flex h-4 shrink-0 items-center rounded-sm border border-border bg-secondary px-1 font-medium text-2xs text-muted-foreground">
@@ -448,7 +448,7 @@ function FamilyTree({
                       size="xs"
                       variant="outline"
                       className="mt-1"
-                      aria-label={m(msg`Try ${{ title: row.title }} again`)}
+                      aria-label={m(msg`Try ${{ title: familyText(row.title, m) }} again`)}
                       onClick={() => onRetry(row.key)}
                     >
                       {m(msg("Try again"))}

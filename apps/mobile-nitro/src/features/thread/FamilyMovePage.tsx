@@ -412,7 +412,9 @@ function TreeRow({
           color={row.tone === "muted" ? theme.muted : theme.foreground}
           numberOfLines={2}
         >
-          {row.isLead ? `${row.title} · ${m(msg("Lead"))}` : row.title}
+          {row.isLead
+            ? `${familyText(row.title, m)} · ${m(msg("Lead"))}`
+            : familyText(row.title, m)}
         </Text>
         <Text fontSize={12} color={color}>
           {row.status !== null

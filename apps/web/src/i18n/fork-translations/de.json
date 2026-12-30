@@ -51,6 +51,8 @@
   ],
   "c6a908935a3d206c": ["Bleibt auf ", ["machine"], ": Dateien, die Git ignoriert."],
   "0018cccbb2cfc7f4": ["Bleibt auf ", ["machine"], ": Bilder und Dateien in Nachrichten."],
+  "70dc4d4c22904743": "Thread ohne bekannten Titel",
+  "ed39677ee9239b06": "Bleibt auf einem anderen Rechner",
   "987ffa3c28ace030": [["machine"], " nach ", ["place"]],
   "69c66d062b9f0648": ["Bleibt auf ", ["machine"]],
   "dfc7a40462acfd5d": [["title"], " wird nach ", ["place"], " verschoben"],
@@ -114,20 +116,6 @@
   "ec99e580d7554ca2": "Arbeitet weiter, geht als Letzter",
   "43b7fc31723dca62": ["Arbeitet weiter, geht nach ", ["title"]],
   "c62ab7cede6c923a": "Neu seit dem Start, gehört also nicht zu diesem Umzug.",
-  "64cdfcc1588521f1": [["place"], " antwortet nicht"],
-  "03decfcac2bb43dd": ["Der Umzug geht von selbst weiter, wenn ", ["place"], " wieder da ist."],
-  "9c4dcf852beca433": [["moved"], " von ", ["total"], " verschoben"],
-  "1a9936e5b0c38c5f": [
-    "Wartet, bis ",
-    ["title"],
-    " seinen Durchgang beendet. Neue Nachrichten an ihn warten und ziehen mit um."
-  ],
-  "e86dfd3bf8d455d8": [
-    "Wartet, bis ",
-    ["count"],
-    " Threads ihren Durchgang beenden. Neue Nachrichten an sie warten und ziehen mit um."
-  ],
-  "e07045d4fa056181": "Leads arbeiten weiter, bis sie umziehen.",
   "3efe509556dc41db": [
     ["title"],
     " zog gerade um und ist vielleicht schon auf ",
@@ -145,6 +133,7 @@
     ["place"],
     " und berichtet weiter an seinen Lead."
   ],
+  "107852318473379a": "Was nicht umziehen konnte, arbeitet an seinem Ort weiter und berichtet weiter an seinen Lead.",
   "b43a8f6b5d8860ed": [
     "Diese App ist nicht mit ",
     ["machines"],
@@ -152,7 +141,20 @@
     ["place"],
     " umziehen."
   ],
-  "107852318473379a": "Was nicht umziehen konnte, arbeitet an seinem Ort weiter und berichtet weiter an seinen Lead.",
+  "64cdfcc1588521f1": [["place"], " antwortet nicht"],
+  "03decfcac2bb43dd": ["Der Umzug geht von selbst weiter, wenn ", ["place"], " wieder da ist."],
+  "9c4dcf852beca433": [["moved"], " von ", ["total"], " verschoben"],
+  "1a9936e5b0c38c5f": [
+    "Wartet, bis ",
+    ["title"],
+    " seinen Durchgang beendet. Neue Nachrichten an ihn warten und ziehen mit um."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Wartet, bis ",
+    ["count"],
+    " Threads ihren Durchgang beenden. Neue Nachrichten an sie warten und ziehen mit um."
+  ],
+  "e07045d4fa056181": "Leads arbeiten weiter, bis sie umziehen.",
   "fff7c923551dab70": ["Auf ", ["machines"], " starten"],
   "2392a3aff89b00c3": ["Stoppen, ", ["count"], " auf ", ["machine"], " lassen"],
   "08e015ea4f2d7749": ["Stoppen, ", ["count"], " lassen, wo sie sind"],
@@ -162,6 +164,13 @@
   "de0dadded2d808b3": "Neu, seit du das hier geöffnet hast.",
   "ebd78056abdc17e4": "Arbeitet. Zieht um, wenn sein Durchgang endet.",
   "68509e8168607094": "Wartet auf deine Antwort. Zieht um, wenn sein Durchgang endet.",
+  "849d8cb08ab5de78": [
+    "Seine Verknüpfung zu ",
+    ["parent"],
+    " wird vielleicht nicht aktualisiert, weil ",
+    ["from"],
+    " nicht mit seinem Rechner verknüpft ist."
+  ],
   "0c2868d1998af7ae": "Nur dieser Lead",
   "d010c5cf3d6538c2": "Nur dieser Thread",
   "b51f211e031f7c1b": ["Auch seine Threads auf ", ["machine"]],
@@ -207,8 +216,20 @@
       }
     ]
   ],
+  "80d51bfa9816e393": [
+    "Auf ",
+    ["machines"],
+    " gibt es vielleicht weitere Threads, die diese App nicht sehen kann."
+  ],
+  "519e3655d9ab463c": [
+    "Auf anderen Rechnern gibt es vielleicht weitere Threads. Um sie hier zu sehen, aktualisiere T3 Code auf ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Auf anderen Rechnern gibt es vielleicht weitere Threads, die diese App nicht sehen kann.",
   "ea0773c081002859": "Prüft, ob er umziehen kann…",
   "b1ea3a90eef4aaa9": ["Ist schon auf ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Kann nicht umziehen. Diese App ist nicht mit seinem Rechner verbunden.",
   "b43fb573a98a8d29": ["Kann nicht umziehen. Diese App ist nicht mit ", ["machine"], " verbunden."],
   "fd184c881052a5c2": ["Kann nicht umziehen. Aktualisiere zuerst T3 Code auf ", ["machine"], "."],
   "0cfc611f6d4b2b94": [

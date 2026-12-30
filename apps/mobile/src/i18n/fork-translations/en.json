@@ -124,6 +124,8 @@
   ],
   "c6a908935a3d206c": ["Left on ", ["machine"], ": files that Git ignores."],
   "0018cccbb2cfc7f4": ["Left on ", ["machine"], ": pictures and files in messages."],
+  "70dc4d4c22904743": "Thread without a known title",
+  "ed39677ee9239b06": "Stays on another machine",
   "987ffa3c28ace030": [["machine"], " to ", ["place"]],
   "dfc7a40462acfd5d": ["Moving ", ["title"], " to ", ["place"]],
   "ad57a44ed43a271a": ["Moved to ", ["place"]],
@@ -186,6 +188,27 @@
   "ec99e580d7554ca2": "Keeps working, moves last",
   "43b7fc31723dca62": ["Keeps working, moves after ", ["title"]],
   "c62ab7cede6c923a": "New since the start, so it is not part of this move.",
+  "3efe509556dc41db": [
+    ["title"],
+    " was just moving and may already be on ",
+    ["place"],
+    ". It waits, so that it never runs twice."
+  ],
+  "7c96f5a62c7ca285": "If you stop, the thread that has not moved stays where it is.",
+  "2f635bb1623ced0b": [
+    "If you stop, the ",
+    ["count"],
+    " threads that have not moved stay where they are."
+  ],
+  "29001049547e457c": ["What has moved stays on ", ["place"], " and still reports to its lead."],
+  "107852318473379a": "What could not move works on where it is, and still reports to its lead.",
+  "b43a8f6b5d8860ed": [
+    "This app is not connected to ",
+    ["machines"],
+    ". Threads there may still move to ",
+    ["place"],
+    "."
+  ],
   "64cdfcc1588521f1": [["place"], " is not answering"],
   "03decfcac2bb43dd": ["The move goes on by itself when ", ["place"], " is back."],
   "9c4dcf852beca433": [["moved"], " of ", ["total"], " moved"],
@@ -200,27 +223,6 @@
     " threads to finish their turns. New messages to them wait and move with them."
   ],
   "e07045d4fa056181": "Leads keep working until they move.",
-  "3efe509556dc41db": [
-    ["title"],
-    " was just moving and may already be on ",
-    ["place"],
-    ". It waits, so that it never runs twice."
-  ],
-  "7c96f5a62c7ca285": "If you stop, the thread that has not moved stays where it is.",
-  "2f635bb1623ced0b": [
-    "If you stop, the ",
-    ["count"],
-    " threads that have not moved stay where they are."
-  ],
-  "29001049547e457c": ["What has moved stays on ", ["place"], " and still reports to its lead."],
-  "b43a8f6b5d8860ed": [
-    "This app is not connected to ",
-    ["machines"],
-    ". Threads there may still move to ",
-    ["place"],
-    "."
-  ],
-  "107852318473379a": "What could not move works on where it is, and still reports to its lead.",
   "fff7c923551dab70": ["Start on ", ["machines"]],
   "2392a3aff89b00c3": ["Stop, keep ", ["count"], " on ", ["machine"]],
   "08e015ea4f2d7749": ["Stop, keep ", ["count"], " where they are"],
@@ -230,6 +232,13 @@
   "de0dadded2d808b3": "New since you opened this.",
   "ebd78056abdc17e4": "Working. Moves when its turn ends.",
   "68509e8168607094": "Waits for your answer. Moves when its turn ends.",
+  "849d8cb08ab5de78": [
+    "Its link to ",
+    ["parent"],
+    " may not be updated, because ",
+    ["from"],
+    " is not linked with its machine."
+  ],
   "0c2868d1998af7ae": "Just this lead",
   "d010c5cf3d6538c2": "Just this thread",
   "b51f211e031f7c1b": ["Also its threads on ", ["machine"]],
@@ -275,8 +284,20 @@
       }
     ]
   ],
+  "80d51bfa9816e393": [
+    "There may be more threads on ",
+    ["machines"],
+    ", which this app can’t see."
+  ],
+  "519e3655d9ab463c": [
+    "There may be more threads on other machines. To see them here, update T3 Code on ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "There may be more threads on other machines, which this app can’t see.",
   "ea0773c081002859": "Checking whether it can move…",
   "b1ea3a90eef4aaa9": ["It is on ", ["destination"], " already."],
+  "4dfed21c7cf0b8c7": "Can’t move. This app is not connected to its machine.",
   "b43fb573a98a8d29": ["Can’t move. This app is not connected to ", ["machine"], "."],
   "fd184c881052a5c2": ["Can’t move. Update T3 Code on ", ["machine"], " first."],
   "0cfc611f6d4b2b94": ["Can’t move. ", ["machine"], " is not linked with ", ["destination"], "."],

@@ -124,6 +124,8 @@
   ],
   "c6a908935a3d206c": ["Stannar på ", ["machine"], ": filer som Git ignorerar."],
   "0018cccbb2cfc7f4": ["Stannar på ", ["machine"], ": bilder och filer i meddelanden."],
+  "70dc4d4c22904743": "Tråd utan känd titel",
+  "ed39677ee9239b06": "Stannar på en annan dator",
   "987ffa3c28ace030": [["machine"], " till ", ["place"]],
   "dfc7a40462acfd5d": ["Flyttar ", ["title"], " till ", ["place"]],
   "ad57a44ed43a271a": ["Flyttad till ", ["place"]],
@@ -186,20 +188,6 @@
   "ec99e580d7554ca2": "Arbetar vidare, flyttas sist",
   "43b7fc31723dca62": ["Arbetar vidare, flyttas efter ", ["title"]],
   "c62ab7cede6c923a": "Ny sedan starten, så den ingår inte i den här flytten.",
-  "64cdfcc1588521f1": [["place"], " svarar inte"],
-  "03decfcac2bb43dd": ["Flytten fortsätter av sig själv när ", ["place"], " är tillbaka."],
-  "9c4dcf852beca433": [["moved"], " av ", ["total"], " flyttade"],
-  "1a9936e5b0c38c5f": [
-    "Väntar på att ",
-    ["title"],
-    " ska avsluta sin omgång. Nya meddelanden till den väntar och följer med."
-  ],
-  "e86dfd3bf8d455d8": [
-    "Väntar på att ",
-    ["count"],
-    " trådar ska avsluta sina omgångar. Nya meddelanden till dem väntar och följer med."
-  ],
-  "e07045d4fa056181": "Ledare arbetar vidare tills de flyttas.",
   "3efe509556dc41db": [
     ["title"],
     " höll just på att flyttas och kan redan vara på ",
@@ -217,6 +205,7 @@
     ["place"],
     " och rapporterar fortfarande till sin ledare."
   ],
+  "107852318473379a": "Det som inte kunde flyttas arbetar vidare där det är och rapporterar fortfarande till sin ledare.",
   "b43a8f6b5d8860ed": [
     "Den här appen är inte ansluten till ",
     ["machines"],
@@ -224,7 +213,20 @@
     ["place"],
     "."
   ],
-  "107852318473379a": "Det som inte kunde flyttas arbetar vidare där det är och rapporterar fortfarande till sin ledare.",
+  "64cdfcc1588521f1": [["place"], " svarar inte"],
+  "03decfcac2bb43dd": ["Flytten fortsätter av sig själv när ", ["place"], " är tillbaka."],
+  "9c4dcf852beca433": [["moved"], " av ", ["total"], " flyttade"],
+  "1a9936e5b0c38c5f": [
+    "Väntar på att ",
+    ["title"],
+    " ska avsluta sin omgång. Nya meddelanden till den väntar och följer med."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Väntar på att ",
+    ["count"],
+    " trådar ska avsluta sina omgångar. Nya meddelanden till dem väntar och följer med."
+  ],
+  "e07045d4fa056181": "Ledare arbetar vidare tills de flyttas.",
   "fff7c923551dab70": ["Starta på ", ["machines"]],
   "2392a3aff89b00c3": ["Stoppa, behåll ", ["count"], " på ", ["machine"]],
   "08e015ea4f2d7749": ["Stoppa, låt ", ["count"], " vara där de är"],
@@ -234,6 +236,13 @@
   "de0dadded2d808b3": "Ny sedan du öppnade det här.",
   "ebd78056abdc17e4": "Arbetar. Flyttas när omgången är klar.",
   "68509e8168607094": "Väntar på ditt svar. Flyttas när omgången är klar.",
+  "849d8cb08ab5de78": [
+    "Dess koppling till ",
+    ["parent"],
+    " kanske inte uppdateras, eftersom ",
+    ["from"],
+    " inte är länkad med dess dator."
+  ],
   "0c2868d1998af7ae": "Bara den här ledaren",
   "d010c5cf3d6538c2": "Bara den här tråden",
   "b51f211e031f7c1b": ["Även dess trådar på ", ["machine"]],
@@ -279,8 +288,20 @@
       }
     ]
   ],
+  "80d51bfa9816e393": [
+    "Det kan finnas fler trådar på ",
+    ["machines"],
+    " som den här appen inte kan se."
+  ],
+  "519e3655d9ab463c": [
+    "Det kan finnas fler trådar på andra datorer. Uppdatera T3 Code på ",
+    ["machines"],
+    " för att se dem här."
+  ],
+  "9ff31e2987f22567": "Det kan finnas fler trådar på andra datorer som den här appen inte kan se.",
   "ea0773c081002859": "Kontrollerar om den kan flyttas…",
   "b1ea3a90eef4aaa9": ["Den är redan på ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Kan inte flyttas. Den här appen är inte ansluten till dess dator.",
   "b43fb573a98a8d29": ["Kan inte flyttas. Den här appen är inte ansluten till ", ["machine"], "."],
   "fd184c881052a5c2": ["Kan inte flyttas. Uppdatera först T3 Code på ", ["machine"], "."],
   "0cfc611f6d4b2b94": [

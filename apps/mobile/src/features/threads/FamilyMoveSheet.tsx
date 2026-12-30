@@ -366,7 +366,9 @@ function TreeRow({
               row.tone === "muted" ? "text-foreground-muted" : "font-t3-bold text-foreground",
             )}
           >
-            {row.isLead ? `${row.title} · ${m(msg("Lead"))}` : row.title}
+            {row.isLead
+              ? `${familyText(row.title, m)} · ${m(msg("Lead"))}`
+              : familyText(row.title, m)}
           </Text>
           <Text className={cn("text-xs", TONES[row.tone])}>{where}</Text>
           {row.lines.map((line) => {
@@ -403,7 +405,7 @@ function TreeRow({
           <Button
             size="compact"
             label={m(msg("Try again"))}
-            accessibilityLabel={m(msg`Try ${{ title: row.title }} again`)}
+            accessibilityLabel={m(msg`Try ${{ title: familyText(row.title, m) }} again`)}
             onPress={onRetry}
           />
         </View>
