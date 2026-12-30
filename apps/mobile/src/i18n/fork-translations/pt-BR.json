@@ -142,10 +142,58 @@
   "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],
   "4af5cfa691f2d7fc": "1 thread trabalhando",
   "5f93186c4e2967fe": [["count"], " threads trabalhando"],
-  "994a0b6f18a4d6c6": "1 thread",
-  "b1fbd3b63e44a0b0": [["count"], " threads"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " p/ você"],
+        "other": [["count"], " p/ você"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " em curso"],
+        "other": [["count"], " em curso"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ativo"],
+        "other": [["count"], " ativos"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread ativo"],
+        "other": [["count"], " threads ativos"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread no total"],
+        "other": [["count"], " threads no total"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Pronto para mesclar",
-  "232f5f67a3168ff1": "Em aberto",
+  "c52b64720ac5b154": "Ativos",
   "837877995e6e6075": "As atualizações dos threads estão em pausa",
   "b1dfaebd1b4670f7": [
     [

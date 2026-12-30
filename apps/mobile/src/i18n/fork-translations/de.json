@@ -137,15 +137,63 @@
   "15e37de378f13b0f": [["count"], " weitere offen"],
   "01506eaffa949741": "Wartet auf eine Antwort, die du zurückgestellt hast",
   "a8f0966637fdbc4a": "Nichts mehr offen",
-  "bc4a8040fe52e7c0": "Keine Threads aktiv",
+  "bc4a8040fe52e7c0": "Kein Thread arbeitet",
   "d15a75b3e4f823e1": "1 Thread braucht dich",
   "0a2d2c2ed88f3a05": [["count"], " Threads brauchen dich"],
   "4af5cfa691f2d7fc": "1 Thread arbeitet",
   "5f93186c4e2967fe": [["count"], " Threads arbeiten"],
-  "994a0b6f18a4d6c6": "1 Thread",
-  "b1fbd3b63e44a0b0": [["count"], " Threads"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fragt"],
+        "other": [["count"], " fragen"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arbeitet"],
+        "other": [["count"], " arbeiten"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv"],
+        "other": [["count"], " aktiv"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread aktiv"],
+        "other": [["count"], " Threads aktiv"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["insgesamt ", ["count"], " Thread"],
+        "other": ["insgesamt ", ["count"], " Threads"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Bereit zum Mergen",
-  "232f5f67a3168ff1": "Offen",
+  "c52b64720ac5b154": "Aktiv",
   "837877995e6e6075": "Updates der Threads sind angehalten",
   "b1dfaebd1b4670f7": [
     [

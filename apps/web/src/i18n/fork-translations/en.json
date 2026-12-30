@@ -84,10 +84,58 @@
   "0a2d2c2ed88f3a05": [["count"], " threads need you"],
   "4af5cfa691f2d7fc": "1 thread working",
   "5f93186c4e2967fe": [["count"], " threads working"],
-  "994a0b6f18a4d6c6": "1 thread",
-  "b1fbd3b63e44a0b0": [["count"], " threads"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " needs you"],
+        "other": [["count"], " need you"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " working"],
+        "other": [["count"], " working"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active"],
+        "other": [["count"], " active"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread active"],
+        "other": [["count"], " threads active"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread in total"],
+        "other": [["count"], " threads in total"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Ready to merge",
-  "232f5f67a3168ff1": "Open",
+  "c52b64720ac5b154": "Active",
   "f8d9f7cd7fdae259": "Settled",
   "837877995e6e6075": "Updates from threads are on hold",
   "b1dfaebd1b4670f7": [
