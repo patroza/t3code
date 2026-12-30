@@ -4,7 +4,8 @@ import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildMark,
-  leadThreadCountLabel,
+  type LeadBarPart,
+  leadBarSummary,
   stopsWithLead,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -26,7 +27,7 @@ import {
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
-import { useQuietThreadShellSelector } from "../../state/entities";
+import { useQuietThreadShell, useQuietThreadShellSelector } from "../../state/entities";
 import { openLinkedThreadRead } from "../../lib/sideChatPane";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
@@ -143,11 +144,17 @@ function StopButton({
   );
 }
 
+const PART_CLASSES: Partial<Record<LeadBarPart["key"], string>> = {
+  "needs-you": "text-warning-foreground",
+  total: "font-normal text-muted-foreground",
+};
+
 function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
   const rows = useAtomValue(leadThreads.childrenAtom(threadRef));
+  const summary = leadBarSummary(rows, useQuietThreadShell(threadRef), m);
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(threadRef));
   const open: OpenChild = (child) => {
     if (child.readOnly && child.machine !== null) {
@@ -173,8 +180,16 @@ function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
   return (
     <section aria-label={gt`Lead threads`} className="p-2">
       <div className="flex items-center ps-2">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {m(leadThreadCountLabel(rows.length))}
+        {/* What does not fit wraps out of sight whole, the total first, so no number is cut. */}
+        <h2
+          aria-label={summary.spoken}
+          className="flex h-lh min-w-0 flex-1 flex-wrap overflow-hidden text-xs font-medium tabular-nums"
+        >
+          {summary.parts.map(({ key, text }) => (
+            <span key={key} className={cn("truncate whitespace-pre", PART_CLASSES[key])}>
+              {text}
+            </span>
+          ))}
         </h2>
         <SharedTooltipTrigger
           render={

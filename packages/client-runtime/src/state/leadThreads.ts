@@ -564,8 +564,78 @@ export function leadStatus(
   };
 }
 
-export const leadThreadCountLabel = (count: number): Msg | string =>
-  count === 0 ? msg("No threads yet") : count === 1 ? msg("1 thread") : msg`${{ count }} threads`;
+/** One number or word of the bar, with the separator before it, so a client can drop it whole. */
+export interface LeadBarPart {
+  readonly key: "needs-you" | "working" | "active" | "activity" | "total";
+  readonly text: string;
+}
+
+/**
+ * The bar over a lead's list, counted from the rows the list shows so they cannot contradict.
+ * A child that asks counts only there, and settled ones only in the total. `spoken` says the same
+ * to a screen reader.
+ */
+export function leadBarSummary(
+  rows: ReadonlyArray<Pick<LeadChild, "state">>,
+  lead: EnvironmentThreadShell | null,
+  m: M,
+): { readonly parts: ReadonlyArray<LeadBarPart>; readonly spoken: string } {
+  const counts = noChildren();
+  for (const { state } of rows) counts[state] += 1;
+  const { "needs-you": needsYou, working } = counts;
+  const active = counts.ready + counts.open;
+  const total = rows.length;
+  const said: Array<LeadBarPart & { readonly spoken: string }> = [];
+  const say = (key: LeadBarPart["key"], label: Msg | string, spoken = label) =>
+    said.push({
+      key,
+      text: `${said.length === 0 ? "" : " · "}${m(label)}`,
+      spoken: m(spoken),
+    });
+
+  if (total === 0) say("activity", msg("No threads yet"));
+  if (needsYou > 0) {
+    say(
+      "needs-you",
+      msg({
+        context: "lead bar on a narrow phone, keep it short",
+      })`${plural({ count: needsYou }, { one: part`${{ count: needsYou }} needs you`, other: part`${{ count: needsYou }} need you` })}`,
+      needsYou === 1 ? msg("1 thread needs you") : msg`${{ count: needsYou }} threads need you`,
+    );
+  } else if (lead !== null && resolveThreadRequest(lead) !== null) {
+    say("needs-you", msg("Needs you"));
+  }
+  // Both plural branches read the same in English, but not in every language.
+  if (working > 0) {
+    say(
+      "working",
+      msg({
+        context: "lead bar on a narrow phone, keep it short",
+      })`${plural({ count: working }, { one: part`${{ count: working }} working`, other: part`${{ count: working }} working` })}`,
+      working === 1 ? msg("1 thread working") : msg`${{ count: working }} threads working`,
+    );
+  }
+  if (active > 0) {
+    say(
+      "active",
+      msg({
+        context: "lead bar on a narrow phone, keep it short",
+      })`${plural({ count: active }, { one: part`${{ count: active }} active`, other: part`${{ count: active }} active` })}`,
+      msg`${plural({ count: active }, { one: part`${{ count: active }} thread active`, other: part`${{ count: active }} threads active` })}`,
+    );
+  }
+  if (said.length === 0) say("activity", leadActivityLabel(lead));
+  if (total > 0) {
+    said.push({
+      key: "total",
+      text: ` / ${total}`,
+      spoken: m(
+        msg`${plural({ count: total }, { one: part`${{ count: total }} thread in total`, other: part`${{ count: total }} threads in total` })}`,
+      ),
+    });
+  }
+  return { parts: said, spoken: said.map(({ spoken }) => spoken).join(", ") };
+}
 
 export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   readonly state: LeadChildState;
@@ -574,7 +644,7 @@ export const LEAD_CHILD_GROUPS: ReadonlyArray<{
   { state: "needs-you", label: msg("Needs you") },
   { state: "ready", label: msg("Ready to merge") },
   { state: "working", label: msg("Working") },
-  { state: "open", label: msg({ context: "lead thread list section" })`Open` },
+  { state: "open", label: msg({ context: "lead thread list section" })`Active` },
   { state: "settled", label: msg({ context: "thread list section" })`Settled` },
 ];
 

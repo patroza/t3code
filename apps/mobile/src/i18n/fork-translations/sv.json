@@ -8,6 +8,7 @@
   "e72fde0355deef79": "Skicka svar",
   "80f7630ac601bc2b": "Visa i konversationen",
   "8f1a2389b4177224": ["Öppna frågan: ", ["line"]],
+  "16dc0a75ca7d53e2": "Meddelandet hittades inte i konversationen",
   "f21fecfafa0f1279": "Väntar på att skickas",
   "edb27978bbcf0233": "Ta tillbaka",
   "e2db01cec7ce378d": "Sammanfattning",
@@ -143,10 +144,58 @@
   "0a2d2c2ed88f3a05": [["count"], " trådar behöver dig"],
   "4af5cfa691f2d7fc": "1 tråd arbetar",
   "5f93186c4e2967fe": [["count"], " trådar arbetar"],
-  "994a0b6f18a4d6c6": "1 tråd",
-  "b1fbd3b63e44a0b0": [["count"], " trådar"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " väntar"],
+        "other": [["count"], " väntar"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arbetar"],
+        "other": [["count"], " arbetar"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv"],
+        "other": [["count"], " aktiva"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd aktiv"],
+        "other": [["count"], " trådar aktiva"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd totalt"],
+        "other": [["count"], " trådar totalt"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Redo att mergas",
-  "232f5f67a3168ff1": "Öppna",
+  "c52b64720ac5b154": "Aktiva",
   "837877995e6e6075": "Uppdateringar från trådarna är pausade",
   "b1dfaebd1b4670f7": [
     [

@@ -85,10 +85,58 @@
   "0a2d2c2ed88f3a05": [["count"], " trådar behöver dig"],
   "4af5cfa691f2d7fc": "1 tråd arbetar",
   "5f93186c4e2967fe": [["count"], " trådar arbetar"],
-  "994a0b6f18a4d6c6": "1 tråd",
-  "b1fbd3b63e44a0b0": [["count"], " trådar"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " väntar"],
+        "other": [["count"], " väntar"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arbetar"],
+        "other": [["count"], " arbetar"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv"],
+        "other": [["count"], " aktiva"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd aktiv"],
+        "other": [["count"], " trådar aktiva"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd totalt"],
+        "other": [["count"], " trådar totalt"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Redo att mergas",
-  "232f5f67a3168ff1": "Öppna",
+  "c52b64720ac5b154": "Aktiva",
   "f8d9f7cd7fdae259": "Klara",
   "837877995e6e6075": "Uppdateringar från trådarna är pausade",
   "b1dfaebd1b4670f7": [
@@ -234,6 +282,7 @@
   "b21db68f074d210f": "Väntar på något som bara du kan göra.",
   "5446be9ca1be05f9": "Ett arbetsflöde på dess dator väntar på ditt svar.",
   "739de0b4be26d671": "Frågan är stängd. Ditt svar skickades inte. ✕ gör det till ett meddelande.",
+  "16dc0a75ca7d53e2": "Meddelandet hittades inte i konversationen",
   "ff1728d6a7065373": "Arbetar",
   "43258e7f35c83899": "Inget väntar på dig.",
   "1b7c524fccf06537": "Behöver dig",

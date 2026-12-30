@@ -85,10 +85,68 @@
   "0a2d2c2ed88f3a05": ["Wątki czekające na ciebie: ", ["count"]],
   "4af5cfa691f2d7fc": "1 wątek pracuje",
   "5f93186c4e2967fe": ["Pracujące wątki: ", ["count"]],
-  "994a0b6f18a4d6c6": "1 wątek",
-  "b1fbd3b63e44a0b0": ["Wątki: ", ["count"]],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " czeka"],
+        "few": [["count"], " czekają"],
+        "many": [["count"], " czeka"],
+        "other": [["count"], " czeka"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " w toku"],
+        "few": [["count"], " w toku"],
+        "many": [["count"], " w toku"],
+        "other": [["count"], " w toku"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktywny"],
+        "few": [["count"], " aktywne"],
+        "many": [["count"], " aktywnych"],
+        "other": [["count"], " aktywnych"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktywny wątek"],
+        "few": [["count"], " aktywne wątki"],
+        "many": [["count"], " aktywnych wątków"],
+        "other": [["count"], " aktywnego wątku"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["łącznie ", ["count"], " wątek"],
+        "few": ["łącznie ", ["count"], " wątki"],
+        "many": ["łącznie ", ["count"], " wątków"],
+        "other": ["łącznie ", ["count"], " wątku"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Gotowe do scalenia",
-  "232f5f67a3168ff1": "Otwarte",
+  "c52b64720ac5b154": "Aktywne",
   "f8d9f7cd7fdae259": "Dokończone",
   "837877995e6e6075": "Aktualizacje z wątków są wstrzymane",
   "b1dfaebd1b4670f7": [
@@ -234,6 +292,7 @@
   "b21db68f074d210f": "Czeka na coś, co możesz zrobić tylko Ty.",
   "5446be9ca1be05f9": "Workflow na jego komputerze czeka na Twoją odpowiedź.",
   "739de0b4be26d671": "To pytanie jest zamknięte. Odpowiedź nie została wysłana. ✕ zamienia ją w wiadomość.",
+  "16dc0a75ca7d53e2": "Nie znaleziono tej wiadomości w rozmowie",
   "ff1728d6a7065373": "Działające",
   "43258e7f35c83899": "Nic na Ciebie nie czeka.",
   "1b7c524fccf06537": "Czeka na ciebie",

@@ -85,10 +85,58 @@
   "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],
   "4af5cfa691f2d7fc": "1 thread trabalhando",
   "5f93186c4e2967fe": [["count"], " threads trabalhando"],
-  "994a0b6f18a4d6c6": "1 thread",
-  "b1fbd3b63e44a0b0": [["count"], " threads"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " p/ você"],
+        "other": [["count"], " p/ você"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " em curso"],
+        "other": [["count"], " em curso"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ativo"],
+        "other": [["count"], " ativos"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread ativo"],
+        "other": [["count"], " threads ativos"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread no total"],
+        "other": [["count"], " threads no total"]
+      }
+    ]
+  ],
   "cd5ecc149906cb2e": "Pronto para mesclar",
-  "232f5f67a3168ff1": "Em aberto",
+  "c52b64720ac5b154": "Ativos",
   "f8d9f7cd7fdae259": "Concluídas",
   "837877995e6e6075": "As atualizações dos threads estão em pausa",
   "b1dfaebd1b4670f7": [
@@ -230,6 +278,7 @@
   "b21db68f074d210f": "Aguarda algo que só você pode fazer.",
   "5446be9ca1be05f9": "Um fluxo de trabalho na máquina dele aguarda sua resposta.",
   "739de0b4be26d671": "Esta pergunta foi encerrada. Sua resposta não foi enviada. ✕ a transforma em mensagem.",
+  "16dc0a75ca7d53e2": "Não foi possível encontrar esta mensagem na conversa",
   "ff1728d6a7065373": "Trabalhando",
   "43258e7f35c83899": "Nada está esperando por você.",
   "1b7c524fccf06537": "Precisa de você",

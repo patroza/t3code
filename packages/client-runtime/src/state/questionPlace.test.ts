@@ -13,6 +13,7 @@ import {
   placeQuote,
   type PlaceSource,
   questionPlaceStep,
+  quotePlace,
 } from "./questionPlace.ts";
 import { openCardText, withOpenCards } from "./openCardRow.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
@@ -234,4 +235,45 @@ it("quotes words that survive Markdown and appear once", () => {
       "Long story first.\n\nRun this on your PC:\n\n```powershell\n$b = 1\n```\n\nThen tell me.",
     ),
   ).toBe("Run this on your PC");
+});
+
+it("leads from a quote to the message itself, however it was sent, or reports that it is gone", async () => {
+  const quote = (messageId: string) => quotePlace({ ...thread, messageId }, NOW);
+  const placeOf = async (state: EnvironmentThreadState, messageId: string) => {
+    const { registry, find, loadEarlier } = finder(state);
+    loadEarlier.mockResolvedValue("noop");
+    const onPlace = vi.fn();
+    find(registry, quote(messageId), onPlace);
+    await vi.waitFor(() => expect(onPlace).toHaveBeenCalledTimes(1));
+    return { id: onPlace.mock.calls[0]![0]?.id ?? null, loads: loadEarlier.mock.calls.length };
+  };
+  const answer = row(20, {
+    type: "user_message",
+    id: "item-answer",
+    messageId: `async-answer:${CARD}`,
+    text: "Yes",
+  });
+  const rows = [said("reply", 1), sent("told", 2), answer, said("later", 30)];
+  expect(await placeOf(holding(rows, true), "told")).toEqual({ id: "told", loads: 0 });
+  expect(await placeOf(holding(rows, true), "reply")).toEqual({ id: "reply", loads: 0 });
+  // What is on screen needs no connection.
+  expect(await placeOf({ ...holding(rows, true), status: "cached" }, "told")).toMatchObject({
+    id: "told",
+  });
+  expect(await placeOf(holding(rows, true), `turn-item:${CARD}`)).toMatchObject({
+    id: `async-answer:${CARD}`,
+  });
+  // Never another message in its place, and no endless loading.
+  expect(await placeOf(holding(rows, true), "rewound")).toEqual({ id: null, loads: 1 });
+  expect(await placeOf(holding(rows, false), "rewound")).toEqual({ id: null, loads: 0 });
+
+  const older = finder(holding([said("later", 30)], true));
+  older.loadEarlier.mockImplementation(async () => {
+    older.registry.set(older.state, holding(rows, true));
+    return "loaded";
+  });
+  const onPlace = vi.fn();
+  older.find(older.registry, quote("told"), onPlace);
+  await vi.waitFor(() => expect(onPlace).toHaveBeenCalledWith({ id: "told", text: "told" }));
+  expect(older.loadEarlier.mock.calls).toEqual([["told"]]);
 });
