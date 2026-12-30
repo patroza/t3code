@@ -3,6 +3,7 @@ import type { LeadBrief } from "@t3tools/contracts/leadThreadRpc";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
+import { SNOOZE_TELL_MESSAGE_PREFIX } from "@t3tools/shared/questionSnooze";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -105,7 +106,8 @@ const answerText = ({ questions, answers }: typeof Answered.Type): string =>
 
 /**
  * Everything the user said to this lead that reached it, their answers to its questions included.
- * Rows that did not reach it still take a number, so numbers never shift.
+ * Rows that did not reach it, and snooze notices once stored as the user's, still take a number,
+ * so numbers never shift.
  */
 export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (threadId: ThreadId) {
   const sql = yield* SqlClient.SqlClient;
@@ -118,7 +120,8 @@ export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (t
   }>`
     SELECT m.created_at AS at, json_extract(m.payload_json, '$.text') AS text,
       json_array_length(m.payload_json, '$.attachments') AS attachments,
-      ${reached(sql)} AS reached, m.run_id AS "runId"
+      (${reached(sql)} AND m.message_id NOT LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}) AS reached,
+      m.run_id AS "runId"
     FROM orchestration_v2_projection_messages m
     LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = m.run_id
     WHERE m.thread_id = ${threadId} AND m.role = 'user'

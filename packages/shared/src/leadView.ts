@@ -28,6 +28,7 @@ import {
   LEAD_FRESH_MESSAGE_PREFIX,
   LEAD_NOTE_MESSAGE_PREFIX,
 } from "./leadThreads.ts";
+import { isSnoozeTellMessageId } from "./questionSnooze.ts";
 import { isQuestionAnswerMessageId } from "./userCards.ts";
 
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
@@ -158,15 +159,19 @@ const ADDRESSED_ITEM_TYPES: ReadonlySet<string> = new Set([
 export const leadReplyKind = (text: string | undefined): LeadRowKind =>
   text === undefined || /[\p{L}\p{N}]/u.test(text) ? "reply" : "hidden";
 
-/** A check-in carries the user's name too, but T3 Code sent it. */
+/** A check-in carries the user's name too, but T3 Code sent it. A snooze notice stays visible. */
 export const leadFromUserKind = (message: {
+  readonly id?: string | undefined;
+  readonly messageId?: string | undefined;
   readonly createdBy?: string | undefined;
   readonly scheduledTaskId?: string | undefined;
 }): LeadRowKind =>
-  (message.createdBy === undefined || message.createdBy === "user") &&
-  !isCheckInTask(message.scheduledTaskId)
-    ? "user"
-    : "hidden";
+  isSnoozeTellMessageId(message.messageId ?? message.id)
+    ? "notice"
+    : (message.createdBy === undefined || message.createdBy === "user") &&
+        !isCheckInTask(message.scheduledTaskId)
+      ? "user"
+      : "hidden";
 
 export const leadItemTypeKind = (type: string | undefined): LeadRowKind =>
   type === "error"
@@ -400,6 +405,7 @@ const isDirectUserMessage = (
   item.idleCompaction === undefined &&
   item.workflowScript !== true &&
   !isQuestionAnswerMessageId(item.messageId) &&
+  !isSnoozeTellMessageId(item.messageId) &&
   !item.messageId.startsWith(LEAD_NOTE_MESSAGE_PREFIX) &&
   !item.messageId.startsWith(LEAD_FRESH_MESSAGE_PREFIX);
 

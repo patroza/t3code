@@ -4,6 +4,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import { SNOOZE_TELL_MESSAGE_PREFIX } from "@t3tools/shared/questionSnooze";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -136,6 +137,7 @@ export const leadReplies = (sql: SqlClient.SqlClient) =>
               WHERE asked.run_id = answered.run_id AND asked.role = 'user'
                 AND json_extract(asked.payload_json, '$.createdBy') = 'user'
                 AND json_extract(asked.payload_json, '$.scheduledTaskId') IS NULL
+                AND asked.message_id NOT LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}
             )
           ORDER BY answered.ordinal DESC LIMIT 1
         ),

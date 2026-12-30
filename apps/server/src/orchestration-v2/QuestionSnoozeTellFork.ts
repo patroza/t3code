@@ -136,7 +136,7 @@ const make = Effect.gen(function* () {
           messageId: MessageId.make(snoozeTellMessageId(requestId)),
           text,
           attachments: [],
-          createdBy: "user",
+          createdBy: "agent",
           creationSource: "server",
           ...(input.source === undefined ? {} : { source: input.source }),
           dispatchMode,

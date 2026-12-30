@@ -1821,6 +1821,7 @@ interface LeadTimelineEntry {
   readonly kind: string;
   readonly createdAt: string;
   readonly message?: {
+    readonly id?: string;
     readonly role: string;
     readonly createdBy?: string | undefined;
     readonly scheduledTaskId?: string | undefined;

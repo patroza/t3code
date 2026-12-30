@@ -1,4 +1,5 @@
 import { makeLeadAwayTags } from "./LeadThreadCatchUpFork.ts";
+import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import {
   alreadyIntentionallyHeld,
   blocksUnattendedHoldRelease,
@@ -1211,6 +1212,7 @@ function mayStartSubagentFollowup(
     );
   return (
     command.createdBy === "user" ||
+    isSnoozeTellMessageId(command.messageId) ||
     command.creationSource === "mcp" ||
     command.usageLimitContinuationOfRunId !== undefined
   );

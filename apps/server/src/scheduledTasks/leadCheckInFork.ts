@@ -15,6 +15,7 @@ import {
   timeZoneOf,
 } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { SNOOZE_TELL_MESSAGE_PREFIX } from "@t3tools/shared/questionSnooze";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -172,6 +173,7 @@ const decide = Effect.fn("LeadCheckIn.decide")(function* (
         OR json_extract(message.payload_json, '$.scheduledTaskId') IS NOT NULL
       )
       AND json_extract(message.payload_json, '$.scheduledTaskId') IS NOT ${task.id}
+      AND message.message_id NOT LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}
     LIMIT 1
   `.pipe(NodeSqliteClient.readOnly);
   return turn === undefined ? "skip" : "send";

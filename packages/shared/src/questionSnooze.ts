@@ -76,7 +76,8 @@ export function canTellSnoozedRequest(request: {
   return request.kind === "user_input" && request.responseCapability.type === "message";
 }
 
-const SNOOZE_TELL_MESSAGE_PREFIX = "snooze-tell:";
+/** Such a message is T3 Code's notice. Older ones are stored as the user's, so ask the id. */
+export const SNOOZE_TELL_MESSAGE_PREFIX = "snooze-tell:";
 
 export const snoozeTellMessageId = (requestId: string): string =>
   `${SNOOZE_TELL_MESSAGE_PREFIX}${requestId}`;
