@@ -84,10 +84,23 @@ const TasksReported = Schema.Struct({
   waits: Schema.Array(Schema.Struct({ child: FamilyThread, wait: Schema.NullOr(FamilyWait) })),
 });
 
+/** A thread right under another one, as a machine knows it from its own records. */
+export const FamilyMember = Schema.Struct({
+  ...FamilyThread.fields,
+  parent: FamilyThread,
+  /** Empty when that machine does not know it. So is `machine`. */
+  title: Schema.String,
+  machine: Schema.String,
+  isLead: Schema.Boolean,
+});
+export type FamilyMember = typeof FamilyMember.Type;
+
 /** Where these threads came from and went to. */
 const WhereAsked = Schema.Struct({
   type: Schema.Literal("where"),
   threadIds: Schema.Array(ThreadId).check(Schema.isMaxLength(500)),
+  /** Also the threads right under these. Older versions leave the question unanswered. */
+  under: Schema.optionalKey(Schema.Array(FamilyThread).check(Schema.isMaxLength(500))),
 });
 
 /** `threadId` is the thread to change. Only `where` has none. */
@@ -119,6 +132,7 @@ export const ThreadFamilyResult = Schema.Struct({
   cancelled: Schema.optionalKey(Schema.Array(NodeId)),
   /** The answer to `where`, without the threads that are not there. */
   traces: Schema.optionalKey(Schema.Array(FamilyTrace)),
+  under: Schema.optionalKey(Schema.Array(FamilyMember)),
   /** Where the asked thread itself went, when it had left before the change came. */
   moved: Schema.optionalKey(
     Schema.Array(

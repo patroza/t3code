@@ -9,7 +9,7 @@ import {
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import { EnvironmentId, ProjectId, ThreadId, TurnItemId } from "./baseSchemas.ts";
-import { FamilyThread } from "./familyLinksFork.ts";
+import { FamilyMember, FamilyThread } from "./familyLinksFork.ts";
 import { ThreadMoveLeaves } from "./threadMoveFork.ts";
 
 export const FAMILY_MOVE_WS_METHODS = {
@@ -47,6 +47,20 @@ export const FamilyMoveObstacle = Schema.Struct({
 });
 export type FamilyMoveObstacle = typeof FamilyMoveObstacle.Type;
 
+/** What is under a thread on other machines, also below threads there. */
+export const FamilyMoveElsewhere = Schema.Struct({
+  threads: Schema.Array(
+    Schema.Struct({
+      ...FamilyMember.fields,
+      /** This machine has a link to it, over which it hears where its parent went. */
+      linked: Schema.Boolean,
+    }),
+  ),
+  /** Machines that could not be asked, so threads there may be missing. */
+  unasked: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, machine: Schema.String })),
+});
+export type FamilyMoveElsewhere = typeof FamilyMoveElsewhere.Type;
+
 export const FamilyMoveInspected = Schema.Struct({
   threadId: ThreadId,
   /** Threads of one project share the choice of a project there. */
@@ -55,6 +69,8 @@ export const FamilyMoveInspected = Schema.Struct({
   /** No single project there has its repository, so the user picks or adds one. */
   needsProject: Schema.optionalKey(Schema.Boolean),
   leaves: Schema.optionalKey(ThreadMoveLeaves),
+  /** Not with `leaves`, which is asked beside it. Older versions leave it out. */
+  elsewhere: Schema.optionalKey(FamilyMoveElsewhere),
 });
 export type FamilyMoveInspected = typeof FamilyMoveInspected.Type;
 

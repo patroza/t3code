@@ -764,3 +764,85 @@ it.live("says for each thread why it cannot go there", () =>
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
+
+it.live("names the threads on other machines, also those only another machine knows of", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { net, a, b, c, tree } = yield* plant();
+      const elsewhere = (...members: ReadonlyArray<Member>) =>
+        Effect.flatMap(a.moves, (moves) =>
+          moves.inspect({
+            destination: b.environmentId,
+            threadIds: members.map(({ id }) => id),
+            leaves: false,
+          }),
+        ).pipe(
+          Effect.map((all) =>
+            all.map(({ elsewhere }) => ({
+              threads: elsewhere!.threads
+                .map(({ threadId, parent, machine, linked }) => ({
+                  threadId,
+                  under: parent.threadId,
+                  machine,
+                  linked,
+                }))
+                .toSorted((left, right) => left.threadId.localeCompare(right.threadId)),
+              unasked: elsewhere!.unasked.map(({ machine }) => machine),
+            })),
+          ),
+        );
+      const isAt = (on: Machine, threadId: ThreadId, under: ThreadId) => ({
+        threadId,
+        under,
+        machine: on.name,
+        linked: true,
+      });
+      const sorted = (...all: ReadonlyArray<ReturnType<typeof isAt>>) =>
+        all.toSorted((left, right) => left.threadId.localeCompare(right.threadId));
+      const far = isAt(c, tree.far.id, tree.top.id);
+      const deep = isAt(c, tree.deep.id, tree.far.id);
+
+      // An app put this one under the lead, so only its own machine knows.
+      const placed = yield* createLead(c, "thread:placed");
+      yield* c.orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make("command:placed"),
+        threadId: placed,
+        tag: ledByTag(tree.top.id),
+        tagged: true,
+        leadParent: { ...at(a, tree.top.id), title: "Top" },
+      });
+      expect(yield* elsewhere(tree.top, tree.sub)).toEqual([
+        { threads: sorted(far, deep, isAt(c, placed, tree.top.id)), unasked: [] },
+        { threads: [], unasked: [] },
+      ]);
+
+      // Of a lead that moved from under its lead there is no record but the copy it left behind.
+      yield* begin(a, planOf(tree, b, ["sub", "leaf"]));
+      const job = yield* jobUntil(a, isOver);
+      const placeOf = (member: Member) =>
+        job.threads.find(({ threadId }) => threadId === member.id)!.to!.threadId;
+      const sub = isAt(b, placeOf(tree.sub), tree.top.id);
+      expect(yield* elsewhere(tree.top)).toEqual([
+        {
+          threads: sorted(
+            far,
+            deep,
+            isAt(c, placed, tree.top.id),
+            sub,
+            isAt(b, placeOf(tree.leaf), sub.threadId),
+          ),
+          unasked: [],
+        },
+      ]);
+
+      // What this machine itself knows stays, and who could not be asked is said.
+      yield* net.link(a, yield* net.machine("Epsilon", { old: true }));
+      yield* b.turnOff;
+      yield* c.turnOff;
+      const [last] = yield* elsewhere(tree.top);
+      expect(last!.threads).toEqual(sorted(far, sub));
+      expect(last!.unasked.toSorted()).toEqual(["Beta", "Epsilon", "Gamma"]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
