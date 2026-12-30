@@ -2,7 +2,6 @@ import {
   CommandId,
   EventId,
   MessageId,
-  NodeId,
   RunId,
   RuntimeRequestId,
   ScheduledTaskId,
@@ -21,9 +20,13 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { expect, it } from "@effect/vitest";
 import {
   checkInTaskId,
+  FRESH_START_TAG,
+  freshStartAtOf,
+  freshStartAtTag,
   isLeadThread,
   LEAD_THREAD_TAG,
   ledByTag,
+  mayStartFresh,
 } from "@t3tools/shared/leadThreads";
 import { filterLeadTurnItems } from "@t3tools/shared/leadView";
 import { movedRequestId } from "@t3tools/shared/movedThread";
@@ -61,6 +64,8 @@ import { partsOf } from "./ThreadDepartureFork.ts";
 import {
   box,
   boxProject,
+  briefEvents,
+  cardEvents,
   descriptorWithoutWholeImport,
   laptop,
   laptopProject,
@@ -83,92 +88,6 @@ const notThere = { instanceId: ProviderInstanceId.make("not-there"), model: "oth
 /** Every 25th message is the user's; the rest are agents' reports and replies. */
 const HISTORY = 2_600;
 const typed = (index: number) => index % 25 === 0;
-
-/** An open question of the lead that waits for no turn. */
-const cardEvents = (
-  id: RuntimeRequestId,
-  question: string,
-  ordinal: number,
-  now: DateTime.Utc,
-): ReadonlyArray<OrchestrationV2DomainEvent> => {
-  const nodeId = NodeId.make(`node:${id}`);
-  const place = { threadId, runId: null, providerThreadId: null, providerTurnId: null };
-  return [
-    {
-      id: EventId.make(`seed:node:${id}`),
-      type: "node.updated",
-      threadId,
-      nodeId,
-      occurredAt: now,
-      payload: {
-        ...place,
-        id: nodeId,
-        parentNodeId: null,
-        rootNodeId: nodeId,
-        kind: "user_input_request",
-        status: "waiting",
-        countsForRun: false,
-        nativeItemRef: null,
-        runtimeRequestId: id,
-        checkpointScopeId: null,
-        startedAt: now,
-        completedAt: null,
-      },
-    },
-    {
-      id: EventId.make(`seed:card:${id}`),
-      type: "turn-item.updated",
-      threadId,
-      nodeId,
-      occurredAt: now,
-      payload: {
-        ...place,
-        id: TurnItemId.make(`turn-item:${id}`),
-        nodeId,
-        nativeItemRef: null,
-        parentItemId: null,
-        ordinal,
-        status: "waiting",
-        title: null,
-        startedAt: now,
-        completedAt: null,
-        updatedAt: now,
-        type: "user_input_request",
-        requestId: id,
-        questions: [
-          {
-            id: "color",
-            header: "Color",
-            question,
-            options: [
-              { label: "Blue", description: "Blue" },
-              { label: "Red", description: "Red" },
-            ],
-          },
-        ],
-        responseMode: "message",
-      },
-    },
-    {
-      id: EventId.make(`seed:request:${id}`),
-      type: "runtime-request.updated",
-      threadId,
-      nodeId,
-      occurredAt: now,
-      payload: {
-        id,
-        nodeId,
-        providerTurnId: null,
-        nativeRequestRef: null,
-        kind: "user_input",
-        status: "pending",
-        responseCapability: { type: "message" },
-        createdAt: now,
-        resolvedAt: null,
-      },
-    },
-  ];
-};
 
 /** A lead with a history longer than an ordinary move carries, and an open, snoozed question. */
 const seedLead = Effect.fn("seedLead")(function* (
@@ -252,7 +171,7 @@ const seedLead = Effect.fn("seedLead")(function* (
         output: { sentMessage: "LEAD SAYS: on it" },
       },
     },
-    ...cardEvents(requestId, "Which color?", messages + 2, now),
+    ...cardEvents(threadId, requestId, "Which color?", messages + 2, now),
     {
       id: EventId.make("seed:tags"),
       type: "thread.tags-updated",
@@ -263,6 +182,7 @@ const seedLead = Effect.fn("seedLead")(function* (
         tags: [
           ...(lead ? [LEAD_THREAD_TAG] : []),
           "release",
+          ...(lead ? [FRESH_START_TAG, freshStartAtTag(200_000)] : []),
           ledByTag("thread:stays"),
           snoozeTag(requestId, until, "abcd"),
         ],
@@ -408,6 +328,8 @@ it.live("a lead arrives as a lead, over a connection and a server that fail on t
 
       const arrived = yield* b.orchestrator.getThreadProjection(there);
       expect(isLeadThread(arrived.thread)).toBe(true);
+      expect(mayStartFresh(arrived.thread)).toBe(true);
+      expect(freshStartAtOf(arrived.thread)).toBe(200_000);
       expect(arrived.thread.tags).toContain("release");
       // It still works for the lead it had.
       expect(arrived.thread.tags).toContain(ledByTag("thread:stays"));
@@ -567,7 +489,7 @@ it.live("a move goes on from where it was when the sending server restarts", () 
       expect(resumed.find((part) => part.type === "messages")).toMatchObject({ from: 200 });
       if (thread.handoff?.state !== "departed") throw new Error("not departed");
       const arrived = yield* b.orchestrator.getThreadProjection(thread.handoff.threadId);
-      expect(arrived.messages.filter(({ role }) => role !== "system")).toHaveLength(601);
+      expect(arrived.messages.filter(({ role }) => role !== "system")).toHaveLength(602);
       const all = yield* b.sql`SELECT 1 FROM orchestration_v2_projection_threads`;
       expect(all).toHaveLength(1);
     }),
@@ -604,7 +526,7 @@ it.live.each(
         const arrived = yield* until(b, there, ({ runs }) => runs.at(-1)?.status === "completed");
         const texts = arrived.messages.filter(({ text }) => text !== "box replied.");
         // 150 of the history, T3's notice, and the one that waited.
-        expect(texts).toHaveLength(152);
+        expect(texts).toHaveLength(153);
         expect(texts.filter(({ text }) => text === "WAITING WISH")).toHaveLength(1);
         expect(isLeadThread(arrived.thread)).toBe(true);
         expect(yield* b.sql`SELECT 1 FROM orchestration_v2_projection_threads`).toHaveLength(1);
@@ -712,7 +634,7 @@ it.live("nothing takes away what arrived while the thread is being written", () 
       );
       const departed = yield* a.handoff.start(move);
       if (departed.state !== "departed") throw new Error(departed.state);
-      expect(yield* messagesOf(b, departed.threadId)).toHaveLength(61);
+      expect(yield* messagesOf(b, departed.threadId)).toHaveLength(62);
       expect(yield* statementsOf(b, departed.threadId)).toHaveLength(3);
       expect(yield* b.sql`SELECT 1 FROM t3_fork_thread_arrivals`).toEqual([]);
     }),
@@ -1175,59 +1097,7 @@ it.live("a lead goes on from its brief, and its next one from the moved statemen
         promises: [],
         handover: "HANDOVER of the first machine",
       };
-      const runId = RunId.make("run:fresh");
-      const messageId = MessageId.make(`${FRESH_MESSAGE_PREFIX}run:note`);
-      yield* a.sink.write({
-        events: [
-          {
-            id: EventId.make("seed:fresh-message"),
-            type: "message.updated",
-            threadId,
-            runId,
-            occurredAt: now,
-            payload: {
-              createdBy: "agent",
-              creationSource: "server",
-              id: messageId,
-              threadId,
-              runId,
-              nodeId: null,
-              role: "user",
-              text: renderBrief(brief),
-              attachments: [],
-              streaming: false,
-              createdAt: now,
-              updatedAt: now,
-            },
-          },
-          {
-            id: EventId.make("seed:fresh-run"),
-            type: "run.created",
-            threadId,
-            runId,
-            providerInstanceId: modelSelection.instanceId,
-            occurredAt: now,
-            payload: {
-              id: runId,
-              threadId,
-              ordinal: 1,
-              providerInstanceId: modelSelection.instanceId,
-              modelSelection,
-              providerThreadId: null,
-              userMessageId: messageId,
-              rootNodeId: null,
-              activeAttemptId: null,
-              status: "completed",
-              freshContext: true,
-              requestedAt: now,
-              startedAt: now,
-              completedAt: now,
-              checkpointId: null,
-              contextHandoffId: null,
-            },
-          },
-        ],
-      });
+      yield* a.sink.write({ events: briefEvents(threadId, brief, now) });
 
       const departed = yield* a.handoff.start(move);
       if (departed.state !== "departed") throw new Error(departed.state);
@@ -1417,7 +1287,7 @@ it.live("a moved question rings once, and a snoozed one only where it is now", (
       yield* seedLead(a, servers.laptopRepo, 60, { snoozedUntil: start + 8 * 60_000 });
       const open = RuntimeRequestId.make("ask-user:00000000-0000-4000-8000-000000000002");
       yield* a.sink.write({
-        events: cardEvents(open, "Ship today?", 99, yield* DateTime.now),
+        events: cardEvents(threadId, open, "Ship today?", 99, yield* DateTime.now),
       });
       yield* passed(3);
       expect(here.rang).toHaveLength(1);

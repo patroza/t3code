@@ -44,11 +44,11 @@ export const movedTags = (
 
 const MOVED_TASK = "node:moved-task:";
 
+export const isMovedTaskId = (taskId: string): boolean => taskId.startsWith(MOVED_TASK);
+
 /** The id a parent's record of a task gets in `newThreadId`, the same on both sides. */
 export const movedTaskId = (newThreadId: string, taskId: string): string =>
   `${MOVED_TASK}${newThreadId}:${
     // One that moves again names its first id, or it would grow with each move.
-    taskId.startsWith(MOVED_TASK)
-      ? taskId.replace(/^node:moved-task:thread:import:[^:]+:/, "")
-      : taskId
+    isMovedTaskId(taskId) ? taskId.replace(/^node:moved-task:thread:import:[^:]+:/, "") : taskId
   }`;

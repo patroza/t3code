@@ -26,7 +26,12 @@ import {
   staysSettled,
   worksWhileSettled,
 } from "./LeadThreadSettledFork.ts";
-import { familyUpdate, runlessFollowup, waitsWithoutRun } from "./FamilyUpdateFork.ts";
+import {
+  familyUpdate,
+  hasMovedResult,
+  runlessFollowup,
+  waitsWithoutRun,
+} from "./FamilyUpdateFork.ts";
 import {
   historyMoveBlocks,
   queueMoveBlocks,
@@ -19668,6 +19673,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (task) =>
         task.origin === "app_owned" &&
         task.childThreadId === childThreadId &&
+        !hasMovedResult(task, child.thread) &&
         !(task.result !== null && resultSent),
     );
     const { controls: childControls, progress } = yield* readDelegatedChildControls(

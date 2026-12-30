@@ -54,6 +54,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { noBranchNote } from "./movedNoteFork.ts";
 import { landFamily } from "./familyLandingFork.ts";
 import { DispatchModeLimit } from "../../orchestration-v2/DispatchModeLimit.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
@@ -108,6 +109,7 @@ interface Landing {
   /** This environment. Only an ordinary import can leave it out. */
   readonly here?: EnvironmentId | undefined;
   readonly projectId: ProjectId;
+  readonly bundle?: OrchestratorMcpThreadImportInput["bundle"];
   readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -193,7 +195,10 @@ export class ThreadArrival extends Context.Service<
     ) => Effect.Effect<
       {
         readonly thread: Partial<OrchestrationV2AppThread>;
-        readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+        /** `checkout`: the one made for it, which has no branch when another folder has it. */
+        readonly events: (
+          checkout: { readonly branch: string | null } | undefined,
+        ) => ReadonlyArray<OrchestrationV2DomainEvent>;
       },
       OrchestratorMcpFailure
     >;
@@ -368,6 +373,7 @@ const make = Effect.gen(function* () {
       source,
       here,
       projectId,
+      bundle,
       linkOrigin,
       runtimeMode,
       interactionMode,
@@ -381,7 +387,7 @@ const make = Effect.gen(function* () {
         code: "thread_not_found",
         message: "What was sent ahead of this thread is no longer here. Move it again.",
       });
-    if (row === undefined) return { thread: {}, events: [] };
+    if (row === undefined) return { thread: {}, events: () => [] };
     if (here === undefined) return yield* invalid("A moved thread needs to know where it arrives.");
     const { total } = row;
     const state = yield* decodeState(row.state_json);
@@ -421,6 +427,7 @@ const make = Effect.gen(function* () {
     const from = { environmentId: source.environmentId, threadId: source.threadId };
     const family = yield* landFamily(threads, threadId, state.family, {
       from,
+      isLead: state.lead !== undefined,
       here,
       linkOrigin,
       confirmsMove,
@@ -481,7 +488,7 @@ const make = Effect.gen(function* () {
             id: TurnItemId.make(`turn-item:${id}`),
             nodeId,
             parentItemId: null,
-            ordinal: total + index + 1,
+            ordinal: total + index + 2,
             requestId: id,
           },
         },
@@ -514,7 +521,23 @@ const make = Effect.gen(function* () {
           ? {}
           : { issues: state.issues.map((issue) => ({ ...issue, projectId })) }),
       },
-      events: [...cards, ...family.events(occurredAt)],
+      events: (checkout: { readonly branch: string | null } | undefined) => [
+        ...cards,
+        ...family.events(occurredAt),
+        ...(bundle?.branch == null || checkout === undefined || checkout.branch !== null
+          ? []
+          : importedMessageEvents({
+              prefix: EVENT_PREFIX,
+              threadId,
+              index: total,
+              message: {
+                role: "user",
+                text: noBranchNote(bundle.branch),
+                createdAt: DateTime.formatIso(occurredAt),
+                sender: { createdBy: "agent", creationSource: "server" },
+              },
+            })),
+      ],
     };
   }, Effect.mapError(unavailable));
 

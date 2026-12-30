@@ -12,7 +12,15 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import { isLedByTag, ledByTag, ledByTagOf, wasLedByTag } from "@t3tools/shared/leadThreads";
+import {
+  isLeadThread,
+  isLedByTag,
+  ledByTag,
+  ledByTagOf,
+  tagsWithoutCopies,
+  wasLedByTag,
+} from "@t3tools/shared/leadThreads";
+import { isMovedTaskId } from "@t3tools/shared/movedThread";
 import type * as DateTime from "effect/DateTime";
 
 type Family = Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom" | "tags">;
@@ -63,7 +71,10 @@ const withoutFamily = <Thread extends OrchestrationV2AppThread>(thread: Thread):
   const { delegatedFrom: _parent, ...rest } = thread;
   return {
     ...rest,
-    ...(thread.tags === undefined ? {} : { tags: thread.tags.filter((tag) => !isLedByTag(tag)) }),
+    ...(thread.tags === undefined
+      ? {}
+      : { tags: tagsWithoutCopies(thread).filter((tag) => !isLedByTag(tag)) }),
+    ...(isLeadThread(thread) ? {} : { leadSince: null }),
     lineage:
       thread.lineage.relationshipToParent === "subagent"
         ? { parentThreadId: null, relationshipToParent: null, rootThreadId: thread.id }
@@ -98,7 +109,8 @@ const withParent = <Thread extends OrchestrationV2AppThread>(
   const tagged = led ? { ...free, tags: [...(free.tags ?? []), ledByTag(parent.threadId)] } : free;
   // A lead under a lead has only the tag, or it would leave the list.
   if (!wasNamed) return tagged;
-  if (parent.environmentId === here && isTask && taskId !== undefined)
+  // The lead tags of a subagent do not count, so one that is a lead itself does not become one.
+  if (parent.environmentId === here && isTask && taskId !== undefined && !isLeadThread(thread))
     return {
       ...tagged,
       forkedFrom: { type: "node", nodeId: taskId },
@@ -111,6 +123,15 @@ const withParent = <Thread extends OrchestrationV2AppThread>(
   const { environmentId, threadId, title } = parent;
   return { ...tagged, delegatedFrom: { environmentId, threadId, title } };
 };
+
+/**
+ * Whether the parent has the result of this task from before a move. The child's record that it
+ * sent it stayed behind, so its next answer would replace it.
+ */
+export const hasMovedResult = (
+  task: Pick<OrchestrationV2Subagent, "id" | "result">,
+  child: Pick<OrchestrationV2AppThread, "movedFrom">,
+): boolean => task.result !== null && (child.movedFrom !== undefined || isMovedTaskId(task.id));
 
 /** A result for a moved thread that has had no turn at its new place, which a wake would need. */
 export const waitsWithoutRun = (

@@ -2,6 +2,8 @@
  * Fork: lead threads. A lead is an ordinary thread carrying one reserved tag, so upstream stores,
  * syncs and migrates it, and dropping the feature leaves a normal thread behind.
  */
+import { isSnoozeTag } from "./questionSnooze.ts";
+
 export const LEAD_THREAD_TAG = "fork:lead";
 
 interface TaggedThread {
@@ -12,6 +14,12 @@ interface TaggedThread {
 /** A subagent starts as a copy of its parent, so the parent's lead tags on it mean nothing. */
 const ownTags = (thread: TaggedThread): ReadonlyArray<string> =>
   thread.lineage.relationshipToParent === "subagent" ? [] : (thread.tags ?? []);
+
+/** The tags that stay when a subagent gets its parent elsewhere, where the copied ones would count. */
+export const tagsWithoutCopies = (thread: TaggedThread): ReadonlyArray<string> =>
+  thread.lineage.relationshipToParent === "subagent"
+    ? (thread.tags ?? []).filter((tag) => !tag.startsWith("fork:") || isSnoozeTag(tag))
+    : (thread.tags ?? []);
 
 export const isLeadThread = (thread: TaggedThread): boolean =>
   ownTags(thread).includes(LEAD_THREAD_TAG);

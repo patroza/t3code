@@ -6,10 +6,17 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
+  RunId,
+  type RuntimeRequestId,
   type ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { PullRequestDetail } from "@t3tools/contracts/pullRequest";
@@ -18,6 +25,7 @@ import type { ThreadImportPartInput } from "@t3tools/contracts/threadMoveFork";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import type * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -53,6 +61,8 @@ import * as AgentPullRequestEnds from "../../orchestration-v2/AgentPullRequestEn
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as EventStore from "../../orchestration-v2/EventStore.ts";
+import { renderBrief, type StoredBrief } from "../../orchestration-v2/LeadBriefFork.ts";
+import { FRESH_MESSAGE_PREFIX } from "../../orchestration-v2/LeadBriefStoreFork.ts";
 import * as LeadPushFork from "../../orchestration-v2/LeadPushFork.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -599,3 +609,149 @@ export const until = (
     Effect.flatMap(Effect.fromOption),
     Effect.orDie,
   );
+
+/** An open question of the lead that waits for no turn. */
+export const cardEvents = (
+  threadId: ThreadId,
+  id: RuntimeRequestId,
+  question: string,
+  ordinal: number,
+  now: DateTime.Utc,
+): ReadonlyArray<OrchestrationV2DomainEvent> => {
+  const nodeId = NodeId.make(`node:${id}`);
+  const place = { threadId, runId: null, providerThreadId: null, providerTurnId: null };
+  return [
+    {
+      id: EventId.make(`seed:node:${id}`),
+      type: "node.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        ...place,
+        id: nodeId,
+        parentNodeId: null,
+        rootNodeId: nodeId,
+        kind: "user_input_request",
+        status: "waiting",
+        countsForRun: false,
+        nativeItemRef: null,
+        runtimeRequestId: id,
+        checkpointScopeId: null,
+        startedAt: now,
+        completedAt: null,
+      },
+    },
+    {
+      id: EventId.make(`seed:card:${id}`),
+      type: "turn-item.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        ...place,
+        id: TurnItemId.make(`turn-item:${id}`),
+        nodeId,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "waiting",
+        title: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        type: "user_input_request",
+        requestId: id,
+        questions: [
+          {
+            id: "color",
+            header: "Color",
+            question,
+            options: [
+              { label: "Blue", description: "Blue" },
+              { label: "Red", description: "Red" },
+            ],
+          },
+        ],
+        responseMode: "message",
+      },
+    },
+    {
+      id: EventId.make(`seed:request:${id}`),
+      type: "runtime-request.updated",
+      threadId,
+      nodeId,
+      occurredAt: now,
+      payload: {
+        id,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: now,
+        resolvedAt: null,
+      },
+    },
+  ];
+};
+
+/** A lead's fresh start, whose first message holds its brief. */
+export const briefEvents = (
+  threadId: ThreadId,
+  brief: StoredBrief,
+  now: DateTime.Utc,
+): ReadonlyArray<OrchestrationV2DomainEvent> => {
+  const runId = RunId.make("run:fresh");
+  const messageId = MessageId.make(`${FRESH_MESSAGE_PREFIX}run:note`);
+  return [
+    {
+      id: EventId.make("seed:fresh-message"),
+      type: "message.updated",
+      threadId,
+      runId,
+      occurredAt: now,
+      payload: {
+        createdBy: "agent",
+        creationSource: "server",
+        id: messageId,
+        threadId,
+        runId,
+        nodeId: null,
+        role: "user",
+        text: renderBrief(brief),
+        attachments: [],
+        streaming: false,
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+    {
+      id: EventId.make("seed:fresh-run"),
+      type: "run.created",
+      threadId,
+      runId,
+      providerInstanceId: modelSelection.instanceId,
+      occurredAt: now,
+      payload: {
+        id: runId,
+        threadId,
+        ordinal: 50,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
+        providerThreadId: null,
+        userMessageId: messageId,
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "completed",
+        freshContext: true,
+        requestedAt: now,
+        startedAt: now,
+        completedAt: now,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    },
+  ];
+};

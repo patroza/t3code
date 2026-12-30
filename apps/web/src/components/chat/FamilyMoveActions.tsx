@@ -10,6 +10,15 @@ import { familyMoves } from "~/state/familyMove";
 import { openThreadHandoffDialog } from "~/state/threadHandoff";
 import { Button } from "../ui/button";
 
+/** Whether the agent asked for more than its own thread, so that this is the card's main answer. */
+export function useSuggestsThreads(
+  threadRef: ScopedThreadRef,
+  threads: FamilyMoveSuggestion | undefined,
+): boolean {
+  const hasFamily = useAtomValue(familyMoves.hasFamilyAtom(familyKey(threadRef)));
+  return hasFamily && threads !== undefined && threads !== "thread";
+}
+
 /** On an agent's request: the same dialog as from the menu, with what the agent suggests. */
 export function MoveWithThreads(props: {
   readonly threadRef: ScopedThreadRef;
@@ -17,6 +26,7 @@ export function MoveWithThreads(props: {
   readonly destination: EnvironmentId | undefined;
   readonly threads: FamilyMoveSuggestion | undefined;
   readonly disabled: boolean;
+  readonly isMain: boolean;
 }) {
   const m = useMessages();
   const { threadRef, turnItemId, destination, threads } = props;
@@ -24,7 +34,7 @@ export function MoveWithThreads(props: {
   return (
     <Button
       type="button"
-      variant="outline"
+      variant={props.isMain ? "default" : "outline"}
       disabled={props.disabled}
       onClick={() => {
         familyMoves.suggest(threadRef, { turnItemId, destination, choice: threads });

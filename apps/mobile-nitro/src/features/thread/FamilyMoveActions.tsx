@@ -12,6 +12,15 @@ import type { DetailRoutes } from "../../routes.ts";
 import { familyMoves } from "../../state/familyMove.ts";
 import { Button } from "../../ui/Button.tsx";
 
+/** Whether the agent asked for more than its own thread, so that this is the card's main answer. */
+export function useSuggestsThreads(
+  threadRef: ScopedThreadRef,
+  threads: FamilyMoveSuggestion | undefined,
+): boolean {
+  const hasFamily = useAtomValue(familyMoves.hasFamilyAtom(familyKey(threadRef)));
+  return hasFamily && threads !== undefined && threads !== "thread";
+}
+
 /** On an agent's request: the same page as from the menu, with what the agent suggests. */
 export function MoveWithThreads(props: {
   readonly threadRef: ScopedThreadRef;
@@ -19,6 +28,7 @@ export function MoveWithThreads(props: {
   readonly destination: EnvironmentId | undefined;
   readonly threads: FamilyMoveSuggestion | undefined;
   readonly disabled: boolean;
+  readonly isMain: boolean;
 }) {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
@@ -27,6 +37,8 @@ export function MoveWithThreads(props: {
   return (
     <Button
       label={m(msg("Move with its threads…"))}
+      tone={props.isMain ? "primary" : "secondary"}
+      fullWidth={props.isMain}
       disabled={props.disabled}
       onPress={() => {
         familyMoves.suggest(threadRef, { turnItemId, destination, choice: threads });
