@@ -1,0 +1,1135 @@
+/**
+ * Fork: moving a thread together with the threads under it. Everything the dialog says and does is
+ * here, so that web, desktop and both phone apps only draw it. Nothing runs until one is open.
+ */
+import {
+  type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import {
+  FAMILY_MOVE_WS_METHODS,
+  type FamilyMoveChoice,
+  type FamilyMoveInspected,
+  type FamilyMoveJob,
+  type FamilyMovePlan,
+  type FamilyMovePlanThread,
+  type FamilyMoveThreadState,
+} from "@t3tools/contracts/familyMoveRpc";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2Subagent,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadHandoffOption } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import type { ThreadMoveLeaves } from "@t3tools/contracts/threadMoveFork";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { type M, msg, type Msg, part, plural } from "gt-i18n";
+
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { threadKey } from "./entities.ts";
+import {
+  type FamilyNode,
+  familyObstacleLabel,
+  type FamilyPlace,
+  familyProjectKey,
+  familyRows,
+  type FamilyRowState,
+  familyTree,
+} from "./familyMoveTree.ts";
+import { defaultHandoffTarget, threadAwaitsAdoption } from "./peerLinks.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  runAtomCommand,
+} from "./runtime.ts";
+
+export type FamilyText = Msg | string | ((m: M) => string);
+/** Says one of these texts in the user's language. */
+export const familyText = (text: FamilyText, m: M): string =>
+  typeof text === "function" ? text(m) : m(text as Msg);
+
+export interface FamilyMoveRow {
+  readonly key: string;
+  /** Where it is, or was when the move began. */
+  readonly environmentId: EnvironmentId;
+  readonly depth: number;
+  readonly title: string;
+  readonly isLead: boolean;
+  readonly machine: string;
+  /** Where it goes. Null when it stays. */
+  readonly to: string | null;
+  /** Said in place of where it goes, once the move runs. */
+  readonly status: FamilyText | null;
+  readonly tone: "plain" | "muted" | "done" | "active" | "warning" | "error";
+  readonly lines: ReadonlyArray<FamilyText>;
+  readonly isNew: boolean;
+  /** For the user's own selection. */
+  readonly check: { readonly checked: boolean; readonly disabled: boolean } | null;
+  readonly canRetry: boolean;
+  /** The whole row for a screen reader. */
+  readonly label: FamilyText;
+}
+
+export interface FamilyMoveProject {
+  readonly key: string;
+  /** A thread that needs it. The app's own picker offers the projects there for it. */
+  readonly threadRef: ScopedThreadRef;
+  readonly machine: string;
+  readonly projectId: ProjectId | undefined;
+}
+
+export type FamilyMoveView =
+  | { readonly kind: "loading" }
+  | {
+      readonly kind: "choose";
+      readonly destinations: ReadonlyArray<{
+        readonly environmentId: EnvironmentId;
+        readonly label: string;
+      }>;
+      readonly destination: {
+        readonly environmentId: EnvironmentId;
+        readonly label: string;
+      } | null;
+      readonly choices: ReadonlyArray<{
+        readonly id: FamilyMoveChoice;
+        readonly label: FamilyText;
+        readonly count: FamilyText;
+        readonly selected: boolean;
+      }>;
+      readonly rows: ReadonlyArray<FamilyMoveRow>;
+      readonly projects: ReadonlyArray<FamilyMoveProject>;
+      /** The tree is not the one it was when the dialog opened. */
+      readonly changed: FamilyText | null;
+      readonly notes: ReadonlyArray<FamilyText>;
+      readonly error: FamilyText | null;
+      readonly action: { readonly label: FamilyText; readonly enabled: boolean };
+      readonly starting: boolean;
+    }
+  | {
+      readonly kind: "progress";
+      readonly title: FamilyText;
+      readonly alert: { readonly title: FamilyText; readonly text: FamilyText } | null;
+      readonly moved: number;
+      readonly total: number;
+      readonly count: FamilyText;
+      readonly sentence: FamilyText | null;
+      readonly rows: ReadonlyArray<FamilyMoveRow>;
+      readonly footnote: FamilyText | null;
+      readonly error: FamilyText | null;
+      /** Machines that never got their part, which one press starts. */
+      readonly start: FamilyText | null;
+      readonly stop: FamilyText | null;
+      /** Over, with something left: back to the choices. */
+      readonly again: FamilyText | null;
+    };
+
+const CHOICES = ["thread", "machine", "everywhere", "own"] as const;
+/** So many threads are asked about at once, and the rows fill as the answers come. */
+const INSPECTED_AT_ONCE = 100;
+const NO_KEYS: ReadonlySet<string> = new Set();
+const MINUTE = 60_000;
+
+const countLabel = (count: number): FamilyText =>
+  msg`${plural(count, {
+    one: part`${{ count }} thread`,
+    other: part`${{ count }} threads`,
+  })}`;
+const ofLabel = (count: number, total: number): FamilyText =>
+  count === total ? countLabel(count) : msg`${{ count }} of ${{ total }} threads`;
+
+const leavesLines = (leaves: ThreadMoveLeaves | undefined, machine: string): Array<FamilyText> =>
+  leaves === undefined
+    ? []
+    : [
+        ...(leaves.olderMessages === 0
+          ? []
+          : [
+              msg`Left on ${{ machine }}: ${plural(leaves.olderMessages, {
+                one: part`${{ count: leaves.olderMessages }} older message`,
+                other: part`${{ count: leaves.olderMessages }} older messages`,
+              })}.`,
+            ]),
+        ...(leaves.ignoredFiles ? [msg`Left on ${{ machine }}: files that Git ignores.`] : []),
+        ...(leaves.attachments
+          ? [msg`Left on ${{ machine }}: pictures and files in messages.`]
+          : []),
+      ];
+
+const labelOf =
+  (
+    { title, machine, to, status, lines }: Omit<FamilyMoveRow, "label">,
+    stays: FamilyText,
+  ): FamilyText =>
+  (m) =>
+    [
+      title,
+      status !== null
+        ? familyText(status, m)
+        : to === null
+          ? familyText(stays, m)
+          : m(msg`${{ machine }} to ${{ place: to }}`),
+      ...lines.map((line) => familyText(line, m)),
+    ].join(". ");
+const withLabel = (row: Omit<FamilyMoveRow, "label">): FamilyMoveRow => ({
+  ...row,
+  label: labelOf(row, msg`Stays on ${{ machine: row.machine }}`),
+});
+
+const OVER: ReadonlySet<FamilyMoveThreadState["state"]> = new Set([
+  "moved",
+  "failed",
+  "stopped",
+  "gone",
+]);
+
+interface Part {
+  readonly job: FamilyMoveJob;
+  readonly states: ReadonlyMap<ThreadId, FamilyMoveThreadState>;
+}
+
+/** The parts of one move, by machine. */
+type Parts = ReadonlyMap<EnvironmentId, Part>;
+
+/** The newest move this thread is part of, wherever its parts run. */
+export function familyMoveOf(
+  jobs: ReadonlyMap<EnvironmentId, ReadonlyArray<FamilyMoveJob>>,
+  thread: ScopedThreadRef,
+): { readonly plan: FamilyMovePlan; readonly startedAt: string; readonly parts: Parts } | null {
+  const key = threadKey(thread);
+  let newest: FamilyMoveJob | undefined;
+  for (const all of jobs.values())
+    for (const job of all) {
+      const isIn =
+        job.plan.threads.some((one) => one.moves && threadKey(one) === key) ||
+        job.threads.some(({ to }) => to !== undefined && threadKey(to) === key) ||
+        threadKey(job.plan.root) === key;
+      if (isIn && (newest === undefined || job.startedAt > newest.startedAt)) newest = job;
+    }
+  if (newest === undefined) return null;
+  const { plan, startedAt } = newest;
+  const parts = new Map<EnvironmentId, Part>();
+  for (const [environmentId, all] of jobs) {
+    const job = all.find((one) => one.plan.id === plan.id);
+    if (job !== undefined)
+      parts.set(environmentId, {
+        job,
+        states: new Map(job.threads.map((state) => [state.threadId, state])),
+      });
+  }
+  return { plan, startedAt, parts };
+}
+
+type Move = NonNullable<ReturnType<typeof familyMoveOf>>;
+
+const stateIn = ({ parts }: Move, { environmentId, threadId }: ScopedThreadRef) =>
+  parts.get(environmentId)?.states.get(threadId);
+
+/** What the dialog shows once a move began. */
+export function familyProgress(input: {
+  readonly move: Move;
+  /** The family as it is now, for what is new and how long one has worked. */
+  readonly nodes: ReadonlyArray<FamilyNode>;
+  readonly isConnected: (environmentId: EnvironmentId) => boolean;
+  readonly now: number;
+  readonly error: FamilyText | null;
+}): Extract<FamilyMoveView, { kind: "progress" }> {
+  const { move, nodes, isConnected, now, error } = input;
+  const { plan, parts } = move;
+  const to = plan.destination.label;
+  const live = new Map(nodes.map((node) => [node.key, node]));
+  const moving = plan.threads.filter(({ moves }) => moves);
+  const isOver = (thread: FamilyMovePlanThread) => {
+    const state = stateIn(move, thread)?.state;
+    return state !== undefined && OVER.has(state);
+  };
+  const left = moving.filter((thread) => !isOver(thread));
+  const byKey = new Map(plan.threads.map((thread) => [threadKey(thread), thread]));
+  const isUnder = (thread: FamilyMovePlanThread, above: FamilyMovePlanThread) => {
+    const seen = new Set<string>();
+    for (let up = thread.parent; up !== null; up = byKey.get(threadKey(up))?.parent ?? null) {
+      const key = threadKey(up);
+      if (key === threadKey(above)) return true;
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+    return false;
+  };
+  const depthOf = (thread: FamilyMovePlanThread) => {
+    let depth = 0;
+    for (let up = thread.parent; up !== null && depth < 32; depth++)
+      up = byKey.get(threadKey(up))?.parent ?? null;
+    return depth;
+  };
+  const paused = [...parts.values()].some(({ job }) => job.paused);
+  const notStarted = new Set(
+    moving
+      .filter(({ environmentId }) => !parts.has(environmentId) && isConnected(environmentId))
+      .map(({ machine }) => machine),
+  );
+
+  const rows = plan.threads.map((thread): FamilyMoveRow => {
+    const { machine } = thread;
+    const state = stateIn(move, thread);
+    const node = live.get(threadKey(thread));
+    const base = {
+      key: threadKey(thread),
+      environmentId: thread.environmentId,
+      depth: depthOf(thread),
+      title: thread.title,
+      isLead: thread.isLead,
+      machine,
+      to: null,
+      lines: [],
+      isNew: false,
+      check: null,
+      canRetry: state?.state === "failed" || (state?.state === "stopped" && left.length > 0),
+    };
+    const say = (
+      status: FamilyText | null,
+      tone: FamilyMoveRow["tone"],
+      lines: ReadonlyArray<FamilyText> = [],
+    ) => withLabel({ ...base, status, tone, lines });
+    if (!thread.moves) return say(null, "muted");
+    switch (state?.state) {
+      case undefined:
+        return isConnected(thread.environmentId)
+          ? say(msg`Not started on ${{ machine }}`, "warning")
+          : say(msg`${{ machine }} is not connected`, "warning");
+      case "moved":
+        return say(msg`Moved to ${{ place: to }}`, "done");
+      case "failed":
+        return say(msg("Could not move"), "error", [state.error ?? ""]);
+      case "gone":
+        return say(msg`No longer on ${{ machine }}`, "muted");
+      case "stopped":
+        return say(null, "muted");
+      case "moving":
+        return paused && state.mayBeThere === true
+          ? say(msg`Paused until ${{ place: to }} answers`, "warning")
+          : say(msg`Moving to ${{ place: to }}…`, "active");
+      case "finishing": {
+        if (node?.status === "asking") return say(msg("Waits for your answer"), "active");
+        const since = node?.workingSince ?? null;
+        return since === null
+          ? say(msg("Finishing its turn"), "active")
+          : say((m) => m(msg`Working for ${{ time: formatDuration(now - since, m) }}`), "active");
+      }
+      case "waiting": {
+        const before = left.filter((other) => other !== thread && isUnder(other, thread));
+        if (paused) return say(msg`Keeps working on ${{ machine }}`, "muted");
+        if (before.length === 0) return say(msg("Moves soon"), "muted");
+        return before.length === left.length - 1
+          ? say(msg("Keeps working, moves last"), "muted")
+          : say(msg`Keeps working, moves after ${{ title: before[0]!.title }}`, "muted");
+      }
+    }
+  });
+
+  // Threads that came under the family since. What was shown at the start is what happens.
+  const known = new Set(plan.threads.map(threadKey));
+  for (const { job } of parts.values())
+    for (const state of job.threads) if (state.to !== undefined) known.add(threadKey(state.to));
+  for (const node of nodes) {
+    if (known.has(node.key)) continue;
+    const { key, depth, title, isLead, machine } = node;
+    rows.push(
+      withLabel({
+        key,
+        environmentId: node.ref.environmentId,
+        depth,
+        title,
+        isLead,
+        machine,
+        to: null,
+        status: null,
+        tone: "muted",
+        lines: [msg("New since the start, so it is not part of this move.")],
+        isNew: true,
+        check: null,
+        canRetry: false,
+      }),
+    );
+  }
+
+  const count = (state: FamilyMoveThreadState["state"]) =>
+    moving.filter((thread) => stateIn(move, thread)?.state === state).length;
+  const moved = count("moved");
+  const total = moving.length;
+  const finishing = moving.filter((thread) => stateIn(move, thread)?.state === "finishing");
+  const mayBeThere = paused
+    ? moving.find((thread) => stateIn(move, thread)?.mayBeThere === true)
+    : undefined;
+  const stays = moving.filter((thread) => {
+    const state = stateIn(move, thread)?.state;
+    return state === "waiting" || state === "finishing";
+  });
+  const from = new Set(stays.map(({ machine }) => machine));
+  const [onlyFrom] = from;
+  const isDone = left.length === 0;
+  const failed = count("failed");
+  return {
+    kind: "progress",
+    title: isDone
+      ? msg`Moved to ${{ place: to }}`
+      : msg`Moving ${{ title: byKey.get(threadKey(plan.root))?.title ?? moving[0]?.title ?? "" }} to ${{ place: to }}`,
+    alert: paused
+      ? {
+          title: msg`${{ place: to }} is not answering`,
+          text: msg`The move goes on by itself when ${{ place: to }} is back.`,
+        }
+      : null,
+    moved,
+    total,
+    count: msg`${{ moved }} of ${{ total }} moved`,
+    sentence:
+      finishing.length === 0
+        ? null
+        : (m) =>
+            [
+              finishing.length === 1
+                ? m(
+                    msg`Waiting for ${{ title: finishing[0]!.title }} to finish its turn. New messages to it wait and move with it.`,
+                  )
+                : m(
+                    msg`Waiting for ${{ count: finishing.length }} threads to finish their turns. New messages to them wait and move with them.`,
+                  ),
+              ...(stays.some((thread) => thread.isLead && !finishing.includes(thread))
+                ? [m(msg("Leads keep working until they move."))]
+                : []),
+            ].join(" "),
+    rows,
+    footnote:
+      mayBeThere !== undefined
+        ? msg`${{ title: mayBeThere.title }} was just moving and may already be on ${{ place: to }}. It waits, so that it never runs twice.`
+        : stays.length > 0
+          ? (m) =>
+              [
+                stays.length === 1
+                  ? m(msg("If you stop, the thread that has not moved stays where it is."))
+                  : m(
+                      msg`If you stop, the ${{ count: stays.length }} threads that have not moved stay where they are.`,
+                    ),
+                ...(moved === 0
+                  ? []
+                  : [
+                      m(
+                        msg`What has moved stays on ${{ place: to }} and still reports to its lead.`,
+                      ),
+                    ]),
+              ].join(" ")
+          : isDone && failed > 0
+            ? msg("What could not move works on where it is, and still reports to its lead.")
+            : null,
+    error,
+    start: notStarted.size === 0 ? null : msg`Start on ${{ machines: [...notStarted].join(", ") }}`,
+    stop:
+      stays.length === 0
+        ? null
+        : from.size === 1
+          ? msg`Stop, keep ${{ count: stays.length }} on ${{ machine: onlyFrom! }}`
+          : msg`Stop, keep ${{ count: stays.length }} where they are`,
+    again: isDone && moved < total ? msg("Choose again") : null,
+  };
+}
+
+/** Whether something of this move is still to happen. */
+const isUnfinished = (move: Move) =>
+  move.plan.threads.some((thread) => {
+    if (!thread.moves) return false;
+    const state = stateIn(move, thread)?.state;
+    return state === undefined || !OVER.has(state);
+  });
+const hasFailed = (move: Move) =>
+  [...move.parts.values()].some(({ job }) => job.threads.some(({ state }) => state === "failed"));
+
+interface Suggested {
+  readonly destination?: EnvironmentId | undefined;
+  readonly choice?: FamilyMoveChoice | undefined;
+  /** The agent's request this answers. */
+  readonly turnItemId?: TurnItemId | undefined;
+}
+
+type Command<Input> = (
+  registry: AtomRegistry.AtomRegistry,
+  target: { readonly environmentId: EnvironmentId; readonly input: Input },
+) => Promise<AsyncResult.AsyncResult<unknown, unknown>>;
+
+type Asked<Input, Answer> = (target: {
+  readonly environmentId: EnvironmentId;
+  readonly input: Input;
+}) => Atom.Atom<AsyncResult.AsyncResult<Answer, unknown>>;
+
+/** What a family move asks of the machines. */
+interface FamilyMoveServer {
+  readonly inspectAtom: Asked<
+    {
+      readonly destination: EnvironmentId;
+      readonly threadIds: ReadonlyArray<ThreadId>;
+      readonly leaves: boolean;
+    },
+    ReadonlyArray<FamilyMoveInspected>
+  >;
+  readonly jobsAtom: Asked<Record<string, never>, ReadonlyArray<FamilyMoveJob>>;
+  readonly start: Command<{ readonly plan: FamilyMovePlan; readonly check: boolean }>;
+  readonly stop: Command<{ readonly id: string }>;
+  readonly retry: Command<{ readonly id: string; readonly threadId: ThreadId }>;
+}
+
+export function createFamilyMoveServer<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+): FamilyMoveServer {
+  const quiet = { reportFailure: false } as const;
+  const start = createEnvironmentRpcCommand(runtime, {
+    label: "family-move:start",
+    tag: FAMILY_MOVE_WS_METHODS.start,
+  });
+  const stop = createEnvironmentRpcCommand(runtime, {
+    label: "family-move:stop",
+    tag: FAMILY_MOVE_WS_METHODS.stop,
+  });
+  const retry = createEnvironmentRpcCommand(runtime, {
+    label: "family-move:retry",
+    tag: FAMILY_MOVE_WS_METHODS.retry,
+  });
+  return {
+    inspectAtom: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "family-move:inspect",
+      tag: FAMILY_MOVE_WS_METHODS.inspect,
+      staleTimeMs: 15_000,
+    }),
+    jobsAtom: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "family-move:jobs",
+      tag: FAMILY_MOVE_WS_METHODS.subscribe,
+    }),
+    start: (registry, target) => runAtomCommand(registry, start, target, quiet),
+    stop: (registry, target) => runAtomCommand(registry, stop, target, quiet),
+    retry: (registry, target) => runAtomCommand(registry, retry, target, quiet),
+  };
+}
+
+export function createFamilyMoves(
+  server: FamilyMoveServer,
+  input: {
+    readonly serverConfigsAtom: Atom.Atom<
+      ReadonlyMap<EnvironmentId, Pick<ServerConfig, "environment">>
+    >;
+    readonly snapshotAtom: (
+      environmentId: EnvironmentId,
+    ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+    readonly connectionPhaseAtom: (
+      environmentId: EnvironmentId,
+    ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
+    readonly subagentsAtom: (
+      ref: ScopedThreadRef,
+    ) => Atom.Atom<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> } | null>;
+    /** Where today's dialog could move this one thread. */
+    readonly optionsAtom: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: { readonly threadId: ThreadId };
+    }) => Atom.Atom<
+      AsyncResult.AsyncResult<{ readonly options: ReadonlyArray<ThreadHandoffOption> }, unknown>
+    >;
+    /** The machines a machine is linked with. */
+    readonly linkNamesAtom: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: Record<string, never>;
+    }) => Atom.Atom<
+      AsyncResult.AsyncResult<
+        { readonly links: ReadonlyArray<{ readonly environmentId: EnvironmentId }> },
+        unknown
+      >
+    >;
+    /** Threads with a message that waits on this device, which a moved thread would refuse. */
+    readonly outboxKeysAtom?: Atom.Atom<ReadonlySet<string>>;
+    /** Makes a thread that arrived over a limited link the user's own. */
+    readonly adopt: Command<{ readonly threadId: ThreadId }>;
+    readonly newId: () => string;
+  },
+) {
+  const { inspectAtom, jobsAtom } = server;
+
+  const placesAtom = Atom.make((get): ReadonlyArray<FamilyPlace> =>
+    [...get(input.serverConfigsAtom)].map(([environmentId, { environment }]) => ({
+      environmentId,
+      machine: environment.label,
+      connected: get(input.connectionPhaseAtom(environmentId)) === "connected",
+      able: environment.capabilities.familyMove === true,
+      threads: get(input.snapshotAtom(environmentId))?.threads ?? [],
+    })),
+  );
+  const treeAtom = Atom.family((key: string) => {
+    const root = JSON.parse(key) as ScopedThreadRef;
+    return Atom.make((get) =>
+      familyTree(get(placesAtom), root, get(input.subagentsAtom(root))?.subagents),
+    );
+  });
+  const treeOf = ({ environmentId, threadId }: ScopedThreadRef) =>
+    treeAtom(JSON.stringify({ environmentId, threadId }));
+
+  const allJobsAtom = Atom.make((get): ReadonlyMap<EnvironmentId, ReadonlyArray<FamilyMoveJob>> => {
+    const all = new Map<EnvironmentId, ReadonlyArray<FamilyMoveJob>>();
+    for (const { environmentId, connected, able } of get(placesAtom)) {
+      if (!connected || !able) continue;
+      const jobs = AsyncResult.getOrElse(get(jobsAtom({ environmentId, input: {} })), () => null);
+      if (jobs !== null) all.set(environmentId, jobs);
+    }
+    return all;
+  });
+  const nowAtom = Atom.make((get) => {
+    // oxlint-disable-next-line effecttsgo/global-timers -- an atom's own refresh, outside an Effect
+    const timer = setInterval(() => get.refreshSelf(), MINUTE);
+    get.addFinalizer(() => clearInterval(timer));
+    // oxlint-disable-next-line effecttsgo/global-date -- shown on the viewer's own clock
+    return Date.now();
+  });
+
+  const failureText = (result: AsyncResult.AsyncResult<unknown, unknown>): FamilyText | null => {
+    if (result._tag !== "Failure" || Cause.hasInterruptsOnly(result.cause)) return null;
+    const error = Cause.squash(result.cause) as { readonly reason?: unknown; message?: unknown };
+    return error?.reason === "changed"
+      ? msg("The threads changed just now, so nothing has started. Check the list and try again.")
+      : typeof error?.message === "string" && error.message !== ""
+        ? error.message
+        : msg("The threads could not be moved.");
+  };
+
+  /** Follows a move this app started, and makes what arrived over a limited link the user's own. */
+  const adoptOnceDone = (
+    registry: AtomRegistry.AtomRegistry,
+    id: string,
+    root: ScopedThreadRef,
+  ) => {
+    const asked = new Set<string>();
+    const readyAtom = Atom.make((get): ReadonlyArray<ScopedThreadRef> | null => {
+      const move = familyMoveOf(get(allJobsAtom), root);
+      if (move === null || move.plan.id !== id || isUnfinished(move)) return [];
+      const places = get(placesAtom);
+      const there = places.find(
+        ({ environmentId }) => environmentId === move.plan.destination.environmentId,
+      );
+      if (there === undefined) return null;
+      const arrived = [...move.parts.values()].flatMap(({ job }) =>
+        job.threads.flatMap(({ to }) => (to === undefined ? [] : [to])),
+      );
+      const waiting = arrived.filter(({ threadId }) => {
+        const shell = there.threads.find(({ id }) => id === threadId);
+        return shell !== undefined && threadAwaitsAdoption(shell);
+      });
+      if (waiting.length === 0) return null;
+      // Until each names its parent's new place, only the link that brought it may tell it.
+      const behind = new Set(
+        move.plan.threads.filter(({ moves }) => moves).map((thread) => threadKey(thread)),
+      );
+      const isLate = waiting.some(({ threadId }) => {
+        const shell = there.threads.find(({ id }) => id === threadId);
+        return shell?.delegatedFrom != null && behind.has(threadKey(shell.delegatedFrom));
+      });
+      return isLate ? [] : waiting;
+    });
+    let stop = () => {};
+    const run = (ready: ReadonlyArray<ScopedThreadRef> | null) => {
+      if (ready === null) return stop();
+      for (const { environmentId, threadId } of ready) {
+        if (asked.has(threadId)) continue;
+        asked.add(threadId);
+        void input.adopt(registry, { environmentId, input: { threadId } });
+      }
+    };
+    stop = registry.subscribe(readyAtom, run);
+    run(registry.get(readyAtom));
+  };
+
+  /** What an agent's request asks for, until its dialog is on screen. */
+  const suggestions = new Map<string, Suggested>();
+  /** One open dialog. */
+  const open = (
+    root: ScopedThreadRef,
+    suggested: Suggested = suggestions.get(threadKey(root)) ?? {},
+  ) => {
+    const rootTree = treeOf(root);
+    const destinationAtom = Atom.make<EnvironmentId | null>(suggested.destination ?? null);
+    const choiceAtom = Atom.make<FamilyMoveChoice>(suggested.choice ?? "machine");
+    const pickedAtom = Atom.make<ReadonlySet<string> | null>(null);
+    const projectsAtom = Atom.make<ReadonlyMap<string, ProjectId>>(new Map());
+    const errorAtom = Atom.make<FamilyText | null>(null);
+    const startingAtom = Atom.make(false);
+    const startedAtom = Atom.make<string | null>(null);
+    const chooseAgainAtom = Atom.make<string | null>(null);
+    /** The tree as the user first saw it. */
+    const openedAtom = Atom.make<ReadonlyMap<string, string> | null>(null);
+
+    const optionsAtom = input.optionsAtom({
+      environmentId: root.environmentId,
+      input: { threadId: root.threadId },
+    });
+    const targetAtom = Atom.make((get) => {
+      const options = AsyncResult.getOrElse(get(optionsAtom), () => null)?.options ?? [];
+      const picked = get(destinationAtom);
+      const target =
+        options.find(({ environmentId }) => environmentId === picked) ??
+        defaultHandoffTarget(options, picked) ??
+        options.find(({ reason }) => reason === null) ??
+        options[0];
+      return target === undefined
+        ? null
+        : { environmentId: target.environmentId, label: target.label };
+    });
+
+    const inspectionAtom = Atom.make((get) => {
+      const answers = new Map<string, FamilyMoveInspected>();
+      const failed = new Map<EnvironmentId, string>();
+      const target = get(targetAtom);
+      if (target === null) return { answers, failed };
+      const byMachine = new Map<EnvironmentId, Array<ThreadId>>();
+      for (const { ref, place } of get(rootTree)) {
+        if (place !== "ready" || ref.environmentId === target.environmentId) continue;
+        const ids = byMachine.get(ref.environmentId);
+        if (ids === undefined) byMachine.set(ref.environmentId, [ref.threadId]);
+        else ids.push(ref.threadId);
+      }
+      for (const [environmentId, ids] of byMachine)
+        for (let from = 0; from < ids.length; from += INSPECTED_AT_ONCE) {
+          const threadIds = ids.slice(from, from + INSPECTED_AT_ONCE);
+          const ask = (leaves: boolean) =>
+            get(
+              inspectAtom({
+                environmentId,
+                input: { destination: target.environmentId, threadIds, leaves },
+              }),
+            );
+          const quick = ask(false);
+          if (quick._tag === "Failure") {
+            const error = Cause.squash(quick.cause);
+            failed.set(environmentId, error instanceof Error ? error.message : "");
+          }
+          const slow = AsyncResult.getOrElse(ask(true), () => null);
+          for (const one of slow ?? AsyncResult.getOrElse(quick, () => []))
+            answers.set(threadKey({ environmentId, threadId: one.threadId }), one);
+        }
+      return { answers, failed };
+    });
+
+    const rowStatesAtom = Atom.make((get): ReadonlyArray<FamilyRowState> => {
+      const target = get(targetAtom);
+      const nodes = get(rootTree);
+      if (target === null) return [];
+      const { answers, failed } = get(inspectionAtom);
+      return familyRows({
+        nodes,
+        destination: target.environmentId,
+        inspected: answers,
+        failed,
+        projects: get(projectsAtom),
+        choice: get(choiceAtom),
+        picked: get(pickedAtom) ?? sameMachine(nodes),
+      });
+    });
+    const sameMachine = (nodes: ReadonlyArray<FamilyNode>): ReadonlySet<string> =>
+      new Set(
+        nodes
+          .filter(({ ref }) => ref.environmentId === nodes[0]?.ref.environmentId)
+          .map(({ key }) => key),
+      );
+
+    const moveAtom = Atom.make((get) => {
+      const move = familyMoveOf(get(allJobsAtom), root);
+      if (move === null || get(chooseAgainAtom) === move.plan.id) return null;
+      return isUnfinished(move) || hasFailed(move) || get(startedAtom) === move.plan.id
+        ? move
+        : null;
+    });
+
+    const chooseView = (get: Atom.AtomContext): FamilyMoveView => {
+      const options = get(optionsAtom);
+      const nodes = get(rootTree);
+      const target = get(targetAtom);
+      const [first] = nodes;
+      if (first === undefined || (options._tag !== "Success" && options._tag !== "Failure"))
+        return { kind: "loading" };
+      const states = get(rowStatesAtom);
+      const choice = get(choiceAtom);
+      const { answers } = get(inspectionAtom);
+      const place = target?.label ?? "";
+      const opened = get(openedAtom);
+      const current = new Set(nodes.map(({ key }) => key));
+      const isNew = (key: string) => opened !== null && !opened.has(key);
+      const added = nodes.filter(({ key }) => isNew(key)).length;
+      const gone = [...(opened ?? [])]
+        .filter(([key]) => !current.has(key))
+        .map(([, title]) => title);
+
+      const rows = states.map((state): FamilyMoveRow => {
+        const { node, goes, obstacle } = state;
+        const { ref, key, depth, title, isLead, machine, status } = node;
+        const isWanted =
+          obstacle !== null &&
+          (choice === "own" ||
+            choice === "everywhere" ||
+            (choice === "machine" && ref.environmentId === first.ref.environmentId) ||
+            (choice === "thread" && node === first));
+        const why = isWanted ? familyObstacleLabel(state, place) : null;
+        return withLabel({
+          key,
+          environmentId: ref.environmentId,
+          depth,
+          title,
+          isLead,
+          machine,
+          to: goes ? place : null,
+          status: null,
+          tone: goes ? "plain" : "muted",
+          lines: [
+            ...(isNew(key) ? [msg("New since you opened this.")] : []),
+            ...(goes && status === "working" ? [msg("Working. Moves when its turn ends.")] : []),
+            ...(goes && status === "asking"
+              ? [msg("Waits for your answer. Moves when its turn ends.")]
+              : []),
+            ...(goes ? leavesLines(answers.get(key)?.leaves, machine) : []),
+            ...(why === null ? [] : [why]),
+          ],
+          isNew: isNew(key),
+          check: choice === "own" ? { checked: goes, disabled: obstacle !== null } : null,
+          canRetry: false,
+        });
+      });
+
+      const countOf = (id: FamilyMoveChoice) =>
+        familyRows({
+          nodes,
+          destination: target?.environmentId ?? first.ref.environmentId,
+          inspected: answers,
+          failed: get(inspectionAtom).failed,
+          projects: get(projectsAtom),
+          choice: id,
+          picked: get(pickedAtom) ?? sameMachine(nodes),
+        }).filter(({ goes }) => goes).length;
+      const onMachine = sameMachine(nodes).size;
+      const totals = { thread: 1, machine: onMachine, everywhere: nodes.length, own: nodes.length };
+      const labels: Record<FamilyMoveChoice, FamilyText> = {
+        thread: first.isLead ? msg("Just this lead") : msg("Just this thread"),
+        machine: msg`Also its threads on ${{ machine: first.machine }}`,
+        everywhere: msg("All its threads, everywhere"),
+        own: msg("Choose threads"),
+      };
+
+      const going = states.filter(({ goes }) => goes);
+      const goingKeys = new Set(going.map(({ node }) => node.key));
+      const staying = states.filter(({ goes }) => !goes);
+      const byKey = new Map(nodes.map((node) => [node.key, node]));
+      const parentOf = ({ parent }: FamilyNode) =>
+        parent === null ? undefined : byKey.get(threadKey(parent));
+      const topStaying = staying.filter(({ node }) => {
+        const parent = parentOf(node);
+        return parent !== undefined && goingKeys.has(parent.key);
+      });
+      const [only] = topStaying;
+      const unlinked =
+        target === null ? [] : unlinkedMachines(get, target.environmentId, topStaying);
+      const waitsHere = get(input.outboxKeysAtom ?? NO_OUTBOX);
+      const unsent = going.filter(({ node }) => waitsHere.has(node.key));
+      const seenProjects = new Set<string>();
+      const projects = states.flatMap(({ node, obstacle, projectId }): Array<FamilyMoveProject> => {
+        const answer = answers.get(node.key);
+        if (answer?.needsProject !== true || (obstacle !== null && obstacle !== "project"))
+          return [];
+        const key = familyProjectKey(node.ref.environmentId, answer.projectId);
+        const isUsed =
+          choice === "everywhere" ||
+          choice === "own" ||
+          node.ref.environmentId === first.ref.environmentId;
+        if (seenProjects.has(key) || !isUsed) return [];
+        seenProjects.add(key);
+        return [{ key, threadRef: node.ref, machine: node.machine, projectId }];
+      });
+      const isChecking = states.some(
+        ({ obstacle, node }) =>
+          obstacle === "checking" &&
+          (choice !== "thread" || node === first) &&
+          (choice !== "machine" || node.ref.environmentId === first.ref.environmentId),
+      );
+      const starting = get(startingAtom);
+      return {
+        kind: "choose",
+        destinations: (AsyncResult.getOrElse(options, () => null)?.options ?? []).map(
+          ({ environmentId, label }) => ({ environmentId, label }),
+        ),
+        destination: target,
+        choices: CHOICES.map((id) => ({
+          id,
+          label: labels[id],
+          count: ofLabel(countOf(id), totals[id]),
+          selected: id === choice,
+        })),
+        rows,
+        projects,
+        changed:
+          added === 0 && gone.length === 0
+            ? null
+            : (m) =>
+                [
+                  m(msg("The threads changed since you opened this.")),
+                  ...(added === 0
+                    ? []
+                    : [
+                        m(
+                          msg`${plural(added, {
+                            one: part`${{ count: added }} is new.`,
+                            other: part`${{ count: added }} are new.`,
+                          })}`,
+                        ),
+                      ]),
+                  ...(gone.length === 0
+                    ? []
+                    : [m(msg`No longer here: ${{ titles: gone.join(", ") }}.`)]),
+                ].join(" "),
+        notes: [
+          ...(topStaying.length === 0
+            ? []
+            : topStaying.length === 1 && choice !== "own"
+              ? [
+                  msg`${{ title: only!.node.title }} stays, and still reports to ${{ parent: parentOf(only!.node)?.title ?? "" }}.`,
+                ]
+              : [msg("Threads that stay keep reporting to their lead.")]),
+          ...unlinked.map(
+            (machine) =>
+              msg`${{ place }} is not linked with ${{ machine }}. Threads there can still report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`,
+          ),
+          msg(
+            "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
+          ),
+        ],
+        error:
+          options._tag === "Failure"
+            ? failureText(options)
+            : unsent.length > 0
+              ? msg(
+                  "A message is still waiting to send from this device. Send or discard it first.",
+                )
+              : get(errorAtom),
+        action: {
+          label:
+            target === null
+              ? msg("Move threads")
+              : msg`${plural(going.length, {
+                  one: part`Move ${{ count: going.length }} thread to ${{ place }}`,
+                  other: part`Move ${{ count: going.length }} threads to ${{ place }}`,
+                })}`,
+          enabled:
+            target !== null && going.length > 0 && unsent.length === 0 && !starting && !isChecking,
+        },
+        starting,
+      };
+    };
+
+    /** Machines of threads that stay, which the new place could not reach. */
+    const unlinkedMachines = (
+      get: Atom.AtomContext,
+      destination: EnvironmentId,
+      staying: ReadonlyArray<FamilyRowState>,
+    ): ReadonlyArray<string> => {
+      if (get(input.connectionPhaseAtom(destination)) !== "connected") return [];
+      const names = AsyncResult.getOrElse(
+        get(input.linkNamesAtom({ environmentId: destination, input: {} })),
+        () => null,
+      );
+      if (names === null) return [];
+      const linked = new Set(names.links.map(({ environmentId }) => environmentId));
+      return [
+        ...new Set(
+          staying
+            .filter(
+              ({ node }) =>
+                node.ref.environmentId !== destination && !linked.has(node.ref.environmentId),
+            )
+            .map(({ node }) => node.machine),
+        ),
+      ];
+    };
+
+    const viewAtom = Atom.make((get): FamilyMoveView => {
+      const move = get(moveAtom);
+      if (move === null) return chooseView(get);
+      const connected = new Set(
+        get(placesAtom)
+          .filter((place) => place.connected && place.able)
+          .map(({ environmentId }) => environmentId),
+      );
+      const rootState = stateIn(move, move.plan.root);
+      const nodes = get(treeOf(rootState?.to ?? move.plan.root));
+      return familyProgress({
+        move,
+        nodes,
+        isConnected: (environmentId) => connected.has(environmentId),
+        now: get(nowAtom),
+        error: get(errorAtom),
+      });
+    });
+
+    /** Every machine checks first, so that none begins when another one refuses. */
+    const send = async (registry: AtomRegistry.AtomRegistry, plan: FamilyMovePlan) => {
+      const machines = [...new Set(plan.threads.map(({ environmentId }) => environmentId))].filter(
+        (environmentId) => {
+          const place = registry.get(placesAtom).find((one) => one.environmentId === environmentId);
+          return (
+            place?.connected === true &&
+            place.able &&
+            environmentId !== plan.destination.environmentId
+          );
+        },
+      );
+      const leaving = machines.filter((environmentId) =>
+        plan.threads.some((thread) => thread.moves && thread.environmentId === environmentId),
+      );
+      for (const [check, asked] of [
+        [true, machines],
+        [false, leaving],
+      ] as const) {
+        const results = await Promise.all(
+          asked.map((environmentId) =>
+            server.start(registry, { environmentId, input: { plan, check } }),
+          ),
+        );
+        const failed = results.find(({ _tag }) => _tag === "Failure");
+        if (failed !== undefined) return failureText(failed);
+      }
+      return null;
+    };
+
+    const act = async (
+      registry: AtomRegistry.AtomRegistry,
+      run: () => Promise<FamilyText | null>,
+    ) => {
+      if (registry.get(startingAtom)) return;
+      registry.set(startingAtom, true);
+      registry.set(errorAtom, null);
+      try {
+        registry.set(errorAtom, await run());
+      } finally {
+        registry.set(startingAtom, false);
+      }
+    };
+
+    /** Keeps the tree the user sees first, to name what changes after it. */
+    const remember = (registry: AtomRegistry.AtomRegistry) => {
+      suggestions.delete(threadKey(root));
+      if (registry.get(openedAtom) !== null) return;
+      const nodes = registry.get(rootTree);
+      if (nodes.length > 0)
+        registry.set(openedAtom, new Map(nodes.map(({ key, title }) => [key, title])));
+    };
+
+    return {
+      viewAtom,
+      remember,
+      setDestination: (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) => {
+        registry.set(errorAtom, null);
+        registry.set(destinationAtom, environmentId);
+      },
+      setChoice: (registry: AtomRegistry.AtomRegistry, choice: FamilyMoveChoice) => {
+        registry.set(errorAtom, null);
+        registry.set(choiceAtom, choice);
+      },
+      toggle: (registry: AtomRegistry.AtomRegistry, key: string) => {
+        const picked = new Set(registry.get(pickedAtom) ?? sameMachine(registry.get(rootTree)));
+        if (!picked.delete(key)) picked.add(key);
+        registry.set(pickedAtom, picked);
+      },
+      setProject: (registry: AtomRegistry.AtomRegistry, key: string, projectId: ProjectId) =>
+        registry.set(projectsAtom, new Map([...registry.get(projectsAtom), [key, projectId]])),
+      start: (registry: AtomRegistry.AtomRegistry) =>
+        act(registry, async () => {
+          const target = registry.get(targetAtom);
+          const states = registry.get(rowStatesAtom);
+          const [first] = states;
+          if (target === null || first === undefined) return null;
+          const plan: FamilyMovePlan = {
+            id: input.newId(),
+            root: first.node.ref,
+            destination: target,
+            choice: registry.get(choiceAtom),
+            threads: states.map(({ node, goes, projectId }) => ({
+              ...node.ref,
+              title: node.title,
+              machine: node.machine,
+              parent: node.parent,
+              pointer: node.pointer,
+              isLead: node.isLead,
+              moves: goes,
+              ...(projectId === undefined ? {} : { projectId }),
+              ...(suggested.turnItemId === undefined || node !== first.node
+                ? {}
+                : { turnItemId: suggested.turnItemId }),
+            })),
+          };
+          // Set first, so that the dialog follows the move even when one machine's answer is lost.
+          registry.set(startedAtom, plan.id);
+          const failed = await send(registry, plan);
+          adoptOnceDone(registry, plan.id, first.node.ref);
+          return failed;
+        }),
+      /** Gives machines their part that never got it. */
+      startRest: (registry: AtomRegistry.AtomRegistry) =>
+        act(registry, async () => {
+          const move = registry.get(moveAtom);
+          return move === null ? null : send(registry, move.plan);
+        }),
+      stop: (registry: AtomRegistry.AtomRegistry) =>
+        act(registry, async () => {
+          const move = registry.get(moveAtom);
+          if (move === null) return null;
+          const results = await Promise.all(
+            [...move.parts.keys()].map((environmentId) =>
+              server.stop(registry, { environmentId, input: { id: move.plan.id } }),
+            ),
+          );
+          const failed = results.find(({ _tag }) => _tag === "Failure");
+          return failed === undefined ? null : failureText(failed);
+        }),
+      retry: (registry: AtomRegistry.AtomRegistry, key: string) =>
+        act(registry, async () => {
+          const move = registry.get(moveAtom);
+          const thread = move?.plan.threads.find((one) => threadKey(one) === key);
+          if (move === null || thread === undefined) return null;
+          const { environmentId, threadId } = thread;
+          return failureText(
+            await server.retry(registry, { environmentId, input: { id: move.plan.id, threadId } }),
+          );
+        }),
+      chooseAgain: (registry: AtomRegistry.AtomRegistry) =>
+        registry.set(chooseAgainAtom, registry.get(moveAtom)?.plan.id ?? null),
+    };
+  };
+
+  return {
+    open,
+    /** The next dialog of this thread starts with what the agent asked for. */
+    suggest: (ref: ScopedThreadRef, suggested: Suggested) =>
+      suggestions.set(threadKey(ref), suggested),
+    /** Whether the family dialog has more to offer than the one for a single thread. */
+    hasFamilyAtom: Atom.family((key: string) => {
+      const ref = JSON.parse(key) as ScopedThreadRef;
+      return Atom.make((get) => {
+        const place = get(placesAtom).find(
+          ({ environmentId }) => environmentId === ref.environmentId,
+        );
+        if (place?.able !== true) return false;
+        return get(treeOf(ref)).length > 1 || familyMoveOf(get(allJobsAtom), ref) !== null;
+      });
+    }),
+  };
+}
+
+const NO_OUTBOX = Atom.make(NO_KEYS);
+export type FamilyMoves = ReturnType<typeof createFamilyMoves>;
+export type FamilyMoveSession = ReturnType<FamilyMoves["open"]>;
+export const familyKey = ({ environmentId, threadId }: ScopedThreadRef) =>
+  JSON.stringify({ environmentId, threadId });

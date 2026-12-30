@@ -271,7 +271,7 @@ A lead can start threads on a [linked machine](./remote-access.md). They join th
 Open the lead's menu and choose **Continue on another machine**. The lead arrives as a lead: with its brief, its open questions and their snoozes, its tags, pull requests and watches, its check-ins, and the messages that still waited.
 
 - **Everything you typed goes along, and everything the lead told you.** Of the rest, the newest messages do. Before you start, the dialog says how many older ones stay, and whether files that Git ignores or pictures in messages stay too. The copy left behind keeps them and can still be read.
-- **Its threads stay where they are, and follow it.** The lead lists them at its new place. One that still works goes on: its result and its questions reach the lead there, once. When it is idle, it points to the new place.
+- **Threads that stay where they are follow it.** The lead lists them at its new place. One that still works goes on: its result and its questions reach the lead there, once. When it is idle, it points to the new place.
 - **A thread that moves is found again too.** Its lead's follow-ups and stops go to where it is now.
 - **If one of the machines is off,** the link follows when it is back. Until then the lead's list says which machine it waits for. The machine the lead came from passes on the results of work that was already running, so leave it on until that is done.
 - **If two machines are not linked with each other,** the lead can see such a thread but not steer it. Link them to change that.
@@ -281,6 +281,28 @@ Open the lead's menu and choose **Continue on another machine**. The lead arrive
 - **Check-ins and other scheduled tasks** that write to the lead move with it. Over a link with limited access, and for webhooks or tasks with a script, they arrive switched off.
 - **If the connection breaks,** the move goes on from where it stopped. If the other machine is gone for more than a few minutes, the move gives up and the lead works on here. Only in the last step, when the lead may already have arrived there, does it keep asking until the other machine answers. So the lead never works in two places.
 - **While it moves,** you cannot change its waiting messages. One that cannot start on the other machine, for example because its agent is not set up there, waits there on hold.
+
+### Move its threads with it
+
+The same menu entry moves a lead together with the threads under it. It works for a lead, for a lead under another lead, and for any thread that has threads under it. Choose the machine, then what goes along:
+
+- **Just this lead.** Everything under it stays.
+- **Also its threads on this machine.** This is chosen for you. Threads on other machines stay there.
+- **All its threads, everywhere.** Threads on other machines go to the chosen one too, where their machine is linked with it.
+- **Choose threads.** Tick the ones that should go.
+
+The list below shows every thread with the machine it is on, where it goes or that it stays, and why one cannot move. The button says how many go. Nothing moves before you press it, and what the list shows is what happens. If a thread was added or changed while you looked, the dialog says so first. One that is added after the start is shown, but not moved.
+
+- **One thread moves at a time, leads after their threads.** A thread that works or waits for your answer moves when its turn ends. Until then its leads go on working where they are.
+- **What you send to a thread that is about to move** waits and moves with it. If you stop its turn, the message stays on hold at the new place until you send it.
+- **Finished threads stay finished.** Moving does not start a turn in them.
+- **You can close the app.** The machines go on by themselves, also after a restart. Open the same menu entry again to see how far it is.
+- **If the other machine is off,** the threads that have not moved work on, and the move goes on when it is back.
+- **If one thread cannot move,** it stays where it is and still belongs to its lead. The list says why, and **Try again** moves just that one.
+- **Stop** keeps everything that has not moved. What has moved stays at its new place.
+- **An agent can suggest it.** Its card then has **Move with its threads…**, which opens the same dialog. You decide what goes.
+
+Archived threads stay behind.
 
 ## Limits
 

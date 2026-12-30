@@ -6,6 +6,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { FamilyMoveSuggestion } from "@t3tools/contracts/familyLinksFork";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import {
   isCompactionCommandMessage,
@@ -41,6 +42,7 @@ import * as Stream from "effect/Stream";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { isLeadThread } from "@t3tools/shared/leadThreads";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
@@ -104,6 +106,8 @@ export class ThreadHandoff extends Context.Service<
         readonly environmentId?: EnvironmentId | undefined;
         readonly projectId?: ProjectId | undefined;
         readonly continuationPrompt?: string | undefined;
+        /** Fork: which threads under it to suggest moving along. */
+        readonly threads?: FamilyMoveSuggestion | undefined;
       },
     ) => Effect.Effect<
       { readonly environmentId?: EnvironmentId; readonly label?: string },
@@ -119,7 +123,16 @@ export class ThreadHandoff extends Context.Service<
       readonly environmentId: EnvironmentId;
       readonly projectId?: ProjectId | undefined;
       readonly turnItemId?: TurnItemId | undefined;
+      /** Fork: the family move this is part of. A thread at work then leaves when its turn ends. */
+      readonly family?: string | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
+    /** Fork: the project there with this thread's repository, or null when the user has to pick. */
+    readonly projectThere: (
+      thread: OrchestrationV2AppThread,
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<{ readonly projectId: ProjectId | null }, ThreadHandoffError>;
+    /** Fork: whether this thread works in a scratch folder, which moves without Git. */
+    readonly movesScratch: (thread: OrchestrationV2AppThread) => Effect.Effect<boolean>;
     /**
      * Declines the request `turnItemId`, cancels a move still waiting for its turn to end, or
      * clears a failed one, so its notice closes on every client.
@@ -147,7 +160,7 @@ const stillFenced = (threadId: ThreadId) =>
     ? "This thread arrived over a limited link. Its user here makes it a normal thread before it can move on."
     : "This thread was started over a limited link, so it cannot move to another machine.";
 
-const SUBAGENTS_STILL_WORK =
+export const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
 
 const MAX_SUBAGENTS_CARRIED = 500;
@@ -1383,7 +1396,10 @@ const make = Effect.gen(function* () {
     card: Pick<
       RequestCard,
       "id" | "threadId" | "runId" | "nodeId" | "environmentId" | "label" | "projectId"
-    > & { readonly continuationPrompt?: string | undefined },
+    > & {
+      readonly continuationPrompt?: string | undefined;
+      readonly threads?: FamilyMoveSuggestion | undefined;
+    },
     handoffStatus: RequestCard["handoffStatus"],
   ) =>
     threads
@@ -1400,6 +1416,7 @@ const make = Effect.gen(function* () {
         ...(card.continuationPrompt === undefined
           ? {}
           : { continuationPrompt: card.continuationPrompt }),
+        ...(card.threads === undefined ? {} : { threads: card.threads }),
         handoffStatus,
       })
       .pipe(
@@ -1492,6 +1509,7 @@ const make = Effect.gen(function* () {
           nodeId: run.rootNodeId,
           ...suggestion,
           continuationPrompt: input.continuationPrompt,
+          threads: input.threads,
         },
         "pending",
       );
@@ -1560,7 +1578,11 @@ const make = Effect.gen(function* () {
         departure !== undefined && (yield* departure.movesWhole(thread, input.environmentId));
       const busy = records.runs.some(
         (run) =>
-          !(carriesQueue && request === undefined && run.status === "queued") &&
+          !(
+            carriesQueue &&
+            (request === undefined || input.family !== undefined) &&
+            run.status === "queued"
+          ) &&
           ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((status) => status === run.status),
       );
       const base = {
@@ -1568,15 +1590,23 @@ const make = Effect.gen(function* () {
         environmentId: input.environmentId,
         label: link.label,
         projectId,
+        ...(input.family === undefined ? {} : { family: input.family }),
         ...(request?.continuationPrompt === undefined
           ? {}
           : { continuationPrompt: request.continuationPrompt }),
+        // Fork: moving a family starts nobody, except the agent that asked to go on there.
+        ...(input.family !== undefined &&
+        request !== undefined &&
+        request.continuationPrompt === undefined &&
+        !isLeadThread(thread)
+          ? { continuationPrompt: DEFAULT_CONTINUATION }
+          : {}),
       };
       // Once the move starts, the server owns it even if the client stops waiting.
       return yield* Effect.gen(function* () {
         if (busy) {
           // The agent that asked is still in its turn; anything else the user stops first.
-          if (request === undefined) {
+          if (request === undefined && input.family === undefined) {
             return yield* new ThreadHandoffError({
               reason: "refused",
               message: "The thread is running a turn. Stop it, then move it.",
@@ -1587,7 +1617,7 @@ const make = Effect.gen(function* () {
             ...base,
             acceptedAt: DateTime.formatIso(yield* DateTime.now),
           };
-          yield* setHandoff(input.threadId, current, pending, "pending", undefined, request.id);
+          yield* setHandoff(input.threadId, current, pending, "pending", undefined, request?.id);
           // The turn may have ended while the other machine was asked about its projects.
           yield* settle(input.threadId);
           const settled = yield* threads
@@ -1715,11 +1745,14 @@ const make = Effect.gen(function* () {
         const writtenSince = records.messages.some(
           (message) => asked !== undefined && DateTime.isGreaterThan(message.createdAt, asked),
         );
-        if (writtenSince || records.runs.some((run) => run.status === "queued")) {
+        // Fork: in a family move, new messages wait and go along.
+        const goesAlong = handoff.family !== undefined;
+        if (!goesAlong && (writtenSince || records.runs.some((run) => run.status === "queued"))) {
           yield* setHandoff(threadId, "pending", null, "cancel-by-user", handoff.handoffId);
           return;
         }
         if (yield* subagentsStillWork(threadId, handoff.environmentId)) {
+          if (goesAlong) return;
           const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
           yield* failMove(threadId, "pending", {
             ...failed,
@@ -1729,7 +1762,12 @@ const make = Effect.gen(function* () {
           return;
         }
         const { acceptedAt: _accepted, ...moving } = handoff;
-        yield* setHandoff(threadId, "pending", { ...moving, state: "departing" }, "departing");
+        yield* setHandoff(
+          threadId,
+          "pending",
+          { ...moving, state: "departing", ...(goesAlong ? { carriesQueue: true } : {}) },
+          "departing",
+        );
       }
       const now = yield* threads.getThreadRecords(threadId, []);
       if (now.thread.handoff?.state === "departing") {
@@ -1777,7 +1815,27 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return ThreadHandoff.of({ options, propose, start, cancel, adopt, start_, settle });
+  const projectThere: ThreadHandoff["Service"]["projectThere"] = Effect.fn(
+    "ThreadHandoff.projectThere",
+  )(function* (thread, environmentId) {
+    return yield* inspectRemoteProject(scopeFor(thread), environmentId, thread.projectId);
+  });
+  const movesScratch: ThreadHandoff["Service"]["movesScratch"] = (thread) =>
+    thread.worktreePath === null
+      ? Effect.succeed(false)
+      : managedFolders.isScratchProject(thread.projectId);
+
+  return ThreadHandoff.of({
+    options,
+    propose,
+    start,
+    cancel,
+    adopt,
+    start_,
+    settle,
+    projectThere,
+    movesScratch,
+  });
 });
 
 export const layer = Layer.effect(ThreadHandoff, make);

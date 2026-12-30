@@ -16,76 +16,30 @@ import {
 } from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Ref from "effect/Ref";
 
-import { parentOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { landFamily } from "./familyLandingFork.ts";
 import {
   adopt,
+  at,
+  childrenAt,
   create,
   createLead,
   delegate,
+  finished,
+  holdTurns,
   type Machine,
   makeNetwork,
   move,
+  name,
+  parentAt,
+  quiet,
+  running,
+  saidTo,
   say,
+  settle,
 } from "./FamilyLinksFork.testkit.ts";
 import { layerTestHost, until } from "./WholeThreadMoveFork.testkit.ts";
-
-const parentAt = (on: Machine, id: ThreadId) =>
-  Effect.map(on.projections.getThreadRecords(id, []), ({ thread }) =>
-    parentOf(thread, on.environmentId),
-  );
-/** The threads a parent's records name, each once, with whether they are done. */
-const at = (on: Machine, id: ThreadId) => ({ environmentId: on.environmentId, threadId: id });
-const name = (on: Machine, id: ThreadId) => `${on.environmentId}/${id}`;
-const childrenAt = (on: Machine, id: ThreadId) =>
-  Effect.map(on.projections.getThreadRecords(id, ["subagents"]), ({ subagents }) =>
-    subagents.map(({ childThreadId, remoteChild, status, result }) => ({
-      at:
-        childThreadId === null
-          ? `${remoteChild?.environmentId}/${remoteChild?.threadId}`
-          : `${on.environmentId}/${childThreadId}`,
-      status,
-      result,
-    })),
-  );
-const look = (on: Machine) => Effect.flatMap(on.family, (family) => family.look);
-/** Runs what is due again now rather than after its wait. */
-const settle = (...machines: ReadonlyArray<Machine>) =>
-  Effect.forEach(
-    [...machines, ...machines],
-    (on) =>
-      Effect.andThen(
-        Effect.orDie(on.sql`UPDATE t3_fork_family_updates SET next_at = ''`),
-        look(on),
-      ),
-    { discard: true },
-  );
-const saidTo = (on: Machine, id: ThreadId, text: string) =>
-  Effect.map(on.projections.getThreadRecords(id, ["messages"]), ({ messages }) =>
-    messages.filter((message) => message.text.includes(text)),
-  );
-/** Turns on this machine stay open until the returned effect runs. */
-const holdTurns = (on: Machine) =>
-  Effect.gen(function* () {
-    const done = yield* Deferred.make<void>();
-    yield* Ref.set(on.hold, Deferred.await(done));
-    return Effect.andThen(
-      Ref.set(on.hold, Effect.void),
-      Effect.asVoid(Deferred.succeed(done, undefined)),
-    );
-  });
-/** Nothing runs there, so the thread may move or get another parent. */
-const quiet = (on: Machine, id: ThreadId) =>
-  until(on, id, ({ runs }) => !runs.some(({ status }) => WORKING.has(status)));
-const WORKING = new Set(["preparing", "starting", "running", "waiting"]);
-const running = (on: Machine, id: ThreadId) =>
-  until(on, id, ({ runs }) => runs.some(({ status }) => status === "running"));
-const finished = (on: Machine, id: ThreadId) =>
-  until(on, id, ({ runs }) => runs.length > 0 && runs.every((run) => run.status === "completed"));
 
 it.live(
   "a child still at work reports to its lead's new place once, and follows it when idle",

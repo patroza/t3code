@@ -44,6 +44,7 @@
     "./leadThreadRpc": "./src/leadThreadRpc.ts",
     "./threadMoveFork": "./src/threadMoveFork.ts",
     "./familyLinksFork": "./src/familyLinksFork.ts",
+    "./familyMoveRpc": "./src/familyMoveRpc.ts",
     "./ipc": "./src/ipc.ts",
     "./issue": "./src/issue.ts",
     "./keybindings": "./src/keybindings.ts",

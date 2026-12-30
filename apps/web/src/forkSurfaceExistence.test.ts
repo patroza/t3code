@@ -47,6 +47,23 @@ describe("fork identity surfaces", () => {
   });
 });
 
+// Every place that moves a thread opens one dialog per client, which hands a family to these.
+describe("moving a thread together with those under it", () => {
+  it.each([
+    ["components/chat/ThreadHandoffDialog.tsx", "<FamilyMoveDialog {...props} />"],
+    ["components/chat/ThreadHandoffBanner.tsx", "<ShowFamilyMove threadRef="],
+    ["components/chat/HandoffRequestCard.tsx", "<MoveWithThreads"],
+    ["../../mobile/src/features/threads/ThreadHandoffSheet.tsx", "<FamilyMoveSheet threadRef="],
+    ["../../mobile/src/features/threads/ThreadHandoffCard.tsx", "<ShowFamilyMove threadRef="],
+    ["../../mobile/src/features/threads/HandoffRequestCard.tsx", "<MoveWithThreads"],
+    ["../../mobile-nitro/src/features/thread/ThreadHandoffSheet.tsx", "<FamilyMovePage"],
+    ["../../mobile-nitro/src/features/thread/ThreadHandoffCard.tsx", "<ShowFamilyMove threadRef="],
+    ["../../mobile-nitro/src/features/thread/HandoffRequestCard.tsx", "<MoveWithThreads"],
+  ])("%s keeps %s", (file, hook) => {
+    expect(readSrc(file)).toContain(hook);
+  });
+});
+
 // Goes with the fork's outbox once pingdotgg/t3code#59089 or its successor replaces it.
 describe("fork message outbox", () => {
   it.each([

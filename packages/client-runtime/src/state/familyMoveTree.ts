@@ -1,0 +1,297 @@
+/** Fork: the threads under a thread, on every machine this app knows, and which of them can move. */
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type {
+  FamilyMoveChoice,
+  FamilyMoveInspected,
+  FamilyMoveObstacle,
+} from "@t3tools/contracts/familyMoveRpc";
+import {
+  isProviderNativeSubagentThread,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { familyPointer, isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import * as DateTime from "effect/DateTime";
+import { msg, type Msg } from "gt-i18n";
+
+import { threadKey } from "./entities.ts";
+
+type Text = Msg | string;
+
+export interface FamilyPlace {
+  readonly environmentId: EnvironmentId;
+  readonly machine: string;
+  readonly connected: boolean;
+  /** Its version can move a family. */
+  readonly able: boolean;
+  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+}
+
+export interface FamilyNode {
+  readonly key: string;
+  readonly ref: ScopedThreadRef;
+  readonly parent: ScopedThreadRef | null;
+  readonly depth: number;
+  readonly title: string;
+  readonly machine: string;
+  readonly isLead: boolean;
+  /** What the thread itself says of its parent. The server compares it at the start. */
+  readonly pointer: string;
+  readonly status: "idle" | "working" | "asking";
+  readonly workingSince: number | null;
+  readonly place: "ready" | "unreachable" | "old";
+}
+
+const refOf = ({ environmentId, threadId }: ScopedThreadRef): ScopedThreadRef => ({
+  environmentId,
+  threadId,
+});
+const WORKING: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+]);
+const MAX_DEPTH = 32;
+
+interface Copy extends ScopedThreadRef {
+  readonly place: FamilyPlace;
+  readonly shell: OrchestrationV2ThreadShell;
+}
+
+/** Below `root` in the order of a list: each thread before those under it. */
+export function familyTree(
+  places: ReadonlyArray<FamilyPlace>,
+  root: ScopedThreadRef,
+  /** What the root keeps of threads it sent to machines this app is not connected to. */
+  recorded: ReadonlyArray<OrchestrationV2Subagent> = [],
+): ReadonlyArray<FamilyNode> {
+  const copies = new Map<string, Copy>();
+  const byTag = new Map<string, Array<Copy>>();
+  for (const place of places)
+    for (const shell of place.threads) {
+      const copy = { environmentId: place.environmentId, threadId: shell.id, place, shell };
+      copies.set(threadKey(copy), copy);
+      const tag = ledByTag(shell.id);
+      const same = byTag.get(tag);
+      if (same === undefined) byTag.set(tag, [copy]);
+      else same.push(copy);
+    }
+  /** Where a thread is now. A relative can still name the place it left. */
+  const latest = (ref: ScopedThreadRef): string => {
+    let at = threadKey(ref);
+    for (let step = 0; step < MAX_DEPTH; step++) {
+      const handoff = copies.get(at)?.shell.handoff;
+      if (handoff?.state !== "departed") return at;
+      at = threadKey(handoff);
+    }
+    return at;
+  };
+  const parentOf = ({ environmentId, shell }: Copy): string | null => {
+    const tag = ledByTagOf(shell);
+    const from = shell.delegatedFrom ?? null;
+    if (tag !== null) {
+      const named = byTag.get(tag) ?? [];
+      const at = (from ?? { environmentId }).environmentId;
+      const lead =
+        named.find((copy) => copy.environmentId === at) ??
+        (from === null && named.length === 1 ? named[0] : undefined);
+      if (lead !== undefined) return latest(lead);
+    }
+    const { parentThreadId, relationshipToParent } = shell.lineage;
+    if (relationshipToParent === "subagent" && parentThreadId !== null)
+      return latest({ environmentId, threadId: parentThreadId });
+    return from === null ? null : latest(refOf(from));
+  };
+  const children = new Map<string, Array<Copy>>();
+  for (const copy of copies.values()) {
+    const { shell } = copy;
+    if (
+      shell.archivedAt !== null ||
+      shell.deletedAt !== null ||
+      shell.handoff?.state === "departed" ||
+      shell.lineage.workflowStep === true ||
+      isProviderNativeSubagentThread(shell)
+    )
+      continue;
+    const parent = parentOf(copy);
+    if (parent === null) continue;
+    const beside = children.get(parent);
+    if (beside === undefined) children.set(parent, [copy]);
+    else beside.push(copy);
+  }
+
+  const nodes: Array<FamilyNode> = [];
+  const seen = new Set<string>();
+  const add = (copy: Copy, parent: ScopedThreadRef | null, depth: number) => {
+    const key = threadKey(copy);
+    if (seen.has(key) || depth > MAX_DEPTH) return;
+    seen.add(key);
+    const { shell, place } = copy;
+    const isWorking = WORKING.has(shell.status);
+    nodes.push({
+      key,
+      ref: refOf(copy),
+      parent,
+      depth,
+      title: shell.title,
+      machine: place.machine,
+      isLead: isLeadThread(shell),
+      pointer: familyPointer(shell),
+      status: !isWorking ? "idle" : shell.pendingRuntimeRequest !== null ? "asking" : "working",
+      workingSince:
+        isWorking && shell.latestRunStartedAt != null
+          ? DateTime.toEpochMillis(shell.latestRunStartedAt)
+          : null,
+      place: !place.connected ? "unreachable" : place.able ? "ready" : "old",
+    });
+    const below = [...(children.get(key) ?? [])].sort(
+      (left, right) =>
+        DateTime.toEpochMillis(left.shell.createdAt) -
+        DateTime.toEpochMillis(right.shell.createdAt),
+    );
+    for (const child of below) add(child, refOf(copy), depth + 1);
+  };
+  const first = copies.get(latest(root));
+  if (first === undefined) return nodes;
+  add(first, null, 0);
+  for (const { remoteChild, title } of recorded) {
+    if (remoteChild === undefined) continue;
+    const key = latest(remoteChild);
+    // Known here, or on a connected machine that no longer has it.
+    if (seen.has(key) || copies.has(key)) continue;
+    if (
+      places.some((place) => place.connected && place.environmentId === remoteChild.environmentId)
+    )
+      continue;
+    seen.add(key);
+    nodes.push({
+      key,
+      ref: refOf(remoteChild),
+      parent: refOf(first),
+      depth: 1,
+      title: title ?? remoteChild.title ?? remoteChild.label,
+      machine: remoteChild.label,
+      isLead: false,
+      pointer: "",
+      status: "idle",
+      workingSince: null,
+      place: "unreachable",
+    });
+  }
+  return nodes;
+}
+
+export type FamilyObstacle =
+  | FamilyMoveObstacle["code"]
+  | "there"
+  | "unreachable"
+  | "old"
+  | "checking"
+  | "project";
+
+export interface FamilyRowState {
+  readonly node: FamilyNode;
+  /** Null when it can go. */
+  readonly obstacle: FamilyObstacle | null;
+  readonly detail: string | undefined;
+  readonly projectId: ProjectId | undefined;
+  readonly goes: boolean;
+}
+
+/** Threads of one project on one machine go to one project there. */
+export const familyProjectKey = (environmentId: EnvironmentId, projectId: ProjectId) =>
+  JSON.stringify([environmentId, projectId]);
+
+export function familyRows(input: {
+  readonly nodes: ReadonlyArray<FamilyNode>;
+  readonly destination: EnvironmentId;
+  readonly inspected: ReadonlyMap<string, FamilyMoveInspected>;
+  /** Machines that could not be asked, with the reason. */
+  readonly failed: ReadonlyMap<EnvironmentId, string>;
+  readonly projects: ReadonlyMap<string, ProjectId>;
+  readonly choice: FamilyMoveChoice;
+  readonly picked: ReadonlySet<string>;
+}): ReadonlyArray<FamilyRowState> {
+  const { nodes, destination, inspected, failed, projects, choice, picked } = input;
+  const root = nodes[0];
+  return nodes.map((node) => {
+    const { environmentId } = node.ref;
+    const answer = inspected.get(node.key);
+    const projectId =
+      answer?.needsProject === true
+        ? projects.get(familyProjectKey(environmentId, answer.projectId))
+        : undefined;
+    const obstacle: FamilyObstacle | null =
+      environmentId === destination
+        ? "there"
+        : node.place !== "ready"
+          ? node.place
+          : failed.has(environmentId)
+            ? "other"
+            : answer === undefined
+              ? "checking"
+              : answer.obstacle !== null
+                ? answer.obstacle.code
+                : answer.needsProject === true && projectId === undefined
+                  ? "project"
+                  : null;
+    const isWanted =
+      choice === "everywhere" ||
+      (choice === "own" && picked.has(node.key)) ||
+      (choice === "machine" && environmentId === root?.ref.environmentId) ||
+      (choice === "thread" && node === root);
+    return {
+      node,
+      obstacle,
+      detail: answer?.obstacle?.detail ?? failed.get(environmentId),
+      projectId,
+      goes: isWanted && obstacle === null,
+    };
+  });
+}
+
+/** Why a thread stays although it was wanted, in plain words. Null while it is being checked. */
+export const familyObstacleLabel = (
+  { obstacle, detail, node }: Pick<FamilyRowState, "obstacle" | "detail" | "node">,
+  destination: string,
+): Text | null => {
+  const { machine } = node;
+  switch (obstacle) {
+    case null:
+      return null;
+    case "checking":
+      return msg("Checking whether it can move…");
+    case "there":
+      return msg`It is on ${{ destination }} already.`;
+    case "unreachable":
+      return msg`Can’t move. This app is not connected to ${{ machine }}.`;
+    case "old":
+      return msg`Can’t move. Update T3 Code on ${{ machine }} first.`;
+    case "not-linked":
+      return msg`Can’t move. ${{ machine }} is not linked with ${{ destination }}.`;
+    case "link-expired":
+      return msg`Can’t move. The link from ${{ machine }} to ${{ destination }} expired.`;
+    case "read-only":
+      return msg`Can’t move. The link from ${{ machine }} to ${{ destination }} is read-only.`;
+    case "offline":
+      return msg`Can’t move now. ${{ destination }} does not answer ${{ machine }}.`;
+    case "folder":
+      return msg("Can’t move. Its folder is not a Git repository.");
+    case "limited":
+      return msg("Can’t move. It came over a limited link. Make it a normal thread first.");
+    case "archived":
+      return msg("Can’t move. It is archived.");
+    case "moved":
+      return msg`It has moved to ${{ place: detail ?? destination }}.`;
+    case "moving":
+      return msg("It is moving already.");
+    case "missing":
+      return msg("It is no longer there.");
+    case "project":
+      return msg`Choose its project on ${{ destination }} first.`;
+    case "other":
+      return msg`Can’t move. ${{ reason: detail ?? "" }}`;
+  }
+};

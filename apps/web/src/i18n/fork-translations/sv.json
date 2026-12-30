@@ -23,6 +23,166 @@
   "81fccddc24520010": "Ditt beslut räknades inte",
   "649680a3f4cc0e37": "Frågan är stängd, så ditt svar skickades inte. Det finns kvar här.",
   "fde18c6f8b0427f7": "Din inspelning är inte klar än. Stoppa den först.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " av ", ["total"], " trådar"],
+  "9132c4a40d14f8e7": [
+    "Stannar på ",
+    ["machine"],
+    ": ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " äldre meddelande"],
+        "other": [["count"], " äldre meddelanden"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Stannar på ", ["machine"], ": filer som Git ignorerar."],
+  "0018cccbb2cfc7f4": ["Stannar på ", ["machine"], ": bilder och filer i meddelanden."],
+  "987ffa3c28ace030": [["machine"], " till ", ["place"]],
+  "69c66d062b9f0648": ["Stannar på ", ["machine"]],
+  "e10f6ebe7222a81b": ["Inte startad på ", ["machine"]],
+  "847e1063bba2c785": [["machine"], " är inte ansluten"],
+  "ad57a44ed43a271a": ["Flyttad till ", ["place"]],
+  "af575f62d404f2af": "Kunde inte flyttas",
+  "e89de3c42d10eee8": ["Inte längre på ", ["machine"]],
+  "543f899ab0683d16": ["Pausad tills ", ["place"], " svarar"],
+  "239fa5c9632e1335": ["Flyttar till ", ["place"], "…"],
+  "06b6618cfc2df6a5": "Väntar på ditt svar",
+  "d053b2676c5ffa49": "Avslutar sin omgång",
+  "40f4f3d2d43ff3b3": ["Har arbetat i ", ["time"]],
+  "dada7911584850ff": ["Arbetar vidare på ", ["machine"]],
+  "6e091eb76f054db7": "Flyttas snart",
+  "ec99e580d7554ca2": "Arbetar vidare, flyttas sist",
+  "43b7fc31723dca62": ["Arbetar vidare, flyttas efter ", ["title"]],
+  "c62ab7cede6c923a": "Ny sedan starten, så den ingår inte i den här flytten.",
+  "dfc7a40462acfd5d": ["Flyttar ", ["title"], " till ", ["place"]],
+  "64cdfcc1588521f1": [["place"], " svarar inte"],
+  "03decfcac2bb43dd": ["Flytten fortsätter av sig själv när ", ["place"], " är tillbaka."],
+  "9c4dcf852beca433": [["moved"], " av ", ["total"], " flyttade"],
+  "1a9936e5b0c38c5f": [
+    "Väntar på att ",
+    ["title"],
+    " ska avsluta sin omgång. Nya meddelanden till den väntar och följer med."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Väntar på att ",
+    ["count"],
+    " trådar ska avsluta sina omgångar. Nya meddelanden till dem väntar och följer med."
+  ],
+  "e07045d4fa056181": "Ledare arbetar vidare tills de flyttas.",
+  "3efe509556dc41db": [
+    ["title"],
+    " höll just på att flyttas och kan redan vara på ",
+    ["place"],
+    ". Den väntar, så att den aldrig körs två gånger."
+  ],
+  "7c96f5a62c7ca285": "Om du stoppar stannar tråden som inte har flyttats där den är.",
+  "2f635bb1623ced0b": [
+    "Om du stoppar stannar de ",
+    ["count"],
+    " trådar som inte har flyttats där de är."
+  ],
+  "29001049547e457c": [
+    "Det som har flyttats stannar på ",
+    ["place"],
+    " och rapporterar fortfarande till sin ledare."
+  ],
+  "107852318473379a": "Det som inte kunde flyttas arbetar vidare där det är och rapporterar fortfarande till sin ledare.",
+  "fff7c923551dab70": ["Starta på ", ["machines"]],
+  "2392a3aff89b00c3": ["Stoppa, behåll ", ["count"], " på ", ["machine"]],
+  "08e015ea4f2d7749": ["Stoppa, låt ", ["count"], " vara där de är"],
+  "46d2df0534a0508e": "Välj igen",
+  "aa28d99a6f49bd39": "Trådarna ändrades just, så inget har startat. Kontrollera listan och försök igen.",
+  "355c8660a703d88f": "Trådarna kunde inte flyttas.",
+  "de0dadded2d808b3": "Ny sedan du öppnade det här.",
+  "ebd78056abdc17e4": "Arbetar. Flyttas när omgången är klar.",
+  "68509e8168607094": "Väntar på ditt svar. Flyttas när omgången är klar.",
+  "0c2868d1998af7ae": "Bara den här ledaren",
+  "d010c5cf3d6538c2": "Bara den här tråden",
+  "b51f211e031f7c1b": ["Även dess trådar på ", ["machine"]],
+  "4e5fdbf162236fb1": "Alla dess trådar, överallt",
+  "c1b5a80e24894a30": "Välj trådar",
+  "0dbe8ea295c305b2": "Trådarna har ändrats sedan du öppnade det här.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " är ny."],
+        "other": [["count"], " är nya."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Inte längre här: ", ["titles"], "."],
+  "a46ab664f242f00d": [["title"], " stannar och rapporterar fortfarande till ", ["parent"], "."],
+  "0d2943de40d66046": "Trådar som stannar rapporterar fortfarande till sin ledare.",
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " är inte länkad med ",
+    ["machine"],
+    ". Trådar där kan fortfarande rapportera, men bara medan ",
+    ["from"],
+    " är på, och deras ledare kan inte styra dem."
+  ],
+  "655417a81dda68e3": "Den flyttade tråden får ett nytt tråd-ID. Rättigheter som andra verktyg gett det gamla ID:t följer inte med.",
+  "a0f6a0dbc5d114e1": "Ett meddelande väntar fortfarande på att skickas från den här enheten. Skicka eller släng det först.",
+  "3329d8fa70ab9e51": "Flytta trådar",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Flytta ", ["count"], " tråd till ", ["place"]],
+        "other": ["Flytta ", ["count"], " trådar till ", ["place"]]
+      }
+    ]
+  ],
+  "ea0773c081002859": "Kontrollerar om den kan flyttas…",
+  "b1ea3a90eef4aaa9": ["Den är redan på ", ["destination"], "."],
+  "b43fb573a98a8d29": ["Kan inte flyttas. Den här appen är inte ansluten till ", ["machine"], "."],
+  "fd184c881052a5c2": ["Kan inte flyttas. Uppdatera först T3 Code på ", ["machine"], "."],
+  "0cfc611f6d4b2b94": [
+    "Kan inte flyttas. ",
+    ["machine"],
+    " är inte länkad med ",
+    ["destination"],
+    "."
+  ],
+  "d916d08c3084f85b": [
+    "Kan inte flyttas. Länken från ",
+    ["machine"],
+    " till ",
+    ["destination"],
+    " har gått ut."
+  ],
+  "2c5b3a6d3b73848e": [
+    "Kan inte flyttas. Länken från ",
+    ["machine"],
+    " till ",
+    ["destination"],
+    " är skrivskyddad."
+  ],
+  "381c4c0208c14607": ["Kan inte flyttas nu. ", ["destination"], " svarar inte ", ["machine"], "."],
+  "7c42275739f4f0b4": "Kan inte flyttas. Dess mapp är inte ett Git-repo.",
+  "6e9df8b643621cf8": "Kan inte flyttas. Den kom via en begränsad länk. Gör den först till en vanlig tråd.",
+  "52f40813acddb906": "Kan inte flyttas. Den är arkiverad.",
+  "e39fce1a8230c33d": ["Den har flyttats till ", ["place"], "."],
+  "787fc9dddb4c7fdc": "Den flyttas redan.",
+  "5c7db24602b29292": "Den finns inte längre där.",
+  "66a8acf4b6c2ef79": ["Välj först dess projekt på ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["Kan inte flyttas. ", ["reason"]],
   "b599bc1ac49dd940": "Det gick inte att läsa GitHub-token på den här enheten.",
   "9be82608fe3bdf9e": "Uppdatera servern för att använda en personlig GitHub-token för PR-åtgärder.",
   "030bedd3e6cfd5cc": ["Skriven för ", ["count"], " min sedan"],
@@ -190,7 +350,6 @@
   ],
   "eec5fedcca373ce1": "Bilder och filer i meddelanden",
   "9145467939bfdfc8": "Filer som Git ignorerar",
-  "655417a81dda68e3": "Den flyttade tråden får ett nytt tråd-ID. Rättigheter som andra verktyg gett det gamla ID:t följer inte med.",
   "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]],
   "45e4e9049e9dc0ad": "Skickades inte: en bild kunde inte laddas upp. Försök igen eller ta bort den.",
   "a579cd1f44bbc670": [["count"], " ledartrådar behöver dig"],
@@ -202,6 +361,18 @@
   "2618a283331d09d7": "Meddelandena skickades inte: servern har tagits bort",
   "5424d5138af8973e": "Kopiera meddelanden",
   "e72fde0355deef79": "Skicka svar",
+  "0831af80e09befc9": "Flytta med dess trådar…",
+  "5c78ea36b55f3eba": "Visa flytten",
+  "635775cc5ba36778": "Trådar flyttas med sin konversation och sin kod, även ändringar som inte är committade. Kopiorna som blir kvar blir skrivskyddade.",
+  "b7e516bfb83821e4": "Flytta till",
+  "d417702e67772eb7": "Ingen länkad dator",
+  "3b76dbf2d6f2743f": "Vad som flyttas",
+  "fa7d3cddfedbba78": ["Projekt för trådarna på ", ["machine"]],
+  "a9040b9c218bf5e7": "Lägg till projektet där",
+  "da2273786067e5b6": "Vad som flyttas vart",
+  "eef559e1fd1b2b7a": "Ledare",
+  "f4597ff1649b538f": ["Försök med ", ["title"], " igen"],
+  "e9deb6d5c4d9c58d": "Nya meddelanden väntar och följer med.",
   "84a9d0e6db2c7bc1": "Det gick inte att ändra det väntande meddelandet",
   "536f91dea2e1d4a8": "Meddelandet har redan skickats",
   "fc4eae88ab1f120b": "Meddelanden som väntar på att skickas",
@@ -265,7 +436,6 @@
   "d3b725b9ba4b87ba": "En tanke, en uppgift, en skärmbild…",
   "4188ef53a7b02ef1": "Bilder",
   "3187fb3e64f60ef0": "Lägg till bilder",
-  "eef559e1fd1b2b7a": "Ledartråd",
   "2db47c7f2ef37043": "Välj en ledartråd",
   "103941b9c14d282c": "Snabbtillägg",
   "23d2a660fee957e4": "Skicka",

@@ -6,6 +6,10 @@ import { EnvironmentId, NodeId, RunId, RuntimeRequestId, ThreadId } from "./base
 export const FamilyThread = Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId });
 export type FamilyThread = typeof FamilyThread.Type;
 
+/** The thread alone, with those under it on its machine, or with all of them. */
+export const FamilyMoveSuggestion = Schema.Literals(["thread", "machine", "everywhere"]);
+export type FamilyMoveSuggestion = typeof FamilyMoveSuggestion.Type;
+
 /** Why a link has not followed yet, and the machine it waits for. */
 export const FamilyWait = Schema.Struct({
   reason: Schema.Literals(["offline", "unlinked", "old", "refused"]),

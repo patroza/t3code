@@ -20,6 +20,7 @@ import { useEnvironments } from "../../state/environments";
 import { useConnectLinkedEnvironment } from "../../state/linkedThread";
 import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ShowFamilyMove } from "./FamilyMoveActions";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 /** Machines an unasked connect was tried for; a failed one leaves the card's button after that. */
@@ -175,7 +176,9 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
           : gt`Could not move to ${{ machine }}`;
   const detail =
     handoff.state === "pending"
-      ? gt`Sending a message keeps it here instead.`
+      ? handoff.family === undefined
+        ? gt`Sending a message keeps it here instead.`
+        : gt`New messages wait and move with it.`
       : handoff.state === "departed"
         ? gt`This copy is read-only.`
         : handoff.state === "failed"
@@ -193,6 +196,10 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
         {title}
       </Text>
       {detail === null ? null : <Text className="text-sm text-foreground-secondary">{detail}</Text>}
+      {(handoff.state === "pending" || handoff.state === "departing") &&
+      handoff.family !== undefined ? (
+        <ShowFamilyMove threadRef={{ environmentId: thread.environmentId, threadId: thread.id }} />
+      ) : null}
       {handoff.state === "pending" ? (
         <Button
           label={gt`Keep it here`}

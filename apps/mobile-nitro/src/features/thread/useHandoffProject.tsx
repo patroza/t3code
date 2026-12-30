@@ -84,6 +84,8 @@ export function useHandoffProject(
   disabled: boolean,
   projectChoices?: ReadonlyArray<ThreadHandoffProjectChoice>,
   turnItemId?: TurnItemId,
+  /** Fork: adds the project there without moving this one thread. */
+  addsOnly = false,
 ) {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
@@ -128,11 +130,15 @@ export function useHandoffProject(
               subdirectory: source
                 ? projectSubdirectory(source.repositoryIdentity?.rootPath, source.workspaceRoot)
                 : "",
-              handoff: {
-                environmentId: threadRef.environmentId,
-                threadId: threadRef.threadId,
-                ...(turnItemId === undefined ? {} : { turnItemId }),
-              },
+              ...(addsOnly
+                ? {}
+                : {
+                    handoff: {
+                      environmentId: threadRef.environmentId,
+                      threadId: threadRef.threadId,
+                      ...(turnItemId === undefined ? {} : { turnItemId }),
+                    },
+                  }),
             })
         : undefined,
     picker:

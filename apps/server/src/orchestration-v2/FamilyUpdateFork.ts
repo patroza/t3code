@@ -290,7 +290,11 @@ export const familyUpdate = (
         const said = child && change.waits.find((one) => same(one.child, child));
         if (!said || task.remoteChild === undefined) return [];
         const { waits, ...remoteChild } = task.remoteChild;
-        const { wait } = said;
+        // Who asks may know a machine it has no link to by its id only.
+        const wait =
+          said.wait?.machine === task.remoteChild.environmentId
+            ? { ...said.wait, machine: task.remoteChild.label }
+            : said.wait;
         if (wait?.reason === waits?.reason && wait?.machine === waits?.machine) return [];
         return taskEvents(task, {
           childThreadId: null,

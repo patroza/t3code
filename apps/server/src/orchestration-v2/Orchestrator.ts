@@ -32,6 +32,7 @@ import {
   queueMoveBlocks,
   releasesQueue,
   runsBlockingMove,
+  waitsForFamilyMove,
 } from "./ThreadMoveGuardFork.ts";
 import {
   answeredByAgent,
@@ -9902,6 +9903,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       goalCommand === null
         ? resolveMessageDispatch(projection, command)
         : resolveMessageDispatchIntent(projection, command.dispatchMode, command.deliveryIntent);
+    if (waitsForFamilyMove(projection.thread, command, dispatchMode.type))
+      dispatchMode = { type: "queue_after_active" };
     if (dispatchMode.type === "steer_active" && askingProviderThreadId !== undefined) {
       const targetRunId = dispatchMode.targetRunId;
       // A turn on another session cannot take the answer, so it waits for its own turn.
@@ -14336,6 +14339,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.continuationPrompt === undefined
             ? {}
             : { continuationPrompt: command.continuationPrompt }),
+          ...(command.threads === undefined ? {} : { threads: command.threads }),
           handoffStatus: command.handoffStatus,
           ...(command.acceptedEnvironmentId === undefined
             ? {}

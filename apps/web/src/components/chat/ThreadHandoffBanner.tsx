@@ -28,6 +28,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { ShowFamilyMove } from "./FamilyMoveActions";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -151,37 +152,55 @@ export function useThreadHandoffBannerItem(
         variant: "info",
         icon,
         title: gt`Moving to ${{ machine }} when this turn ends`,
-        description: gt`Sending a message keeps it here instead.`,
+        description:
+          handoff.family === undefined
+            ? gt`Sending a message keeps it here instead.`
+            : gt`New messages wait and move with it.`,
         actions: (
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={cancelling || !canMove}
-            onClick={() => {
-              setCancelling(true);
-              void cancel({
-                environmentId: shell.environmentId,
-                input: { threadId: shell.id },
-              }).then((result) => {
-                setCancelling(false);
-                if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-                const error = squashAtomCommandFailure(result);
-                toastManager.add(
-                  stackedThreadToast({
-                    type: "error",
-                    title: gt`Could not cancel the move`,
-                    ...(error instanceof Error ? { description: error.message } : {}),
-                  }),
-                );
-              });
-            }}
-          >
-            {gt`Keep it here`}
-          </Button>
+          <>
+            {handoff.family === undefined ? null : (
+              <ShowFamilyMove threadRef={scopeThreadRef(shell.environmentId, shell.id)} />
+            )}
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={cancelling || !canMove}
+              onClick={() => {
+                setCancelling(true);
+                void cancel({
+                  environmentId: shell.environmentId,
+                  input: { threadId: shell.id },
+                }).then((result) => {
+                  setCancelling(false);
+                  if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+                  const error = squashAtomCommandFailure(result);
+                  toastManager.add(
+                    stackedThreadToast({
+                      type: "error",
+                      title: gt`Could not cancel the move`,
+                      ...(error instanceof Error ? { description: error.message } : {}),
+                    }),
+                  );
+                });
+              }}
+            >
+              {gt`Keep it here`}
+            </Button>
+          </>
         ),
       };
     case "departing":
-      return { id, variant: "info", icon, title: gt`Moving to ${{ machine }}…` };
+      return {
+        id,
+        variant: "info",
+        icon,
+        title: gt`Moving to ${{ machine }}…`,
+        ...(handoff.family === undefined
+          ? {}
+          : {
+              actions: <ShowFamilyMove threadRef={scopeThreadRef(shell.environmentId, shell.id)} />,
+            }),
+      };
     case "departed": {
       const there = scopeThreadRef(handoff.environmentId, handoff.threadId);
       return {

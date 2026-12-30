@@ -35,6 +35,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadHasQueuedMessages, useQueuedThreadKeys } from "../../state/use-thread-outbox";
+import { MoveWithThreads } from "./FamilyMoveActions";
 import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { LINK_ACCESS_CHOICES } from "./LinkRequestCard";
@@ -318,6 +319,13 @@ function PendingHandoffRequest(props: {
               move(chosen.environmentId, project.projectId ?? suggestedProject),
             );
         }}
+      />
+      <MoveWithThreads
+        threadRef={{ environmentId: props.environmentId, threadId: item.threadId }}
+        turnItemId={item.id}
+        destination={chosen?.environmentId}
+        threads={item.threads}
+        disabled={busy !== null || outboxWaiting || !canMove || toLink !== undefined}
       />
       <Button
         label={gt`Not now`}

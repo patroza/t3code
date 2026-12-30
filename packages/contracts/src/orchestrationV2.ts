@@ -58,7 +58,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
-import { FamilyChange, FamilyOrigin, FamilyWait } from "./familyLinksFork.ts";
+import { FamilyChange, FamilyMoveSuggestion, FamilyOrigin, FamilyWait } from "./familyLinksFork.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -233,6 +233,8 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     continuationPrompt: Schema.optional(Schema.String),
     /** When the user accepted, as ISO text; a message after it keeps the thread here. */
     acceptedAt: Schema.optional(Schema.String),
+    /** Fork: the family move it is part of, for which new messages wait and go along. */
+    family: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
     state: Schema.Literal("departing"),
@@ -246,6 +248,8 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     sentScratch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
     /** Fork: messages that wait in the queue go along, so they do not stop the move. */
     carriesQueue: Schema.optionalKey(Schema.Literal(true)),
+    /** Fork: the family move it is part of. */
+    family: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
     state: Schema.Literal("departed"),
@@ -2298,6 +2302,8 @@ const OrchestrationV2HandoffRequestFields = {
   /** The project the agent named there, which holds only for the machine it suggested. */
   projectId: Schema.optional(ProjectId),
   continuationPrompt: Schema.optional(Schema.String),
+  /** Fork: which threads under it the agent suggests to move along. The user decides. */
+  threads: Schema.optionalKey(FamilyMoveSuggestion),
   handoffStatus: OrchestrationV2HandoffRequestStatus,
   acceptedEnvironmentId: Schema.optional(EnvironmentId),
   acceptedLabel: Schema.optional(Schema.String),
@@ -4632,6 +4638,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     label: Schema.optional(Schema.String),
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
+    threads: Schema.optionalKey(FamilyMoveSuggestion),
     handoffStatus: OrchestrationV2HandoffRequestStatus,
     acceptedEnvironmentId: Schema.optional(EnvironmentId),
     acceptedLabel: Schema.optional(Schema.String),

@@ -562,7 +562,7 @@ const make = Effect.gen(function* () {
   const senderOf = (message: Queued) =>
     message.sender ?? { createdBy: "user" as const, creationSource: "server" as const };
 
-  /** Keeps a message that cannot start here in the queue, for the user to change, send or remove. */
+  /** Keeps a message in the queue without starting it, for the user to change, send or remove. */
   const hold = Effect.fnUntraced(function* (
     thread: OrchestrationV2ThreadShell,
     messageId: MessageId,
@@ -710,6 +710,7 @@ const make = Effect.gen(function* () {
       .getMessagesById(threadId, [messageId])
       .pipe(Effect.map((found) => found.has(messageId)));
     if (yield* isHere) return;
+    if (message.held === true) return yield* hold(thread, messageId, message);
     yield* threads
       .dispatch({
         type: "message.dispatch",

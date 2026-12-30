@@ -245,7 +245,8 @@ const make = Effect.gen(function* () {
       return false;
     }
     if (stage === "confirming") return true;
-    if (queued.some((run) => run.queueHeld === true)) {
+    // A machine without family moves would start a message on hold.
+    if (peer.capabilities.familyMove !== true && queued.some((run) => run.queueHeld === true)) {
       return yield* refused(
         "A queued message is on hold. Send or remove it, then move the thread.",
       );
@@ -489,6 +490,7 @@ const make = Effect.gen(function* () {
             ...(message.followsThreadSelection === true
               ? {}
               : { modelSelection: run.modelSelection }),
+            ...(run.queueHeld === true ? { held: true as const } : {}),
             // One about a subagent names a thread that stays here.
             ...(notification === undefined || notification.source.kind === "subagent"
               ? {}
@@ -575,7 +577,8 @@ const make = Effect.gen(function* () {
       handoffId: handoff.handoffId,
     };
     const sent = {
-      quiet: isLeadThread(thread) || state.queue.length > 0,
+      // Moving a family wakes none of it: a turn for every finished thread would cost the user.
+      quiet: isLeadThread(thread) || state.queue.length > 0 || handoff.family !== undefined,
       partsDigest: digest,
     };
     const post = (part: ThreadImportPartInput["part"]) =>

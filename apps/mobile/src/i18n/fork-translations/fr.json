@@ -62,6 +62,17 @@
   "e0c923ae93cca5ea": "GitHub connecté",
   "863b77e7fe9c78c6": "Échec de la connexion à GitHub. Veuillez réessayer.",
   "ebb4217c774f2306": "Identifiants du serveur",
+  "0831af80e09befc9": "Déplacer avec ses fils…",
+  "5c78ea36b55f3eba": "Afficher le déplacement",
+  "635775cc5ba36778": "Les fils partent avec leur conversation et leur code, y compris les modifications non validées. Les copies laissées sur place passent en lecture seule.",
+  "b7e516bfb83821e4": "Déplacer vers",
+  "3b76dbf2d6f2743f": "Ce qui part",
+  "20081e4d6efb3209": [["name"], ", sélectionné"],
+  "fa7d3cddfedbba78": ["Projet pour les fils de ", ["machine"]],
+  "a9040b9c218bf5e7": "Y ajouter le projet",
+  "eef559e1fd1b2b7a": "Responsable",
+  "69c66d062b9f0648": ["Reste sur ", ["machine"]],
+  "e9deb6d5c4d9c58d": "Les nouveaux messages attendent et partent avec lui.",
   "15b6b31e1bad4bbe": "1 fichier",
   "77160d499a814870": [["count"], " fichiers"],
   "c37cfca8e204dc7c": "Réponse non envoyée : son fil n’est pas dans la liste",
@@ -85,6 +96,174 @@
   "81fccddc24520010": "Votre décision n’a pas compté",
   "649680a3f4cc0e37": "Cette question est fermée, votre réponse n’a donc pas été envoyée. Elle est toujours ici.",
   "fde18c6f8b0427f7": "Votre enregistrement n’est pas encore terminé. Arrêtez-le d’abord.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " fils sur ", ["total"]],
+  "9132c4a40d14f8e7": [
+    "Reste sur ",
+    ["machine"],
+    " : ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ancien message"],
+        "other": [["count"], " anciens messages"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Reste sur ", ["machine"], " : les fichiers ignorés par Git."],
+  "0018cccbb2cfc7f4": ["Reste sur ", ["machine"], " : les images et fichiers des messages."],
+  "987ffa3c28ace030": ["De ", ["machine"], " à ", ["place"]],
+  "e10f6ebe7222a81b": ["Pas commencé sur ", ["machine"]],
+  "847e1063bba2c785": [["machine"], " n’est pas connectée"],
+  "ad57a44ed43a271a": ["Déplacé vers ", ["place"]],
+  "af575f62d404f2af": "Impossible à déplacer",
+  "e89de3c42d10eee8": ["N’est plus sur ", ["machine"]],
+  "543f899ab0683d16": ["En pause jusqu’à ce que ", ["place"], " réponde"],
+  "239fa5c9632e1335": ["Déplacement vers ", ["place"], "…"],
+  "06b6618cfc2df6a5": "Attend votre réponse",
+  "d053b2676c5ffa49": "Termine son tour",
+  "40f4f3d2d43ff3b3": ["Travaille depuis ", ["time"]],
+  "dada7911584850ff": ["Continue à travailler sur ", ["machine"]],
+  "6e091eb76f054db7": "Bientôt déplacé",
+  "ec99e580d7554ca2": "Continue à travailler, part en dernier",
+  "43b7fc31723dca62": ["Continue à travailler, part après ", ["title"]],
+  "c62ab7cede6c923a": "Nouveau depuis le début, donc hors de ce déplacement.",
+  "dfc7a40462acfd5d": ["Déplacement de ", ["title"], " vers ", ["place"]],
+  "64cdfcc1588521f1": [["place"], " ne répond pas"],
+  "03decfcac2bb43dd": ["Le déplacement reprend tout seul quand ", ["place"], " revient."],
+  "9c4dcf852beca433": [["moved"], " sur ", ["total"], " déplacés"],
+  "1a9936e5b0c38c5f": [
+    "En attente de la fin du tour de ",
+    ["title"],
+    ". Les nouveaux messages attendent et partent avec lui."
+  ],
+  "e86dfd3bf8d455d8": [
+    "En attente de la fin du tour de ",
+    ["count"],
+    " fils. Les nouveaux messages attendent et partent avec eux."
+  ],
+  "e07045d4fa056181": "Les responsables continuent à travailler jusqu’à leur départ.",
+  "3efe509556dc41db": [
+    ["title"],
+    " était en plein déplacement et est peut-être déjà sur ",
+    ["place"],
+    ". Il attend, pour ne jamais s’exécuter deux fois."
+  ],
+  "7c96f5a62c7ca285": "Si vous arrêtez, le fil qui n’a pas été déplacé reste où il est.",
+  "2f635bb1623ced0b": [
+    "Si vous arrêtez, les ",
+    ["count"],
+    " fils qui n’ont pas été déplacés restent où ils sont."
+  ],
+  "29001049547e457c": [
+    "Ce qui a été déplacé reste sur ",
+    ["place"],
+    " et rend toujours compte à son responsable."
+  ],
+  "107852318473379a": "Ce qui n’a pas pu être déplacé continue où il est et rend toujours compte à son responsable.",
+  "fff7c923551dab70": ["Démarrer sur ", ["machines"]],
+  "2392a3aff89b00c3": ["Arrêter, en garder ", ["count"], " sur ", ["machine"]],
+  "08e015ea4f2d7749": ["Arrêter, en laisser ", ["count"], " où ils sont"],
+  "46d2df0534a0508e": "Choisir à nouveau",
+  "aa28d99a6f49bd39": "Les fils viennent de changer, rien n’a donc démarré. Vérifiez la liste et réessayez.",
+  "355c8660a703d88f": "Impossible de déplacer les fils.",
+  "de0dadded2d808b3": "Nouveau depuis l’ouverture.",
+  "ebd78056abdc17e4": "Travaille. Part à la fin de son tour.",
+  "68509e8168607094": "Attend votre réponse. Part à la fin de son tour.",
+  "0c2868d1998af7ae": "Seulement ce responsable",
+  "d010c5cf3d6538c2": "Seulement ce fil",
+  "b51f211e031f7c1b": ["Aussi ses fils sur ", ["machine"]],
+  "4e5fdbf162236fb1": "Tous ses fils, partout",
+  "c1b5a80e24894a30": "Choisir les fils",
+  "0dbe8ea295c305b2": "Les fils ont changé depuis l’ouverture.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " est nouveau."],
+        "other": [["count"], " sont nouveaux."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Plus ici : ", ["titles"], "."],
+  "a46ab664f242f00d": [["title"], " reste et rend toujours compte à ", ["parent"], "."],
+  "0d2943de40d66046": "Les fils qui restent rendent toujours compte à leur responsable.",
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " n’est pas liée à ",
+    ["machine"],
+    ". Les fils de là-bas peuvent encore rendre compte, mais seulement tant que ",
+    ["from"],
+    " est allumée, et leur responsable ne peut pas les diriger."
+  ],
+  "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
+  "3329d8fa70ab9e51": "Déplacer les fils",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Déplacer ", ["count"], " fil vers ", ["place"]],
+        "other": ["Déplacer ", ["count"], " fils vers ", ["place"]]
+      }
+    ]
+  ],
+  "ea0773c081002859": "Vérification de la possibilité de déplacement…",
+  "b1ea3a90eef4aaa9": ["Déjà sur ", ["destination"], "."],
+  "b43fb573a98a8d29": ["Impossible à déplacer. Cette app n’est pas connectée à ", ["machine"], "."],
+  "fd184c881052a5c2": [
+    "Impossible à déplacer. Mettez d’abord à jour T3 Code sur ",
+    ["machine"],
+    "."
+  ],
+  "0cfc611f6d4b2b94": [
+    "Impossible à déplacer. ",
+    ["machine"],
+    " n’est pas liée à ",
+    ["destination"],
+    "."
+  ],
+  "d916d08c3084f85b": [
+    "Impossible à déplacer. Le lien de ",
+    ["machine"],
+    " vers ",
+    ["destination"],
+    " a expiré."
+  ],
+  "2c5b3a6d3b73848e": [
+    "Impossible à déplacer. Le lien de ",
+    ["machine"],
+    " vers ",
+    ["destination"],
+    " est en lecture seule."
+  ],
+  "381c4c0208c14607": [
+    "Impossible pour l’instant. ",
+    ["destination"],
+    " ne répond pas à ",
+    ["machine"],
+    "."
+  ],
+  "7c42275739f4f0b4": "Impossible à déplacer. Son dossier n’est pas un dépôt Git.",
+  "6e9df8b643621cf8": "Impossible à déplacer. Il est arrivé par un lien limité. Faites-en d’abord un fil normal.",
+  "52f40813acddb906": "Impossible à déplacer. Il est archivé.",
+  "e39fce1a8230c33d": ["Il a été déplacé vers ", ["place"], "."],
+  "787fc9dddb4c7fdc": "Déplacement déjà en cours.",
+  "5c7db24602b29292": "Il n’est plus là.",
+  "66a8acf4b6c2ef79": ["Choisissez d’abord son projet sur ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["Impossible à déplacer. ", ["reason"]],
   "b599bc1ac49dd940": "Impossible de lire le jeton GitHub sur cet appareil.",
   "9be82608fe3bdf9e": "Mettez à jour ce serveur pour utiliser un jeton GitHub personnel pour les actions sur les PR.",
   "030bedd3e6cfd5cc": ["Écrit il y a ", ["count"], " min"],
@@ -238,7 +417,6 @@
   ],
   "eec5fedcca373ce1": "Images et fichiers dans les messages",
   "9145467939bfdfc8": "Fichiers ignorés par Git",
-  "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
   "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
   "d0658380bc59b404": "Propriété",
   "54e490eb92751d43": "Les miens incluent",
@@ -337,5 +515,7 @@
   "0ae32ae5b49bc042": "Contient une image. Ouvrez sur iPhone pour la voir.",
   "466831d08dffd01e": "Contient des images. Ouvrez sur iPhone pour les voir.",
   "38c44edd0ea80fb8": ["Afficher uniquement ", ["project"], ", a besoin de vous"],
-  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]]
+  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]],
+  "da2273786067e5b6": "Ce qui part et où",
+  "f4597ff1649b538f": ["Réessayer ", ["title"]]
 }

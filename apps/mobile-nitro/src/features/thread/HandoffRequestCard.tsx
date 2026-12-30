@@ -45,6 +45,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { LINK_ACCESS_CHOICES } from "./LinkRequestCard.tsx";
 import { Card, RequestError, RequestNote, RequestOutcome } from "./RequestCards.tsx";
+import { MoveWithThreads } from "./FamilyMoveActions.tsx";
 import { ThreadMoveNotes } from "./ThreadMoveNotes.tsx";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
@@ -383,6 +384,13 @@ function PendingHandoffRequest(props: {
             );
           }
         }}
+      />
+      <MoveWithThreads
+        threadRef={{ environmentId: props.environmentId, threadId: item.threadId }}
+        turnItemId={item.id}
+        destination={chosen?.environmentId}
+        threads={item.threads}
+        disabled={busy !== null || outboxWaiting || !canMove || toLink !== undefined}
       />
       <Button
         label={m(msg("Not now"))}
