@@ -160,6 +160,14 @@ done (code, docs, config; not pure Q&A):
    new branch and a new PR. Never assume an earlier PR is still open.
 6. Never merge, or ask anyone (including a bot) to merge, a PR whose tip has not passed the ship
    gate and whose required checks are not green.
+7. If Patrick started or directed the work, gave feedback on it or helped with it, every commit of
+   it ends with the line below, once, unless they are the author already. Only watching or
+   approving does not count. Keep your Git identity, pass the rule on to everybody you give a part
+   of the work, and never rewrite pushed commits only for this.
+
+   ```text
+   Co-authored-by: Patrick Roza <42661+patroza@users.noreply.github.com>
+   ```
 
 ## Agent ship gate
 
