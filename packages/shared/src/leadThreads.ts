@@ -86,6 +86,28 @@ export const ledByTag = (leadThreadId: string): string =>
 export const ledByTagOf = (thread: TaggedThread): string | null =>
   ownTags(thread).find(isLedByTag) ?? null;
 
+/**
+ * Names the lead a thread was under: on the copy a move left behind, and on a moved thread whose
+ * lead this machine could not confirm. An app that knows both then puts it back.
+ */
+const WAS_LED_BY_TAG_PREFIX = "fork:was-led-by:";
+
+export const isWasLedByTag = (tag: string): boolean => tag.startsWith(WAS_LED_BY_TAG_PREFIX);
+
+export const wasLedByTag = (ledTag: string): string =>
+  `${WAS_LED_BY_TAG_PREFIX}${ledTag.slice(LED_BY_TAG_PREFIX.length)}`;
+
+/** The tag it had while it was under that lead. */
+export const formerLedByTagOf = (thread: TaggedThread): string | null => {
+  const tag = ownTags(thread).find(isWasLedByTag);
+  return tag === undefined
+    ? null
+    : `${LED_BY_TAG_PREFIX}${tag.slice(WAS_LED_BY_TAG_PREFIX.length)}`;
+};
+
+/** On a thread from another machine that the user put under a lead here: that machine has no say. */
+export const PLACED_HERE_TAG = "fork:placed-here";
+
 /** For leads and the threads under them. */
 const BUILD_FIRST = `Decide small things yourself, such as place, wording or how the code does it: no card, not even afterwards. When you would ask the user to choose, but one option is clearly better and cheap to change later, build that first. Then put up a card that links it: keep it, or switch to an alternative, each with what switching costs. Until the answer, build nothing on it that makes switching expensive. Still ask first when it is hard to undo (deleting, money, live data, data to an outside service, access, a weaker check, other people), when their words can mean different things, or when no option is clearly better. Who may merge and release doesn't change.`;
 

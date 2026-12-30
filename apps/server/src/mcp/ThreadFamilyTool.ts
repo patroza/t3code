@@ -15,7 +15,7 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 /** Its own key, so that the sending half can name the tool without loading the receiving one. */
 export class ThreadFamily extends Context.Service<
   ThreadFamily,
-  Pick<FamilyLinks["Service"], "receive">
+  Pick<FamilyLinks["Service"], "receive" | "isLeaving">
 >()("t3/mcp/ThreadFamilyTool/ThreadFamily") {}
 
 export const ThreadFamilyTool = Tool.make("t3_thread_family", {

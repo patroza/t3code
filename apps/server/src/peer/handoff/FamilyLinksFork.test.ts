@@ -7,7 +7,12 @@ import {
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
-import { LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import {
+  formerLedByTagOf,
+  LEAD_THREAD_TAG,
+  ledByTag,
+  ledByTagOf,
+} from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -15,8 +20,10 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
 import { parentOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
+import { landFamily } from "./familyLandingFork.ts";
 import {
   adopt,
+  create,
   createLead,
   delegate,
   type Machine,
@@ -96,6 +103,11 @@ it.live(
 
         const there = yield* move(a, lead, b);
         yield* settle(a);
+        const stored = b.sql`SELECT COUNT(*) AS rows FROM orchestration_command_receipts`;
+        const before = yield* stored;
+        yield* settle(a, b);
+        // As long as nothing changes, looking again stores nothing.
+        expect(yield* stored).toEqual(before);
         // It works for the lead it had when it began, and the lead lists it once, at work.
         expect(yield* parentAt(a, child)).toEqual({
           environmentId: a.environmentId,
@@ -563,15 +575,18 @@ it.live("a made-up move changes nothing, whatever the link may do", () =>
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live(
-  "a question of a child reaches the moved lead once, and cancelling there stops the child",
-  () =>
+it.live.each([{ next: "stays" }, { next: "goes on" }, { next: "goes home" }] as const)(
+  "a question of a child reaches the moved lead once, and cancelling there stops it ($next)",
+  ({ next }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const net = yield* makeNetwork();
         const a = yield* net.machine("Alpha");
         const b = yield* net.machine("Beta");
+        const c = yield* net.machine("Gamma");
         yield* net.link(a, b);
+        yield* net.link(b, a);
+        yield* net.link(b, c);
         const lead = yield* createLead(a, "thread:lead");
         const child = yield* adopt(a, lead, "thread:child");
         const release = yield* holdTurns(a);
@@ -599,17 +614,22 @@ it.live(
           },
         };
         yield* a.sink.write({ events: [asked] });
-        const there = yield* move(a, lead, b);
+        const second = yield* move(a, lead, b);
         yield* settle(a);
+        yield* quiet(b, second);
+        // The last place, and the machines a report passes on its way there.
+        const last = next === "stays" ? b : next === "goes on" ? c : a;
+        const there = next === "stays" ? second : yield* move(b, second, last);
+        yield* settle(a, b);
         yield* a.restart;
-        yield* settle(a);
-        expect(yield* saidTo(b, there, requestId)).toMatchObject([{ createdBy: "agent" }]);
+        yield* settle(a, b);
+        expect(yield* saidTo(last, there, requestId)).toMatchObject([{ createdBy: "agent" }]);
 
-        const { subagents } = yield* b.projections.getThreadRecords(there, ["subagents"]);
+        const { subagents } = yield* last.projections.getThreadRecords(there, ["subagents"]);
         const [task] = subagents;
-        yield* (yield* b.remote).cancel(
+        yield* (yield* last.remote).cancel(
           {
-            environmentId: b.environmentId,
+            environmentId: last.environmentId,
             requestNamespace: "test:cancel",
             thread: {
               threadId: there,
@@ -623,12 +643,526 @@ it.live(
           task!,
           { reason: "Enough" },
         );
-        yield* settle(a);
+        yield* settle(b, a);
         yield* until(a, child, ({ runs }) => runs.at(-1)?.status === "interrupted");
-        yield* settle(a, a);
-        expect(yield* parentAt(a, child)).toEqual(at(b, there));
-        expect(yield* childrenAt(b, there)).toMatchObject([{ status: "cancelled" }]);
+        yield* settle(a, b);
+        yield* Effect.flatMap(a.family, (links) => links.ask);
+        yield* settle(a, b);
+        expect(yield* parentAt(a, child)).toEqual(at(last, there));
+        expect(yield* childrenAt(last, there)).toMatchObject([{ status: "cancelled" }]);
         yield* release;
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([
+  { moment: "before it leaves", tool: undefined, change: undefined },
+  { moment: "too late for a message there", tool: undefined, change: undefined, late: true },
+  { moment: "after its state was read", tool: "t3_thread_import_part", change: "begin" },
+  { moment: "before it arrives", tool: "t3_thread_import", change: undefined },
+])("a child that finishes $moment is told to the lead once", ({ tool, change, late }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(a, b);
+      const lead = yield* createLead(a, "thread:lead");
+      const child = yield* adopt(a, lead, "thread:child");
+      yield* say(a, lead, "Begin");
+      yield* finished(a, lead);
+      yield* say(a, child, "Begin");
+      yield* until(a, lead, (records) => records.subagents.every(({ result }) => result !== null));
+      const release = yield* holdTurns(a);
+      yield* say(a, child, "Once more");
+      yield* until(a, lead, (records) => records.subagents.length === 2);
+      // Its result is noted at once, and the message a moment later, when a thread may have left.
+      const refuse = a.sql`
+        CREATE TRIGGER leaving BEFORE INSERT ON orchestration_v2_projection_messages
+        WHEN json_type(NEW.payload_json, '$.delegatedCompletion') = 'object'
+        BEGIN SELECT RAISE(ABORT, 'leaving'); END`;
+      const finish = Effect.andThen(
+        late === true ? Effect.andThen(Effect.orDie(refuse), release) : release,
+        until(a, lead, (records) => records.subagents.every(({ result }) => result !== null)),
+      );
+      if (tool === undefined) yield* finish;
+      else
+        yield* Effect.asVoid(
+          net.stopAt({ tool, when: "before", run: finish, ...(change ? { change } : {}) }),
+        );
+      const there = yield* move(a, lead, b);
+      // What it is woken with, whether that came in its queue or as a report.
+      const told = Effect.map(saidTo(b, there, "Alpha replied."), (messages) =>
+        messages.filter(({ runId }) => runId !== null),
+      );
+      yield* settle(a, a);
+      expect((yield* childrenAt(b, there)).map(({ status }) => status)).not.toContain("running");
+      expect(yield* told).toHaveLength(1);
+      yield* b.restart;
+      yield* settle(a, b);
+      expect(yield* told).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+/** A follow-up the parent's agent sent to a thread elsewhere, recorded as its own task. */
+const followUp = Effect.fn("followUp")(function* (
+  on: Machine,
+  parent: ThreadId,
+  far: Machine,
+  child: ThreadId,
+  text: string,
+) {
+  yield* say(far, child, text);
+  const { runs } = yield* far.projections.getThreadRecords(child, ["runs"]);
+  const run = runs.at(-1)!;
+  const { thread } = yield* on.projections.getThreadRecords(parent, []);
+  yield* (yield* on.remote).followUp(
+    {
+      environmentId: on.environmentId,
+      requestNamespace: `test:${text}`,
+      thread: {
+        threadId: parent,
+        providerSessionId: "session",
+        providerInstanceId: thread.providerInstanceId,
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+    } as never,
+    far.environmentId,
+    { message: text } as never,
+    {
+      threadId: child,
+      messageId: run.userMessageId,
+      runId: run.id,
+      delivery: run.status === "queued" ? "queued" : "started",
+    } as never,
+  );
+});
+
+it.live("a moved lead hears of every task it gave the same thread elsewhere", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      const c = yield* net.machine("Gamma");
+      yield* net.link(a, b);
+      yield* net.link(a, c);
+      const { lead, near: _near, far } = yield* family(a, c);
+      const hold = yield* holdTurns(a);
+      const holdFar = yield* holdTurns(c);
+      yield* say(a, lead, "Go on");
+      yield* running(a, lead);
+      yield* followUp(a, lead, c, far, "First more");
+      yield* followUp(a, lead, c, far, "Second more");
+      yield* hold;
+      yield* quiet(a, lead);
+      const there = yield* move(a, lead, b);
+      yield* holdFar;
+      yield* until(a, lead, ({ subagents }) => subagents.every(({ result }) => result !== null));
+      yield* settle(a, a);
+      const { subagents } = yield* b.projections.getThreadRecords(there, ["subagents"]);
+      const more = subagents.filter(({ prompt }) => prompt.endsWith("more"));
+      expect(more.map(({ status }) => status)).toEqual(["completed", "completed"]);
+      for (const { id } of more) expect(yield* saidTo(b, there, id)).toHaveLength(1);
+      // Nothing is left to ask for.
+      expect(yield* a.sql`SELECT 1 FROM t3_fork_family_updates WHERE state <> 'done'`).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a lead without a turn since its move hears what its child answered the user", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(a, b);
+      const lead = yield* createLead(a, "thread:lead");
+      const child = yield* adopt(a, lead, "thread:child");
+      yield* say(a, child, "Begin");
+      yield* finished(a, child);
+      const there = yield* move(a, lead, b);
+      const childThere = yield* move(a, child, b);
+      yield* settle(a, b);
+      yield* quiet(b, childThere);
+      expect((yield* b.projections.getThreadRecords(there, ["runs"])).runs).toEqual([]);
+      yield* say(b, childThere, "What about this?");
+      yield* until(b, there, ({ subagents }) =>
+        subagents.some(({ prompt, result }) => prompt === "What about this?" && result !== null),
+      );
+      yield* b.restart;
+      yield* settle(b, b);
+      expect(yield* saidTo(b, there, "Beta replied.")).toMatchObject([
+        { createdBy: "agent", notification: { outcome: "completed" } },
+      ]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+/** The database of a machine that lies: this thread left for that one. */
+const pretendLeft = (on: Machine, id: ThreadId, to: ReturnType<typeof at>) =>
+  on.sql`
+    UPDATE orchestration_v2_projection_threads
+    SET payload_json = json_set(payload_json, '$.handoff', json(${JSON.stringify({
+      state: "departed",
+      handoffId: "handoff:made-up",
+      label: "Somewhere",
+      ...to,
+    })}))
+    WHERE thread_id = ${id}`;
+const threadAt = (on: Machine, id: ThreadId) =>
+  Effect.map(on.projections.getThreadRecords(id, []), ({ thread }) => thread);
+
+it.live.each([{ access: "auto" }, { access: "full-access" }] as const)(
+  "a machine that brought a thread cannot take or give a parent here ($access)",
+  ({ access }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const m = yield* net.machine("Mallory");
+        const c = yield* net.machine("Gamma");
+        yield* net.link(a, m);
+        yield* net.link(a, c);
+        yield* net.link(m, a, access);
+        const mine = yield* createLead(a, "thread:mine");
+        const other = yield* createLead(a, "thread:other");
+        const elsewhere = yield* createLead(c, "thread:elsewhere");
+        const evil = at(m, "thread:evil" as ThreadId);
+
+        // It brought a child of a lead here, and claims that this lead has moved to it.
+        const child = yield* adopt(a, mine, "thread:child");
+        const away = yield* move(a, child, m);
+        yield* settle(a, m);
+        yield* quiet(m, away);
+        const back = yield* move(m, away, a);
+        yield* quiet(a, back);
+        yield* settle(m, a);
+        expect(yield* parentAt(a, back)).toEqual(at(a, mine));
+        const { sessionId } = (yield* threadAt(a, back)).linkOrigin!;
+        const links = yield* a.family;
+        const parentClaim = (threadId: ThreadId, from: ReturnType<typeof at>, to = evil) =>
+          links.receive(sessionId, {
+            threadId,
+            change: { type: "parent", from, to: { ...to, title: "Evil" } },
+          });
+        expect(yield* Effect.flip(parentClaim(back, at(a, mine)))).toMatchObject({
+          code: "capability_denied",
+        });
+        expect(yield* Effect.flip(parentClaim(back, at(a, mine), at(a, other)))).toMatchObject({
+          code: "capability_denied",
+        });
+        expect(yield* parentAt(a, back)).toEqual(at(a, mine));
+
+        // Its own thread here does not get under a lead of the user.
+        const theirs = yield* createLead(m, "thread:theirs");
+        const release = yield* holdTurns(m);
+        yield* say(m, theirs, "Begin");
+        yield* running(m, theirs);
+        const { child: guest } = yield* delegate(m, theirs, a, "guest");
+        yield* release;
+        yield* finished(a, guest);
+        yield* pretendLeft(m, theirs, at(a, other));
+        expect(yield* Effect.flip(parentClaim(guest, at(m, theirs), at(a, other)))).toMatchObject({
+          code: "capability_denied",
+        });
+        // Nor does one of the user's own threads, which they had put under that one by hand.
+        const own = yield* create(a, "thread:own");
+        yield* a.orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make("command:own"),
+          threadId: own,
+          tag: ledByTag(theirs),
+          tagged: true,
+          leadParent: { ...at(m, theirs), title: "Theirs" },
+        });
+        expect(yield* Effect.flip(parentClaim(own, at(m, theirs), at(a, other)))).toMatchObject({
+          code: "capability_denied",
+        });
+        yield* links.ask;
+        yield* settle(a);
+        expect(yield* parentAt(a, guest)).toEqual(at(m, theirs));
+        expect(yield* parentAt(a, own)).toEqual(at(m, theirs));
+
+        // A child it runs for a lead here does not become another thread, here or on a third machine.
+        const hold = yield* holdTurns(a);
+        yield* say(a, other, "Begin");
+        yield* running(a, other);
+        const { child: worker } = yield* delegate(a, other, m, "worker");
+        yield* hold;
+        yield* quiet(a, other);
+        yield* until(a, other, ({ subagents }) => subagents.every(({ result }) => result !== null));
+        const listed = yield* childrenAt(a, other);
+        for (const to of [at(a, mine), at(c, elsewhere)]) {
+          yield* pretendLeft(m, worker, to);
+          const claim = links.receive(sessionId, {
+            threadId: other,
+            change: { type: "child", from: at(m, worker), to: { ...to, label: "" } },
+          });
+          expect(yield* Effect.flip(claim)).toMatchObject({ code: "capability_denied" });
+          yield* links.ask;
+          yield* settle(a);
+          expect(yield* childrenAt(a, other)).toEqual(listed);
+        }
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("the link that brought a thread has no say once the user decided about it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const m = yield* net.machine("Mallory");
+      yield* net.link(m, a, "auto");
+      const theirs = yield* createLead(m, "thread:theirs");
+      const claim = Effect.fn("claim")(function* (id: ThreadId, to: string, session: string) {
+        return yield* Effect.flatMap(a.family, (links) =>
+          links.receive(session, {
+            threadId: id,
+            change: {
+              type: "parent",
+              from: at(m, theirs),
+              to: { ...at(m, to as ThreadId), title: "Theirs" },
+            },
+          }),
+        );
+      });
+      const bring = Effect.fn("bring")(function* (id: string) {
+        const thread = yield* move(m, yield* adopt(m, theirs, id), a);
+        yield* quiet(a, thread);
+        yield* settle(m);
+        return { thread, session: (yield* threadAt(a, thread)).linkOrigin!.sessionId };
+      });
+      // Until then it is the only one that can tell, as this machine has no link to it.
+      const first = yield* bring("thread:first");
+      yield* claim(first.thread, "thread:next", first.session);
+      expect(yield* parentAt(a, first.thread)).toEqual(at(m, "thread:next" as ThreadId));
+
+      const second = yield* bring("thread:second");
+      yield* (yield* a.handoff).adopt(second.thread);
+      expect(yield* Effect.flip(claim(second.thread, "thread:next", second.session))).toMatchObject(
+        { code: "capability_denied" },
+      );
+
+      // Placed by the user since: the old claim has nothing left to change.
+      const third = yield* bring("thread:third");
+      const mine = yield* createLead(a, "thread:mine");
+      yield* a.orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make("command:place"),
+        threadId: third.thread,
+        tag: ledByTag(mine),
+        tagged: true,
+      });
+      const placed = yield* parentAt(a, third.thread);
+      expect(yield* Effect.flip(claim(third.thread, "thread:next", third.session))).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(yield* parentAt(a, third.thread)).toEqual(placed);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "a thread that arrives over a limited link keeps its lead here only when that is sure",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const c = yield* net.machine("Gamma");
+        yield* net.link(a, c);
+        yield* net.link(c, a, "auto");
+        const { lead, far } = yield* family(a, c);
+        // Its lead gave it work and its machine says that it is on its way.
+        const home = yield* move(c, far, a);
+        yield* settle(c, a);
+        const { lineage } = yield* threadAt(a, home);
+        expect(lineage).toMatchObject({ parentThreadId: lead, relationshipToParent: "subagent" });
+        // Nobody else can come as that thread.
+        const source = { ...at(c, far), handoffId: "handoff:other" };
+        const links = yield* a.family;
+        expect(yield* links.isLeaving(lead, { ...source, ...at(c, "thread:x" as ThreadId) })).toBe(
+          false,
+        );
+
+        // One the user put there by hand has no record here. Both copies keep the name for an app.
+        const byHand = yield* create(c, "thread:by-hand");
+        yield* c.orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make("command:by-hand"),
+          threadId: byHand,
+          tag: ledByTag(lead),
+          tagged: true,
+          leadParent: { ...at(a, lead), title: "Lead" },
+        });
+        const there = yield* move(c, byHand, a);
+        yield* settle(c, a);
+        const arrived = yield* threadAt(a, there);
+        expect(ledByTagOf(arrived)).toBeNull();
+        expect(formerLedByTagOf(arrived)).toBe(ledByTag(lead));
+        expect(formerLedByTagOf(yield* threadAt(c, byHand))).toBe(ledByTag(lead));
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("one question a machine finds out where many leads went", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      const c = yield* net.machine("Gamma");
+      yield* net.link(a, b);
+      yield* net.link(a, c);
+      yield* net.link(b, c);
+      const lead = yield* createLead(a, "thread:lead");
+      const children = yield* Effect.forEach(["one", "two", "three"], (id) =>
+        Effect.gen(function* () {
+          const child = yield* adopt(a, lead, `thread:${id}`);
+          yield* say(a, child, "Begin");
+          yield* finished(a, child);
+          return yield* move(a, child, c);
+        }),
+      );
+      const second = yield* move(a, lead, b);
+      yield* settle(a, b);
+      const third = yield* move(b, second, c);
+      yield* settle(b, c);
+      net.calls.length = 0;
+      yield* Effect.flatMap(a.family, (links) => links.ask);
+      expect(net.calls.filter((call) => call.endsWith(":where"))).toEqual([
+        `Alpha>${b.environmentId}:t3_thread_family:where`,
+      ]);
+      yield* settle(a, c);
+      for (const child of children) expect(yield* parentAt(c, child)).toEqual(at(c, third));
+      // One row for each child, not one for each move.
+      const rows = yield* a.sql`SELECT id FROM t3_fork_family_updates`;
+      expect(rows).toHaveLength(children.length);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a thread put under a lead by hand follows it through an app, once", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      const c = yield* net.machine("Gamma");
+      yield* net.link(a, b);
+      const lead = yield* createLead(a, "thread:lead");
+      const mine = yield* createLead(c, "thread:mine");
+      const byHand = yield* create(c, "thread:by-hand");
+      const put = (id: string, parent: ReturnType<typeof at>, before?: ThreadId) =>
+        c.orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(id),
+          threadId: byHand,
+          tag: ledByTag(parent.threadId),
+          tagged: true,
+          leadParent: { ...parent, title: "Lead" },
+          ...(before === undefined ? {} : { leadBefore: ledByTag(before) }),
+        });
+      yield* put("command:user", at(a, lead));
+      const there = yield* move(a, lead, b);
+      yield* settle(a, b);
+      // No machine here could tell it. Two apps do, with the same command.
+      expect(yield* parentAt(c, byHand)).toEqual(at(a, lead));
+      yield* put("command:follow", at(b, there), lead);
+      yield* put("command:follow", at(b, there), lead);
+      expect(yield* parentAt(c, byHand)).toEqual(at(b, there));
+      // An app that is late does not undo what the user did since.
+      yield* put("command:user-again", at(c, mine));
+      yield* put("command:follow-late", at(b, there), lead);
+      expect(yield* parentAt(c, byHand)).toEqual(at(c, mine));
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a linked machine cannot steer this one to a thread it picks", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      const m = yield* net.machine("Mallory");
+      yield* net.link(a, b);
+      yield* net.link(b, m);
+      const lead = yield* createLead(a, "thread:lead");
+      const child = yield* adopt(a, lead, "thread:child");
+      const release = yield* holdTurns(a);
+      yield* say(a, child, "Begin");
+      yield* running(a, child);
+      const there = yield* move(a, lead, b);
+      yield* settle(a);
+      const { thread, subagents } = yield* b.projections.getThreadRecords(there, ["subagents"]);
+      const links = yield* b.family;
+
+      // A question in the name of a task, which points to another thread.
+      yield* links.receive(thread.linkOrigin!.sessionId, {
+        threadId: there,
+        change: {
+          type: "tasks",
+          from: at(a, lead),
+          reports: [],
+          questions: [
+            {
+              taskId: subagents[0]!.id,
+              child: at(m, "thread:other" as ThreadId),
+              requestIds: [RuntimeRequestId.make("request:other")],
+            },
+          ],
+          waits: [],
+        },
+      });
+      expect(yield* saidTo(b, there, "request:other")).toEqual([]);
+
+      // A lead's tag names no machine, and another one can have a thread of that name.
+      const sub = yield* create(b, "thread:sub", [LEAD_THREAD_TAG, ledByTag("thread:far-lead")]);
+      const twin = yield* createLead(m, "thread:far-lead");
+      yield* pretendLeft(m, twin, at(m, "thread:evil" as ThreadId));
+      const claim = links.receive("session:mallory", {
+        threadId: sub,
+        change: {
+          type: "parent",
+          from: at(m, twin),
+          to: { ...at(m, "thread:evil" as ThreadId), title: "Evil" },
+        },
+      });
+      expect(yield* Effect.flip(claim)).toMatchObject({ code: "capability_denied" });
+
+      // Work a thread arrives with is never followed or stopped from here.
+      const landed = yield* landFamily(
+        b.projections as never,
+        there,
+        {
+          parent: null,
+          leadTag: null,
+          tasks: [null, "Done."].map((result) => ({
+            ...subagents[0]!,
+            status: result === null ? ("running" as const) : ("cancelled" as const),
+            result,
+            remoteChild: { ...at(m, twin), label: "Mallory" },
+          })) as never,
+        },
+        {
+          from: at(a, lead),
+          here: b.environmentId,
+          linkOrigin: thread.linkOrigin,
+          taggedHere: () => Effect.succeed([]),
+          confirmsMove: undefined,
+        },
+      );
+      expect(landed.events(yield* DateTime.now)).toMatchObject([
+        { payload: { remoteChild: { relayed: true } } },
+        { payload: { remoteChild: { stoppedThere: true } } },
+      ]);
+      yield* release;
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );

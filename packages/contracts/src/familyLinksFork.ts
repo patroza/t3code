@@ -66,7 +66,7 @@ const TasksReported = Schema.Struct({
   waits: Schema.Array(Schema.Struct({ child: FamilyThread, wait: Schema.NullOr(FamilyWait) })),
 });
 
-/** Which of these threads moved on, and where to. */
+/** Where these threads came from and went to. */
 const WhereAsked = Schema.Struct({
   type: Schema.Literal("where"),
   threadIds: Schema.Array(ThreadId).check(Schema.isMaxLength(500)),
@@ -79,6 +79,19 @@ export const ThreadFamilyInput = Schema.Struct({
 });
 export type ThreadFamilyInput = typeof ThreadFamilyInput.Type;
 
+/** What a machine knows of the moves of a thread it has or had. */
+export const FamilyTrace = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  from: Schema.optionalKey(FamilyThread),
+  to: Schema.optionalKey(Schema.Struct({ ...FamilyThread.fields, label: Schema.String })),
+  /** The move it is in the middle of. Its new id follows from these. */
+  leaving: Schema.optionalKey(
+    Schema.Struct({ environmentId: EnvironmentId, handoffId: Schema.String }),
+  ),
+});
+export type FamilyTrace = typeof FamilyTrace.Type;
+
 export const ThreadFamilyResult = Schema.Struct({
   state: Schema.Literals(["applied", "working", "moving", "refused"]),
   /** Set when a machine further on is what it waits for. */
@@ -86,6 +99,9 @@ export const ThreadFamilyResult = Schema.Struct({
   /** Tasks the moved parent still waits for, and those it cancelled that may still run. */
   open: Schema.optionalKey(Schema.Array(NodeId)),
   cancelled: Schema.optionalKey(Schema.Array(NodeId)),
+  /** The answer to `where`, without the threads that are not there. */
+  traces: Schema.optionalKey(Schema.Array(FamilyTrace)),
+  /** Where the asked thread itself went, when it had left before the change came. */
   moved: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({

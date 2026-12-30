@@ -2,13 +2,22 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2DelegatedFrom,
 } from "@t3tools/contracts/orchestrationV2";
-import { isLeadThread, isLedByTag, LEAD_THREAD_TAG, ledByTagOf } from "@t3tools/shared/leadThreads";
+import {
+  formerLedByTagOf,
+  isLeadThread,
+  isLedByTag,
+  isWasLedByTag,
+  LEAD_THREAD_TAG,
+  ledByTagOf,
+  PLACED_HERE_TAG,
+} from "@t3tools/shared/leadThreads";
 import type * as DateTime from "effect/DateTime";
 
 interface LeadTagCommand {
   readonly tag: string;
   readonly tagged: boolean;
   readonly leadParent?: OrchestrationV2DelegatedFrom | undefined;
+  readonly leadBefore?: string | undefined;
   readonly leadSince?: DateTime.Utc | undefined;
 }
 
@@ -36,15 +45,29 @@ export function withLeadParent<Thread extends OrchestrationV2AppThread>(
   now: DateTime.Utc,
 ): Thread {
   const setsLeader = isLedByTag(command.tag);
+  // An app follows a lead that moved. What the user did with the thread meanwhile stands.
+  if (
+    command.leadBefore !== undefined &&
+    (ledByTagOf(before) ?? formerLedByTagOf(before)) !== command.leadBefore
+  )
+    return before;
   const after =
     command.tag === LEAD_THREAD_TAG ? withLeadSince(before, tagged, command, now) : tagged;
   if (!setsLeader && command.tag !== LEAD_THREAD_TAG) return after;
   const wasMoved = ledByTagOf(before) !== null && before.delegatedFrom != null;
   // A thread has one lead.
-  const tags =
-    setsLeader && command.tagged
-      ? (after.tags ?? []).filter((tag) => !isLedByTag(tag) || tag === command.tag)
-      : after.tags;
+  const placed = (after.tags ?? []).filter(
+    (tag) => !isWasLedByTag(tag) && (!command.tagged || !isLedByTag(tag) || tag === command.tag),
+  );
+  const isPlacedHere =
+    command.tagged && before.linkOrigin !== undefined && !placed.includes(PLACED_HERE_TAG);
+  const tags = !setsLeader
+    ? after.tags
+    : isPlacedHere
+      ? [...placed, PLACED_HERE_TAG]
+      : after.tags === undefined
+        ? undefined
+        : placed;
   const thread = { ...after, ...(tags === undefined ? {} : { tags }) };
   const movable =
     thread.lineage.relationshipToParent !== "subagent" &&

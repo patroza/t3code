@@ -101,6 +101,8 @@ export class ThreadImportService extends Context.Service<
         readonly here?: EnvironmentId;
         /** Fork: a model choice sent ahead, as a link below full access may bring it. */
         readonly movedSelection?: (selection: ModelSelection) => Effect.Effect<ModelSelection>;
+        /** Fork: whether the machine it names as its own says that it is on its way here. */
+        readonly confirmsMove?: (as: ThreadId) => Effect.Effect<boolean>;
         /** Prepares the thread's checkout, only when this import creates the thread. */
         readonly workspace?: (
           threadId: ThreadId,

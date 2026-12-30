@@ -2,12 +2,7 @@
  * Fork: the sending half of a move that brings the whole thread. It sends what `t3_thread_import`
  * leaves out ahead of it: everything the user typed, and what makes a lead a lead.
  */
-import {
-  CommandId,
-  type EnvironmentId,
-  RunId,
-  type ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2Run,
@@ -50,12 +45,12 @@ import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBrie
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
-import { forkParked } from "../../serverActivation.ts";
 import { threadPullRequestsOf } from "../../sourceControl/threadPullRequests.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { isPeerTransportFailure } from "../PeerMcpClient.ts";
+import { REMOTE_QUESTION_MESSAGE_PREFIX } from "../remoteQuestion.ts";
 import * as FamilyLinks from "./FamilyLinksFork.ts";
 
 /** One part is one write there. More made other threads there wait noticeably. */
@@ -91,6 +86,11 @@ export const noticeSender = (
   isSnoozeTellMessageId(item.messageId)
     ? { createdBy: "agent", creationSource: "server" }
     : undefined;
+
+/** Tells a parent that a child asks something. */
+const isQuestionWake = (messageId: string) =>
+  messageId.startsWith("message:delegated-task-question:") ||
+  messageId.startsWith(REMOTE_QUESTION_MESSAGE_PREFIX);
 
 export const partsOf = (
   messages: ReadonlyArray<MovedMessage>,
@@ -468,7 +468,8 @@ const make = Effect.gen(function* () {
     const queue = yield* Effect.forEach(queued, (run) =>
       Effect.gen(function* () {
         const message = messages.get(run.userMessageId);
-        if (message === undefined) return [];
+        // A child that asks is reported from here with its new task, for as long as it asks.
+        if (message === undefined || isQuestionWake(message.id)) return [];
         const sender = yield* senderOf({
           ...message,
           messageId: message.id,
@@ -597,46 +598,14 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.timeout("20 seconds"), Effect.ignore, Effect.andThen(family.stayed(threadId)));
 
-  const cancelQueued = (threadId: ThreadId, runId: RunId) =>
-    threads.dispatch({
-      type: "queued-run.cancel",
-      commandId: CommandId.make(`command:handoff:${threadId}:queue-moved:${runId}`),
-      threadId,
-      runId,
-    });
-  const clearQueue = (threadId: ThreadId) =>
-    queuedRuns(threadId).pipe(
-      Effect.flatMap(Effect.forEach((run) => cancelQueued(threadId, run.id), { discard: true })),
-      Effect.ignoreCause({ log: true }),
-    );
-  const left: ThreadDeparture["Service"]["left"] = (threadId) =>
-    family.left(threadId, clearQueue(threadId));
-
-  // A stop right after a move leaves its queue here, where nothing would ever send it.
-  yield* forkParked(
-    sql<{ readonly thread_id: ThreadId; readonly run_id: string }>`
-      SELECT run.thread_id, run.run_id FROM orchestration_v2_projection_runs AS run
-      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
-      WHERE run.status = 'queued' AND json_valid(thread.payload_json)
-        AND json_extract(thread.payload_json, '$.handoff.state') = 'departed'
-        -- Its parent here has to know first where it went, or its task would read as cancelled.
-        AND NOT EXISTS (
-          SELECT 1 FROM t3_fork_family_updates AS change
-          WHERE change.moved_thread_id = run.thread_id AND (
-            change.state = 'prepared' OR
-            (change.state = 'waiting' AND change.change_json LIKE '%"type":"child"%')
-          )
-        )`.pipe(
-      Effect.flatMap(
-        Effect.forEach((row) => cancelQueued(row.thread_id, RunId.make(row.run_id)), {
-          discard: true,
-        }),
-      ),
-      Effect.ignoreCause({ log: true }),
-    ),
-  );
-
-  return ThreadDeparture.of({ movesWhole, leaves, send, giveUp, left, followed: family.followed });
+  return ThreadDeparture.of({
+    movesWhole,
+    leaves,
+    send,
+    giveUp,
+    left: family.left,
+    followed: family.followed,
+  });
 });
 
 export const layer = Layer.effect(ThreadDeparture, make);

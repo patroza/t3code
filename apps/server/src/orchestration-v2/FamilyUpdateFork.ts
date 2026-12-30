@@ -2,16 +2,17 @@
  * Fork: what changes in a thread's own records when its parent or a child of it moved to another
  * machine. The orchestrator runs it under the thread's lock, so no turn can start in between.
  */
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, NodeId } from "@t3tools/contracts/baseSchemas";
 import type { FamilyChange, FamilyThread } from "@t3tools/contracts/familyLinksFork";
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import { isLedByTag, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { isLedByTag, ledByTag, ledByTagOf, wasLedByTag } from "@t3tools/shared/leadThreads";
 import type * as DateTime from "effect/DateTime";
 
 type Family = Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom" | "tags">;
@@ -63,6 +64,17 @@ export const withoutFamily = <Thread extends OrchestrationV2AppThread>(thread: T
   } as unknown as Thread;
 };
 
+/** The copy a move left behind. It keeps the name of its lead, which an app may need as proof. */
+const leftBehind = <Thread extends OrchestrationV2AppThread>(
+  thread: Thread,
+  here: EnvironmentId,
+): Thread => {
+  const parent = parentOf(thread, here);
+  const tag = ledByTagOf(thread) ?? (parent === null ? null : ledByTag(parent.threadId));
+  const free = withoutFamily(thread);
+  return tag === null ? free : { ...free, tags: [...(free.tags ?? []), wasLedByTag(tag)] };
+};
+
 type Parent = Extract<FamilyChange, { type: "parent" }>["to"];
 
 /** The thread under `parent`, in the way it was under its parent before. */
@@ -91,6 +103,72 @@ export const withParent = <Thread extends OrchestrationV2AppThread>(
     };
   const { environmentId, threadId, title } = parent;
   return { ...tagged, delegatedFrom: { environmentId, threadId, title } };
+};
+
+/** A result for a moved thread that has had no turn at its new place, which a wake would need. */
+export const waitsWithoutRun = (
+  parent: Pick<OrchestrationV2AppThread, "movedFrom" | "archivedAt" | "deletedAt">,
+  task: Pick<OrchestrationV2Subagent, "runId" | "completionDelivery">,
+): boolean =>
+  task.runId === null &&
+  task.completionDelivery?.state === "pending" &&
+  parent.movedFrom !== undefined &&
+  parent.archivedAt === null &&
+  parent.deletedAt === null;
+
+/** The follow-up of a child whose moved parent has no run yet, recorded like a task that moved. */
+export const runlessFollowup = ({
+  command,
+  child,
+  run,
+  original,
+  now,
+}: {
+  readonly command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+  readonly child: OrchestrationV2AppThread;
+  readonly run: OrchestrationV2Run;
+  readonly original: OrchestrationV2Subagent;
+  readonly now: DateTime.Utc;
+}): ReadonlyArray<Event> => {
+  const id = NodeId.make(`node:family-followup:${command.commandId}`);
+  return [
+    {
+      type: "run.updated",
+      threadId: child.id,
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, delegatedTaskId: id },
+    },
+    {
+      type: "subagent.updated",
+      threadId: original.threadId,
+      nodeId: id,
+      driver: original.driver,
+      occurredAt: now,
+      payload: {
+        ...original,
+        createdBy: command.createdBy,
+        id,
+        runId: null,
+        parentNodeId: id,
+        providerInstanceId: run.providerInstanceId,
+        providerThreadId: run.providerThreadId,
+        model: run.modelSelection.model,
+        modelSelection: run.modelSelection,
+        prompt: command.text,
+        title: child.title,
+        completionWake: "always",
+        completionDelivery: { state: "pending", observedByRunId: null },
+        status: run.status === "queued" ? "pending" : "running",
+        progress: undefined,
+        cancelledRunId: undefined,
+        result: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+      },
+    },
+  ] as ReadonlyArray<Event>;
 };
 
 export interface FamilyRecords {
@@ -144,7 +222,7 @@ export const familyUpdate = (
     case "detach":
       return parentOf(thread, here) === null && ledByTagOf(thread) === null
         ? []
-        : [threadEvent(withoutFamily(thread))];
+        : [threadEvent(leftBehind(thread, here))];
     case "parent": {
       if (!isChildOf(thread, change.from, here)) return [];
       // What it is at work on belongs to the parent it had when it began.

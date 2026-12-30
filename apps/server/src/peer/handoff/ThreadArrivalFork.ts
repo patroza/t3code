@@ -38,7 +38,7 @@ import {
   type ThreadImportPartInput,
   type ThreadImportPartResult,
 } from "@t3tools/contracts/threadMoveFork";
-import { checkInLeadId, checkInTaskId } from "@t3tools/shared/leadThreads";
+import { checkInLeadId, checkInTaskId, LED_BY_TAG_PREFIX } from "@t3tools/shared/leadThreads";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { movedRequestId, movedTags } from "@t3tools/shared/movedThread";
 import { snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
@@ -113,6 +113,8 @@ interface Landing {
   readonly interactionMode: ProviderInteractionMode;
   /** A model choice without what a link below full access may not pick. */
   readonly movedSelection?: (selection: ModelSelection) => Effect.Effect<ModelSelection>;
+  /** Asks the machine the thread names as its own, over this one's link, as the thread `as`. */
+  readonly confirmsMove?: (as: ThreadId) => Effect.Effect<boolean>;
 }
 
 const jsonSize = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -362,7 +364,16 @@ const make = Effect.gen(function* () {
 
   const land: ThreadArrival["Service"]["land"] = Effect.fn("ThreadArrival.land")(function* (
     threadId,
-    { source, here, projectId, linkOrigin, runtimeMode, interactionMode, movedSelection },
+    {
+      source,
+      here,
+      projectId,
+      linkOrigin,
+      runtimeMode,
+      interactionMode,
+      movedSelection,
+      confirmsMove,
+    },
   ) {
     const row = yield* rowOf(threadId);
     if (row?.digest !== source.partsDigest || row?.state_json === null)
@@ -408,7 +419,19 @@ const make = Effect.gen(function* () {
     }
     const occurredAt = yield* DateTime.now;
     const from = { environmentId: source.environmentId, threadId: source.threadId };
-    const family = yield* landFamily(threads, threadId, state.family, { from, here, fenced });
+    const family = yield* landFamily(threads, threadId, state.family, {
+      from,
+      here,
+      linkOrigin,
+      confirmsMove,
+      taggedHere: (tag) =>
+        sql<{ readonly thread_id: ThreadId }>`
+          SELECT thread_id FROM orchestration_v2_projection_threads
+          WHERE substr(thread_id, -48) = ${tag.slice(LED_BY_TAG_PREFIX.length)}`.pipe(
+          Effect.map((rows) => rows.map(({ thread_id }) => thread_id)),
+          Effect.orDie,
+        ),
+    });
     const tags = movedTags(
       threadId,
       state.tags,

@@ -26,7 +26,7 @@ import {
   staysSettled,
   worksWhileSettled,
 } from "./LeadThreadSettledFork.ts";
-import { familyUpdate } from "./FamilyUpdateFork.ts";
+import { familyUpdate, runlessFollowup, waitsWithoutRun } from "./FamilyUpdateFork.ts";
 import {
   historyMoveBlocks,
   queueMoveBlocks,
@@ -12972,6 +12972,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
     const owner = followUpOwnerRun(parent.runs);
+    // Fork: a moved thread may have had no turn here yet (FamilyLinksFork.ts tells it the result).
+    if (owner === null && parent.thread.movedFrom !== undefined) {
+      for (const event of runlessFollowup({
+        command,
+        child,
+        run,
+        original,
+        now: message.createdAt,
+      }))
+        yield* emit(events, command)(event);
+      return;
+    }
     if (owner === null || owner.rootNodeId === null) return;
     const ownerRecords = yield* projectionStore
       .getRunProviderRecords(parentThreadId, owner.id, owner.rootNodeId)
@@ -18935,6 +18947,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         offer: false,
       };
     }
+    // Fork: no run here can carry it, so FamilyLinksFork.ts tells the thread.
+    if (waitsWithoutRun(input.parentProjection.thread, input.updatedTask))
+      return { task: input.updatedTask, parentRun: undefined, message: undefined, offer: false };
     const cohort = input.parentRun?.delegatedCompletion;
     if (
       input.parentRun === undefined ||

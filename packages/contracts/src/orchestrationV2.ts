@@ -3907,6 +3907,8 @@ export const OrchestrationV2Command = Schema.Union([
     tagged: Schema.Boolean,
     /** Fork: the lead a `fork:led-by:` tag moves the thread under. */
     leadParent: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Fork: only while the thread is, or was before it moved, under the lead of this tag. */
+    leadBefore: Schema.optional(ThreadTag),
     /** Fork: when a thread that already is a lead became one, for leads tagged before that was kept. */
     leadSince: Schema.optional(Schema.DateTimeUtc),
   }),

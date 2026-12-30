@@ -72,8 +72,10 @@ const NEW = { wholeThreadImport: true, familyLinks: true, runScopedThreadWait: t
 export interface Stop {
   readonly tool: string;
   readonly when: "before" | "after";
-  /** Only for this kind of family change. */
+  /** Only for this kind of family change, or this part of a thread that moves. */
   readonly change?: string;
+  /** Goes on after this instead of hanging. */
+  readonly run?: Effect.Effect<unknown>;
 }
 
 export const makeNetwork = Effect.fn("makeNetwork")(function* () {
@@ -141,21 +143,25 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
               reach(to, real.waitForThread(scope, to, input, cursor)),
             call: (scope, tool, to, input) =>
               Effect.gen(function* () {
-                const { change } = input as { readonly change?: { readonly type: string } };
+                const { change, part } = input as {
+                  readonly change?: { readonly type: string };
+                  readonly part?: { readonly type: string };
+                };
                 const at = yield* Ref.get(stop);
                 const isAt =
                   at !== undefined &&
                   at.tool === tool.name &&
-                  (at.change === undefined || at.change === change?.type);
+                  (at.change === undefined || at.change === (change ?? part)?.type);
                 const wait = Effect.gen(function* () {
                   yield* Ref.set(stop, undefined);
                   yield* Deferred.succeed(yield* Ref.get(stopped), undefined);
-                  return yield* Effect.never;
+                  return yield* at?.run ?? Effect.never;
                 });
-                if (isAt && at.when === "before") return yield* wait;
+                if (isAt && at.when === "before") yield* wait;
                 calls.push(`${name}>${to}:${tool.name}${change ? `:${change.type}` : ""}`);
                 const reply = yield* reach(to, real.call(scope, tool, to, input));
-                return isAt && at.when === "after" ? yield* wait : reply;
+                if (isAt && at.when === "after") yield* wait;
+                return reply;
               }),
           });
         }),
@@ -249,6 +255,8 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
           Layer.succeed(ThreadFamilyTool.ThreadFamily, {
             receive: (session, input) =>
               Effect.flatMap(family, (service) => service.receive(session, input)),
+            isLeaving: (as, source) =>
+              Effect.flatMap(family, (service) => service.isLeaving(as, source)),
           }),
         ),
         Layer.provide(ThreadImportService.layer.pipe(Layer.provide(layerArrival))),
