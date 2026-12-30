@@ -6,7 +6,9 @@ import * as Schema from "effect/Schema";
 
 import { ThreadToolOverrides } from "./agentTools.ts";
 import { EnvironmentId, NonNegativeInt, ThreadId } from "./baseSchemas.ts";
+import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ThreadIssueLink } from "./issue.ts";
+import { ModelSelection } from "./modelSelection.ts";
 import {
   OrchestratorMcpImportedMessage,
   OrchestratorMcpImportedSender,
@@ -34,11 +36,18 @@ const MovedStatement = Schema.Struct({
 });
 export type MovedStatement = typeof MovedStatement.Type;
 
-/** A message that waited in the queue. `sender` is absent only on what the user typed. */
+/** T3's note that the user put a question off. Stored under the user's name, but not their words. */
+const snoozeNotice = Schema.optionalKey(Schema.Literal(true));
+
+/** A message that waited in the queue. Without `sender` or `snoozeNotice` the user typed it. */
 const MovedQueuedMessage = Schema.Struct({
   text: Schema.String,
   sender: Schema.optionalKey(OrchestratorMcpImportedSender),
+  snoozeNotice,
   notification: Schema.optionalKey(OrchestrationV2Notification),
+  context: Schema.optionalKey(OrchestrationMessageContext),
+  /** Absent when it takes the one the thread has when it starts. */
+  modelSelection: Schema.optionalKey(ModelSelection),
 });
 
 export const MovedThreadState = Schema.Struct({
@@ -72,6 +81,7 @@ const digest = Schema.String.check(Schema.isMaxLength(128));
 export const MovedMessage = Schema.Struct({
   ...OrchestratorMcpImportedMessage.fields,
   said: Schema.optionalKey(Schema.Literal(true)),
+  snoozeNotice,
 });
 export type MovedMessage = typeof MovedMessage.Type;
 
@@ -101,7 +111,7 @@ export type ThreadImportPartInput = typeof ThreadImportPartInput.Type;
 export const ThreadImportPartResult = Schema.Struct({
   /** How many messages of the history are stored, so the sender goes on from there. */
   stored: NonNegativeInt,
-  /** The thread itself is there already, so nothing more is taken. */
+  /** The thread is there or being written, so nothing more is taken and the import will find it. */
   landed: Schema.Boolean,
 });
 export type ThreadImportPartResult = typeof ThreadImportPartResult.Type;

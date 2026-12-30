@@ -787,9 +787,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message: "Every message needs a createdAt that is a date.",
           });
-        if (hasUnknownAuthors(input)) return yield* unknownAuthors;
         const handoffs = yield* HandoffImport.HandoffImport;
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
+        if (hasUnknownAuthors(input)) {
+          if (input.bundle) yield* handoffs.discard(input.bundle.attachmentId, uploadOwner);
+          return yield* unknownAuthors;
+        }
         const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);
         const projects = yield* access;
         const project = yield* projects

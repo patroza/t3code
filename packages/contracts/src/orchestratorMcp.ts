@@ -950,6 +950,8 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
     handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
     /** Fork: the sender names who wrote each prompt. Without it, an agent's would pass for the user's. */
     authorsKnown: Schema.optionalKey(Schema.Literal(true)),
+    /** Fork: names what `t3_thread_import_part` brought ahead. Without exactly that, no import. */
+    partsDigest: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   }),
   /** A No project move carries its folder as a pending tar upload instead of a project. */
   projectId: Schema.optional(ProjectId),

@@ -179,10 +179,9 @@ const make = Effect.gen(function* () {
       workspace =
         input.workspace === undefined
           ? undefined
-          : yield* input.workspace(threadId).pipe(
-              Effect.tapError((failure) => keepFailure(threadId, input, failure)),
-              Effect.tapError(() => arrival?.discard(threadId) ?? Effect.void),
-            );
+          : yield* input
+              .workspace(threadId)
+              .pipe(Effect.tapError((failure) => keepFailure(threadId, input, failure)));
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         createdBy: "agent",
@@ -287,7 +286,7 @@ const make = Effect.gen(function* () {
       yield* workspace.commit;
     }
     const runId = yield* startContinuation(threadId, input);
-    if (arrival !== undefined) yield* arrival.settle(threadId, input);
+    if (arrival !== undefined) yield* arrival.settle(threadId);
     return { threadId, projectId: input.projectId, created: landed === null, runId };
   });
 
@@ -307,7 +306,8 @@ const make = Effect.gen(function* () {
       return yield* failed.failure;
     }
     failedUploads.delete(threadId);
-    return yield* Fiber.join(start(threadId, runImport(threadId, input)));
+    const write = runImport(threadId, input);
+    return yield* Fiber.join(start(threadId, arrival?.whileLanding(threadId, write) ?? write));
   });
 
   /** Sends the continuation prompt once; a retry replays the same command. */

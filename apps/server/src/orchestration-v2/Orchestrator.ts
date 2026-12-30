@@ -26,7 +26,12 @@ import {
   staysSettled,
   worksWhileSettled,
 } from "./LeadThreadSettledFork.ts";
-import { historyMoveBlocks, releasesQueue, runsBlockingMove } from "./ThreadMoveGuardFork.ts";
+import {
+  historyMoveBlocks,
+  queueMoveBlocks,
+  releasesQueue,
+  runsBlockingMove,
+} from "./ThreadMoveGuardFork.ts";
 import {
   answeredByAgent,
   answerSender,
@@ -20200,6 +20205,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       | undefined;
     let updateDelegatedCompletionOnlyRunId: RunId | undefined;
     const startsQueuedRun = yield* Ref.make(false);
+    const queueBlocked = yield* queueMoveBlocks(
+      command,
+      Effect.map(loadProjectionForCommand(command, []), ({ thread }) => thread),
+    );
+    if (queueBlocked !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: queueBlocked,
+      });
+    }
     switch (command.type) {
       case "thread.create": {
         yield* dispatchThreadCreate(command, events, launcher);

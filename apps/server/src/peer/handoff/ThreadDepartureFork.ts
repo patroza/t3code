@@ -102,7 +102,7 @@ export const partsOf = (
   let bytes = 0;
   for (let index = from; index < messages.length; index++) {
     const message = messages[index]!;
-    const size = Buffer.byteLength(message.text);
+    const size = Buffer.byteLength(JSON.stringify(message));
     const last = parts.at(-1);
     if (
       last === undefined ||
@@ -129,8 +129,11 @@ export class ThreadDeparture extends Context.Service<
     readonly movesWhole: (
       thread: OrchestrationV2AppThread,
       environmentId: EnvironmentId,
-      /** Under way already, so a machine that does not answer is waited for. */
-      patient?: "patient",
+      /**
+       * `leaving`: a machine that does not answer is waited for. `confirming`: the thread may be
+       * there already, so nothing here can keep it from going any more.
+       */
+      stage?: "leaving" | "confirming",
     ) => Effect.Effect<boolean, ThreadHandoffError>;
     readonly leaves: (
       threadId: ThreadId,
@@ -145,7 +148,14 @@ export class ThreadDeparture extends Context.Service<
       readonly recent: ReadonlyArray<OrchestratorMcpImportedMessage>;
       readonly reports: ReadonlyArray<string>;
       readonly senderOf: SenderOf;
-    }) => Effect.Effect<{ readonly quiet: boolean }, OrchestratorMcpFailure>;
+    }) => Effect.Effect<
+      {
+        readonly quiet: boolean;
+        /** Names what was sent, for the import to rely on. */
+        readonly partsDigest: string;
+      },
+      OrchestratorMcpFailure
+    >;
     /** The move failed for good, so what was sent ahead goes there. */
     readonly giveUp: (
       scope: McpInvocationContext.McpThreadInvocationScope,
@@ -210,12 +220,12 @@ const make = Effect.gen(function* () {
 
   const movesWhole: ThreadDeparture["Service"]["movesWhole"] = Effect.fn(
     "ThreadDeparture.movesWhole",
-  )(function* (thread, environmentId, patient) {
+  )(function* (thread, environmentId, stage) {
     const peer = yield* links.resolve(environmentId).pipe(
       Effect.mapError(
         (error) => new ThreadHandoffError({ reason: "failed", message: error.message }),
       ),
-      Effect.retry({ schedule: retry, times: patient === undefined ? 0 : MAX_PART_RETRIES }),
+      Effect.retry({ schedule: retry, times: stage === undefined ? 0 : MAX_PART_RETRIES }),
     );
     const queued = yield* queuedRuns(thread.id).pipe(Effect.orElseSucceed(() => []));
     if (peer.capabilities.wholeThreadImport !== true) {
@@ -230,6 +240,7 @@ const make = Effect.gen(function* () {
       }
       return false;
     }
+    if (stage === "confirming") return true;
     if (queued.some((run) => run.queueHeld === true)) {
       return yield* refused(
         "A queued message is on hold. Send or remove it, then move the thread.",
@@ -434,7 +445,9 @@ const make = Effect.gen(function* () {
           messageId === undefined ? [] : [[messageId, place]],
         ),
       ),
-      messages: entries.map(({ message }) => message),
+      messages: entries.map(({ messageId, message }) =>
+        isSnoozeTellMessageId(messageId) ? { ...message, snoozeNotice: true as const } : message,
+      ),
     };
   });
 
@@ -458,10 +471,19 @@ const make = Effect.gen(function* () {
           type: "user_message",
         } as never);
         const { notification } = message;
+        const context = importableContext(message.context);
         return [
           {
             text: message.text,
-            ...(sender === undefined ? {} : { sender }),
+            ...(isSnoozeTellMessageId(message.id)
+              ? { snoozeNotice: true as const }
+              : sender === undefined
+                ? {}
+                : { sender }),
+            ...(context === undefined ? {} : { context }),
+            ...(message.followsThreadSelection === true
+              ? {}
+              : { modelSelection: run.modelSelection }),
             // One about a subagent names a thread that stays here.
             ...(notification === undefined || notification.source.kind === "subagent"
               ? {}
@@ -536,17 +558,20 @@ const make = Effect.gen(function* () {
       threadId: thread.id,
       handoffId: handoff.handoffId,
     };
-    const quiet = isLeadThread(thread) || state.queue.length > 0;
+    const sent = {
+      quiet: isLeadThread(thread) || state.queue.length > 0,
+      partsDigest: digest,
+    };
     const post = (part: ThreadImportPartInput["part"]) =>
       call(scope, handoff.environmentId, { source, part });
     const begun = yield* post({ type: "begin", digest, total: messages.length });
-    if (begun.landed) return { quiet };
+    if (begun.landed) return sent;
     for (const part of partsOf(messages, begun.stored)) {
       const reply = yield* post({ type: "messages", digest, ...part });
-      if (reply.landed) return { quiet };
+      if (reply.landed) return sent;
     }
     yield* post({ type: "state", digest, state });
-    return { quiet };
+    return sent;
   });
 
   const giveUp: ThreadDeparture["Service"]["giveUp"] = (scope, threadId, handoff) =>

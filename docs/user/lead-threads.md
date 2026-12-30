@@ -275,7 +275,8 @@ Open the lead's menu and choose **Continue on another machine**. The lead arrive
 - **It gets a new thread ID.** If a tool outside T3 Code gave the old ID a right, give it to the new one yourself.
 - **Both machines need this version.** Otherwise the dialog tells you which one to update.
 - **Check-ins and other scheduled tasks** that write to the lead move with it. Over a link with limited access, and for webhooks or tasks with a script, they arrive switched off.
-- **If the connection breaks,** the move goes on from where it stopped. After a few minutes without the other machine it gives up, and the lead works on here.
+- **If the connection breaks,** the move goes on from where it stopped. If the other machine is gone for more than a few minutes, the move gives up and the lead works on here. Only in the last step, when the lead may already have arrived there, does it keep asking until the other machine answers. So the lead never works in two places.
+- **While it moves,** you cannot change its waiting messages. One that cannot start on the other machine, for example because its agent is not set up there, waits there on hold.
 
 ## Limits
 

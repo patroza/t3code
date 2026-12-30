@@ -45,6 +45,7 @@ export class HandoffImport extends Context.Service<
       OrchestratorMcpFailure,
       ManagedProjectFolders.ManagedProjectFolders
     >;
+    readonly discard: (attachmentId: string, uploadOwner: string) => Effect.Effect<void>;
     readonly applyBundle: (input: {
       readonly projectId: ProjectId;
       readonly repoRoot: string;
@@ -99,6 +100,12 @@ const make = Effect.gen(function* () {
     );
     return { bundlePath, cleanupPendingUpload };
   });
+  // Fork: for an import refused before it looks at its bundle.
+  const discard: HandoffImport["Service"]["discard"] = (attachmentId, uploadOwner) =>
+    pendingUpload(attachmentId, uploadOwner).pipe(
+      Effect.flatMap((upload) => upload.cleanupPendingUpload),
+      Effect.ignore,
+    );
 
   const destination: HandoffImport["Service"]["destination"] = Effect.fn(
     "HandoffImport.destination",
@@ -233,7 +240,7 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.tapError(() => cleanupPendingUpload));
   });
 
-  return HandoffImport.of({ applyBundle, destination });
+  return HandoffImport.of({ applyBundle, destination, discard });
 });
 
 export const layer = Layer.effect(HandoffImport, make).pipe(

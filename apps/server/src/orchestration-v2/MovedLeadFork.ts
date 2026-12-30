@@ -1,7 +1,7 @@
 /**
  * Fork: what a lead knew before it moved here. Its brief names the user's statements by number,
  * counted over everything the thread ever held, and part of that stays on the other machine. So
- * the numbered list comes along, kept as one hidden message that goes when the thread is deleted.
+ * the numbered list comes along, in a table of its own that no client reads.
  */
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-export const movedLeadMessageId = (threadId: string): string => `${threadId}:moved-lead`;
+import { parseBrief } from "./LeadBriefFork.ts";
 
 /** The place in the moved history a message id names, or null for one written here. */
 export const movedMessageIndex = (threadId: string, messageId: string): number | null => {
@@ -40,10 +40,23 @@ export const readMovedLead = Effect.fnUntraced(function* (
   threadId: ThreadId,
 ) {
   const rows = yield* sql<{ readonly text: string }>`
-    SELECT json_extract(payload_json, '$.text') AS text
-    FROM orchestration_v2_projection_messages
-    WHERE thread_id = ${threadId} AND message_id = ${movedLeadMessageId(threadId)}`;
+    SELECT lead_json AS text FROM t3_fork_moved_leads WHERE thread_id = ${threadId}`;
   return rows[0] === undefined ? null : yield* decodeMovedLead(rows[0].text);
+});
+
+/** Whether this lead moved here and no provider has had a turn of it yet, so its context is empty. */
+export const isNewHere = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+) {
+  const rows = yield* sql`
+    SELECT 1 FROM t3_fork_moved_leads
+    WHERE thread_id = ${threadId}
+      AND NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_provider_turns
+        WHERE thread_id = ${threadId} AND json_extract(payload_json, '$.promptDropped') IS NOT 1
+      )`;
+  return rows.length > 0;
 });
 
 interface Row {
@@ -69,7 +82,10 @@ export const withMovedStatements = (
     if (index === null) later.push(row);
     else texts.set(index, row);
   }
-  const base = Math.max(0, ...moved.statements.map(({ number }) => number));
+  // What the brief covers counts too: a statement below it would pass for one it has read, and the
+  // last one it covers may be gone from the list since.
+  const covered = moved.brief === null ? 0 : (parseBrief(moved.brief)?.through ?? 0);
+  const base = Math.max(covered, ...moved.statements.map(({ number }) => number));
   const first = later[0]?.number ?? 0;
   return [
     ...moved.statements.map(({ number, at, message, text }): Row => {

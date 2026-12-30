@@ -19,6 +19,7 @@ import {
   saidToUser,
   userStatements,
 } from "./LeadBriefStoreFork.ts";
+import { isNewHere } from "./MovedLeadFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 
 const MAX_THREADS = 60;
@@ -174,11 +175,12 @@ export const freshTurnContext = Effect.fn("LeadFreshTurn.context")(
   ) {
     const { threadId, runId } = input;
     const carried = input.message.messageId.startsWith(FRESH_MESSAGE_PREFIX);
-    if (!carried && !allowed) return null;
+    const moved = yield* isNewHere(yield* SqlClient.SqlClient, threadId);
+    if (!carried && !allowed && !moved) return null;
     const { runs } = yield* store.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
     const fresh = runs[0]?.freshContext === true;
     // The turn meant to bring the brief failed, so this one does.
-    if (!fresh && !(yield* contextIsStillEmpty(threadId, runId))) return null;
+    if (!fresh && !moved && !(yield* contextIsStillEmpty(threadId, runId))) return null;
     const { messageId } = input.message;
     const message = (yield* store.getMessagesById(threadId, [messageId])).get(messageId);
     // A schedule's fresh session is a side conversation with its own task.

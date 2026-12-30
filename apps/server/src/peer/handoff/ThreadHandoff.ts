@@ -968,7 +968,11 @@ const make = Effect.gen(function* () {
       const titles = new Map<ThreadId, string>();
       const sentAhead =
         departure !== undefined &&
-        (yield* departure.movesWhole(thread, handoff.environmentId, "patient"))
+        (yield* departure.movesWhole(
+          thread,
+          handoff.environmentId,
+          handoff.confirmingImport === true ? "confirming" : "leaving",
+        ))
           ? yield* departure
               .send({
                 thread,
@@ -980,15 +984,19 @@ const make = Effect.gen(function* () {
               })
               .pipe(Effect.mapError(fromRemote))
           : undefined;
-      // A lead, or a queue that starts the first turn itself, needs no prompt to go on.
+      // A lead, or a queue that starts the first turn itself, needs no prompt to go on. A retry
+      // with the saved bundle only guesses at LFS files, which is no reason for a turn.
       const quiet =
-        sentAhead?.quiet === true && handoff.continuationPrompt === undefined && lfsNotice === "";
+        sentAhead?.quiet === true &&
+        handoff.continuationPrompt === undefined &&
+        (saved !== undefined || lfsNotice === "");
       const importArgs = {
         source: {
           environmentId: hereId,
           threadId,
           handoffId: handoff.handoffId,
           authorsKnown: true as const,
+          ...(sentAhead === undefined ? {} : { partsDigest: sentAhead.partsDigest }),
         },
         ...(scratch === undefined ? { projectId } : {}),
         title: thread.title,

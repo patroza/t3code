@@ -376,6 +376,8 @@ const requestKey = (thread: OrchestrationV2ThreadShell, requestId: string, now: 
 /** The user heard of it on the machine this thread moved from, unless it is due again since. */
 const toldBeforeMove = (thread: OrchestrationV2ThreadShell, key: string): boolean => {
   if (thread.movedFrom === undefined) return false;
+  const due = /@snoozed:(\d+)$/.exec(key)?.[1];
+  if (due !== undefined) return Number(due) < DateTime.toEpochMillis(thread.createdAt);
   const request = thread.pendingRuntimeRequest;
   const asked = [...(request === null ? [] : [request]), ...(request?.open ?? [])].find(
     ({ id }) => id === key,
@@ -566,6 +568,8 @@ export const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const thread = row && withoutSnoozed(row, now);
     if (thread === null || leadAskKind(thread) === null) return null;
+    // It is asked where the thread went on.
+    if (thread.handoff?.state === "departed") return null;
     const chain = new Set<string>();
     const lead: WaitingLead | null = yield* leadOf(thread, chain, told);
     if (lead === null) return null;
