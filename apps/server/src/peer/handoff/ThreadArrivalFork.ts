@@ -303,19 +303,24 @@ const make = Effect.gen(function* () {
       if (stored !== row.total)
         return yield* invalid(`Only ${stored} of ${row.total} messages arrived.`);
       const state = yield* encodeState(part.state);
-      yield* makeRoom(
-        threadId,
-        Buffer.byteLength(state),
-        MAX_STATE_BYTES,
-        Buffer.byteLength(row.state_json ?? ""),
+      // Together, or a stop in between would count a state that is not there.
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* makeRoom(
+            threadId,
+            Buffer.byteLength(state),
+            MAX_STATE_BYTES,
+            Buffer.byteLength(row.state_json ?? ""),
+          );
+          if (part.state.lead !== undefined)
+            yield* sql`
+              INSERT INTO t3_fork_moved_leads (thread_id, lead_json)
+              VALUES (${threadId}, ${yield* encodeMovedLead(part.state.lead)})
+              ON CONFLICT (thread_id) DO UPDATE SET lead_json = excluded.lead_json`;
+          yield* sql`
+            UPDATE t3_fork_thread_arrivals SET state_json = ${state} WHERE thread_id = ${threadId}`;
+        }),
       );
-      if (part.state.lead !== undefined)
-        yield* sql`
-          INSERT INTO t3_fork_moved_leads (thread_id, lead_json)
-          VALUES (${threadId}, ${yield* encodeMovedLead(part.state.lead)})
-          ON CONFLICT (thread_id) DO UPDATE SET lead_json = excluded.lead_json`;
-      yield* sql`
-        UPDATE t3_fork_thread_arrivals SET state_json = ${state} WHERE thread_id = ${threadId}`;
       return { stored, landed: false };
     }
     if (part.from > stored || part.from + part.messages.length > row.total)
