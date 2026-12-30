@@ -487,7 +487,11 @@ const make = Effect.gen(function* () {
       if (thread.archivedAt !== null) return is("archived");
       if (linkOrigin !== undefined && linkOriginIsFenced(linkOrigin)) return is("limited");
       if (linkObstacle !== null) return { ...known, obstacle: linkObstacle };
-      if (queued.has(thread.id)) {
+      // One that can do all this may still refuse what waits in the queue.
+      if (
+        peer !== undefined &&
+        (queued.has(thread.id) || peer.capabilities.wholeThreadImport !== true)
+      ) {
         const kept = yield* departure.movesWhole(thread, destination).pipe(
           Effect.as(null),
           Effect.catch((error) => Effect.succeed(error.message)),

@@ -667,6 +667,9 @@ it.live("says for each thread why it cannot go there", () =>
       const d = yield* net.machine("Delta");
       yield* net.link(a, d, "read-only");
       expect(yield* ask(a, d, tree.near)).toEqual(["read-only"]);
+      const old = yield* net.machine("Epsilon", { old: true });
+      yield* net.link(a, old);
+      expect(yield* ask(a, old, tree.sub, tree.leaf)).toEqual(["other", null]);
       yield* begin(a, planOf(tree, b, ["near"]));
       yield* jobUntil(a, isOver);
       yield* b.turnOff;

@@ -184,7 +184,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
       : handoff.state === "departed"
         ? gt`This copy is read-only.`
         : handoff.state === "failed"
-          ? familyText(moveFailure(handoff.lastError), m)
+          ? familyText(moveFailure(handoff.lastError, machine), m)
           : null;
 
   return (

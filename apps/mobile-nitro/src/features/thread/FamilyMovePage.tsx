@@ -5,6 +5,7 @@ import {
   type FamilyMoveRow,
   type FamilyMoveSession,
   type FamilyMoveView,
+  familyMovePage,
   familyText,
 } from "@t3tools/client-runtime/state/family-move";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
@@ -22,6 +23,7 @@ import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
+import { useSafeArea } from "../../ui/safeArea.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useHandoffProject } from "./useHandoffProject.tsx";
@@ -38,15 +40,21 @@ export function FamilyMovePage(props: {
   const m = useMessages();
   const [session] = useState(() => familyMoves.open(props.threadRef, props.suggested));
   const view = useAtomValue(session.viewAtom);
-  const isShown = view.kind === "choose";
-  // Notes what the user saw first, once it is on screen.
+  const { kind } = view;
+  const [shown, setShown] = useState(() => familyMovePage(null, view));
+  const next = familyMovePage(shown, view);
+  if (next !== shown) setShown(next);
+  // At the sides the page pads itself, which "always" would do twice.
+  const { left, right } = useSafeArea("left", "right");
+  // Notes that it is on screen, and what the user saw first.
   useEffect(() => {
-    if (isShown) session.remember(appAtomRegistry);
-  }, [isShown, session]);
+    session.remember(appAtomRegistry, kind);
+  }, [kind, session]);
   return (
     <ScrollPage
-      // Another view starts at its top, also once a move is over with something left.
-      key={view.kind === "progress" && view.again !== null ? "over" : view.kind}
+      key={next.page}
+      // Below the header even when it all fits, where UIKit would leave it behind.
+      insetBehavior={left === 0 && right === 0 ? "always" : "automatic"}
       gap={16}
       paddingTop={16}
       paddingBottom={24}
@@ -106,7 +114,7 @@ function ChooseThreads({
           <ChoiceRow
             key={id}
             label={familyText(label, m)}
-            description={familyText(count, m)}
+            {...(count === null ? {} : { description: familyText(count, m) })}
             selected={selected}
             onPress={() => session.setChoice(appAtomRegistry, id)}
           />

@@ -244,7 +244,7 @@ export function useThreadHandoffBannerItem(
         variant: "error",
         icon: <TriangleAlertIcon />,
         title: gt`Could not move to ${{ machine }}`,
-        description: familyText(moveFailure(handoff.lastError), m),
+        description: familyText(moveFailure(handoff.lastError, machine), m),
         ...(canMove
           ? {
               actions: (

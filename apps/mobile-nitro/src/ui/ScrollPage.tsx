@@ -3,6 +3,7 @@ import {
   cloneElement,
   Fragment,
   isValidElement,
+  type ComponentProps,
   type ReactNode,
   useEffect,
   useState,
@@ -71,6 +72,8 @@ export function ScrollPage(props: {
   /** Pads the sides for the safe area (UIKit insets top and bottom); off when the caller already insets. */
   readonly safeArea?: boolean;
   readonly refreshControl?: RefreshControl;
+  /** Fork: how UIKit insets a page that is not `lazy`. */
+  readonly insetBehavior?: ComponentProps<typeof ScrollView>["contentInsetAdjustmentBehavior"];
   /**
    * Render blocks only as they scroll into view: for a long list of blocks, and for pages with
    * text fields, since a List is the only scroller KeyboardInset lifts above the keyboard.
@@ -119,6 +122,7 @@ export function ScrollPage(props: {
       <KeyboardInset layout={{ flex: 1 }}>
         <ScrollView
           layout={{ flex: 1 }}
+          contentInsetAdjustmentBehavior={props.insetBehavior ?? "automatic"}
           {...(props.background === undefined ? {} : { style: { background: props.background } })}
         >
           <ScrollViewContent

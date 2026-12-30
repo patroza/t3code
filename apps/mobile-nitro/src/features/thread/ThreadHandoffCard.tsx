@@ -211,7 +211,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
       : handoff.state === "departed"
         ? m(msg("This copy is read-only."))
         : handoff.state === "failed"
-          ? familyText(moveFailure(handoff.lastError), m)
+          ? familyText(moveFailure(handoff.lastError, machine), m)
           : null;
 
   return (
