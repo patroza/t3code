@@ -14,7 +14,6 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
@@ -199,24 +198,24 @@ export const previewAutomationHostRpcAggregates = {
   [PREVIEW_AUTOMATION_HOST_WS_METHODS.previewAutomationFocusHost]: "preview",
 } as const;
 
-/** The previewAutomation.* handlers; hosts without the fork layer (tests) reject them. */
+/**
+ * The previewAutomation.* handlers. The service is a typed requirement on purpose: requests do not
+ * see layers provided to the routes, so `Ws.layer` has to pass it on, and forgetting that must not
+ * compile.
+ */
 export const makePreviewAutomationHostWsHandlers = Effect.fn("preview.makeExternalHostHandlers")(
   function* () {
-    const hosts = yield* Effect.serviceOption(PreviewAutomationExternalHosts);
-    const require: Effect.Effect<PreviewAutomationExternalHosts["Service"]> = Option.match(hosts, {
-      onNone: () => Effect.die("PreviewAutomationExternalHosts is not provided"),
-      onSome: Effect.succeed,
-    });
+    const hosts = yield* PreviewAutomationExternalHosts;
     return {
       [PREVIEW_AUTOMATION_HOST_WS_METHODS.previewAutomationConnect]: (
         host: PreviewAutomationHost,
-      ) => Stream.unwrap(require.pipe(Effect.flatMap((service) => service.connect(host)))),
+      ) => Stream.unwrap(hosts.connect(host)),
       [PREVIEW_AUTOMATION_HOST_WS_METHODS.previewAutomationRespond]: (
         response: PreviewAutomationResponse,
-      ) => require.pipe(Effect.flatMap((service) => service.respond(response))),
+      ) => hosts.respond(response),
       [PREVIEW_AUTOMATION_HOST_WS_METHODS.previewAutomationFocusHost]: (
         focus: PreviewAutomationHostClaim,
-      ) => require.pipe(Effect.flatMap((service) => service.focusHost(focus))),
+      ) => hosts.focusHost(focus),
     };
   },
 );
