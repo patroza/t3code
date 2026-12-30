@@ -500,37 +500,46 @@ it("leads back to the choices when a machine never got its part, or has forgotte
   expect(started.slice(before).some(({ input }) => !input.check)).toBe(true);
 });
 
+/** What a machine says about its part. */
+const jobOf = (
+  plan: FamilyMovePlan,
+  stateOf: (title: string) => FamilyMoveThreadState["state"],
+  second = 5,
+): FamilyMoveJob => ({
+  plan,
+  startedAt: `2026-06-20T00:00:0${second}.000Z`,
+  paused: false,
+  threads: plan.threads
+    .filter(({ moves }) => moves)
+    .map(({ threadId, title }) => ({
+      threadId,
+      state: stateOf(title),
+      ...(title === "Release 4.2" ? { to: ref(WORKSHOP, "new") } : {}),
+    })),
+});
+/** The lead is on the other machine, and one thread is still here. */
+const leadMoved = (): Machines => ({
+  [LAPTOP]: [
+    lead("Release 4.2", {
+      handoff: { state: "departed", handoffId: "h", label: WORKSHOP, ...ref(WORKSHOP, "new") },
+    }),
+    shell("Payment form", sentBy(WORKSHOP, "new")),
+  ],
+  [WORKSHOP]: [
+    lead("new", { title: "Release 4.2", movedFrom: root }),
+    lead("Checkout rewrite", { tags: [ledByTag("new")] }),
+  ],
+});
+
 it("shows the next move too, once the lead is on the other machine", async () => {
   const { registry, later, session, view, goes, machinesAtom, jobsAtom, started } = openDialog();
   await session.start(registry);
-  const jobOf = (
-    plan: FamilyMovePlan,
-    stateOf: (title: string) => FamilyMoveThreadState["state"],
-  ): FamilyMoveJob => ({
-    plan,
-    startedAt: `2026-06-20T00:00:0${plan.id.slice(-1)}.000Z`,
-    paused: false,
-    threads: plan.threads
-      .filter(({ moves }) => moves)
-      .map(({ threadId, title }) => ({
-        threadId,
-        state: stateOf(title),
-        ...(title === "Release 4.2" ? { to: ref(WORKSHOP, "new") } : {}),
-      })),
-  });
   const first = jobOf(started.at(-1)!.input.plan, (title) =>
     title === "Payment form" ? "failed" : "moved",
   );
-  registry.set(jobsAtom, { [LAPTOP]: [first] });
-  registry.set(machinesAtom, {
-    [LAPTOP]: [
-      lead("Release 4.2", {
-        handoff: { state: "departed", handoffId: "h", label: WORKSHOP, ...ref(WORKSHOP, "new") },
-      }),
-      shell("Payment form", sentBy(WORKSHOP, "new")),
-    ],
-    [WORKSHOP]: [lead("new", { title: "Release 4.2", movedFrom: root })],
-  });
+  const older = jobOf({ ...first.plan, id: "older" }, () => "failed", 1);
+  registry.set(jobsAtom, { [LAPTOP]: [older, first] });
+  registry.set(machinesAtom, leadMoved());
   later();
   expect(say(view("progress").title)).toBe("Partly moved to Workshop");
   session.chooseAgain(registry);
@@ -539,12 +548,13 @@ it("shows the next move too, once the lead is on the other machine", async () =>
 
   await session.start(registry);
   const second = started.at(-1)!.input.plan;
-  registry.set(jobsAtom, { [LAPTOP]: [first, jobOf(second, () => "moving")] });
+  // The clock of the first one's machine runs ahead.
+  registry.set(jobsAtom, { [LAPTOP]: [older, first, jobOf(second, () => "moving", 3)] });
   later();
   expect(say(view("progress").title)).toBe("Moving Release 4.2 to Workshop");
   expect(say(view("progress").count)).toBe("0 of 1 moved");
 
-  registry.set(jobsAtom, { [LAPTOP]: [first, jobOf(second, () => "failed")] });
+  registry.set(jobsAtom, { [LAPTOP]: [older, first, jobOf(second, () => "failed", 3)] });
   later();
   session.chooseAgain(registry);
   later();
@@ -554,6 +564,31 @@ it("shows the next move too, once the lead is on the other machine", async () =>
   later();
   view("choose");
 });
+
+it.each([
+  ["on its machine", family, WORKSHOP, ["Payment form", "Receipt emails"]],
+  ["on another one", leadMoved, MINI, ["Payment form"]],
+])(
+  "offers what failed of a hand-picked move again, and nothing else, with the lead %s",
+  async (_where, machines, destination, wanted) => {
+    const { registry, later, session, view, goes, machinesAtom, jobsAtom, started } = openDialog();
+    registry.set(machinesAtom, machines());
+    session.setDestination(registry, EnvironmentId.make(destination));
+    session.setChoice(registry, "own");
+    for (const { key, title, check } of view("choose").rows)
+      if (check!.checked !== wanted.includes(title)) session.toggle(registry, key);
+    const picked = wanted.map((title) => `${title}: ${LAPTOP} to ${destination}`);
+    expect(goes()).toEqual(picked);
+
+    await session.start(registry);
+    registry.set(jobsAtom, { [LAPTOP]: [jobOf(started.at(-1)!.input.plan, () => "failed")] });
+    later();
+    view("progress");
+    session.chooseAgain(registry);
+    later();
+    expect(goes()).toEqual(picked);
+  },
+);
 
 it("says that the machine an agent named is not linked, and leaves the choice to the user", () => {
   const { registry, session, view } = openDialog({}, {}, "Old laptop");

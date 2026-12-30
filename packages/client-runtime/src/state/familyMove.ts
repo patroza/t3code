@@ -218,11 +218,14 @@ export function familyMoveOf(
   thread: ScopedThreadRef,
   /** Also this move, which may name the thread by the place an earlier one took it to. */
   id: string | null = null,
+  /** Not these, whatever the clocks of their machines say. */
+  left: ReadonlySet<string> = new Set(),
 ): { readonly plan: FamilyMovePlan; readonly startedAt: string; readonly parts: Parts } | null {
   const key = threadKey(thread);
   let newest: FamilyMoveJob | undefined;
   for (const all of jobs.values())
     for (const job of all) {
+      if (left.has(job.plan.id)) continue;
       const isIn =
         job.plan.id === id ||
         job.plan.threads.some((one) => one.moves && threadKey(one) === key) ||
@@ -708,7 +711,7 @@ export function createFamilyMoves(
     const errorAtom = Atom.make<FamilyText | null>(null);
     const startingAtom = Atom.make(false);
     const startedAtom = Atom.make<string | null>(null);
-    /** Moves the user left with "Choose again". */
+    /** Moves the user left with "Choose again", and those before them. */
     const leftAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
     /** The tree as the user first saw it. */
     const openedAtom = Atom.make<ReadonlyMap<string, string> | null>(null);
@@ -794,8 +797,8 @@ export function createFamilyMoves(
       // Once shown, a move stays until the user leaves it: over, stopped, or its machine gone.
       const last = Option.getOrNull(get.self<Move | null>());
       const before = last === null || left.has(last.plan.id) ? null : last;
-      const move = familyMoveOf(get(allJobsAtom), root, started);
-      if (move === null || left.has(move.plan.id)) return before;
+      const move = familyMoveOf(get(allJobsAtom), root, started, left);
+      if (move === null) return before;
       return isUnfinished(move) ||
         hasFailed(move) ||
         started === move.plan.id ||
@@ -1184,10 +1187,11 @@ export function createFamilyMoves(
         registry.set(openedAtom, null);
         registry.set(pickedAtom, null);
         if (
+          plan.choice === "own" ||
           stateIn(move, plan.root)?.state === "moved" ||
           plan.root.environmentId === plan.destination.environmentId
         ) {
-          // Its own machine is another one now, so the choices by machine mean something else.
+          // Once the lead is on another machine, the choices by machine mean something else.
           registry.set(choiceAtom, "own");
           registry.set(
             pickedAtom,
@@ -1198,7 +1202,8 @@ export function createFamilyMoves(
             ),
           );
         }
-        registry.set(leftAtom, new Set([...registry.get(leftAtom), plan.id]));
+        const known = [...registry.get(allJobsAtom).values()].flat().map((job) => job.plan.id);
+        registry.set(leftAtom, new Set([...registry.get(leftAtom), ...known, plan.id]));
       },
     };
   };
