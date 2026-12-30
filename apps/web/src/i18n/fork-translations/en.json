@@ -2,6 +2,7 @@
   "15b6b31e1bad4bbe": "1 file",
   "77160d499a814870": [["count"], " files"],
   "c37cfca8e204dc7c": "Answer not sent: its thread is not in the list",
+  "c1e04ee240740d68": "This thread moved to another machine. Answer its question there.",
   "c6fddc4b4b84daae": "This connection cannot submit answers.",
   "5ddade4fe685db07": "The answer could not be sent.",
   "d5d33a49c91a61b5": "Not sent: this question was already answered or taken back.",
@@ -172,6 +173,20 @@
   ],
   "20cef1fe3cfa7f57": ["Reset time unknown, waiting for ", ["account"]],
   "142e12eb58b1ddeb": ["Free again at ", ["time"], ", waiting for ", ["account"]],
+  "15f72dcada241494": "Stays on this machine",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " older message by agents"],
+        "other": [["count"], " older messages by agents"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Pictures and files in messages",
+  "9145467939bfdfc8": "Files that Git ignores",
+  "655417a81dda68e3": "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
   "93eddcd766ccd7c7": ["Answered by an agent: ", ["answer"]],
   "45e4e9049e9dc0ad": "Not sent: an image could not be uploaded. Retry or remove it.",
   "a579cd1f44bbc670": [["count"], " leads need you"],

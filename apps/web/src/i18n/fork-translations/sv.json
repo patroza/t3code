@@ -2,6 +2,7 @@
   "15b6b31e1bad4bbe": "1 fil",
   "77160d499a814870": [["count"], " filer"],
   "c37cfca8e204dc7c": "Svaret skickades inte: tråden finns inte i listan",
+  "c1e04ee240740d68": "Den här tråden har flyttat till en annan dator. Svara på frågan där.",
   "c6fddc4b4b84daae": "Den här anslutningen kan inte skicka svar.",
   "5ddade4fe685db07": "Svaret kunde inte skickas.",
   "d5d33a49c91a61b5": "Inte skickat: frågan har redan besvarats eller dragits tillbaka.",
@@ -172,6 +173,20 @@
   ],
   "20cef1fe3cfa7f57": ["Återställningstid okänd, väntar på ", ["account"]],
   "142e12eb58b1ddeb": ["Ledigt igen kl. ", ["time"], ", väntar på ", ["account"]],
+  "15f72dcada241494": "Stannar på den här datorn",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " äldre meddelande från agenter"],
+        "other": [["count"], " äldre meddelanden från agenter"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Bilder och filer i meddelanden",
+  "9145467939bfdfc8": "Filer som Git ignorerar",
+  "655417a81dda68e3": "Den flyttade tråden får ett nytt tråd-ID. Rättigheter som andra verktyg gett det gamla ID:t följer inte med.",
   "93eddcd766ccd7c7": ["Besvarad av en agent: ", ["answer"]],
   "45e4e9049e9dc0ad": "Skickades inte: en bild kunde inte laddas upp. Försök igen eller ta bort den.",
   "a579cd1f44bbc670": [["count"], " ledartrådar behöver dig"],

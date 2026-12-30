@@ -2,6 +2,7 @@
   "15b6b31e1bad4bbe": "1 arquivo",
   "77160d499a814870": [["count"], " arquivos"],
   "c37cfca8e204dc7c": "Resposta não enviada: a thread não está na lista",
+  "c1e04ee240740d68": "Esta conversa foi movida para outra máquina. Responda à pergunta lá.",
   "c6fddc4b4b84daae": "Esta conexão não pode enviar respostas.",
   "5ddade4fe685db07": "Não foi possível enviar a resposta.",
   "d5d33a49c91a61b5": "Não enviada: esta pergunta já foi respondida ou retirada.",
@@ -168,6 +169,20 @@
   "3231c95cc113eb0d": ["Você adiou esta pergunta até ", ["time"], ". A thread continua sem ela."],
   "20cef1fe3cfa7f57": ["Horário de redefinição desconhecido, aguardando ", ["account"]],
   "142e12eb58b1ddeb": ["Livre novamente às ", ["time"], ", aguardando ", ["account"]],
+  "15f72dcada241494": "Fica nesta máquina",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensagem antiga de agentes"],
+        "other": [["count"], " mensagens antigas de agentes"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Imagens e arquivos nas mensagens",
+  "9145467939bfdfc8": "Arquivos que o Git ignora",
+  "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
   "93eddcd766ccd7c7": ["Respondido por um agente: ", ["answer"]],
   "45e4e9049e9dc0ad": "Não enviado: não foi possível carregar uma imagem. Tente de novo ou remova-a.",
   "a579cd1f44bbc670": [["count"], " threads líderes precisam de você"],

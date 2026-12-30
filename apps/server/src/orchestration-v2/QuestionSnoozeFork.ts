@@ -50,7 +50,9 @@ export const makeSnoozeClock = <E, R>(
   return {
     note: (event: OrchestrationV2DomainEvent) =>
       Effect.sync(() => {
-        if (event.type === "thread.tags-updated") put(event.threadId, snoozeEnds(event.payload));
+        // A thread that moved here arrives with its tags.
+        if (event.type === "thread.tags-updated" || event.type === "thread.created")
+          put(event.threadId, snoozeEnds(event.payload));
       }),
     run: Effect.gen(function* () {
       for (;;) {

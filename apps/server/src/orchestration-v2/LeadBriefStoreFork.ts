@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { LEAD_FRESH_MESSAGE_PREFIX, LEAD_NOTE_MESSAGE_PREFIX } from "@t3tools/shared/leadThreads";
+import { readMovedLead, withMovedStatements } from "./MovedLeadFork.ts";
 import { parseBrief, type StoredBrief, type UserStatement } from "./LeadBriefFork.ts";
 import { isSnoozeNotice } from "./LeadThreadShellFork.ts";
 
@@ -28,8 +29,8 @@ const reached = (sql: SqlClient.SqlClient) => sql`
     AND NOT (r.status = 'cancelled' AND json_extract(r.payload_json, '$.startedAt') IS NULL)
   ))`;
 
-/** The brief the lead's current context began with, or null when it never started fresh. */
-export const latestBrief = Effect.fn("LeadBrief.latest")(function* (threadId: ThreadId) {
+/** The text of the brief the lead's current context began with, or null when it never started fresh. */
+export const latestBriefText = Effect.fn("LeadBrief.latestText")(function* (threadId: ThreadId) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ readonly text: string }>`
     SELECT json_extract(m.payload_json, '$.text') AS text
@@ -43,8 +44,11 @@ export const latestBrief = Effect.fn("LeadBrief.latest")(function* (threadId: Th
       AND m.message_id LIKE ${`${LEAD_FRESH_MESSAGE_PREFIX}%`}
       AND ${reached(sql)}
     ORDER BY r.ordinal DESC LIMIT 1`;
-  return rows[0] === undefined ? null : parseBrief(rows[0].text);
+  return rows[0]?.text ?? (yield* readMovedLead(sql, threadId))?.brief ?? null;
 }, readOnly);
+
+export const latestBrief = (threadId: ThreadId) =>
+  Effect.map(latestBriefText(threadId), (text) => (text === null ? null : parseBrief(text)));
 
 /** Whether the turn that began this run's fresh context never reached the provider, so it is empty. */
 export const contextIsStillEmpty = Effect.fn("LeadBrief.contextIsStillEmpty")(function* (
@@ -73,7 +77,10 @@ export const contextIsStillEmpty = Effect.fn("LeadBrief.contextIsStillEmpty")(fu
   return rows.length > 0;
 }, readOnly);
 
-export type StatementRow = UserStatement & { readonly runId: string | null };
+export type StatementRow = UserStatement & {
+  readonly runId: string | null;
+  readonly messageId: string | null;
+};
 
 const Answered = Schema.fromJsonString(
   Schema.Struct({
@@ -116,11 +123,12 @@ export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (t
     readonly attachments: number;
     readonly reached: number;
     readonly runId: string | null;
+    readonly messageId: string;
   }>`
     SELECT m.created_at AS at, json_extract(m.payload_json, '$.text') AS text,
       json_array_length(m.payload_json, '$.attachments') AS attachments,
       (${reached(sql)} AND NOT ${isSnoozeNotice(sql, "m.message_id")}) AS reached,
-      m.run_id AS "runId"
+      m.run_id AS "runId", m.message_id AS "messageId"
     FROM orchestration_v2_projection_messages m
     LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = m.run_id
     WHERE m.thread_id = ${threadId} AND m.role = 'user'
@@ -150,11 +158,12 @@ export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (t
     Effect.map(decodeAnswered(json), (value) => ({
       at,
       runId,
+      messageId: null,
       reached: 1,
       text: answerText(value),
     })),
   );
-  return [
+  const rows = [
     ...messages.map(({ attachments, ...row }) => {
       // A comment on a quote is stored encoded in a link, but the lead reads and quotes the words.
       const text = assistantCitationsToPlainText(row.text);
@@ -167,9 +176,10 @@ export const userStatements = Effect.fn("LeadBrief.userStatements")(function* (t
   ]
     .map((row) => ({ ...row, at: DateTime.makeUnsafe(row.at) }))
     .toSorted((a, b) => DateTime.toEpochMillis(a.at) - DateTime.toEpochMillis(b.at))
-    .map((row, index) => ({ ...row, number: index + 1 }))
+    .map((row, index) => ({ ...row, number: index + 1 }));
+  return withMovedStatements(threadId, yield* readMovedLead(sql, threadId), rows)
     .filter((row) => row.reached === 1)
-    .map(({ number, at, text, runId }): StatementRow => ({ number, at, text, runId }));
+    .map(({ reached: _reached, ...row }): StatementRow => row);
 }, readOnly);
 
 interface Said {

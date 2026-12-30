@@ -126,6 +126,7 @@ import * as PeerClientPairingHttp from "./peer/http.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
+import * as ThreadDepartureFork from "./peer/handoff/ThreadDepartureFork.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
@@ -1159,7 +1160,10 @@ const layerMakeRoutes = Layer.mergeAll(
   // and applying one moved here (t3_thread_import).
   Layer.provide(
     Layer.merge(
-      ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      ThreadHandoff.layer.pipe(
+        Layer.provide(ThreadDepartureFork.layer),
+        Layer.provide(ProjectionStoreV2.layer),
+      ),
       HandoffImport.layer,
     ).pipe(Layer.provideMerge(HandoffGit.layer)),
   ),

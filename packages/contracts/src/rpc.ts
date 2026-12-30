@@ -41,6 +41,7 @@ import {
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
+import { ThreadMoveLeaves } from "./threadMoveFork.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -1090,6 +1091,8 @@ const WsThreadHandoffOptionsRpc = Rpc.make(WS_METHODS.threadHandoffOptions, {
   success: Schema.Struct({
     options: Schema.Array(ThreadHandoffOption),
     scratch: Schema.optionalKey(Schema.Boolean),
+    /** Fork: what stays on this machine. */
+    leaves: Schema.optionalKey(ThreadMoveLeaves),
   }),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });

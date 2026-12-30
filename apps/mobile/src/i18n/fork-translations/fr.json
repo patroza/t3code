@@ -55,6 +55,7 @@
   "d0bd49a7b51ea82d": "Ignorer les revues, les vérifications et la file de fusion obligatoires ?",
   "f3e1b519bac6935c": "Actions sur les PR GitHub sur cet appareil",
   "b71a331e44fbecbd": "Envoie votre jeton au serveur sélectionné pour les actions et autorisations des PR sur GitHub.com. Les vérifications en arrière-plan utilisent le compte du serveur.",
+  "c6ccd6adb1eecab8": "Enregistré. Saisissez un nouveau jeton pour le remplacer",
   "93feeede8aa09e82": "Jeton d’accès personnel",
   "f3884f4e29e50718": "Se connecter avec GitHub",
   "21acacd3d18b43a5": "Copier le code et ouvrir GitHub",
@@ -64,6 +65,7 @@
   "15b6b31e1bad4bbe": "1 fichier",
   "77160d499a814870": [["count"], " fichiers"],
   "c37cfca8e204dc7c": "Réponse non envoyée : son fil n’est pas dans la liste",
+  "c1e04ee240740d68": "Ce fil a été déplacé vers une autre machine. Répondez à sa question là-bas.",
   "5ddade4fe685db07": "La réponse n'a pas pu être envoyée.",
   "d5d33a49c91a61b5": "Non envoyée : cette question a déjà reçu une réponse ou a été retirée.",
   "478146a89eb4dd1d": ["N’est plus joint : ", ["files"]],
@@ -219,6 +221,20 @@
   ],
   "20cef1fe3cfa7f57": ["Heure de réinitialisation inconnue, en attente de ", ["account"]],
   "142e12eb58b1ddeb": ["Libre à nouveau à ", ["time"], ", en attente de ", ["account"]],
+  "15f72dcada241494": "Reste sur cette machine",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ancien message d’agents"],
+        "other": [["count"], " anciens messages d’agents"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Images et fichiers dans les messages",
+  "9145467939bfdfc8": "Fichiers ignorés par Git",
+  "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
   "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
   "d0658380bc59b404": "Propriété",
   "54e490eb92751d43": "Les miens incluent",
@@ -317,6 +333,5 @@
   "0ae32ae5b49bc042": "Contient une image. Ouvrez sur iPhone pour la voir.",
   "466831d08dffd01e": "Contient des images. Ouvrez sur iPhone pour les voir.",
   "38c44edd0ea80fb8": ["Afficher uniquement ", ["project"], ", a besoin de vous"],
-  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]],
-  "c6ccd6adb1eecab8": "Enregistré. Saisissez un nouveau jeton pour le remplacer"
+  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]]
 }

@@ -55,6 +55,7 @@
   "d0bd49a7b51ea82d": "¿Omitir las revisiones, las comprobaciones y la cola de fusión obligatorias?",
   "f3e1b519bac6935c": "Acciones de PR de GitHub en este dispositivo",
   "b71a331e44fbecbd": "Envía tu token al servidor seleccionado para acciones y permisos de PR en GitHub.com. Las comprobaciones en segundo plano usan la cuenta del servidor.",
+  "c6ccd6adb1eecab8": "Guardado. Escribe un token nuevo para reemplazarlo",
   "93feeede8aa09e82": "Token de acceso personal",
   "f3884f4e29e50718": "Iniciar sesión con GitHub",
   "21acacd3d18b43a5": "Copiar código y abrir GitHub",
@@ -64,6 +65,7 @@
   "15b6b31e1bad4bbe": "1 archivo",
   "77160d499a814870": [["count"], " archivos"],
   "c37cfca8e204dc7c": "Respuesta no enviada: su hilo no está en la lista",
+  "c1e04ee240740d68": "Este hilo se movió a otro equipo. Responde a su pregunta allí.",
   "5ddade4fe685db07": "No se pudo enviar la respuesta.",
   "d5d33a49c91a61b5": "No enviada: esta pregunta ya se respondió o se retiró.",
   "478146a89eb4dd1d": ["Ya no está adjunto: ", ["files"]],
@@ -215,6 +217,20 @@
   "3231c95cc113eb0d": ["Pospusiste esta pregunta hasta ", ["time"], ". El hilo sigue sin ella."],
   "20cef1fe3cfa7f57": ["Hora de restablecimiento desconocida, esperando a ", ["account"]],
   "142e12eb58b1ddeb": ["Libre de nuevo a las ", ["time"], ", esperando a ", ["account"]],
+  "15f72dcada241494": "Se queda en este equipo",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensaje antiguo de agentes"],
+        "other": [["count"], " mensajes antiguos de agentes"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Imágenes y archivos de los mensajes",
+  "9145467939bfdfc8": "Archivos que Git ignora",
+  "655417a81dda68e3": "El hilo movido recibe un nuevo ID de hilo. Los permisos que otras herramientas dieron al ID anterior no se transfieren.",
   "93eddcd766ccd7c7": ["Respondido por un agente: ", ["answer"]],
   "d0658380bc59b404": "Propiedad",
   "54e490eb92751d43": "Míos incluye",
@@ -313,6 +329,5 @@
   "0ae32ae5b49bc042": "Incluye una imagen. Ábrelo en el iPhone para verla.",
   "466831d08dffd01e": "Incluye imágenes. Ábrelo en el iPhone para verlas.",
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],
-  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]],
-  "c6ccd6adb1eecab8": "Guardado. Escribe un token nuevo para reemplazarlo"
+  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]]
 }

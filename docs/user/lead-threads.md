@@ -266,6 +266,18 @@ A lead can start threads on a [linked machine](./remote-access.md). They join th
 - **When this app is connected to that machine too,** its questions appear above the lead's composer and you answer them there.
 - **When it is not,** the list still shows how the thread is doing and what it asks, but you cannot answer from the lead. Open it to read it and connect. You can also tell the lead your answer, and it passes that on in its own name. The stop button does not reach these threads; ask the lead to stop them. The sidebar row counts only threads on machines this app is connected to.
 
+## Move a lead to another machine
+
+Open the lead's menu and choose **Continue on another machine**. The lead arrives as a lead: with its brief, its open questions and their snoozes, its tags, pull requests and watches, its check-ins, and the messages that still waited.
+
+- **Everything you typed goes along, and everything the lead told you.** Of the rest, the newest messages do. Before you start, the dialog says how many older ones stay, and whether files that Git ignores or pictures in messages stay too. The copy left behind keeps them and can still be read.
+- **Its threads stay where they are for now**, so wait until none of them works, or stop them first.
+- **It gets a new thread ID.** If a tool outside T3 Code gave the old ID a right, give it to the new one yourself.
+- **Both machines need this version.** Otherwise the dialog tells you which one to update.
+- **Check-ins and other scheduled tasks** that write to the lead move with it. Over a link with limited access, and for webhooks or tasks with a script, they arrive switched off.
+- **If the connection breaks,** the move goes on from where it stopped. If the other machine is gone for more than a few minutes, the move gives up and the lead works on here. Only in the last step, when the lead may already have arrived there, does it keep asking until the other machine answers. So the lead never works in two places.
+- **While it moves,** you cannot change its waiting messages. One that cannot start on the other machine, for example because its agent is not set up there, waits there on hold.
+
 ## Limits
 
 - Cards need a server with this version on the machine where the thread runs. Until then, its agent asks with its own question tool, if it has one.

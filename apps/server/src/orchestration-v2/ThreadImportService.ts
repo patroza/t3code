@@ -16,6 +16,7 @@ import {
   type OrchestratorMcpThreadImportInput,
   type OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts/orchestratorMcp";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -32,6 +33,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ImportedHistory from "./importedHistory.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { ThreadArrival } from "../peer/handoff/ThreadArrivalFork.ts";
 
 const IMPORT_EVENT_PREFIX = "thread-import:v1";
 const MAX_KEPT_FAILURES = 100;
@@ -94,6 +96,8 @@ export class ThreadImportService extends Context.Service<
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+        /** Fork: a model choice sent ahead, as a link below full access may bring it. */
+        readonly movedSelection?: (selection: ModelSelection) => Effect.Effect<ModelSelection>;
         /** Prepares the thread's checkout, only when this import creates the thread. */
         readonly workspace?: (
           threadId: ThreadId,
@@ -127,6 +131,8 @@ const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const crypto = yield* Digest.Digest;
+  // Fork: what came ahead of the thread (ThreadArrivalFork.ts).
+  const arrival = Option.getOrUndefined(yield* Effect.serviceOption(ThreadArrival));
   const running = yield* FiberMap.make<
     ThreadId,
     OrchestratorMcpThreadImportResult,
@@ -172,6 +178,7 @@ const make = Effect.gen(function* () {
     let landed = existing;
     let workspace: ImportedWorkspace | undefined;
     if (existing === null) {
+      const arrived = arrival === undefined ? undefined : yield* arrival.land(threadId, input);
       workspace =
         input.workspace === undefined
           ? undefined
@@ -220,6 +227,7 @@ const make = Effect.gen(function* () {
         activeOrderKey: null,
         lastVisitedAt: null,
         deletedAt: null,
+        ...arrived?.thread,
       };
       landed = yield* sink
         .write({
@@ -233,6 +241,7 @@ const make = Effect.gen(function* () {
               payload: thread,
             },
             ...historyEvents(threadId, input.messages),
+            ...(arrived?.events ?? []),
           ],
         })
         .pipe(
@@ -280,6 +289,7 @@ const make = Effect.gen(function* () {
       yield* workspace.commit;
     }
     const runId = yield* startContinuation(threadId, input);
+    if (arrival !== undefined) yield* arrival.settle(threadId);
     return { threadId, projectId: input.projectId, created: landed === null, runId };
   });
 
@@ -299,7 +309,8 @@ const make = Effect.gen(function* () {
       return yield* failed.failure;
     }
     failedUploads.delete(threadId);
-    return yield* Fiber.join(start(threadId, runImport(threadId, input)));
+    const write = runImport(threadId, input);
+    return yield* Fiber.join(start(threadId, arrival?.whileLanding(threadId, write) ?? write));
   });
 
   /** Sends the continuation prompt once; a retry replays the same command. */
