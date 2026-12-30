@@ -150,6 +150,20 @@ describe("DirenvEnvironment", () => {
     }).pipe(Effect.provide(testLayer(run)));
   });
 
+  it.effect("keeps the environment when direnv has it loaded already and prints nothing", () => {
+    const run = vi.fn<ProcessRunner.ProcessRunner["Service"]["run"]>(() =>
+      Effect.succeed(successfulOutput("")),
+    );
+    return Effect.gen(function* () {
+      const { cwd, binDirectory } = yield* setupDirenvProject();
+      const environment = { PATH: binDirectory, VALUE: "next" };
+      const resolver = yield* DirenvEnvironment;
+
+      expect(yield* resolver.resolve({ cwd, environment })).toEqual(environment);
+      expect(run).toHaveBeenCalledOnce();
+    }).pipe(Effect.provide(testLayer(run)));
+  });
+
   it.effect("returns actionable stderr for a blocked .envrc", () => {
     const run = vi.fn<ProcessRunner.ProcessRunner["Service"]["run"]>(() =>
       Effect.succeed(

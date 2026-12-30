@@ -142,7 +142,8 @@ const make = Effect.fn("DirenvEnvironment.make")(function* () {
         cwd: input.cwd,
         environment: input.environment,
       });
-      if (output === undefined) return input.environment;
+      // direnv prints nothing when this environment is loaded already.
+      if (output === undefined || output.stdout.trim() === "") return input.environment;
 
       const decoded = decodeDirenvPatch(output.stdout);
       if (Result.isFailure(decoded)) {
