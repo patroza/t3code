@@ -19,7 +19,7 @@ import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isUserCardId } from "@t3tools/shared/userCards";
 
-import { reportingHere } from "./FamilyUpdateFork.ts";
+import { namesTaskParent, reportingHere } from "./FamilyUpdateFork.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -198,7 +198,8 @@ const make = Effect.gen(function* () {
       if (isUserCardId(event.payload.id)) {
         return;
       }
-      const child = yield* reportingHere(projections, yield* projections.getThread(event.threadId));
+      const thread = yield* projections.getThread(event.threadId);
+      const child = yield* reportingHere(projections, thread);
       const parentThreadId = child.lineage.parentThreadId;
       if (parentThreadId === null) return;
       const request = yield* projections.getRuntimeRequest(event.threadId, event.payload.id);
@@ -211,12 +212,18 @@ const make = Effect.gen(function* () {
       } = yield* projections.getThreadRecords(child.id, ["runs"], {
         runIds: event.runId === undefined ? [] : [event.runId],
       });
+      // Fork: a lead is the user's to talk to, so only a turn that names a task asks the parent.
       const run =
         askingRun ??
-        (yield* projections.getThreadRecords(child.id, ["runs"], { latestRunLimit: 1 })).runs[0];
+        (namesTaskParent(thread)
+          ? undefined
+          : (yield* projections.getThreadRecords(child.id, ["runs"], { latestRunLimit: 1 }))
+              .runs[0]);
       const taskId =
         run?.delegatedTaskId ??
-        (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined);
+        (child.forkedFrom?.type === "node" && !namesTaskParent(thread)
+          ? child.forkedFrom.nodeId
+          : undefined);
       if (taskId === undefined) return;
       const parent = yield* projections.getThreadRecords(parentThreadId, ["subagents", "runs"], {
         subagentIds: [taskId],

@@ -144,7 +144,7 @@ type Reporting = Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom" | "f
  * Whether this thread only names the parent whose task it has, as one that is a lead does: as a
  * subagent it would leave the list. Its parent can be on another machine if it moved before this.
  */
-const namesTaskParent = (thread: Reporting): boolean =>
+export const namesTaskParent = (thread: Reporting): boolean =>
   thread.lineage.relationshipToParent !== "subagent" &&
   thread.delegatedFrom != null &&
   thread.forkedFrom?.type === "node";

@@ -849,59 +849,88 @@ it.live("what a lead does after the user's answer goes to the parent whose task 
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+/** How often the parent hears of a question that this message's turn in a child here stops at. */
+const heardOf = Effect.fn("heardOf")(function* (
+  on: Machine,
+  parent: ThreadId,
+  child: ThreadId,
+  said: string,
+) {
+  const { handle } = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor.pipe(
+    Effect.provide(
+      DelegatedTaskQuestionReactor.layer.pipe(
+        Layer.provide(Layer.succeed(Orchestrator.OrchestratorV2, on.orchestrator)),
+        Layer.provide(Layer.succeed(ProjectionStore.ProjectionStoreV2, on.projections)),
+      ),
+    ),
+  );
+  const { messages } = yield* on.projections.getThreadRecords(child, ["messages"]);
+  const { runId } = messages.find(({ role, text }) => role === "user" && text === said)!;
+  const id = RuntimeRequestId.make(`request:live:${said}`);
+  const events = cardEvents(child, id, "Which color?", 90, yield* DateTime.now).map(
+    (event): OrchestrationV2DomainEvent =>
+      ({
+        ...event,
+        runId: runId!,
+        ...(event.type === "runtime-request.updated"
+          ? {
+              payload: {
+                ...event.payload,
+                responseCapability: {
+                  type: "live",
+                  providerSessionId: ProviderSessionId.make("session"),
+                },
+              },
+            }
+          : {}),
+      }) as OrchestrationV2DomainEvent,
+  );
+  yield* on.sink.write({ events });
+  yield* handle(events.find(({ type }) => type === "runtime-request.updated")!);
+  return (yield* saidTo(on, parent, id)).length;
+});
+
 it.live("a question that blocks a lead wakes the parent only if its task asks", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { a, lead, home } = yield* leadsTogether();
-      const { handle } = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor.pipe(
-        Effect.provide(
-          DelegatedTaskQuestionReactor.layer.pipe(
-            Layer.provide(Layer.succeed(Orchestrator.OrchestratorV2, a.orchestrator)),
-            Layer.provide(Layer.succeed(ProjectionStore.ProjectionStoreV2, a.projections)),
-          ),
-        ),
-      );
-      /** How often the parent hears of a question that this message's turn stops at. */
-      const heard = Effect.fnUntraced(function* (said: string, n: number) {
-        const { messages } = yield* a.projections.getThreadRecords(home, ["messages"]);
-        const { runId } = messages.find(({ role, text }) => role === "user" && text === said)!;
-        const id = RuntimeRequestId.make(`request:live:${n}`);
-        const events = cardEvents(home, id, "Which color?", 90 + n, yield* DateTime.now).map(
-          (event): OrchestrationV2DomainEvent =>
-            ({
-              ...event,
-              runId: runId!,
-              ...(event.type === "runtime-request.updated"
-                ? {
-                    payload: {
-                      ...event.payload,
-                      responseCapability: {
-                        type: "live",
-                        providerSessionId: ProviderSessionId.make("session"),
-                      },
-                    },
-                  }
-                : {}),
-            }) as OrchestrationV2DomainEvent,
-        );
-        yield* a.sink.write({ events });
-        yield* handle(events.find(({ type }) => type === "runtime-request.updated")!);
-        return (yield* saidTo(a, lead, id)).length;
-      });
-
       yield* ask(a, home, "Once more", lead);
       yield* say(a, home, "Go");
       yield* until(a, lead, ({ subagents }) =>
         subagents.some(({ prompt, result }) => prompt === "Once more" && result !== null),
       );
-      expect(yield* heard("Go", 1)).toBe(0);
+      expect(yield* heardOf(a, lead, home, "Go")).toBe(0);
       // The turn that stops there has not answered yet.
       yield* a.sql`
         UPDATE orchestration_v2_projection_subagents
         SET status = 'running', payload_json =
           json_set(payload_json, '$.result', NULL, '$.status', 'running', '$.completedAt', NULL)
         WHERE json_extract(payload_json, '$.prompt') = 'Once more'`;
-      expect(yield* heard("Once more", 2)).toBe(1);
+      expect(yield* heardOf(a, lead, home, "Once more")).toBe(1);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a lead's question to the user is not the parent's while its task waits behind it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(a, b);
+      yield* net.link(b, a);
+      const { lead, far } = yield* family(a, b);
+      yield* say(a, lead, "Go on");
+      yield* finished(a, lead);
+      yield* markLead(b, far, true);
+      yield* ask(b, far, "Between us");
+      yield* askThere(a, lead, b, far, "Later");
+      yield* writtenByUser(b, "Between us");
+      const release = yield* holdTurns(a);
+      const home = yield* move(b, far, a);
+      yield* running(a, home);
+      expect(yield* heardOf(a, lead, home, "Between us")).toBe(0);
+      yield* release;
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
