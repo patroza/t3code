@@ -836,6 +836,7 @@ export function createEnvironmentThreadShellAtoms(input: {
   const leadAsks = createLeadAsks({
     childrenByParentKeyAtom: () => childrenByParentKeyAtom,
     environmentThreadsAtom,
+    threadIndexAtom: environmentThreadIndexAtom,
     environmentIds: (get) => enabledEnvironmentIds(get(input.catalogValueAtom)),
     connectionPhaseAtom: input.connectionPhaseAtom,
   });
@@ -1260,6 +1261,9 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const environmentId of enabled) {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         const handoff = thread.handoff;
+        // Fork: a moved child has no row of its own, so its copy would look like the thread.
+        if (handoff?.state === "departed" && get(delegatedUnderParentAtom).has(threadKey(handoff)))
+          next.add(threadKey({ environmentId, threadId: thread.id }));
         if (
           handoff?.state === "departed" &&
           enabled.has(handoff.environmentId) &&

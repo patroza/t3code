@@ -124,6 +124,7 @@ import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
+import * as FamilyMove from "./peer/handoff/FamilyMoveFork.ts";
 import * as FamilyLinksLayer from "./peer/handoff/familyLinksLayerFork.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
@@ -1161,7 +1162,8 @@ const layerMakeRoutes = Layer.mergeAll(
   // and applying one moved here (t3_thread_import).
   Layer.provide(
     Layer.merge(
-      ThreadHandoff.layer.pipe(
+      FamilyMove.layer.pipe(
+        Layer.provideMerge(ThreadHandoff.layer),
         Layer.provide(ThreadDepartureFork.layer),
         Layer.provide(ProjectionStoreV2.layer),
       ),

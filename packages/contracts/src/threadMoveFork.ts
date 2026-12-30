@@ -50,6 +50,8 @@ const MovedQueuedMessage = Schema.Struct({
   context: Schema.optionalKey(OrchestrationMessageContext),
   /** Absent when it takes the one the thread has when it starts. */
   modelSelection: Schema.optionalKey(ModelSelection),
+  /** It was on hold, as after Stop, and starts only when the user sends it. */
+  held: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const MovedThreadState = Schema.Struct({

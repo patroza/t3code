@@ -61,6 +61,21 @@ export const queueMoveBlocks = <E>(
           : null,
       );
 
+/**
+ * Whether a message waits for a family's move instead of joining the turn that move waits for. What
+ * the turn itself started still reports to it.
+ */
+export const waitsForFamilyMove = (
+  { handoff }: Pick<OrchestrationV2AppThread, "handoff">,
+  message: { readonly notification?: unknown; readonly delegatedCompletion?: unknown },
+  mode: string,
+): boolean =>
+  handoff?.state === "pending" &&
+  handoff.family !== undefined &&
+  message.notification === undefined &&
+  message.delegatedCompletion === undefined &&
+  (mode === "steer_active" || mode === "restart_active");
+
 /** A one-time task waits while its thread moves: it runs there, or here if the move fails. */
 export const waitsForMove = (sql: SqlClient.SqlClient) => sql`(
   CASE WHEN json_valid(schedule_json) THEN json_extract(schedule_json, '$.type') = 'once' ELSE 0 END

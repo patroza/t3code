@@ -128,6 +128,7 @@ const surfaces = (threads: Threads, options: { readonly smartOffline?: boolean }
     status: leadStatus(counts, leadActivityLabel(row), row),
     groups: registry.get(leads.childrenAtom(lead)).map(({ title, state }) => [title, state]),
     cards: registry.get(leads.cardsAtom(lead)),
+    list: registry.get(shells.navigationThreadShellsAtom).map(({ id }) => id),
   };
 };
 
@@ -244,6 +245,58 @@ it("says the same in the row, the line below it, the bar, the list and the cards
       expect([place, what, cards.length]).toEqual([place, what, needsUser && !byUpstream ? 1 : 0]);
     }
   }
+});
+
+it("counts a moved family as before, also a thread that still names the lead's old place", () => {
+  const to = (environmentId: EnvironmentId, threadId: string) => ({
+    state: "departed" as const,
+    handoffId: "move",
+    environmentId,
+    threadId: ThreadId.make(threadId),
+    label: environmentId,
+    requestedAt: v2Now,
+    departedAt: v2Now,
+  });
+  const from = (threadId: string) => ({
+    environmentId: smart,
+    threadId: ThreadId.make(threadId),
+    label: "smart",
+    movedAt: v2Now,
+  });
+  const oldLead = { environmentId: smart, threadId: ThreadId.make("old lead"), title: "lead" };
+  const families = (claimed: boolean) =>
+    surfaces({
+      here: [
+        theLead({ movedFrom: from("old lead") as never }),
+        thread("asks", {
+          ...REQUESTS["a question that blocks"],
+          movedFrom: from("old asks") as never,
+          delegatedFrom: oldLead,
+          tags: [ledByTag("old lead")],
+        }),
+        thread("done", {
+          movedFrom: from("old done") as never,
+          delegatedFrom: { ...lead, title: "lead" },
+          tags: [ledByTag("lead")],
+        }),
+      ],
+      smart: [
+        thread("old lead", {
+          tags: [LEAD_THREAD_TAG],
+          ...(claimed ? {} : { handoff: to(here, "lead") as never }),
+        }),
+        thread("old asks", { handoff: to(here, "asks") as never }),
+        thread("old done", { handoff: to(here, "done") as never }),
+      ],
+    });
+  const { row, counts, status, list } = families(false);
+  expect(resolveThreadListRowStatus(row)).toBe("input");
+  expect(status.needsYou).toBe(true);
+  expect(counts["needs-you"]).toBe(1);
+  // The copies left behind are no threads of their own.
+  expect(list).toEqual(["lead"]);
+  // That a lead only claims to come from there gives it none of the other's threads.
+  expect(families(true).counts["needs-you"]).toBe(0);
 });
 
 it("says nothing anywhere about a machine this app has lost", () => {

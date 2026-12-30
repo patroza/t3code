@@ -168,6 +168,7 @@ import {
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { canContinueConversation, resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
+import { waitsForFamilyMove } from "@t3tools/client-runtime/state/family-move";
 import { PendingMergeBackRow } from "./chat/V2LifecycleRow";
 import {
   codexFeedbackMessage,
@@ -1855,11 +1856,13 @@ export default function ChatView(props: ChatViewProps) {
     steerableUnlessStopped ? routeThreadDetailRef : null,
     selectStopRequestedRunIds,
   );
-  const canSteer = threadCanSteer(serverProjection, {
-    ...steerInput,
-    stopRequested:
-      steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
-  });
+  const canSteer =
+    !waitsForFamilyMove(serverProjection?.thread) &&
+    threadCanSteer(serverProjection, {
+      ...steerInput,
+      stopRequested:
+        steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
+    });
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -4296,7 +4299,8 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
-                  : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
+                  : ((activeThreadShell.movedFrom === undefined ? originEnvironmentLabel : null) ??
+                    activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
               originTitle={originLink?.title ?? null}

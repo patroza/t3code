@@ -105,6 +105,25 @@ export const formerLedByTagOf = (thread: TaggedThread): string | null => {
     : `${LED_BY_TAG_PREFIX}${tag.slice(WAS_LED_BY_TAG_PREFIX.length)}`;
 };
 
+/** All a thread itself says of who it works for. It changes when that does, and is only compared. */
+export const familyPointer = (
+  thread: TaggedThread & {
+    readonly lineage: { readonly parentThreadId: string | null };
+    readonly delegatedFrom?:
+      | { readonly environmentId: string; readonly threadId: string }
+      | null
+      | undefined;
+  },
+): string => {
+  const { relationshipToParent, parentThreadId } = thread.lineage;
+  const from = thread.delegatedFrom;
+  return JSON.stringify([
+    ledByTagOf(thread),
+    relationshipToParent === "subagent" ? parentThreadId : null,
+    from == null ? null : [from.environmentId, from.threadId],
+  ]);
+};
+
 /** On a thread from another machine that the user put under a lead here: that machine has no say. */
 export const PLACED_HERE_TAG = "fork:placed-here";
 

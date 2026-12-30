@@ -10,6 +10,7 @@ import * as RpcSchema from "effect/rpc/RpcSchema";
 
 import { rpcRequestDuration, rpcRequestsTotal, withMetrics } from "./Metrics.ts";
 import { identityRpcAggregates } from "../identity/identityWsHandlers.ts";
+import { familyMoveRpcAggregates } from "../peer/handoff/familyMoveWsHandlers.ts";
 import { leadThreadRpcAggregates } from "../orchestration-v2/LeadThreadMessagesFork.ts";
 import { previewAutomationHostRpcAggregates } from "../preview/forkPreviewAutomationHost.ts";
 
@@ -19,6 +20,7 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 const RPC_AGGREGATES = {
   ...identityRpcAggregates,
   ...leadThreadRpcAggregates,
+  ...familyMoveRpcAggregates,
   ...previewAutomationHostRpcAggregates,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",

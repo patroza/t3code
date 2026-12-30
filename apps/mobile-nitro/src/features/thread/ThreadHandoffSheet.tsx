@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { familyKey } from "@t3tools/client-runtime/state/family-move";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -15,6 +16,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { familyMoves } from "../../state/familyMove.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { threadOutboxAtom } from "../../state/threadOutbox.ts";
@@ -25,6 +27,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
+import { FamilyMovePage } from "./FamilyMovePage.tsx";
 import { ThreadMoveNotes } from "./ThreadMoveNotes.tsx";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
@@ -33,6 +36,24 @@ import { useHandoffProject } from "./useHandoffProject.tsx";
  * Picking one starts the move and closes the sheet; the thread's own notice shows progress.
  */
 export function ThreadHandoffSheet() {
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const { environmentId, threadId } = useRoute().params as DetailRoutes["ThreadHandoff"];
+  // Fork: a thread with threads under it has more to choose. Once shown, it stays that page.
+  const hasFamily = useAtomValue(familyMoves.hasFamilyAtom(familyKey({ environmentId, threadId })));
+  const [startsAsFamily] = useState(hasFamily);
+  return hasFamily || startsAsFamily ? (
+    <FamilyMovePage
+      threadRef={{ environmentId, threadId }}
+      onClose={() => {
+        if (navigation.isFocused()) navigation.goBack();
+      }}
+    />
+  ) : (
+    <OneThreadHandoffSheet />
+  );
+}
+
+function OneThreadHandoffSheet() {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();

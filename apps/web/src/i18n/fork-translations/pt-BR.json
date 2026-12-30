@@ -23,6 +23,230 @@
   "81fccddc24520010": "Sua decisão não valeu",
   "649680a3f4cc0e37": "Esta pergunta foi encerrada, por isso sua resposta não foi enviada. Ela continua aqui.",
   "fde18c6f8b0427f7": "Sua gravação ainda não terminou. Pare-a primeiro.",
+  "d45f9093f75d8fa1": "Sua pasta não é um repositório Git ou ainda não tem nenhum commit.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " de ", ["total"], " threads"],
+  "9132c4a40d14f8e7": [
+    "Fica em ",
+    ["machine"],
+    ": ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensagem antiga"],
+        "other": [["count"], " mensagens antigas"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Fica em ", ["machine"], ": arquivos que o Git ignora."],
+  "0018cccbb2cfc7f4": ["Fica em ", ["machine"], ": imagens e arquivos das mensagens."],
+  "987ffa3c28ace030": ["De ", ["machine"], " para ", ["place"]],
+  "69c66d062b9f0648": ["Fica em ", ["machine"]],
+  "dfc7a40462acfd5d": ["Movendo ", ["title"], " para ", ["place"]],
+  "ad57a44ed43a271a": ["Movido para ", ["place"]],
+  "f5b5396031ce2850": ["Movido em parte para ", ["place"]],
+  "7448849efa0aea7e": ["Mudança para ", ["place"], " interrompida"],
+  "61441f547b5f858c": ["Não movido para ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Movendo ", ["count"], " thread para ", ["place"]],
+        "other": ["Movendo ", ["count"], " threads para ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread movida para ", ["place"]],
+        "other": [["count"], " threads movidas para ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " de ", ["count"], " threads movidas para ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Mudança de ", ["count"], " thread para ", ["place"], " interrompida"],
+        "other": ["Mudança de ", ["count"], " threads para ", ["place"], " interrompida"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread não movida para ", ["place"]],
+        "other": [["count"], " threads não movidas para ", ["place"]]
+      }
+    ]
+  ],
+  "b2411cf5fed82fd2": "Aguardando seus subagentes terminarem",
+  "e89de3c42d10eee8": ["Não está mais em ", ["machine"]],
+  "e10f6ebe7222a81b": ["Não iniciado em ", ["machine"]],
+  "847e1063bba2c785": [["machine"], " não está conectada"],
+  "af575f62d404f2af": "Não foi possível mover",
+  "543f899ab0683d16": ["Pausado até ", ["place"], " responder"],
+  "239fa5c9632e1335": ["Movendo para ", ["place"], "…"],
+  "06b6618cfc2df6a5": "Espera sua resposta",
+  "d053b2676c5ffa49": "Terminando seu turno",
+  "40f4f3d2d43ff3b3": ["Trabalhando há ", ["time"]],
+  "dada7911584850ff": ["Continua trabalhando em ", ["machine"]],
+  "6e091eb76f054db7": "Será movido em breve",
+  "ec99e580d7554ca2": "Continua trabalhando, vai por último",
+  "43b7fc31723dca62": ["Continua trabalhando, vai depois de ", ["title"]],
+  "c62ab7cede6c923a": "Novo desde o início, então não faz parte desta mudança.",
+  "64cdfcc1588521f1": [["place"], " não está respondendo"],
+  "03decfcac2bb43dd": ["A mudança continua sozinha quando ", ["place"], " voltar."],
+  "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],
+  "1a9936e5b0c38c5f": [
+    "Esperando ",
+    ["title"],
+    " terminar seu turno. Novas mensagens esperam e vão junto."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Esperando ",
+    ["count"],
+    " threads terminarem seus turnos. Novas mensagens esperam e vão junto."
+  ],
+  "e07045d4fa056181": "Os líderes continuam trabalhando até serem movidos.",
+  "3efe509556dc41db": [
+    ["title"],
+    " estava sendo movido e talvez já esteja em ",
+    ["place"],
+    ". Ele espera, para nunca rodar duas vezes."
+  ],
+  "7c96f5a62c7ca285": "Se você parar, o thread que não foi movido fica onde está.",
+  "2f635bb1623ced0b": [
+    "Se você parar, os ",
+    ["count"],
+    " threads que não foram movidos ficam onde estão."
+  ],
+  "29001049547e457c": [
+    "O que foi movido fica em ",
+    ["place"],
+    " e continua respondendo ao seu líder."
+  ],
+  "b43a8f6b5d8860ed": [
+    "Este app não está conectado a ",
+    ["machines"],
+    ". As threads de lá ainda podem ser movidas para ",
+    ["place"],
+    "."
+  ],
+  "107852318473379a": "O que não pôde ser movido continua trabalhando onde está e respondendo ao seu líder.",
+  "fff7c923551dab70": ["Iniciar em ", ["machines"]],
+  "2392a3aff89b00c3": ["Parar, manter ", ["count"], " em ", ["machine"]],
+  "08e015ea4f2d7749": ["Parar, deixar ", ["count"], " onde estão"],
+  "46d2df0534a0508e": "Escolher de novo",
+  "aa28d99a6f49bd39": "Os threads acabaram de mudar, então nada foi iniciado. Confira a lista e tente novamente.",
+  "355c8660a703d88f": "Não foi possível mover os threads.",
+  "de0dadded2d808b3": "Novo desde que você abriu isto.",
+  "ebd78056abdc17e4": "Trabalhando. Vai quando seu turno terminar.",
+  "68509e8168607094": "Espera sua resposta. Vai quando seu turno terminar.",
+  "0c2868d1998af7ae": "Só este líder",
+  "d010c5cf3d6538c2": "Só este thread",
+  "b51f211e031f7c1b": ["Também os threads dele em ", ["machine"]],
+  "4e5fdbf162236fb1": "Todos os threads dele, em todo lugar",
+  "c1b5a80e24894a30": "Escolher threads",
+  "0dbe8ea295c305b2": "Os threads mudaram desde que você abriu isto.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " é novo."],
+        "other": [["count"], " são novos."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Não estão mais aqui: ", ["titles"], "."],
+  "a46ab664f242f00d": [["title"], " fica e continua respondendo a ", ["parent"], "."],
+  "0d2943de40d66046": "Os threads que ficam continuam respondendo ao seu líder.",
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " não está vinculada a ",
+    ["machine"],
+    ". Os threads de lá ainda podem responder, mas só enquanto ",
+    ["from"],
+    " estiver ligada, e o líder não pode dirigi-los."
+  ],
+  "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
+  "a6dc48c5eab922b7": [
+    "Uma mensagem para ",
+    ["title"],
+    " ainda está aguardando envio neste dispositivo. Envie ou descarte primeiro."
+  ],
+  "f502b95be30aac2e": "A máquina escolhida para esta mudança não está vinculada. Escolha outra.",
+  "3329d8fa70ab9e51": "Mover threads",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Mover ", ["count"], " thread para ", ["place"]],
+        "other": ["Mover ", ["count"], " threads para ", ["place"]]
+      }
+    ]
+  ],
+  "ea0773c081002859": "Verificando se pode ser movido…",
+  "b1ea3a90eef4aaa9": ["Já está em ", ["destination"], "."],
+  "b43fb573a98a8d29": ["Não pode ser movido. Este app não está conectado a ", ["machine"], "."],
+  "fd184c881052a5c2": ["Não pode ser movido. Atualize primeiro o T3 Code em ", ["machine"], "."],
+  "0cfc611f6d4b2b94": [
+    "Não pode ser movido. ",
+    ["machine"],
+    " não está vinculada a ",
+    ["destination"],
+    "."
+  ],
+  "d916d08c3084f85b": [
+    "Não pode ser movido. O vínculo de ",
+    ["machine"],
+    " com ",
+    ["destination"],
+    " expirou."
+  ],
+  "2c5b3a6d3b73848e": [
+    "Não pode ser movido. O vínculo de ",
+    ["machine"],
+    " com ",
+    ["destination"],
+    " é somente leitura."
+  ],
+  "381c4c0208c14607": [
+    "Não pode ser movido agora. ",
+    ["destination"],
+    " não responde a ",
+    ["machine"],
+    "."
+  ],
+  "7c42275739f4f0b4": "Não pode ser movido. Sua pasta não é um repositório Git.",
+  "6e9df8b643621cf8": "Não pode ser movido. Ele chegou por um vínculo limitado. Torne-o primeiro um thread normal.",
+  "52f40813acddb906": "Não pode ser movido. Está arquivado.",
+  "e39fce1a8230c33d": ["Foi movido para ", ["place"], "."],
+  "787fc9dddb4c7fdc": "Já está sendo movido.",
+  "5c7db24602b29292": "Não está mais lá.",
+  "66a8acf4b6c2ef79": ["Escolha primeiro o projeto dele em ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["Não pode ser movido. ", ["reason"]],
   "b599bc1ac49dd940": "Não foi possível ler o token do GitHub neste dispositivo.",
   "9be82608fe3bdf9e": "Atualize este servidor para usar um token pessoal do GitHub nas ações de PR.",
   "030bedd3e6cfd5cc": ["Escrito há ", ["count"], " min"],
@@ -186,7 +410,6 @@
   ],
   "eec5fedcca373ce1": "Imagens e arquivos nas mensagens",
   "9145467939bfdfc8": "Arquivos que o Git ignora",
-  "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
   "93eddcd766ccd7c7": ["Respondido por um agente: ", ["answer"]],
   "45e4e9049e9dc0ad": "Não enviado: não foi possível carregar uma imagem. Tente de novo ou remova-a.",
   "a579cd1f44bbc670": [["count"], " threads líderes precisam de você"],
@@ -198,6 +421,18 @@
   "2618a283331d09d7": "Mensagens não enviadas: o servidor foi removido",
   "5424d5138af8973e": "Copiar mensagens",
   "e72fde0355deef79": "Enviar resposta",
+  "0831af80e09befc9": "Mover com os threads dele…",
+  "5c78ea36b55f3eba": "Mostrar a mudança",
+  "635775cc5ba36778": "Os threads vão com sua conversa e seu código, incluindo alterações sem commit. As cópias que ficam passam a ser somente leitura.",
+  "b7e516bfb83821e4": "Mover para",
+  "d417702e67772eb7": "Nenhuma máquina vinculada",
+  "3b76dbf2d6f2743f": "O que vai",
+  "fa7d3cddfedbba78": ["Projeto para os threads de ", ["machine"]],
+  "a9040b9c218bf5e7": "Adicionar o projeto lá",
+  "da2273786067e5b6": "O que vai para onde",
+  "eef559e1fd1b2b7a": "Líder",
+  "f4597ff1649b538f": ["Tentar ", ["title"], " novamente"],
+  "e9deb6d5c4d9c58d": "Novas mensagens esperam e vão junto.",
   "84a9d0e6db2c7bc1": "Não foi possível alterar a mensagem em espera",
   "536f91dea2e1d4a8": "A mensagem já foi enviada",
   "fc4eae88ab1f120b": "Mensagens aguardando envio",
@@ -261,7 +496,6 @@
   "d3b725b9ba4b87ba": "Uma ideia, uma tarefa, uma captura de tela…",
   "4188ef53a7b02ef1": "Imagens",
   "3187fb3e64f60ef0": "Adicionar imagens",
-  "eef559e1fd1b2b7a": "Thread líder",
   "2db47c7f2ef37043": "Escolha um thread líder",
   "103941b9c14d282c": "Adição rápida",
   "23d2a660fee957e4": "Enviar",

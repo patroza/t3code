@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -45,11 +46,13 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
+import { parentOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "../PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../PeerMcpClient.ts";
 import * as RemoteDelegation from "../RemoteDelegation.ts";
 import * as FamilyLinksLayer from "./familyLinksLayerFork.ts";
 import * as FamilyLinks from "./FamilyLinksFork.ts";
+import * as FamilyMove from "./FamilyMoveFork.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffImport from "./HandoffImport.ts";
 import * as ThreadArrivalLayer from "./threadArrivalLayerFork.ts";
@@ -64,9 +67,15 @@ import {
   modelSelection,
   seedProject,
   serviceOf,
+  until,
 } from "./WholeThreadMoveFork.testkit.ts";
 
-const NEW = { wholeThreadImport: true, familyLinks: true, runScopedThreadWait: true };
+const NEW = {
+  wholeThreadImport: true,
+  familyLinks: true,
+  familyMove: true,
+  runScopedThreadWait: true,
+};
 
 /** Where a call that changes links or brings a thread stops, for a test to restart machines there. */
 export interface Stop {
@@ -109,8 +118,27 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
         Layer.build,
       );
       const linking = yield* Layer.build(layerLinkingEnvironment(descriptor));
-      const layerLinks = Layer.succeedContext(
-        Context.pick(PeerLinks.PeerLinks, PeerMcpClient.PeerMcpClient)(linking),
+      const realLinks = Context.get(linking, PeerLinks.PeerLinks);
+      const isOff = (id: string) => off.has(id) || off.has(environmentId);
+      const layerLinks = Layer.merge(
+        Layer.succeedContext(Context.pick(PeerMcpClient.PeerMcpClient)(linking)),
+        Layer.succeed(PeerLinks.PeerLinks, {
+          ...realLinks,
+          resolve: (id) =>
+            isOff(id)
+              ? Effect.fail(
+                  new PeerLinkError({
+                    reason: "unreachable",
+                    message: "The machine does not answer.",
+                  }),
+                )
+              : realLinks.resolve(id),
+          list: Effect.map(realLinks.list, (all) =>
+            all.map((link) =>
+              isOff(link.environmentId) ? { ...link, status: "unreachable" as const } : link,
+            ),
+          ),
+        }),
       );
       const support = yield* McpToolkitSupport.layerMcpToolkitSupport.pipe(
         Layer.provideMerge(seedProject(project, repo)),
@@ -169,7 +197,8 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
       /** What a start of this server builds on what its database holds. */
       const build = Effect.gen(function* () {
         const context = yield* Layer.build(
-          ThreadHandoff.layer.pipe(
+          FamilyMove.layer.pipe(
+            Layer.provideMerge(ThreadHandoff.layer),
             Layer.provideMerge(ThreadDeparture.layer),
             Layer.provideMerge(RemoteDelegation.layer),
             Layer.provideMerge(FamilyLinksLayer.layer),
@@ -295,6 +324,7 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
         projections: Context.get(core, ProjectionStore.ProjectionStoreV2),
         family,
         handoff: Effect.map(now, (context) => Context.get(context, ThreadHandoff.ThreadHandoff)),
+        moves: Effect.map(now, (context) => Context.get(context, FamilyMove.FamilyMove)),
         forwarding: Effect.map(now, (context) =>
           Context.get(context, PeerForwarding.PeerForwarding),
         ),
@@ -472,3 +502,59 @@ export const move = Effect.fn("move")(function* (from: Machine, threadId: Thread
   if (moved.state !== "departed") throw new Error(`The move is ${moved.state}.`);
   return moved.threadId;
 });
+
+export const parentAt = (on: Machine, id: ThreadId) =>
+  Effect.map(on.projections.getThreadRecords(id, []), ({ thread }) =>
+    parentOf(thread, on.environmentId),
+  );
+/** The threads a parent's records name, each once, with whether they are done. */
+export const at = (on: Machine, id: ThreadId) => ({
+  environmentId: on.environmentId,
+  threadId: id,
+});
+export const name = (on: Machine, id: ThreadId) => `${on.environmentId}/${id}`;
+export const childrenAt = (on: Machine, id: ThreadId) =>
+  Effect.map(on.projections.getThreadRecords(id, ["subagents"]), ({ subagents }) =>
+    subagents.map(({ childThreadId, remoteChild, status, result }) => ({
+      at:
+        childThreadId === null
+          ? `${remoteChild?.environmentId}/${remoteChild?.threadId}`
+          : `${on.environmentId}/${childThreadId}`,
+      status,
+      result,
+    })),
+  );
+const look = (on: Machine) => Effect.flatMap(on.family, (family) => family.look);
+/** Runs what is due again now rather than after its wait. */
+export const settle = (...machines: ReadonlyArray<Machine>) =>
+  Effect.forEach(
+    [...machines, ...machines],
+    (on) =>
+      Effect.andThen(
+        Effect.orDie(on.sql`UPDATE t3_fork_family_updates SET next_at = ''`),
+        look(on),
+      ),
+    { discard: true },
+  );
+export const saidTo = (on: Machine, id: ThreadId, text: string) =>
+  Effect.map(on.projections.getThreadRecords(id, ["messages"]), ({ messages }) =>
+    messages.filter((message) => message.text.includes(text)),
+  );
+/** Turns on this machine stay open until the returned effect runs. */
+export const holdTurns = (on: Machine) =>
+  Effect.gen(function* () {
+    const done = yield* Deferred.make<void>();
+    yield* Ref.set(on.hold, Deferred.await(done));
+    return Effect.andThen(
+      Ref.set(on.hold, Effect.void),
+      Effect.asVoid(Deferred.succeed(done, undefined)),
+    );
+  });
+/** Nothing runs there, so the thread may move or get another parent. */
+export const quiet = (on: Machine, id: ThreadId) =>
+  until(on, id, ({ runs }) => !runs.some(({ status }) => WORKING.has(status)));
+const WORKING = new Set(["preparing", "starting", "running", "waiting"]);
+export const running = (on: Machine, id: ThreadId) =>
+  until(on, id, ({ runs }) => runs.some(({ status }) => status === "running"));
+export const finished = (on: Machine, id: ThreadId) =>
+  until(on, id, ({ runs }) => runs.length > 0 && runs.every((run) => run.status === "completed"));

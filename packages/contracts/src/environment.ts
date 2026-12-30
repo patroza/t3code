@@ -243,6 +243,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   wholeThreadImport: Schema.optionalKey(Schema.Boolean),
   /** Fork: keeps parent and child threads linked when one of them moves (`t3_thread_family`). */
   familyLinks: Schema.optionalKey(Schema.Boolean),
+  /** Fork: moves a thread together with those under it (familyMoveRpc.ts). */
+  familyMove: Schema.optionalKey(Schema.Boolean),
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */
   mcpApprovalCodes: Schema.optionalKey(Schema.Boolean),
   peerLinkPairingCodes: Schema.optionalKey(Schema.Boolean),

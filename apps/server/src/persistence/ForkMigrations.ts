@@ -11,6 +11,7 @@ import Migration0002 from "./ForkMigrations/002_SessionIdentityClaims.ts";
 import Migration0003 from "./ForkMigrations/003_ProjectionThreadSourceAttribution.ts";
 import Migration0004 from "./ForkMigrations/004_ThreadArrivals.ts";
 import Migration0005 from "./ForkMigrations/005_FamilyUpdates.ts";
+import Migration0006 from "./ForkMigrations/006_FamilyMoves.ts";
 
 export { forkMigrationTable };
 
@@ -24,6 +25,7 @@ const forkMigrationEntries = [
   [3, "ProjectionThreadSourceAttribution", Migration0003],
   [4, "ThreadArrivals", Migration0004],
   [5, "FamilyUpdates", Migration0005],
+  [6, "FamilyMoves", Migration0006],
 ] as const;
 
 export const forkMigrationManifest = forkMigrationEntries.map(([id, name]) => [id, name] as const);

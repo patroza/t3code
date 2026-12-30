@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections";
+import { familyText, moveFailure } from "@t3tools/client-runtime/state/family-move";
 import { threadAwaitsAdoption } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
@@ -25,6 +26,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
+import { ShowFamilyMove } from "./FamilyMoveActions.tsx";
 
 /** Machines an unasked connect was tried for; a failed one leaves the card's button after that. */
 const followTried = new Set<string>();
@@ -203,11 +205,13 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
           : m(msg`Could not move to ${{ machine }}`);
   const detail =
     handoff.state === "pending"
-      ? m(msg("Sending a message keeps it here instead."))
+      ? handoff.family === undefined
+        ? m(msg("Sending a message keeps it here instead."))
+        : m(msg("New messages wait and move with it."))
       : handoff.state === "departed"
         ? m(msg("This copy is read-only."))
         : handoff.state === "failed"
-          ? handoff.lastError
+          ? familyText(moveFailure(handoff.lastError), m)
           : null;
 
   return (
@@ -227,6 +231,10 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
           {detail}
         </Text>
       )}
+      {(handoff.state === "pending" || handoff.state === "departing") &&
+      handoff.family !== undefined ? (
+        <ShowFamilyMove threadRef={{ environmentId: thread.environmentId, threadId: thread.id }} />
+      ) : null}
       {handoff.state === "pending" ? (
         <Button
           label={cancelling ? m(msg("Cancelling…")) : m(msg("Keep it here"))}

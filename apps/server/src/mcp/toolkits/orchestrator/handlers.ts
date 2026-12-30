@@ -259,6 +259,7 @@ const handlers = {
             environmentId: input.environmentId,
             projectId: input.projectId,
             continuationPrompt: input.continuationPrompt,
+            threads: input.threads,
           })
           .pipe(
             Effect.mapError(

@@ -78,6 +78,8 @@ const asksOver = (threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShe
   const { asksAtom, addLed } = createLeadAsks({
     childrenByParentKeyAtom: () => Atom.make(children),
     environmentThreadsAtom: (id) => Atom.make(threads[id] ?? []),
+    threadIndexAtom: (id) =>
+      Atom.make(new Map((threads[id] ?? []).map((thread) => [thread.id, thread]))),
     environmentIds: () => machines,
     connectionPhaseAtom: () => Atom.make("connected" as const),
   });

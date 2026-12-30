@@ -27,6 +27,8 @@ export function useHandoffProject(
   disabled: boolean,
   projectChoices?: ReadonlyArray<ThreadHandoffProjectChoice>,
   turnItemId?: TurnItemId,
+  /** Fork: adds the project there without moving this one thread. */
+  addsOnly = false,
 ) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -74,7 +76,7 @@ export function useHandoffProject(
                 subdirectory: source
                   ? projectSubdirectory(source.repositoryIdentity?.rootPath, source.workspaceRoot)
                   : "",
-                handoff: { ...threadRef, turnItemId },
+                ...(addsOnly ? {} : { handoff: { ...threadRef, turnItemId } }),
               }),
             )
         : undefined,

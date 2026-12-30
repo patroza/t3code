@@ -41,27 +41,53 @@ const ledKey = (tag: string) => `led:${tag}`;
 type AskingRow = (thread: OrchestrationV2ThreadShell) => OrchestrationV2ThreadShell | null;
 const askedNow: AskingRow = (thread) => thread;
 
+const MAX_MOVES = 16;
+
+/**
+ * The place of a thread and those it moved from. What works for it can name an older one until its
+ * turn ends. Both ends have to say so, as any machine can claim that a thread came from elsewhere.
+ */
+function placesOf(
+  at: ScopedThreadRef,
+  threadAt: (ref: ScopedThreadRef) => OrchestrationV2ThreadShell | undefined,
+): ReadonlyArray<ScopedThreadRef> {
+  const places = [at];
+  for (let place = at; places.length < MAX_MOVES;) {
+    const from = threadAt(place)?.movedFrom;
+    const handoff = from && threadAt(from)?.handoff;
+    if (from === undefined || handoff?.state !== "departed") break;
+    if (threadKey(handoff) !== threadKey(place)) break;
+    places.push(from);
+    place = from;
+  }
+  return places;
+}
+
 /** Everything under a lead that needs the user, however deep and on whichever connected machine. */
 function leadAsks(
   lead: ScopedThreadRef,
   children: ChildrenByParent,
   isConnected: (environmentId: EnvironmentId) => boolean,
   rowOf: AskingRow,
+  threadAt: (ref: ScopedThreadRef) => OrchestrationV2ThreadShell | undefined,
 ): ReadonlyArray<LeadAsk> {
   const asks: Array<LeadAsk> = [];
   const seen = new Set([threadKey(lead)]);
   const queue: Array<{
-    readonly key: string;
-    readonly threadId: ThreadId;
+    readonly ref: ScopedThreadRef;
     readonly via: string | null;
     readonly pastLead: boolean;
     readonly depth: number;
-  }> = [{ key: threadKey(lead), threadId: lead.threadId, via: null, pastLead: false, depth: 0 }];
+  }> = [{ ref: lead, via: null, pastLead: false, depth: 0 }];
   for (const parent of queue) {
+    const places = placesOf(parent.ref, threadAt);
     for (const tagged of [false, true]) {
-      const key = tagged ? ledKey(ledByTag(parent.threadId)) : parent.key;
-      for (const { environmentId, thread } of children.get(key) ?? []) {
-        const childKey = threadKey({ environmentId, threadId: thread.id });
+      const under = places.flatMap(
+        (place) => children.get(tagged ? ledKey(ledByTag(place.threadId)) : threadKey(place)) ?? [],
+      );
+      for (const { environmentId, thread } of under) {
+        const ref = { environmentId, threadId: thread.id };
+        const childKey = threadKey(ref);
         if (seen.has(childKey) || thread.archivedAt !== null || thread.deletedAt !== null) continue;
         // What another machine's thread asked may be over by now when this app cannot reach it.
         if (environmentId !== lead.environmentId && !isConnected(environmentId)) continue;
@@ -69,7 +95,7 @@ function leadAsks(
         const via = parent.via ?? childKey;
         const pastLead = parent.pastLead || tagged;
         const depth = parent.depth + 1;
-        queue.push({ key: childKey, threadId: thread.id, via, pastLead, depth });
+        queue.push({ ref, via, pastLead, depth });
         const row = rowOf(thread);
         const kind = row && leadAskKind(row);
         if (row !== null && kind !== null) {
@@ -89,6 +115,9 @@ export function createLeadAsks(input: {
   readonly environmentThreadsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<OrchestrationV2ThreadShell>>;
+  readonly threadIndexAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>>;
   readonly environmentIds: (get: Atom.AtomContext) => Iterable<EnvironmentId>;
   readonly connectionPhaseAtom: (
     environmentId: EnvironmentId,
@@ -113,6 +142,8 @@ export function createLeadAsks(input: {
             get(input.childrenByParentKeyAtom()),
             (environmentId) => get(input.connectionPhaseAtom(environmentId)) === "connected",
             rowOf,
+            ({ environmentId, threadId }) =>
+              get(input.threadIndexAtom(environmentId)).get(threadId),
           )
         : NO_ASKS;
     const family = Atom.family((environmentId: EnvironmentId) =>

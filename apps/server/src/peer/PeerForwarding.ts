@@ -197,7 +197,8 @@ const make = Effect.gen(function* () {
     yield* assertWithinLinkAccess(environmentId, args.runtimeMode);
     // Fork: a child's machine may only claim that it moved there (handoff/unconfirmedChildFork.ts).
     if (toolName !== "t3_thread_family")
-      yield* refuseUnconfirmed(threads, links, scope, environmentId, args.threadId);
+      for (const threadId of [args.threadId, args.targetThreadId])
+        yield* refuseUnconfirmed(threads, links, scope, environmentId, threadId);
     // A pending upload lives here, so it cannot go with the call.
     if (Array.isArray(args.attachments) && args.attachments.length > 0) {
       return yield* new OrchestratorMcpFailure({

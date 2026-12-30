@@ -28,6 +28,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
+import { MoveWithThreads } from "./FamilyMoveActions";
 import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
@@ -286,6 +287,13 @@ function PendingHandoffRequest(props: {
               <T>Link and move</T>
             )}
           </Button>
+          <MoveWithThreads
+            threadRef={{ environmentId: props.environmentId, threadId: item.threadId }}
+            turnItemId={item.id}
+            destination={wanted}
+            threads={item.threads}
+            disabled={disabled || toLink !== undefined}
+          />
           <Button
             type="button"
             variant="ghost-muted"
