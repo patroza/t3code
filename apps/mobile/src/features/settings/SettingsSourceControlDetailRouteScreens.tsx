@@ -238,6 +238,7 @@ export function SettingsSourceControlProviderRouteScreen({
   const { environmentId, kind } = route.params;
   return (
     <DetailPage title={sourceControlProviderName(kind)}>
+      {kind === "github" ? <PersonalGitHubToken /> : null}
       <SourceControlProviderSettings environmentId={environmentId} kind={kind} />
     </DetailPage>
   );
