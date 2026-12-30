@@ -443,6 +443,10 @@ it("lists threads on linked machines, and answers only where this app is connect
       startedAt: v2Now,
       updatedAt: v2Now,
     }) as unknown as OrchestrationV2Subagent;
+  const withWait = (moved: OrchestrationV2Subagent) => ({
+    ...moved,
+    remoteChild: { ...moved.remoteChild!, waits: { reason: "offline" as const, machine: "vps" } },
+  });
   const threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>> = {
     here: [{ ...v2ThreadShell, tags: [LEAD_THREAD_TAG] }],
     laptop: [delegated("answerable", v2ThreadId), delegated("other lead's", ThreadId.make("x"))],
@@ -491,7 +495,7 @@ it("lists threads on linked machines, and answers only where this app is connect
         Atom.make({
           subagents: [
             task(laptop, "answerable", "running"),
-            task(vps, "finished", "completed"),
+            withWait(task(vps, "finished", "completed")),
             task(vps, "readable", "completed"),
             task(vps, "readable", "running"),
           ],
@@ -513,6 +517,8 @@ it("lists threads on linked machines, and answers only where this app is connect
   );
   const registry = AtomRegistry.make();
   const children = registry.get(atoms.childrenAtom(lead));
+  // It does not know yet where its lead moved, and the list says which machine is waited for.
+  expect(children[1]?.reason?.(mSource)).toBe("Waiting for vps");
   expect(
     children.map(({ title, state, machine, readOnly }) => [title, state, machine, readOnly]),
   ).toEqual([

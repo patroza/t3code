@@ -844,8 +844,10 @@ const make = Effect.gen(function* () {
       );
       const subagents = yield* subagentsOf(threadId);
       const checkouts = new Map<string, string>();
-      for (const { child } of subagents.listed.toReversed()) {
+      for (const { child, subagent } of subagents.listed.toReversed()) {
         if (
+          // Fork: one still at work stays where it is and changes its checkout meanwhile.
+          !(subagent.origin === "app_owned" && subagent.result === null) &&
           child?.worktreePath != null &&
           child.worktreePath !== cwd &&
           !checkouts.has(child.worktreePath)
@@ -1256,12 +1258,20 @@ const make = Effect.gen(function* () {
   });
 
   /** Background subagents outlive their turn and still change the checkout a move would pack. */
-  const subagentsStillWork = (threadId: ThreadId) =>
+  const subagentsStillWork = (threadId: ThreadId, environmentId: EnvironmentId) =>
     threads.getThreadShell(threadId).pipe(
-      Effect.map(
-        (shell) => shell?.pendingBackgroundTasks?.some((task) => task.kind === "subagent") ?? false,
+      Effect.map((shell) =>
+        (shell?.pendingBackgroundTasks ?? []).filter((task) => task.kind === "subagent"),
       ),
-      Effect.orElseSucceed(() => false),
+      Effect.orElseSucceed(() => []),
+      Effect.flatMap((working) =>
+        working.length === 0 || departure === undefined
+          ? Effect.succeed(working.length > 0)
+          : // Fork: threads of their own stay linked and report to the new place.
+            Effect.map(departure.followed(threadId, environmentId), (followed) =>
+              working.some(({ taskId }) => !followed.has(taskId)),
+            ),
+      ),
     );
 
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
@@ -1591,7 +1601,7 @@ const make = Effect.gen(function* () {
           }
           return settled.thread.handoff;
         }
-        if (yield* subagentsStillWork(input.threadId)) {
+        if (yield* subagentsStillWork(input.threadId, input.environmentId)) {
           return yield* new ThreadHandoffError({
             reason: "refused",
             message: SUBAGENTS_STILL_WORK,
@@ -1709,7 +1719,7 @@ const make = Effect.gen(function* () {
           yield* setHandoff(threadId, "pending", null, "cancel-by-user", handoff.handoffId);
           return;
         }
-        if (yield* subagentsStillWork(threadId)) {
+        if (yield* subagentsStillWork(threadId, handoff.environmentId)) {
           const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
           yield* failMove(threadId, "pending", {
             ...failed,

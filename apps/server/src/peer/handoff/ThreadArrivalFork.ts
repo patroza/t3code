@@ -5,6 +5,7 @@
  */
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -53,6 +54,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { landFamily } from "./familyLandingFork.ts";
 import { DispatchModeLimit } from "../../orchestration-v2/DispatchModeLimit.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
@@ -94,6 +96,7 @@ const Limits = Schema.Struct({
   fenced: Schema.Boolean,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  here: EnvironmentId,
 });
 type Limits = typeof Limits.Type;
 const LimitsJson = Schema.fromJsonString(Limits);
@@ -102,6 +105,7 @@ const decodeLimits = Schema.decodeEffect(LimitsJson);
 
 interface Landing {
   readonly source: OrchestratorMcpThreadImportInput["source"];
+  readonly here: EnvironmentId;
   readonly projectId: ProjectId;
   readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
   readonly runtimeMode: RuntimeMode;
@@ -357,7 +361,7 @@ const make = Effect.gen(function* () {
 
   const land: ThreadArrival["Service"]["land"] = Effect.fn("ThreadArrival.land")(function* (
     threadId,
-    { source, projectId, linkOrigin, runtimeMode, interactionMode, movedSelection },
+    { source, here, projectId, linkOrigin, runtimeMode, interactionMode, movedSelection },
   ) {
     const row = yield* rowOf(threadId);
     if (row?.digest !== source.partsDigest || row?.state_json === null)
@@ -371,7 +375,7 @@ const make = Effect.gen(function* () {
     const fenced = linkOrigin !== undefined && linkOriginIsFenced(linkOrigin);
     yield* sql`
       UPDATE t3_fork_thread_arrivals
-      SET limits_json = ${yield* encodeLimits({ fenced, runtimeMode, interactionMode })}
+      SET limits_json = ${yield* encodeLimits({ fenced, runtimeMode, interactionMode, here })}
       WHERE thread_id = ${threadId}`;
     if (fenced) {
       const narrow =
@@ -401,6 +405,13 @@ const make = Effect.gen(function* () {
         WHERE thread_id = ${threadId}`;
     }
     const occurredAt = yield* DateTime.now;
+    const from = { environmentId: source.environmentId, threadId: source.threadId };
+    const family = yield* landFamily(threads, threadId, state.family, { from, here, fenced });
+    const tags = movedTags(
+      threadId,
+      state.tags,
+      state.cards.map(({ request }) => request.id),
+    );
     // Over a limited link a move may take tools away here, never switch one on.
     const allowed = (switches: Readonly<Record<string, boolean>> | undefined) =>
       fenced ? Record.filter(switches ?? {}, (on) => !on) : (switches ?? {});
@@ -460,11 +471,8 @@ const make = Effect.gen(function* () {
     });
     return {
       thread: {
-        tags: movedTags(
-          threadId,
-          state.tags,
-          state.cards.map(({ request }) => request.id),
-        ),
+        ...family.thread,
+        tags: [...tags, ...family.tags],
         autoSettleDisabledAt: state.autoSettleDisabledAt,
         lastVisitedAt: state.lastVisitedAt,
         leadSince: state.leadSince,
@@ -481,7 +489,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { issues: state.issues.map((issue) => ({ ...issue, projectId })) }),
       },
-      events: cards,
+      events: [...cards, ...family.events(occurredAt)],
     };
   }, Effect.mapError(unavailable));
 
@@ -709,6 +717,20 @@ const make = Effect.gen(function* () {
     const thread = yield* threads.getThreadShell(threadId);
     if (row != null && row.state_json !== null && row.limits_json !== null && thread !== null) {
       const limits = yield* decodeLimits(row.limits_json);
+      const parentId = thread.lineage.parentThreadId;
+      // Before anything starts here, so that its result finds the parent's record.
+      if (parentId !== null && thread.movedFrom !== undefined)
+        yield* threads.dispatch({
+          type: "thread.family.update",
+          commandId: CommandId.make(`command:thread-arrival:${threadId}:parent`),
+          threadId: parentId,
+          here: limits.here,
+          change: {
+            type: "child",
+            from: thread.movedFrom,
+            to: { environmentId: limits.here, threadId, label: "" },
+          },
+        });
       const state = yield* decodeState(row.state_json);
       const present = new Set((yield* tasks.list()).tasks.map(({ id }) => id));
       for (const task of state.scheduledTasks) {

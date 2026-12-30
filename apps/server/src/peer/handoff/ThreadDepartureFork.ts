@@ -56,6 +56,7 @@ import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { isPeerTransportFailure } from "../PeerMcpClient.ts";
+import * as FamilyLinks from "./FamilyLinksFork.ts";
 
 /** One part is one write there. More made other threads there wait noticeably. */
 const MAX_PART_BYTES = 256 * 1024;
@@ -162,8 +163,10 @@ export class ThreadDeparture extends Context.Service<
       threadId: ThreadId,
       handoff: Pick<Departing, "handoffId" | "environmentId">,
     ) => Effect.Effect<void>;
-    /** Empties the queue of the copy left behind; its messages went along. */
+    /** Empties the queue of the copy left behind and tells its parent and children where it went. */
     readonly left: (threadId: ThreadId) => Effect.Effect<void>;
+    /** The tasks the copy left behind goes on following, so a move does not wait for them. */
+    readonly followed: FamilyLinks.FamilyLinks["Service"]["followed"];
   }
 >()("t3/peer/handoff/ThreadDepartureFork/ThreadDeparture") {}
 
@@ -184,6 +187,7 @@ const make = Effect.gen(function* () {
   const processes = yield* VcsProcess.VcsProcess;
   const crypto = yield* Digest.Digest;
   const retry = yield* PartRetrySchedule;
+  const family = yield* FamilyLinks.FamilyLinks;
 
   const queuedRuns = Effect.fnUntraced(function* (threadId: ThreadId) {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
@@ -451,7 +455,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const stateOf = Effect.fnUntraced(function* (
+  const readState = Effect.fnUntraced(function* (
     thread: OrchestrationV2AppThread,
     places: ReadonlyMap<string, number>,
     senderOf: SenderOf,
@@ -515,7 +519,18 @@ const make = Effect.gen(function* () {
       cards: (yield* openCards(thread.id)) as MovedThreadState["cards"],
       queue: queue.flat(),
       scheduledTasks: yield* tasksOf(thread.id),
+      family: yield* family.pack(thread),
     } satisfies MovedThreadState;
+  });
+
+  const stateOf = Effect.fnUntraced(function* (...input: Parameters<typeof readState>) {
+    const [{ id }] = input;
+    for (;;) {
+      const before = yield* family.owed(id);
+      const state = yield* readState(...input);
+      // A task that ended in between is in one of the two readings only, or in both.
+      if ((yield* family.owed(id)) === before) return state;
+    }
   });
 
   const call = (
@@ -580,7 +595,7 @@ const make = Effect.gen(function* () {
         source: { environmentId: scope.environmentId, threadId, handoffId: handoff.handoffId },
         part: { type: "discard" },
       })
-      .pipe(Effect.timeout("20 seconds"), Effect.ignore);
+      .pipe(Effect.timeout("20 seconds"), Effect.ignore, Effect.andThen(family.stayed(threadId)));
 
   const cancelQueued = (threadId: ThreadId, runId: RunId) =>
     threads.dispatch({
@@ -589,11 +604,13 @@ const make = Effect.gen(function* () {
       threadId,
       runId,
     });
-  const left: ThreadDeparture["Service"]["left"] = (threadId) =>
+  const clearQueue = (threadId: ThreadId) =>
     queuedRuns(threadId).pipe(
       Effect.flatMap(Effect.forEach((run) => cancelQueued(threadId, run.id), { discard: true })),
       Effect.ignoreCause({ log: true }),
     );
+  const left: ThreadDeparture["Service"]["left"] = (threadId) =>
+    family.left(threadId, clearQueue(threadId));
 
   // A stop right after a move leaves its queue here, where nothing would ever send it.
   yield* forkParked(
@@ -601,7 +618,15 @@ const make = Effect.gen(function* () {
       SELECT run.thread_id, run.run_id FROM orchestration_v2_projection_runs AS run
       JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
       WHERE run.status = 'queued' AND json_valid(thread.payload_json)
-        AND json_extract(thread.payload_json, '$.handoff.state') = 'departed'`.pipe(
+        AND json_extract(thread.payload_json, '$.handoff.state') = 'departed'
+        -- Its parent here has to know first where it went, or its task would read as cancelled.
+        AND NOT EXISTS (
+          SELECT 1 FROM t3_fork_family_updates AS change
+          WHERE change.moved_thread_id = run.thread_id AND (
+            change.state = 'prepared' OR
+            (change.state = 'waiting' AND change.change_json LIKE '%"type":"child"%')
+          )
+        )`.pipe(
       Effect.flatMap(
         Effect.forEach((row) => cancelQueued(row.thread_id, RunId.make(row.run_id)), {
           discard: true,
@@ -611,7 +636,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return ThreadDeparture.of({ movesWhole, leaves, send, giveUp, left });
+  return ThreadDeparture.of({ movesWhole, leaves, send, giveUp, left, followed: family.followed });
 });
 
 export const layer = Layer.effect(ThreadDeparture, make);

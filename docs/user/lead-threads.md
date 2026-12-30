@@ -271,7 +271,10 @@ A lead can start threads on a [linked machine](./remote-access.md). They join th
 Open the lead's menu and choose **Continue on another machine**. The lead arrives as a lead: with its brief, its open questions and their snoozes, its tags, pull requests and watches, its check-ins, and the messages that still waited.
 
 - **Everything you typed goes along, and everything the lead told you.** Of the rest, the newest messages do. Before you start, the dialog says how many older ones stay, and whether files that Git ignores or pictures in messages stay too. The copy left behind keeps them and can still be read.
-- **Its threads stay where they are for now**, so wait until none of them works, or stop them first.
+- **Its threads stay where they are, and follow it.** The lead lists them at its new place. One that still works goes on: its result and its questions reach the lead there, once. When it is idle, it points to the new place.
+- **A thread that moves is found again too.** Its lead's follow-ups and stops go to where it is now.
+- **If one of the machines is off,** the link follows when it is back. Until then the lead's list says which machine it waits for. The machine the lead came from passes on the results of work that was already running, so leave it on until that is done.
+- **If two machines are not linked with each other,** the lead can see such a thread but not steer it. Link them to change that.
 - **It gets a new thread ID.** If a tool outside T3 Code gave the old ID a right, give it to the new one yourself.
 - **Both machines need this version.** Otherwise the dialog tells you which one to update.
 - **Check-ins and other scheduled tasks** that write to the lead move with it. Over a link with limited access, and for webhooks or tasks with a script, they arrive switched off.

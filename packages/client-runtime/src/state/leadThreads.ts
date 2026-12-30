@@ -486,6 +486,24 @@ type RemoteTask = OrchestrationV2Subagent & {
   readonly remoteChild: NonNullable<OrchestrationV2Subagent["remoteChild"]>;
 };
 
+/** Why a thread on another machine does not know yet where its lead went. */
+export const linkWaitLabel = (
+  waits: NonNullable<OrchestrationV2Subagent["remoteChild"]>["waits"],
+): LeadChildReason | null => {
+  if (waits === undefined) return null;
+  const { reason, machine } = waits;
+  switch (reason) {
+    case "offline":
+      return (m) => m(msg`Waiting for ${{ machine }}`);
+    case "unlinked":
+      return (m) => m(msg`Not linked with ${{ machine }}`);
+    case "old":
+      return (m) => m(msg`Update T3 Code on ${{ machine }}`);
+    case "refused":
+      return (m) => m(msg`${{ machine }} does not allow the change`);
+  }
+};
+
 /** One task per linked-machine thread: follow-ups share a thread, and the live one speaks for it. */
 function leadRemoteTasks(
   subagents: ReadonlyArray<OrchestrationV2Subagent>,
@@ -935,6 +953,15 @@ export function createLeadThreadAtoms<R, E>(
           else threads.push(linked);
         }
       }
+      // A thread this app alone put under a lead may still name the place the lead moved from.
+      if (byTag !== undefined)
+        for (const [environmentId] of get(input.serverConfigsAtom))
+          for (const { id, handoff } of get(input.snapshotAtom(environmentId))?.threads ?? []) {
+            const behind = handoff?.state === "departed" ? byTag.get(ledByTag(id)) : undefined;
+            if (behind === undefined || handoff?.state !== "departed") continue;
+            const tag = ledByTag(handoff.threadId);
+            byTag.set(tag, [...(byTag.get(tag) ?? []), ...behind]);
+          }
       return byTag ?? NO_LINKED_THREADS;
     },
   );
@@ -1173,7 +1200,7 @@ export function createLeadThreadAtoms<R, E>(
                 : task.status === "failed"
                   ? FAILED_TASK
                   : SETTLED),
-            reason: null,
+            reason: linkWaitLabel(task.remoteChild.waits),
             question,
             machine: label,
             readOnly,

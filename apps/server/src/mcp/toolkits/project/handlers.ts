@@ -869,6 +869,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             runtimeMode: offeredMode,
             interactionMode,
             linkOrigin,
+            here: scope.environmentId,
             movedSelection: makeMovedSelection(cwd, (instanceId) =>
               Effect.flatMap(projects.workspaceScanDirectory(cwd), (scanCwd) =>
                 registry.refreshWorkspaceSnapshot({ instanceId, cwd, scanCwd }),

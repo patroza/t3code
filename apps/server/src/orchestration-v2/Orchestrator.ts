@@ -26,6 +26,7 @@ import {
   staysSettled,
   worksWhileSettled,
 } from "./LeadThreadSettledFork.ts";
+import { familyUpdate } from "./FamilyUpdateFork.ts";
 import {
   historyMoveBlocks,
   queueMoveBlocks,
@@ -1034,6 +1035,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.stop":
     case "thread.handoff.update":
     case "thread.link-origin.adopt":
+    case "thread.family.update":
     case "provider.switch":
       return command.threadId;
     case "delegated_task.request":
@@ -13102,6 +13104,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  /** Fork: a parent or a child of this thread moved (FamilyUpdateFork.ts). */
+  const dispatchThreadFamilyUpdate = Effect.fn("orchestrationV2.dispatch.threadFamilyUpdate")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.family.update" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const records = yield* loadProjectionForCommand(command, ["runs", "subagents", "turnItems"], {
+        runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
+        turnItemTypes: ["subagent"],
+      });
+      const updated = familyUpdate(records, command.change, command.here, yield* DateTime.now);
+      if (updated === "working") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: updated,
+        });
+      }
+      for (const event of updated) yield* emit(events, command)(event);
+    },
+  );
+
   /** Lifts the fence from a thread that was moved here; see the command. */
   const dispatchThreadLinkOriginAdopt = Effect.fn("orchestrationV2.dispatch.threadLinkOriginAdopt")(
     function* (
@@ -20814,6 +20838,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.link-origin.adopt":
         yield* dispatchThreadLinkOriginAdopt(command, events);
         break;
+      case "thread.family.update":
+        yield* dispatchThreadFamilyUpdate(command, events);
+        break;
       case "delegated_task.remote.complete":
         updateDelegatedCompletionOnlyRunId = yield* dispatchRemoteDelegatedTaskComplete(
           command,
@@ -21046,6 +21073,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.stop" ||
           (command.type === "run.interrupt" && command.allowAlreadySettled === true) ||
           command.type === "subagent.stop" ||
+          command.type === "thread.family.update" ||
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
           command.type === "queued-run.reorder" ||

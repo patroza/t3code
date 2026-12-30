@@ -1,4 +1,5 @@
 import {
+  type EnvironmentId,
   CommandId,
   EventId,
   ProjectId,
@@ -96,6 +97,8 @@ export class ThreadImportService extends Context.Service<
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+        /** Fork: this environment, which a moved thread's relatives may be in. */
+        readonly here: EnvironmentId;
         /** Fork: a model choice sent ahead, as a link below full access may bring it. */
         readonly movedSelection?: (selection: ModelSelection) => Effect.Effect<ModelSelection>;
         /** Prepares the thread's checkout, only when this import creates the thread. */
