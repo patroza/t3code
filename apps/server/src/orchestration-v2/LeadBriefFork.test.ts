@@ -781,24 +781,123 @@ it("hands the state of a wish to the one that says it too", () => {
   assert.deepEqual(states([building, working]), [working]);
   // The other wish may say more, so somebody has to look at it.
   assert.isUndefined(states([{ id: "3.2", state: "none", detail: "" }]));
-  // "once" on the older wish must not override the newer wish's own state.
-  assert.deepEqual(
-    states([
-      { id: "3.2", state: "once", detail: "only once" },
-      { id: "3", state: "unasked", detail: "new wish" },
-    ]),
-    [{ id: "3", state: "unasked", detail: "new wish" }],
-  );
-  assert.deepEqual(
-    states([
-      { id: "3.2", state: "once", detail: "only once" },
-      { id: "3", state: "asked", detail: "card open" },
-    ]),
-    [{ id: "3", state: "asked", detail: "card open" }],
-  );
   // What the note says itself counts.
   const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
-  assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);
+  assert.deepEqual(states([building], noted), [
+    { id: "3", state: "none", detail: "other wording building; acme/app#7" },
+  ]);
+});
+
+it("lets the newer wish's answer count when two become one, whichever stays", () => {
+  type State = NonNullable<StoredBrief["ruleStates"]>[number]["state"];
+  const merged = (
+    first: State | null,
+    second: State | null,
+    dated: boolean,
+    stays: "3" | "3.2",
+    inNote: boolean,
+  ) => {
+    const leaves = stays === "3" ? "3.2" : "3";
+    const all = [
+      ...(first === null ? [] : [{ id: "3", state: first, detail: "" }]),
+      ...(second === null ? [] : [{ id: "3.2", state: second, detail: "" }]),
+    ];
+    const moved = inNote ? all.filter(({ id }) => id === leaves) : [];
+    const { ruleStates = [] } = briefOf(
+      {
+        repeated: [{ id: leaves, sameAs: stays }],
+        ruleStates: moved.map(({ id, state }) => ({ ids: [id], state, detail: "" })),
+      },
+      {
+        ...PREVIOUS,
+        decisions: PREVIOUS.decisions.map((one) =>
+          dated && one.id === "3.2" ? { ...one, at: at(4) } : one,
+        ),
+        ruleStates: all.filter((one) => !moved.includes(one)),
+      },
+    );
+    return ruleStates[0]?.state ?? null;
+  };
+  // Older, newer, the result, and the result when both come from one message.
+  const rows: ReadonlyArray<readonly [State | null, State | null, State, State]> = [
+    ["once", "agreed", "agreed", "unasked"],
+    ["once", "building", "building", "unasked"],
+    ["agreed", "once", "once", "unasked"],
+    ["building", "once", "once", "unasked"],
+    [null, "once", "once", "unasked"],
+    ["once", null, "unasked", "unasked"],
+    ["once", "unasked", "unasked", "unasked"],
+    ["once", "asked", "asked", "asked"],
+    ["asked", "once", "once", "asked"],
+    ["agreed", "asked", "asked", "asked"],
+    ["asked", "agreed", "agreed", "asked"],
+    ["agreed", null, "agreed", "agreed"],
+    ["building", "unasked", "building", "building"],
+  ];
+  for (const [older, newer, dated, unclear] of rows) {
+    for (const stays of ["3", "3.2"] as const) {
+      for (const inNote of [false, true]) {
+        const label = `${older} then ${newer}, ${stays} stays, in the note: ${inNote}`;
+        assert.equal(merged(older, newer, true, stays, inNote), dated, label);
+        assert.equal(merged(older, newer, false, stays, inNote), unclear, label);
+      }
+    }
+  }
+});
+
+it("never lets a merge of several wishes build against the latest no, also across notes", () => {
+  type State = NonNullable<StoredBrief["ruleStates"]>[number]["state"];
+  /** Wishes 1, 2 and 3 in the order of their days. Each step is one note: "2>1" puts 2 into 1. */
+  const after = (
+    states: ReadonlyArray<State | null>,
+    days: readonly [number, number, number],
+    ...notes: ReadonlyArray<ReadonlyArray<string>>
+  ) => {
+    const three = manyWishes(3);
+    const start: StoredBrief = {
+      ...three,
+      decisions: three.decisions.map((one, index) => ({ ...one, at: at(days[index]!) })),
+      ruleStates: states.flatMap((state, index) =>
+        state === null ? [] : [{ id: String(index + 1), state, detail: "" }],
+      ),
+    };
+    const end = notes.reduce(
+      (brief, moves) =>
+        briefOf(
+          { repeated: moves.map((move) => ({ id: move[0]!, sameAs: move[2]! })) },
+          parseBrief(renderBrief(brief))!,
+        ),
+      start,
+    );
+    return (end.ruleStates ?? []).map(({ state, detail }) => [state, detail].join(" | "));
+  };
+  const asks = (words: string) => [`unasked | other wording ${words}`];
+  // One message: the first two alone would only ask, and the yes must not win over that.
+  assert.deepEqual(
+    after(["once", null, "agreed"], [1, 1, 1], ["2>1", "3>1"]),
+    asks("once, agreed"),
+  );
+  assert.deepEqual(
+    after(["agreed", "once", null], [1, 2, 3], ["1>3", "2>3"]),
+    asks("agreed, once"),
+  );
+  assert.deepEqual(after(["agreed", "once", "agreed"], [1, 2, 3], ["3>1", "2>1"]), [
+    "agreed | other wording once",
+  ]);
+  // The day of an answer taken over in an earlier note is not known any more.
+  assert.deepEqual(
+    after([null, "agreed", "once"], [1, 2, 3], ["3>1"], ["2>1"]),
+    asks("once, agreed"),
+  );
+  assert.deepEqual(
+    after([null, "agreed", "once"], [1, 2, 3], ["3>1"], ["1>2"]),
+    asks("agreed, once"),
+  );
+  assert.deepEqual(after([null, "once", null], [1, 2, 3], ["3>1"], ["2>1"]), asks("once"));
+  assert.deepEqual(
+    after(["agreed", "once", null], [1, 2, 3], ["2>3"], ["1>3"]),
+    asks("once, agreed"),
+  );
 });
 
 const manyWishes = (
