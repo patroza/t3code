@@ -264,5 +264,6 @@
   "0ae32ae5b49bc042": "Incluye una imagen. Ábrelo en el iPhone para verla.",
   "466831d08dffd01e": "Incluye imágenes. Ábrelo en el iPhone para verlas.",
   "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],
-  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]]
+  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]],
+  "c6ccd6adb1eecab8": "Guardado. Escribe un token nuevo para reemplazarlo"
 }
