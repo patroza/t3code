@@ -8,10 +8,12 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  type RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import type { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -20,6 +22,7 @@ import { FRESH_START_TAG, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
 import { userCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -209,7 +212,12 @@ const startedThread = Effect.fn("test.startedThread")(function* (name: string) {
   return threadId;
 });
 
-const askIn = Effect.fn("test.askIn")(function* (threadId: ThreadId, name: string, id: string) {
+const askIn = Effect.fn("test.askIn")(function* (
+  threadId: ThreadId,
+  name: string,
+  id: string,
+  runId: RunId | null = null,
+) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const requestId = RuntimeRequestId.make(id);
   const nodeId = NodeId.make(`node:${name}`);
@@ -222,7 +230,7 @@ const askIn = Effect.fn("test.askIn")(function* (threadId: ThreadId, name: strin
     payload: {
       id: nodeId,
       threadId,
-      runId: null,
+      runId,
       parentNodeId: null,
       rootNodeId: nodeId,
       kind: "user_input_request",
@@ -244,7 +252,7 @@ const askIn = Effect.fn("test.askIn")(function* (threadId: ThreadId, name: strin
     payload: {
       id: TurnItemId.make(`item:${name}`),
       threadId,
-      runId: null,
+      runId,
       nodeId,
       providerThreadId: null,
       providerTurnId: null,
@@ -392,6 +400,48 @@ it.layer(makeTestLayer())("who answered a card", (it) => {
         assert.include(JSON.stringify(edited.content), "cannot be edited");
       }
       assert.deepEqual(yield* usersAnswer, answer);
+    }),
+  );
+
+  it.effect("a linked wait outlasts an open card and names only the agent's own question", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const threadId = yield* startedThread("linked-wait");
+      const run = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("linked-wait:done"),
+        type: "run.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+      });
+      const wait = Effect.gen(function* () {
+        const waiter = yield* threads
+          .waitForThread({
+            threadId,
+            projectId,
+            runId: run.id,
+            timeoutMs: 1_000,
+            untilDelegatedWorkSettled: true,
+            questionCursor: canonicalJsonDigest([]),
+          })
+          .pipe(Effect.forkChild);
+        yield* TestClock.adjust(1_000);
+        return yield* Fiber.join(waiter);
+      });
+
+      yield* askIn(threadId, "linked-card", userCardId("linked-card"), run.id);
+      const onCard = yield* wait;
+      assert.equal(onCard.timedOut, true);
+      assert.isUndefined(onCard.pendingQuestionRequestIds);
+
+      const { requestId } = yield* askIn(threadId, "linked-own", "request:linked-own", run.id);
+      const onBoth = yield* wait;
+      assert.deepEqual(onBoth.pendingQuestionRequestIds, [requestId]);
+      assert.isUndefined(onBoth.resultRun);
     }),
   );
 
