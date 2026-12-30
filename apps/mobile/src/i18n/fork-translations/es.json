@@ -146,8 +146,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " te espera"],
-        "other": [["count"], " te esperan"]
+        "one": [["count"], " para ti"],
+        "other": [["count"], " para ti"]
       }
     ]
   ],

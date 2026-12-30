@@ -89,10 +89,10 @@
       "count",
       "plural",
       {
-        "one": [["count"], " ждёт вас"],
-        "few": [["count"], " ждут вас"],
-        "many": [["count"], " ждут вас"],
-        "other": [["count"], " ждут вас"]
+        "one": [["count"], " ждёт"],
+        "few": [["count"], " ждут"],
+        "many": [["count"], " ждут"],
+        "other": [["count"], " ждут"]
       }
     ]
   ],

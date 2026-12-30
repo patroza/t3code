@@ -89,8 +89,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " espera você"],
-        "other": [["count"], " esperam você"]
+        "one": [["count"], " p/ você"],
+        "other": [["count"], " p/ você"]
       }
     ]
   ],

@@ -89,8 +89,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " attend"],
-        "other": [["count"], " attendent"]
+        "one": [["count"], " à traiter"],
+        "other": [["count"], " à traiter"]
       }
     ]
   ],
