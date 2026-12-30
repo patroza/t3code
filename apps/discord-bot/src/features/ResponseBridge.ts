@@ -5945,6 +5945,7 @@ export const runBridge = Effect.fn("ResponseBridge.runBridge")(function* (
               pretty,
             ].join("\n"),
             { threadId: input.t3ThreadId, channelId: input.discordChannelId },
+            failureCount,
           );
         }
         // Do not advance lastDeliveredSequence — delivery lag keeps HTTP reconcile on.

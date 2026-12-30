@@ -1,4 +1,3 @@
-// oxlint-disable t3code/no-mock-soup-in-tests -- dfx's Discord REST client is the external boundary these alerts post to
 // oxlint-disable effecttsgo/node-builtin-import -- tests uses Node built-ins at the process boundary
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -7,17 +6,23 @@ import * as NodePath from "node:path";
 
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { it } from "@effect/vitest";
+import { DiscordREST } from "dfx";
+import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
+import { describe, expect } from "vite-plus/test";
 
-vi.mock("dfx", () => ({
-  DiscordConfig: { DiscordConfig: {} },
-  DiscordREST: {},
-}));
+import type { DiscordBotConfig } from "../config.ts";
 
 import {
-  bridgeAlertDelivery,
+  bridgeAlertContent,
+  postBridgeAlert,
+  postFatalAlert,
+  runAlertWatchdog,
+  withAlertCount,
   classifySessionLastError,
-  fatalAlertDelivery,
+  fatalAlertContent,
   formatAlertCause,
   formatLongRunningTurnMilestone,
   isExpectedSessionLastError,
@@ -27,7 +32,7 @@ import {
   nextLongRunningTurnMilestoneMs,
   selectSessionErrorsForAlert,
   sessionErrorAgeMs,
-  sessionErrorAlertDelivery,
+  sessionErrorAlertContent,
   sessionErrorAlertKey,
   SESSION_ERROR_MAX_AGE_MS,
   shouldAlertLongRunningTurn,
@@ -205,59 +210,74 @@ describe("Discord alert content", () => {
     }
   });
 
-  it("attaches the complete T3 session stack as one text file", () => {
-    const trace = [
-      "Error: Invalid params",
-      ...Array.from(
-        { length: 80 },
-        (_, index) =>
-          `    at decodeFrame${index} (file:///var/lib/t3/src/t3code/node_modules/effect/frame-${index}.js:877:8)`,
-      ),
-    ].join("\n");
-    const delivery = sessionErrorAlertDelivery("2d9ccf35-a36a-41bc-a762-523f5e423f41", trace);
-
-    expect(delivery.content).toContain("thread=`2d9ccf35-a36a-41bc-a762-523f5e423f41`");
-    expect(delivery.content).not.toContain("Invalid params");
-    expect(delivery.files).toHaveLength(1);
-    expect(delivery.files[0]?.name).toBe(
-      "t3-session-error-2d9ccf35-a36a-41bc-a762-523f5e423f41.txt",
-    );
-    expect(delivery.files[0]?.mimeType).toBe("text/plain;charset=utf-8");
-    expect(new TextDecoder().decode(delivery.files[0]?.data)).toBe(trace);
-  });
-
-  it("keeps fatal and bridge traces out of message content and intact in attachments", () => {
-    const trace = `start\n${"x".repeat(4_000)}\nend`;
-    for (const delivery of [
-      fatalAlertDelivery("failure", trace),
-      bridgeAlertDelivery("failure", trace),
-    ]) {
-      expect(delivery.content).not.toContain(trace);
-      expect(delivery.files).toHaveLength(1);
-      expect(delivery.files[0]?.name.endsWith(".txt")).toBe(true);
-      expect(new TextDecoder().decode(delivery.files[0]?.data)).toBe(trace);
-    }
-  });
-
-  it("puts t3 thread id on the short fatal/bridge Discord message", () => {
-    const trace = "stack goes in the attachment";
+  it("says what failed, where and how often", () => {
     const threadId = "44c2ab99-729b-4999-83cc-3a4dd04432e0";
     const channelId = "1532989230219919520";
-    const fatal = fatalAlertDelivery("T3 thread subscription exited", trace, {
-      threadId,
-      channelId,
-    });
-    expect(fatal.content).toContain("**FATAL: T3 thread subscription exited**");
-    expect(fatal.content).toContain(`thread=\`${threadId}\``);
-    expect(fatal.content).toContain(`channel=\`${channelId}\``);
-    expect(fatal.content).not.toContain(trace);
-    expect(new TextDecoder().decode(fatal.files[0]?.data)).toBe(trace);
-
-    const bridge = bridgeAlertDelivery("Working heartbeat failed", trace, { threadId });
-    expect(bridge.content).toContain("**BRIDGE: Working heartbeat failed**");
-    expect(bridge.content).toContain(`thread=\`${threadId}\``);
-    expect(bridge.content).not.toContain("channel=");
+    const where = "details: `journalctl -u t3code-discord-bot.service` on the server";
+    expect(fatalAlertContent("T3 thread subscription exited", { threadId, channelId })).toBe(
+      `**FATAL: T3 thread subscription exited**\nthread=\`${threadId}\`\nchannel=\`${channelId}\`\n${where}`,
+    );
+    expect(bridgeAlertContent("Working heartbeat failed", { threadId })).toBe(
+      `**BRIDGE: Working heartbeat failed**\nthread=\`${threadId}\`\n${where}`,
+    );
+    expect(sessionErrorAlertContent(threadId)).toBe(
+      `**FATAL: T3 session error**\nthread=\`${threadId}\`\n${where}`,
+    );
+    expect(withAlertCount("x", 1)).toBe("x");
+    expect(withAlertCount("x", 3)).toBe("x\ncount=3");
   });
+});
+
+describe("alerts posted by the watchdog", () => {
+  it.effect("keep the error text in the journal and count what the cooldown held back", () =>
+    Effect.gen(function* () {
+      const secret = "connect ECONNREFUSED my-private-host.example.ts.net:8443";
+      const posted: Array<{ readonly channel: string; readonly message: unknown }> = [];
+      const logged: Array<string> = [];
+      const logger = Logger.make(({ message }) => {
+        logged.push(JSON.stringify(message));
+      });
+      // The cooldown reckons from the year 1970, where the test clock begins.
+      yield* TestClock.adjust("1 day");
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped(
+          runAlertWatchdog({
+            alertsChannelId: "alerts",
+            alertProcessRulesPath: undefined,
+            stateSqlitePath: "/nonexistent/state.sqlite",
+          } as unknown as DiscordBotConfig),
+        );
+        yield* TestClock.adjust("1 second");
+        posted.length = 0;
+        const fail = postFatalAlert("k", "Bridge rehydrate failed", secret, { threadId: "t-1" });
+        yield* fail;
+        yield* fail;
+        yield* fail;
+        expect(posted).toHaveLength(1);
+        yield* TestClock.adjust("3 minutes");
+        yield* fail;
+        yield* postBridgeAlert("k", "Working heartbeat failed", secret, { threadId: "t-1" });
+        yield* postBridgeAlert("other", "Thread bridge failed", secret, { threadId: "t-1" }, 5);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(DiscordREST, {
+          createMessage: (channel: string, message: unknown) =>
+            Effect.sync(() => {
+              posted.push({ channel, message });
+            }),
+        } as unknown as DiscordREST["Service"]),
+        Effect.provide(Logger.layer([logger])),
+      );
+      const text = JSON.stringify(posted);
+      expect(text).toContain("Bridge rehydrate failed");
+      expect(text).toContain("Working heartbeat failed");
+      expect(text).toContain("count=3");
+      expect(text).toContain("count=5");
+      expect(text).not.toContain("my-private-host");
+      expect(text).not.toContain("ECONNREFUSED");
+      expect(logged.filter((line) => line.includes(secret))).toHaveLength(6);
+    }),
+  );
 });
 
 describe("session last_error alert classification", () => {

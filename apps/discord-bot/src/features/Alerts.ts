@@ -6,21 +6,14 @@
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import { DiscordConfig, DiscordREST } from "dfx";
+import { DiscordREST } from "dfx";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 
 import { loadAlertProcessRulesFromFileSync, type AlertProcessRule } from "../alertProcessRules.ts";
 import type { DiscordBotConfig } from "../config.ts";
-import {
-  createMessageWithAttachments,
-  DiscordUploadError,
-  textFile,
-  type DiscordUploadFile,
-} from "../presentation/discordFiles.ts";
 
 const POLL = "60 seconds";
 const COOLDOWN_MS = 10 * 60 * 1000;
@@ -1450,28 +1443,37 @@ type Poster = (
   key: string,
   content: string,
   cooldownMs?: number,
-  files?: ReadonlyArray<DiscordUploadFile>,
+  fault?: {
+    /** The error text. It goes to the journal only. */
+    readonly detail: string;
+    /** How many there are now. Without it, those that the cooldown holds back are counted. */
+    readonly count?: number | undefined;
+    /** The same stored fault is read again at each look, so what the cooldown holds back is nothing new. */
+    readonly isStored?: boolean;
+  },
 ) => Effect.Effect<void>;
 
 let poster: Poster | null = null;
 
 /** Bridge snapshot handler failures: short enough to notice, long enough to avoid spam. */
 const BRIDGE_ALERT_COOLDOWN_MS = 3 * 60 * 1000;
-const TRACE_MIME_TYPE = "text/plain;charset=utf-8";
+/** The systemd unit whose journal has the details of every alert. */
+const BOT_UNIT = "t3code-discord-bot.service";
 
-export interface AlertTraceDelivery {
-  readonly content: string;
-  readonly files: ReadonlyArray<DiscordUploadFile>;
+/**
+ * Error texts name hosts, paths and accounts, so they never go to Discord: the message says what
+ * kind of fault it is, how often it happened, and where to read more.
+ */
+function withoutErrorText(lines: ReadonlyArray<string>): string {
+  return [...lines, `details: \`journalctl -u ${BOT_UNIT}\` on the server`].join("\n");
 }
 
-function alertTraceDelivery(content: string, filename: string, trace: string): AlertTraceDelivery {
-  return {
-    content: `${content}\n_Complete trace attached as \`${filename}\`._`,
-    files: [textFile(filename, trace, TRACE_MIME_TYPE)],
-  };
+/** Only named when it happened more than once. */
+export function withAlertCount(content: string, count: number): string {
+  return count > 1 ? `${content}\ncount=${count}` : content;
 }
 
-/** Identity lines shown in the short Discord alert body (not only the attachment). */
+/** Identity lines shown in the Discord alert body. */
 export type AlertIdentity = {
   readonly threadId?: string;
   readonly channelId?: string;
@@ -1489,37 +1491,16 @@ function alertIdentityLines(identity?: AlertIdentity): ReadonlyArray<string> {
   return lines;
 }
 
-export function fatalAlertDelivery(
-  title: string,
-  trace: string,
-  identity?: AlertIdentity,
-): AlertTraceDelivery {
-  return alertTraceDelivery(
-    [`**FATAL: ${title}**`, ...alertIdentityLines(identity)].join("\n"),
-    "fatal-trace.txt",
-    trace,
-  );
+export function fatalAlertContent(title: string, identity?: AlertIdentity): string {
+  return withoutErrorText([`**FATAL: ${title}**`, ...alertIdentityLines(identity)]);
 }
 
-export function bridgeAlertDelivery(
-  title: string,
-  trace: string,
-  identity?: AlertIdentity,
-): AlertTraceDelivery {
-  return alertTraceDelivery(
-    [`**BRIDGE: ${title}**`, ...alertIdentityLines(identity)].join("\n"),
-    "bridge-trace.txt",
-    trace,
-  );
+export function bridgeAlertContent(title: string, identity?: AlertIdentity): string {
+  return withoutErrorText([`**BRIDGE: ${title}**`, ...alertIdentityLines(identity)]);
 }
 
-export function sessionErrorAlertDelivery(threadId: string, trace: string): AlertTraceDelivery {
-  const filename = `t3-session-error-${threadId}.txt`;
-  return alertTraceDelivery(
-    ["**FATAL: T3 session error**", `thread=\`${threadId}\``].join("\n"),
-    filename,
-    trace,
-  );
+export function sessionErrorAlertContent(threadId: string): string {
+  return withoutErrorText(["**FATAL: T3 session error**", `thread=\`${threadId}\``]);
 }
 
 /**
@@ -1562,8 +1543,7 @@ export const postFatalAlert = Effect.fn("Alerts.postFatalAlert")(function* (
     yield* Effect.logError(`Fatal (no alerts channel): ${title}`, { detail, ...identity });
     return;
   }
-  const delivery = fatalAlertDelivery(title, detail, identity);
-  yield* p(`fatal:${key}`, delivery.content, FATAL_COOLDOWN_MS, delivery.files);
+  yield* p(`fatal:${key}`, fatalAlertContent(title, identity), FATAL_COOLDOWN_MS, { detail });
 });
 
 /**
@@ -1576,14 +1556,18 @@ export const postBridgeAlert = Effect.fn("Alerts.postBridgeAlert")(function* (
   title: string,
   detail: string,
   identity?: AlertIdentity,
+  /** For a caller that counts itself and doesn't report every fault. */
+  count?: number,
 ) {
   const p = poster;
   if (p === null) {
     yield* Effect.logError(`Bridge alert (no alerts channel): ${title}`, { detail, ...identity });
     return;
   }
-  const delivery = bridgeAlertDelivery(title, detail, identity);
-  yield* p(`bridge:${key}`, delivery.content, BRIDGE_ALERT_COOLDOWN_MS, delivery.files);
+  yield* p(`bridge:${key}`, bridgeAlertContent(title, identity), BRIDGE_ALERT_COOLDOWN_MS, {
+    detail,
+    count,
+  });
 });
 
 /**
@@ -1602,9 +1586,10 @@ export const runAlertWatchdog = Effect.fn("Alerts.runAlertWatchdog")(function* (
   }
 
   const rest = yield* DiscordREST;
-  const discordConfig = yield* DiscordConfig.DiscordConfig;
   const alertProcessRules = loadAlertProcessRulesFromFileSync(botConfig.alertProcessRulesPath);
   const lastSent = new Map<string, number>();
+  /** Faults held back by the cooldown since the last message, per key. */
+  const heldBack = new Map<string, number>();
   /** Highest long-turn milestone already posted per `turnId` (0.25h × 2ⁿ ladder). */
   const lastTurnMilestones = new Map<string, number>();
   /** Host pressure streaks and ladder state for persistent resource conditions. */
@@ -1615,46 +1600,44 @@ export const runAlertWatchdog = Effect.fn("Alerts.runAlertWatchdog")(function* (
     key,
     content,
     cooldownMs = COOLDOWN_MS,
-    files = [],
+    fault,
   ) {
     const now = yield* Clock.currentTimeMillis;
     // Cooldown 0 = cadence handled by the caller (ladder); don't record, or unique keys leak.
     if (cooldownMs > 0) {
       const prev = lastSent.get(key) ?? 0;
-      if (now - prev < cooldownMs) return;
+      if (now - prev < cooldownMs) {
+        if (fault !== undefined && fault.isStored !== true) {
+          heldBack.set(key, (heldBack.get(key) ?? 0) + 1);
+          yield* Effect.logError("Details of a Discord ops alert, held back", {
+            key,
+            detail: fault.detail,
+          });
+        }
+        return;
+      }
       lastSent.set(key, now);
       for (const [k, at] of lastSent) {
-        if (now - at > LAST_SENT_RETENTION_MS) lastSent.delete(k);
+        if (now - at > LAST_SENT_RETENTION_MS) {
+          lastSent.delete(k);
+          heldBack.delete(k);
+        }
       }
     }
+    const counted = withAlertCount(content, fault?.count ?? (heldBack.get(key) ?? 0) + 1);
+    heldBack.delete(key);
+    if (fault !== undefined) {
+      yield* Effect.logError("Details of a Discord ops alert", { key, detail: fault.detail });
+    }
     const body =
-      content.length > DISCORD_ALERT_MESSAGE_LIMIT
-        ? `${content.slice(0, DISCORD_ALERT_MESSAGE_LIMIT)}…`
-        : content;
+      counted.length > DISCORD_ALERT_MESSAGE_LIMIT
+        ? `${counted.slice(0, DISCORD_ALERT_MESSAGE_LIMIT)}…`
+        : counted;
     yield* Effect.gen(function* () {
-      if (files.length === 0) {
-        yield* rest.createMessage(channelId, { content: body, allowed_mentions: { parse: [] } });
-      } else {
-        yield* Effect.tryPromise({
-          try: () =>
-            createMessageWithAttachments({
-              baseUrl: discordConfig.rest.baseUrl,
-              botToken: Redacted.value(discordConfig.token),
-              channelId,
-              content: body,
-              files,
-              allowedMentions: { parse: [] },
-            }),
-          catch: (cause) =>
-            cause instanceof DiscordUploadError
-              ? cause
-              : new DiscordUploadError(cause instanceof Error ? cause.message : String(cause)),
-        });
-      }
+      yield* rest.createMessage(channelId, { content: body, allowed_mentions: { parse: [] } });
       yield* Effect.logInfo("Posted Discord ops alert", {
         key,
         channelId,
-        fileCount: files.length,
       });
     }).pipe(
       Effect.catchCause((cause) =>
@@ -1808,12 +1791,18 @@ export const runAlertWatchdog = Effect.fn("Alerts.runAlertWatchdog")(function* (
         },
       );
       for (const err of sessionSelection.fatals) {
-        const delivery = sessionErrorAlertDelivery(err.threadId, err.lastError);
+        const key = sessionErrorAlertKey(err.threadId, err.lastError);
         yield* postAlert(
-          sessionErrorAlertKey(err.threadId, err.lastError),
-          delivery.content,
+          key,
+          sessionErrorAlertContent(err.threadId),
           SESSION_ERROR_FATAL_COOLDOWN_MS,
-          delivery.files,
+          {
+            detail: err.lastError,
+            isStored: true,
+            count: sessionSelection.fatals.filter(
+              (other) => sessionErrorAlertKey(other.threadId, other.lastError) === key,
+            ).length,
+          },
         );
       }
       // Expected recoveries and sticky multi-day last_error rows are intentionally not
