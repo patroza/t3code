@@ -25,7 +25,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { MovedThreadState } from "@t3tools/contracts/threadMoveFork";
-import { ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { LED_BY_TAG_PREFIX, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { movedTaskId } from "@t3tools/shared/movedThread";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -244,25 +244,30 @@ const make = Effect.gen(function* () {
     const shell = yield* shellOf(threadId);
     if (shell === null || shell.deletedAt !== null) return answer({ state: "applied" });
     if (shell.handoff?.state === "departing") return answer({ state: "moving" });
-    if (shell.handoff?.state === "departed")
-      return yield* deliver(
-        threadId,
-        { environmentId: shell.handoff.environmentId, threadId: shell.handoff.threadId },
-        change,
-      );
+    if (shell.handoff?.state === "departed") {
+      const { environmentId, label } = shell.handoff;
+      const next = { environmentId, threadId: shell.handoff.threadId };
+      const reply = yield* deliver(threadId, next, change);
+      // Who asks may know of a child that this copy no longer had when it left.
+      const to = reply.moved?.[0]?.to ?? { ...next, label, title: shell.title };
+      return answer({ ...reply, moved: [{ threadId, to }] });
+    }
     if (change.type === "child") {
       yield* update(threadId, change);
       return answer({ state: "applied" });
     }
     const { taskId, ...parent } = change;
     const isHere = change.to.environmentId === here;
-    const known =
-      isHere && taskId !== undefined
-        ? (yield* tasksOf(change.to.threadId)).some(({ id }) => id === taskId)
-        : false;
+    const records = isHere ? yield* tasksOf(change.to.threadId) : [];
+    const record =
+      records.find(({ id }) => id === taskId) ??
+      records.findLast((task) => {
+        const child = childOf(task, here);
+        return child !== null && sameThread(child, target);
+      });
     const applied = yield* update(threadId, {
       ...parent,
-      ...(known && taskId !== undefined ? { taskId } : {}),
+      ...(record === undefined ? {} : { taskId: record.id }),
     }).pipe(
       Effect.as(true),
       Effect.catchTags({
@@ -419,11 +424,30 @@ const make = Effect.gen(function* () {
       readonly [FamilyThread, OrchestrationV2Subagent | undefined]
     >();
     for (const child of yield* ledHere(threadId)) children.set(keyOf(child), [child, undefined]);
+    // Those that left before it. Of a thread that only had its tag there is no other record.
+    const gone = yield* sql<Row>`
+      SELECT * FROM t3_fork_family_updates
+      WHERE environment_id = ${here} AND thread_id = ${threadId} AND state = 'done'
+        AND change_json LIKE '%"type":"child"%'`;
+    for (const row of gone) {
+      const change = yield* decodeChange(row.change_json);
+      if (change.type !== "child") continue;
+      const child = { environmentId: change.to.environmentId, threadId: change.to.threadId };
+      children.set(keyOf(child), [child, undefined]);
+    }
     for (const task of recordsOf(yield* tasksOf(threadId))) {
       const child = childOf(task, here)!;
       children.set(keyOf(child), [child, task]);
     }
     const parent = parentOf(thread, here);
+    // A lead under a lead names it only by its tag, which holds the end of its id.
+    const tag = parent === null ? ledByTagOf(thread) : null;
+    const leads =
+      tag === null
+        ? []
+        : yield* sql<{ readonly thread_id: ThreadId }>`
+            SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
+              AND substr(thread_id, -48) = ${tag.slice(LED_BY_TAG_PREFIX.length)}`;
     // A lead can keep a record of a thread that only has its tag.
     const keepers = yield* sql<{ readonly thread_id: ThreadId }>`
       SELECT DISTINCT thread_id FROM orchestration_v2_projection_subagents
@@ -431,7 +455,10 @@ const make = Effect.gen(function* () {
     const parents = new Map(
       [
         ...(parent === null ? [] : [parent]),
-        ...keepers.map((row): FamilyThread => ({ environmentId: here, threadId: row.thread_id })),
+        ...[...leads, ...keepers].map((row): FamilyThread => ({
+          environmentId: here,
+          threadId: row.thread_id,
+        })),
       ].map((one) => [keyOf(one), one]),
     );
     yield* sql.withTransaction(
@@ -595,6 +622,17 @@ const make = Effect.gen(function* () {
     }
     const reply = yield* deliver(owner, target, change);
     if (reply.state !== "applied") return yield* retry(row, reply.wait);
+    // Both moved, and only this machine knows of both: the child still names the old place.
+    const parentAt = change.type === "child" ? reply.moved?.[0]?.to : undefined;
+    if (parentAt !== undefined) {
+      const { environmentId, threadId, title } = parentAt;
+      const child = { environmentId: change.to.environmentId, threadId: change.to.threadId };
+      yield* add(owner, child, {
+        type: "parent",
+        from: target,
+        to: { environmentId, threadId, title },
+      });
+    }
     yield* finish(row);
   });
 

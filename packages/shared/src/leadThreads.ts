@@ -75,7 +75,7 @@ export const freshStartAtOf = (thread: TaggedThread): number | null => {
 };
 
 /** On a thread the user put under a lead. Its delegates need no tag: their own record names it. */
-const LED_BY_TAG_PREFIX = "fork:led-by:";
+export const LED_BY_TAG_PREFIX = "fork:led-by:";
 
 export const isLedByTag = (tag: string): boolean => tag.startsWith(LED_BY_TAG_PREFIX);
 

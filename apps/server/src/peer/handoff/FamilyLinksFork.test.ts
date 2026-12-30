@@ -7,7 +7,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
-import { ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { LEAD_THREAD_TAG, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -324,66 +324,41 @@ it.live("a child that moves with work waiting reports it to the parent that aske
       yield* net.link(a, b);
       const lead = yield* createLead(a, "thread:lead");
       const child = yield* adopt(a, lead, "thread:child");
-      const now = yield* DateTime.now;
-      const runId = "run:waiting" as never;
-      const messageId = MessageId.make("message:waiting");
-      const { thread } = yield* a.projections.getThreadRecords(child, []);
-      yield* a.sink.write({
-        events: [
-          {
-            id: EventId.make("seed:message"),
-            type: "message.updated",
-            threadId: child,
-            runId,
-            occurredAt: now,
-            payload: {
-              createdBy: "agent",
-              creationSource: "mcp",
-              id: messageId,
-              threadId: child,
-              runId,
-              nodeId: null,
-              role: "user",
-              text: "WAITING WORK",
-              attachments: [],
-              streaming: false,
-              createdAt: now,
-              updatedAt: now,
-            },
-          },
-          {
-            id: EventId.make("seed:run"),
-            type: "run.created",
-            threadId: child,
-            runId,
-            providerInstanceId: thread.providerInstanceId,
-            occurredAt: now,
-            payload: {
-              id: runId,
-              threadId: child,
-              ordinal: 1,
-              providerInstanceId: thread.providerInstanceId,
-              modelSelection: thread.modelSelection,
-              providerThreadId: null,
-              userMessageId: messageId,
-              rootNodeId: null,
-              activeAttemptId: null,
-              status: "queued",
-              queuePosition: 1,
-              requestedAt: now,
-              startedAt: null,
-              completedAt: null,
-              checkpointId: null,
-              contextHandoffId: null,
-            },
-          },
-        ],
+      yield* say(a, lead, "Begin");
+      yield* finished(a, lead);
+      yield* say(a, child, "Begin");
+      yield* finished(a, child);
+      yield* until(a, lead, ({ subagents }) => subagents.every(({ result }) => result !== null));
+      // An agent's message to a quiet lead waits a while, so its task has begun and has no turn yet.
+      yield* a.orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make("command:sub-lead"),
+        threadId: child,
+        tag: LEAD_THREAD_TAG,
+        tagged: true,
       });
+      yield* a.orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId: CommandId.make("command:work"),
+        threadId: child,
+        messageId: MessageId.make("message:work"),
+        text: "WAITING WORK",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const { runs } = yield* a.projections.getThreadRecords(child, ["runs"]);
+      expect(runs.map(({ status }) => status)).toEqual(["completed", "queued"]);
+
       const there = yield* move(a, child, b);
-      yield* until(b, there, ({ runs }) => runs.at(-1)?.status === "completed");
+      const open = Effect.map(childrenAt(a, lead), (all) => all.filter(({ result }) => !result));
+      expect(yield* open).toMatchObject([{ at: name(b, there), result: null }]);
+      yield* finished(b, there);
       yield* a.restart;
       yield* until(a, lead, ({ subagents }) => subagents.every(({ result }) => result !== null));
       expect(yield* childrenAt(a, lead)).toEqual([
+        { at: name(b, there), status: "completed", result: "Alpha replied." },
         { at: name(b, there), status: "completed", result: "Beta replied." },
       ]);
       expect(yield* parentAt(b, there)).toEqual(at(a, lead));
@@ -391,45 +366,106 @@ it.live("a child that moves with work waiting reports it to the parent that aske
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("a lead and its child that move at the same time find each other, two levels deep", () =>
+it.live("a report that was told but not recorded is not told again", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(a, b);
+      const lead = yield* createLead(a, "thread:lead");
+      const child = yield* adopt(a, lead, "thread:child");
+      const release = yield* holdTurns(a);
+      yield* say(a, child, "Begin");
+      yield* running(a, child);
+      const there = yield* move(a, lead, b);
+      yield* b.sql`
+        CREATE TRIGGER stuck BEFORE UPDATE ON orchestration_v2_projection_subagents
+        WHEN json_type(NEW.payload_json, '$.result') <> 'null'
+        BEGIN SELECT RAISE(ABORT, 'disk full'); END`;
+      yield* release;
+      yield* until(a, lead, ({ subagents }) => subagents.every(({ result }) => result !== null));
+      yield* settle(a);
+      expect(yield* saidTo(b, there, "Alpha replied.")).toHaveLength(1);
+      expect(yield* childrenAt(b, there)).toMatchObject([{ status: "running" }]);
+      yield* b.sql`DROP TRIGGER stuck`;
+      yield* b.restart;
+      yield* settle(a, a);
+      expect(yield* saidTo(b, there, "Alpha replied.")).toHaveLength(1);
+      expect(yield* childrenAt(b, there)).toMatchObject([{ status: "completed" }]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a child that works for the user keeps its parent until it is idle", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const net = yield* makeNetwork();
       const a = yield* net.machine("Alpha");
       const b = yield* net.machine("Beta");
       const c = yield* net.machine("Gamma");
-      const d = yield* net.machine("Delta");
       yield* net.link(a, b);
       yield* net.link(a, c);
-      yield* net.link(a, d);
-      const top = yield* createLead(a, "thread:top");
-      const sub = yield* createLead(a, "thread:sub");
-      yield* a.orchestrator.dispatch({
-        type: "thread.tag.set",
-        commandId: CommandId.make("command:led"),
-        threadId: sub,
-        tag: ledByTag(top),
-        tagged: true,
-        leadParent: { ...at(a, top), title: "Top" },
-      });
-      const leaf = yield* adopt(a, sub, "thread:leaf");
-      yield* say(a, leaf, "Begin");
-      yield* finished(a, leaf);
-      const [topThere, subThere, leafThere] = yield* Effect.all(
-        [move(a, top, b), move(a, sub, c), move(a, leaf, d)],
-        { concurrency: "unbounded" },
-      );
-      yield* finished(d, leafThere);
-      yield* settle(a, b, c, d, a, b, c, d);
-      expect(yield* parentAt(d, leafThere)).toEqual(at(c, subThere));
-      expect((yield* childrenAt(c, subThere)).map((child) => child.at)).toEqual([
-        name(d, leafThere),
-      ]);
-      // A lead under a lead is told apart by its tag.
-      const { thread } = yield* c.projections.getThreadRecords(subThere, []);
-      expect(ledByTagOf(thread)).toBe(ledByTag(topThere));
+      const { lead, far } = yield* family(a, c);
+      const release = yield* holdTurns(c);
+      yield* say(c, far, "Something of mine");
+      yield* running(c, far);
+      const there = yield* move(a, lead, b);
+      yield* settle(a);
+      expect(yield* parentAt(c, far)).toEqual(at(a, lead));
+      yield* release;
+      yield* quiet(c, far);
+      yield* settle(a);
+      expect(yield* parentAt(c, far)).toEqual(at(b, there));
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([{ order: "together" }, { order: "child first" }] as const)(
+  "a lead and its child that move at the same time find each other, two levels deep ($order)",
+  ({ order }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        const c = yield* net.machine("Gamma");
+        const d = yield* net.machine("Delta");
+        yield* net.link(a, b);
+        yield* net.link(a, c);
+        yield* net.link(a, d);
+        const top = yield* createLead(a, "thread:top");
+        const sub = yield* createLead(a, "thread:sub");
+        yield* a.orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make("command:led"),
+          threadId: sub,
+          tag: ledByTag(top),
+          tagged: true,
+          leadParent: { ...at(a, top), title: "Top" },
+        });
+        const leaf = yield* adopt(a, sub, "thread:leaf");
+        yield* say(a, leaf, "Begin");
+        yield* finished(a, leaf);
+        const [topThere, subThere, leafThere] = yield* order === "together"
+          ? Effect.all([move(a, top, b), move(a, sub, c), move(a, leaf, d)], {
+              concurrency: "unbounded",
+            })
+          : Effect.map(
+              Effect.all([move(a, leaf, d), move(a, sub, c), move(a, top, b)]),
+              ([last, middle, first]) => [first, middle, last] as const,
+            );
+        yield* finished(d, leafThere);
+        yield* settle(a, b, c, d, a, b, c, d);
+        expect(yield* parentAt(d, leafThere)).toEqual(at(c, subThere));
+        expect((yield* childrenAt(c, subThere)).map((child) => child.at)).toEqual([
+          name(d, leafThere),
+        ]);
+        // A lead under a lead is told apart by its tag.
+        const { thread } = yield* c.projections.getThreadRecords(subThere, []);
+        expect(ledByTagOf(thread)).toBe(ledByTag(topThere));
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a machine that is off is waited for, shown, and caught up with", () =>
