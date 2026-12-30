@@ -36,6 +36,7 @@ import { isElectron } from "./env";
 import { navigateHistory, skipEmbeddedPages } from "./navigationHistory";
 import { registerMenuAction } from "./shortcuts/dispatcher";
 import { startLeadNotify } from "./state/leadNotifyFork";
+import { leadThreads } from "./state/leadThreads";
 import {
   subscribeComposerDraftModelReconciliation,
   subscribeDraftThreadPromotion,
@@ -324,6 +325,7 @@ export function startAppServices(): AppRouter {
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
   startLeadNotify(router);
+  leadThreads.startFollowing(appAtomRegistry);
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

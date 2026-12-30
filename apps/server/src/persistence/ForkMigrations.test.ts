@@ -74,6 +74,7 @@ it("keeps fork migrations out of the upstream manifest", () => {
     [2, "SessionIdentityClaims"],
     [3, "ProjectionThreadSourceAttribution"],
     [4, "ThreadArrivals"],
+    [5, "FamilyUpdates"],
   ]);
   for (const [, name] of forkMigrationManifest) assert.ok(!upstreamNames.has(name));
 });
@@ -87,6 +88,7 @@ it.effect("runs all fork migrations on a fresh database", () =>
       { migration_id: 2, name: "SessionIdentityClaims" },
       { migration_id: 3, name: "ProjectionThreadSourceAttribution" },
       { migration_id: 4, name: "ThreadArrivals" },
+      { migration_id: 5, name: "FamilyUpdates" },
     ]);
     yield* assertUpstreamLedgerIsUpstreamOnly;
     assert.ok(yield* tableExists("session_identity_claims"));
@@ -111,7 +113,7 @@ it.effect("runs nothing on an existing fork database whose ledger is current", (
 
     assert.deepStrictEqual(
       (yield* readLedger(forkMigrationTable)).map(({ migration_id }) => migration_id),
-      [1, 2, 3, 4],
+      [1, 2, 3, 4, 5],
     );
     assert.isFalse(yield* tableExists("session_identity_claims"));
   }).pipe(Effect.provide(freshDatabase())),
@@ -127,7 +129,7 @@ it.effect("adds the fork ledger to a database written by upstream", () =>
     yield* assertUpstreamLedgerIsUpstreamOnly;
     assert.deepStrictEqual(
       (yield* readLedger(forkMigrationTable)).map(({ migration_id }) => migration_id),
-      [2, 3, 4],
+      [2, 3, 4, 5],
     );
     assert.isFalse(yield* tableExists(legacyMigrationBackupTable));
   }).pipe(Effect.provide(freshDatabase())),
@@ -151,7 +153,7 @@ it.effect("moves repaired legacy fork rows out of the upstream ledger", () =>
     yield* assertUpstreamLedgerIsUpstreamOnly;
     assert.deepStrictEqual(
       (yield* readLedger(forkMigrationTable)).map(({ migration_id }) => migration_id),
-      [1, 2, 3, 4],
+      [1, 2, 3, 4, 5],
     );
     assert.deepStrictEqual((yield* readLedger(legacyMigrationBackupTable)).slice(-3), [
       { migration_id: 37, name: "ProjectionQueuedMessages" },
@@ -193,7 +195,7 @@ it.effect("repairs a mixed ledger whose fork rows collided with upstream ids 35 
     yield* assertUpstreamLedgerIsUpstreamOnly;
     assert.deepStrictEqual(
       (yield* readLedger(forkMigrationTable)).map(({ migration_id }) => migration_id),
-      [1, 2, 3, 4],
+      [1, 2, 3, 4, 5],
     );
   }).pipe(Effect.provide(freshDatabase())),
 );

@@ -14,8 +14,10 @@ import {
   OrchestratorMcpImportedSender,
 } from "./orchestratorMcp.ts";
 import {
+  OrchestrationV2DelegatedFrom,
   OrchestrationV2Notification,
   OrchestrationV2RuntimeRequestJson,
+  OrchestrationV2SubagentJson,
   OrchestrationV2TurnItemJson,
 } from "./orchestrationV2.ts";
 import { ScheduledTask } from "./scheduledTask.ts";
@@ -72,6 +74,15 @@ export const MovedThreadState = Schema.Struct({
   ),
   queue: Schema.Array(MovedQueuedMessage),
   scheduledTasks: Schema.Array(ScheduledTask),
+  /** Who it works for, and its record of the threads that work for it. */
+  family: Schema.optionalKey(
+    Schema.Struct({
+      parent: Schema.NullOr(OrchestrationV2DelegatedFrom),
+      /** The lead whose tag it has. That can be another than its parent, or the only one. */
+      leadTag: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+      tasks: Schema.Array(OrchestrationV2SubagentJson),
+    }),
+  ),
 });
 export type MovedThreadState = typeof MovedThreadState.Type;
 

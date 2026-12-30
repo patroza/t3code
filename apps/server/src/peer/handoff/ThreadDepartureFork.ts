@@ -2,12 +2,7 @@
  * Fork: the sending half of a move that brings the whole thread. It sends what `t3_thread_import`
  * leaves out ahead of it: everything the user typed, and what makes a lead a lead.
  */
-import {
-  CommandId,
-  type EnvironmentId,
-  RunId,
-  type ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2Run,
@@ -50,12 +45,13 @@ import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBrie
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
-import { forkParked } from "../../serverActivation.ts";
 import { threadPullRequestsOf } from "../../sourceControl/threadPullRequests.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { isPeerTransportFailure } from "../PeerMcpClient.ts";
+import { REMOTE_QUESTION_MESSAGE_PREFIX } from "../remoteQuestion.ts";
+import * as FamilyLinks from "./FamilyLinksFork.ts";
 
 /** One part is one write there. More made other threads there wait noticeably. */
 const MAX_PART_BYTES = 256 * 1024;
@@ -90,6 +86,11 @@ export const noticeSender = (
   isSnoozeTellMessageId(item.messageId)
     ? { createdBy: "agent", creationSource: "server" }
     : undefined;
+
+/** Tells a parent that a child asks something. */
+const isQuestionWake = (messageId: string) =>
+  messageId.startsWith("message:delegated-task-question:") ||
+  messageId.startsWith(REMOTE_QUESTION_MESSAGE_PREFIX);
 
 export const partsOf = (
   messages: ReadonlyArray<MovedMessage>,
@@ -162,8 +163,10 @@ export class ThreadDeparture extends Context.Service<
       threadId: ThreadId,
       handoff: Pick<Departing, "handoffId" | "environmentId">,
     ) => Effect.Effect<void>;
-    /** Empties the queue of the copy left behind; its messages went along. */
+    /** Empties the queue of the copy left behind and tells its parent and children where it went. */
     readonly left: (threadId: ThreadId) => Effect.Effect<void>;
+    /** The tasks the copy left behind goes on following, so a move does not wait for them. */
+    readonly followed: FamilyLinks.FamilyLinks["Service"]["followed"];
   }
 >()("t3/peer/handoff/ThreadDepartureFork/ThreadDeparture") {}
 
@@ -184,6 +187,7 @@ const make = Effect.gen(function* () {
   const processes = yield* VcsProcess.VcsProcess;
   const crypto = yield* Digest.Digest;
   const retry = yield* PartRetrySchedule;
+  const family = yield* FamilyLinks.FamilyLinks;
 
   const queuedRuns = Effect.fnUntraced(function* (threadId: ThreadId) {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
@@ -451,7 +455,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const stateOf = Effect.fnUntraced(function* (
+  const readState = Effect.fnUntraced(function* (
     thread: OrchestrationV2AppThread,
     places: ReadonlyMap<string, number>,
     senderOf: SenderOf,
@@ -464,7 +468,8 @@ const make = Effect.gen(function* () {
     const queue = yield* Effect.forEach(queued, (run) =>
       Effect.gen(function* () {
         const message = messages.get(run.userMessageId);
-        if (message === undefined) return [];
+        // A child that asks is reported from here with its new task, for as long as it asks.
+        if (message === undefined || isQuestionWake(message.id)) return [];
         const sender = yield* senderOf({
           ...message,
           messageId: message.id,
@@ -515,7 +520,18 @@ const make = Effect.gen(function* () {
       cards: (yield* openCards(thread.id)) as MovedThreadState["cards"],
       queue: queue.flat(),
       scheduledTasks: yield* tasksOf(thread.id),
+      family: yield* family.pack(thread),
     } satisfies MovedThreadState;
+  });
+
+  const stateOf = Effect.fnUntraced(function* (...input: Parameters<typeof readState>) {
+    const [{ id }] = input;
+    for (;;) {
+      const before = yield* family.owed(id);
+      const state = yield* readState(...input);
+      // A task that ended in between is in one of the two readings only, or in both.
+      if ((yield* family.owed(id)) === before) return state;
+    }
   });
 
   const call = (
@@ -580,38 +596,16 @@ const make = Effect.gen(function* () {
         source: { environmentId: scope.environmentId, threadId, handoffId: handoff.handoffId },
         part: { type: "discard" },
       })
-      .pipe(Effect.timeout("20 seconds"), Effect.ignore);
+      .pipe(Effect.timeout("20 seconds"), Effect.ignore, Effect.andThen(family.stayed(threadId)));
 
-  const cancelQueued = (threadId: ThreadId, runId: RunId) =>
-    threads.dispatch({
-      type: "queued-run.cancel",
-      commandId: CommandId.make(`command:handoff:${threadId}:queue-moved:${runId}`),
-      threadId,
-      runId,
-    });
-  const left: ThreadDeparture["Service"]["left"] = (threadId) =>
-    queuedRuns(threadId).pipe(
-      Effect.flatMap(Effect.forEach((run) => cancelQueued(threadId, run.id), { discard: true })),
-      Effect.ignoreCause({ log: true }),
-    );
-
-  // A stop right after a move leaves its queue here, where nothing would ever send it.
-  yield* forkParked(
-    sql<{ readonly thread_id: ThreadId; readonly run_id: string }>`
-      SELECT run.thread_id, run.run_id FROM orchestration_v2_projection_runs AS run
-      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
-      WHERE run.status = 'queued' AND json_valid(thread.payload_json)
-        AND json_extract(thread.payload_json, '$.handoff.state') = 'departed'`.pipe(
-      Effect.flatMap(
-        Effect.forEach((row) => cancelQueued(row.thread_id, RunId.make(row.run_id)), {
-          discard: true,
-        }),
-      ),
-      Effect.ignoreCause({ log: true }),
-    ),
-  );
-
-  return ThreadDeparture.of({ movesWhole, leaves, send, giveUp, left });
+  return ThreadDeparture.of({
+    movesWhole,
+    leaves,
+    send,
+    giveUp,
+    left: family.left,
+    followed: family.followed,
+  });
 });
 
 export const layer = Layer.effect(ThreadDeparture, make);

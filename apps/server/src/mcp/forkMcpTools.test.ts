@@ -14,6 +14,7 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import { RepositoryIdentityResolver } from "../project/RepositoryIdentityResolver.ts";
 import { forkMcpTools } from "./forkMcpTools.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
+import { ThreadFamily } from "./ThreadFamilyTool.ts";
 import { ThreadArrivalParts } from "./ThreadImportPartTool.ts";
 
 // Registration only stores tool definitions, so the handlers' services are never called.
@@ -26,6 +27,7 @@ const layerForkTools = forkMcpTools(
     Layer.mergeAll(
       Layer.mock(ThreadManagementService)({}),
       Layer.mock(ThreadArrivalParts)({}),
+      Layer.mock(ThreadFamily)({}),
       Layer.mock(ProjectStoreV2)({}),
       Layer.mock(ProjectionStoreV2)({}),
       Layer.mock(EventSinkV2)({}),
@@ -45,6 +47,7 @@ it.effect("registers the fork's MCP tools", () =>
       "discord_post_to_linked_channel",
       "discord_rename_thread",
       "lead_fresh_limit",
+      "t3_thread_family",
       "t3_thread_import_part",
     ]);
   }).pipe(Effect.provide(layerForkTools)),

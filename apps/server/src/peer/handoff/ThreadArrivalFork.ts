@@ -5,6 +5,7 @@
  */
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -37,7 +38,7 @@ import {
   type ThreadImportPartInput,
   type ThreadImportPartResult,
 } from "@t3tools/contracts/threadMoveFork";
-import { checkInLeadId, checkInTaskId } from "@t3tools/shared/leadThreads";
+import { checkInLeadId, checkInTaskId, LED_BY_TAG_PREFIX } from "@t3tools/shared/leadThreads";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { movedRequestId, movedTags } from "@t3tools/shared/movedThread";
 import { snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
@@ -53,6 +54,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { landFamily } from "./familyLandingFork.ts";
 import { DispatchModeLimit } from "../../orchestration-v2/DispatchModeLimit.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
@@ -94,6 +96,7 @@ const Limits = Schema.Struct({
   fenced: Schema.Boolean,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  here: EnvironmentId,
 });
 type Limits = typeof Limits.Type;
 const LimitsJson = Schema.fromJsonString(Limits);
@@ -102,12 +105,16 @@ const decodeLimits = Schema.decodeEffect(LimitsJson);
 
 interface Landing {
   readonly source: OrchestratorMcpThreadImportInput["source"];
+  /** This environment. Only an ordinary import can leave it out. */
+  readonly here?: EnvironmentId | undefined;
   readonly projectId: ProjectId;
   readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   /** A model choice without what a link below full access may not pick. */
   readonly movedSelection?: (selection: ModelSelection) => Effect.Effect<ModelSelection>;
+  /** Asks the machine the thread names as its own, over this one's link, as the thread `as`. */
+  readonly confirmsMove?: (as: ThreadId) => Effect.Effect<boolean>;
 }
 
 const jsonSize = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -303,19 +310,24 @@ const make = Effect.gen(function* () {
       if (stored !== row.total)
         return yield* invalid(`Only ${stored} of ${row.total} messages arrived.`);
       const state = yield* encodeState(part.state);
-      yield* makeRoom(
-        threadId,
-        Buffer.byteLength(state),
-        MAX_STATE_BYTES,
-        Buffer.byteLength(row.state_json ?? ""),
+      // Together, or a stop in between would count a state that is not there.
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* makeRoom(
+            threadId,
+            Buffer.byteLength(state),
+            MAX_STATE_BYTES,
+            Buffer.byteLength(row.state_json ?? ""),
+          );
+          if (part.state.lead !== undefined)
+            yield* sql`
+              INSERT INTO t3_fork_moved_leads (thread_id, lead_json)
+              VALUES (${threadId}, ${yield* encodeMovedLead(part.state.lead)})
+              ON CONFLICT (thread_id) DO UPDATE SET lead_json = excluded.lead_json`;
+          yield* sql`
+            UPDATE t3_fork_thread_arrivals SET state_json = ${state} WHERE thread_id = ${threadId}`;
+        }),
       );
-      if (part.state.lead !== undefined)
-        yield* sql`
-          INSERT INTO t3_fork_moved_leads (thread_id, lead_json)
-          VALUES (${threadId}, ${yield* encodeMovedLead(part.state.lead)})
-          ON CONFLICT (thread_id) DO UPDATE SET lead_json = excluded.lead_json`;
-      yield* sql`
-        UPDATE t3_fork_thread_arrivals SET state_json = ${state} WHERE thread_id = ${threadId}`;
       return { stored, landed: false };
     }
     if (part.from > stored || part.from + part.messages.length > row.total)
@@ -352,7 +364,16 @@ const make = Effect.gen(function* () {
 
   const land: ThreadArrival["Service"]["land"] = Effect.fn("ThreadArrival.land")(function* (
     threadId,
-    { source, projectId, linkOrigin, runtimeMode, interactionMode, movedSelection },
+    {
+      source,
+      here,
+      projectId,
+      linkOrigin,
+      runtimeMode,
+      interactionMode,
+      movedSelection,
+      confirmsMove,
+    },
   ) {
     const row = yield* rowOf(threadId);
     if (row?.digest !== source.partsDigest || row?.state_json === null)
@@ -361,12 +382,13 @@ const make = Effect.gen(function* () {
         message: "What was sent ahead of this thread is no longer here. Move it again.",
       });
     if (row === undefined) return { thread: {}, events: [] };
+    if (here === undefined) return yield* invalid("A moved thread needs to know where it arrives.");
     const { total } = row;
     const state = yield* decodeState(row.state_json);
     const fenced = linkOrigin !== undefined && linkOriginIsFenced(linkOrigin);
     yield* sql`
       UPDATE t3_fork_thread_arrivals
-      SET limits_json = ${yield* encodeLimits({ fenced, runtimeMode, interactionMode })}
+      SET limits_json = ${yield* encodeLimits({ fenced, runtimeMode, interactionMode, here })}
       WHERE thread_id = ${threadId}`;
     if (fenced) {
       const narrow =
@@ -396,6 +418,25 @@ const make = Effect.gen(function* () {
         WHERE thread_id = ${threadId}`;
     }
     const occurredAt = yield* DateTime.now;
+    const from = { environmentId: source.environmentId, threadId: source.threadId };
+    const family = yield* landFamily(threads, threadId, state.family, {
+      from,
+      here,
+      linkOrigin,
+      confirmsMove,
+      taggedHere: (tag) =>
+        sql<{ readonly thread_id: ThreadId }>`
+          SELECT thread_id FROM orchestration_v2_projection_threads
+          WHERE substr(thread_id, -48) = ${tag.slice(LED_BY_TAG_PREFIX.length)}`.pipe(
+          Effect.map((rows) => rows.map(({ thread_id }) => thread_id)),
+          Effect.orDie,
+        ),
+    });
+    const tags = movedTags(
+      threadId,
+      state.tags,
+      state.cards.map(({ request }) => request.id),
+    );
     // Over a limited link a move may take tools away here, never switch one on.
     const allowed = (switches: Readonly<Record<string, boolean>> | undefined) =>
       fenced ? Record.filter(switches ?? {}, (on) => !on) : (switches ?? {});
@@ -455,11 +496,8 @@ const make = Effect.gen(function* () {
     });
     return {
       thread: {
-        tags: movedTags(
-          threadId,
-          state.tags,
-          state.cards.map(({ request }) => request.id),
-        ),
+        ...family.thread,
+        tags: [...tags, ...family.tags],
         autoSettleDisabledAt: state.autoSettleDisabledAt,
         lastVisitedAt: state.lastVisitedAt,
         leadSince: state.leadSince,
@@ -476,7 +514,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { issues: state.issues.map((issue) => ({ ...issue, projectId })) }),
       },
-      events: cards,
+      events: [...cards, ...family.events(occurredAt)],
     };
   }, Effect.mapError(unavailable));
 
@@ -704,6 +742,20 @@ const make = Effect.gen(function* () {
     const thread = yield* threads.getThreadShell(threadId);
     if (row != null && row.state_json !== null && row.limits_json !== null && thread !== null) {
       const limits = yield* decodeLimits(row.limits_json);
+      const parentId = thread.lineage.parentThreadId;
+      // Before anything starts here, so that its result finds the parent's record.
+      if (parentId !== null && thread.movedFrom !== undefined)
+        yield* threads.dispatch({
+          type: "thread.family.update",
+          commandId: CommandId.make(`command:thread-arrival:${threadId}:parent`),
+          threadId: parentId,
+          here: limits.here,
+          change: {
+            type: "child",
+            from: thread.movedFrom,
+            to: { environmentId: limits.here, threadId, label: "" },
+          },
+        });
       const state = yield* decodeState(row.state_json);
       const present = new Set((yield* tasks.list()).tasks.map(({ id }) => id));
       for (const task of state.scheduledTasks) {

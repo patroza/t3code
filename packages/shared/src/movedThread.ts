@@ -1,5 +1,5 @@
 /** Fork: ids that change when a thread moves to another machine. */
-import { isLedByTag } from "./leadThreads.ts";
+import { isLedByTag, isWasLedByTag, PLACED_HERE_TAG } from "./leadThreads.ts";
 import { isSnoozeTag, retagSnooze } from "./questionSnooze.ts";
 
 /** FNV-1a with a seed. Only spreads ids of one thread apart; nothing relies on it as a secret. */
@@ -36,8 +36,19 @@ export const movedTags = (
   requestIds: ReadonlyArray<string>,
 ): ReadonlyArray<string> =>
   tags.flatMap((tag) => {
-    if (isLedByTag(tag)) return [];
+    if (isLedByTag(tag) || isWasLedByTag(tag) || tag === PLACED_HERE_TAG) return [];
     if (!isSnoozeTag(tag)) return [tag];
     const id = requestIds.find((requestId) => tag.endsWith(`:${requestId.slice(-36)}`));
     return id === undefined ? [] : [retagSnooze(tag, movedRequestId(newThreadId, id))];
   });
+
+const MOVED_TASK = "node:moved-task:";
+
+/** The id a parent's record of a task gets in `newThreadId`, the same on both sides. */
+export const movedTaskId = (newThreadId: string, taskId: string): string =>
+  `${MOVED_TASK}${newThreadId}:${
+    // One that moves again names its first id, or it would grow with each move.
+    taskId.startsWith(MOVED_TASK)
+      ? taskId.replace(/^node:moved-task:thread:import:[^:]+:/, "")
+      : taskId
+  }`;

@@ -58,6 +58,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { FamilyChange, FamilyOrigin, FamilyWait } from "./familyLinksFork.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -1227,6 +1228,12 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
    * one owed, so each reaches the thread there once however often it is sent.
    */
   stopCount: Schema.optional(NonNegativeInt),
+  /** Fork: this thread moved here, and the copy it left behind follows the task for it. */
+  relayed: Schema.optionalKey(Schema.Boolean),
+  /** Fork: what keeps the thread there from pointing to its parent's new place. */
+  waits: Schema.optionalKey(FamilyWait),
+  /** Fork: set while its move there is unconfirmed. Nothing is sent there before that. */
+  claimedFrom: Schema.optionalKey(FamilyOrigin),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
@@ -3902,6 +3909,8 @@ export const OrchestrationV2Command = Schema.Union([
     tagged: Schema.Boolean,
     /** Fork: the lead a `fork:led-by:` tag moves the thread under. */
     leadParent: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Fork: only while the thread is, or was before it moved, under the lead of this tag. */
+    leadBefore: Schema.optional(ThreadTag),
     /** Fork: when a thread that already is a lead became one, for leads tagged before that was kept. */
     leadSince: Schema.optional(Schema.DateTimeUtc),
   }),
@@ -4449,6 +4458,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     type: Schema.Literal("thread.link-origin.adopt"),
     commandId: CommandId,
     threadId: ThreadId,
+  }),
+  /** Fork: its parent or a child moved to another machine. Internal, as only the server can tell. */
+  Schema.Struct({
+    type: Schema.Literal("thread.family.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    here: EnvironmentId,
+    change: FamilyChange,
   }),
   /**
    * Sets where a thread is in a move to a linked environment, or clears it

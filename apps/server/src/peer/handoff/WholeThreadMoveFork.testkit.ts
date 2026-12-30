@@ -72,6 +72,7 @@ import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "../PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../PeerMcpClient.ts";
+import * as FamilyLinks from "./FamilyLinksFork.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffImport from "./HandoffImport.ts";
 import * as ThreadArrivalLayer from "./threadArrivalLayerFork.ts";
@@ -91,7 +92,7 @@ export const layerTestHost = Layer.mergeAll(NodeHttpServer.layerTest, VcsProcess
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-const git = (cwd: string, args: ReadonlyArray<string>) =>
+export const git = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.flatMap(VcsProcess.VcsProcess, (processes) =>
     processes.run({
       operation: "WholeThreadMove.test",
@@ -108,7 +109,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
     }),
   ).pipe(Effect.orDie);
 
-const makeRepos = Effect.gen(function* () {
+export const makeRepos = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* files.makeTempDirectoryScoped({ prefix: "t3-whole-move-" });
@@ -124,7 +125,7 @@ const makeRepos = Effect.gen(function* () {
   return { root, laptopRepo, boxRepo };
 });
 
-const seedProject = (id: ProjectId, workspaceRoot: string) =>
+export const seedProject = (id: ProjectId, workspaceRoot: string) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const at = "2026-10-01T00:00:00.000Z";
@@ -152,10 +153,11 @@ const seedProject = (id: ProjectId, workspaceRoot: string) =>
     }),
   ).pipe(Layer.provide(ProjectStore.layer));
 
-const layerOrchestration = (
+export const layerOrchestration = (
   name: string,
   workspace: string,
   turns: Ref.Ref<ReadonlyArray<CapturedTurn>>,
+  holdTurn?: Effect.Effect<void>,
 ) => {
   const database = SqlitePersistence.layerMemory;
   const stores = Layer.mergeAll(
@@ -181,7 +183,11 @@ const layerOrchestration = (
             },
           },
           ProviderAdapterRegistry.layerSingle(
-            makeCapturingCodexAdapter(turns, { response: `${name} replied.`, modelSelection }),
+            makeCapturingCodexAdapter(turns, {
+              response: `${name} replied.`,
+              modelSelection,
+              ...(holdTurn === undefined ? {} : { holdTurn }),
+            }),
           ),
           { databaseLayer: database },
         ),
@@ -208,12 +214,12 @@ const codexProvider = {
     },
   ],
 } as unknown as ServerProvider;
-const layerProviders = Layer.succeed(ProviderRegistry.ProviderRegistry, {
+export const layerProviders = Layer.succeed(ProviderRegistry.ProviderRegistry, {
   getProviders: Effect.succeed([codexProvider]),
   refreshWorkspaceSnapshot: () => Effect.succeed([codexProvider]),
 } as unknown as ProviderRegistry.ProviderRegistry["Service"]);
 
-const serviceOf = (descriptor: typeof laptop) =>
+export const serviceOf = (descriptor: typeof laptop) =>
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(descriptor.environmentId),
     getDescriptor: Effect.succeed(descriptor),
@@ -378,6 +384,7 @@ export const makeServers = Effect.fn("makeServers")(function* (options?: {
   const startSender = Layer.build(
     ThreadHandoff.layer.pipe(
       Layer.provideMerge(ThreadDeparture.layer),
+      Layer.provide(FamilyLinks.layer),
       Layer.provideMerge(layerForwarding),
       Layer.provide(HandoffGit.layer),
       Layer.provideMerge(McpToolkitSupport.layerMcpToolkitSupport),

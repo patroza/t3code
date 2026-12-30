@@ -58,6 +58,7 @@ import {
 import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { sourceRefForMcpCaller } from "../../../identity/stampSource.ts";
+import { ThreadFamily } from "../../ThreadFamilyTool.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
@@ -844,6 +845,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
         const imports = yield* ThreadImportService.ThreadImportService;
+        const family = Option.getOrUndefined(yield* Effect.serviceOption(ThreadFamily));
         const bundle = input.bundle;
         const workspace =
           bundle === undefined
@@ -869,6 +871,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             runtimeMode: offeredMode,
             interactionMode,
             linkOrigin,
+            here: scope.environmentId,
+            ...(family === undefined
+              ? {}
+              : { confirmsMove: (as: ThreadId) => family.isLeaving(as, input.source) }),
             movedSelection: makeMovedSelection(cwd, (instanceId) =>
               Effect.flatMap(projects.workspaceScanDirectory(cwd), (scanCwd) =>
                 registry.refreshWorkspaceSnapshot({ instanceId, cwd, scanCwd }),

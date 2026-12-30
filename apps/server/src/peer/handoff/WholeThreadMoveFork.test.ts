@@ -409,8 +409,8 @@ it.live("a lead arrives as a lead, over a connection and a server that fail on t
       const arrived = yield* b.orchestrator.getThreadProjection(there);
       expect(isLeadThread(arrived.thread)).toBe(true);
       expect(arrived.thread.tags).toContain("release");
-      // Its own lead stays behind, so the tag that named it does too.
-      expect(arrived.thread.tags?.some((tag) => tag.startsWith("fork:led-by:"))).toBe(false);
+      // It still works for the lead it had.
+      expect(arrived.thread.tags).toContain(ledByTag("thread:stays"));
       expect(arrived.thread.leadSince).toEqual(DateTime.makeUnsafe(Date.UTC(2026, 9, 1)));
       const texts = arrived.messages.filter(({ role }) => role !== "system");
       expect(new Set(texts.map(({ text }) => text)).size).toBe(texts.length);
