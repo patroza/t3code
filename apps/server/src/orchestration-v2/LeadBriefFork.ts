@@ -495,8 +495,8 @@ function mergeRuleStates(input: {
   const states = new Map((before?.ruleStates ?? []).map((state) => [state.id, state]));
   for (const { id, sameAs } of repeated) {
     const from = states.get(id);
-    // "none" says nothing about what the other wish wants beyond this one.
-    if (from !== undefined && from.state !== "none") {
+    // "none" and "once" say nothing about what the other wish wants beyond this one.
+    if (from !== undefined && from.state !== "none" && from.state !== "once") {
       states.set(sameAs, takeOver(from, states.get(sameAs), sameAs));
     }
   }
@@ -527,15 +527,16 @@ function mergeRuleStates(input: {
   });
 }
 
+/** `once` is last: the user's no to a wish outweighs their yes to another one. */
 const TAKE_OVER_ORDER: ReadonlyArray<RuleState["state"]> = [
   "none",
   "planned",
   "unasked",
   "asked",
-  "once",
   "agreed",
   "building",
   "working",
+  "once",
 ];
 
 /**
@@ -544,7 +545,6 @@ const TAKE_OVER_ORDER: ReadonlyArray<RuleState["state"]> = [
  */
 function takeOver(from: RuleState, own: RuleState | undefined, id: string): RuleState {
   const state = from.state === "working" ? "building" : from.state;
-  if (from.state === "once" && own !== undefined) return own;
   if (own === undefined || own.state === "none") return { ...from, id, state };
   if (TAKE_OVER_ORDER.indexOf(own.state) > TAKE_OVER_ORDER.indexOf(state)) return own;
   const detail =

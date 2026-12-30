@@ -796,6 +796,18 @@ it("hands the state of a wish to the one that says it too", () => {
     ]),
     [{ id: "3", state: "asked", detail: "card open" }],
   );
+  // The newer wish was never asked about, so it still has to be.
+  const unknown = briefOf(
+    { repeated: [{ id: "3.2", sameAs: "3" }] },
+    { ...PREVIOUS, ruleStates: [{ id: "3.2", state: "once", detail: "only once" }] },
+  );
+  assert.deepEqual(statesOf(unknown), []);
+  assert.equal(askedIn(unknown), "3, passed-2");
+  // A yes to the other wish does not undo the user's "only this once" to this one.
+  const once = { id: "3", state: "once" as const, detail: "only once" };
+  for (const state of ["agreed", "building", "working"] as const) {
+    assert.deepEqual(states([{ ...building, state }, once]), [once]);
+  }
   // What the note says itself counts.
   const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
   assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);

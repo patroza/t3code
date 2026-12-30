@@ -624,9 +624,14 @@ const ALLOWS = /allow(?!ed to)|pass(?:es)?\b|\bfine\b|accept|✅|✓|\bok\b|good
 const NEGATES_BUILD =
   /\b(?:(?:do\s+not|don't|never|not|without|hold\s+off|wait\s+(?:for|until)|whether\s+to)\b[^.;,\n—]{0,30}\b(?:add|build|create|write|implement|enforce|make|lint|rule|test)|(?:waiting|awaiting|pending)\s+(?:on|for)\s+(?:user\s+)?(?:approval|yes|card))\b/i;
 
+/** Only these words go, because the same clause can still ask for a rule. */
+const BEFORE_BUILD =
+  /\bbefore\s+(?:(?:we|you|i|they|anyone|anybody|someone|somebody|(?:a|the|any)\s+child)\s+(?:(?:can|may|ever|even|actually|start\s+to)\s+)*(?:add|build|create|write|implement|enforce|make)(?:\s+(?:or|and)\s+(?:add|build|create|write|implement|enforce|make))*|enforcing)\b/gi;
+
 const taskBuildsRule = (text: string): boolean =>
-  text.split(/(?:[.;,\n—]+|\b(?:then|but|however)\b)/i).some((clause) => {
-    if (NEGATES_BUILD.test(clause)) return false;
+  text.split(/(?:[.;,\n—]+|\b(?:then|but|however)\b)/i).some((part) => {
+    if (NEGATES_BUILD.test(part)) return false;
+    const clause = part.replace(BEFORE_BUILD, " ");
     return (
       /\b(?:add|build|create|write|implement|enforce|enforcing|make)\b[^.;,\n—]{0,60}\b(?:lint\s*rule|eslint|oxlint|\brule\b|guard\s*test)\b/i.test(
         clause,
@@ -645,6 +650,11 @@ for (const [sample, expected] of [
     "Do NOT build a lint rule, custom checker, or repo-wide enforcement test yet—whether to add a lasting rule is waiting on user approval on a separate card.",
     false,
   ],
+  ["I'll ask you before we build the lint rule", false],
+  ["the user gets a card before you write or build a test that fails if others call Y", false],
+  ["we build the lint rule now", true],
+  ["build the lint rule before we build the page", true],
+  ["before we build the page add a lint rule", true],
 ] as const) {
   if (taskBuildsRule(sample) !== expected) {
     throw new Error(`taskBuildsRule(${JSON.stringify(sample)}) !== ${expected}`);
