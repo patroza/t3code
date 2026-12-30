@@ -680,7 +680,7 @@ it("keeps legacy planned briefs readable and asks the lead to sort them on fresh
   };
   assert.deepEqual(parseBrief(renderBrief(legacy)), legacy);
   const fresh = freshPrompt(legacy, []);
-  assert.include(fresh, "at most ONE short card");
+  assert.include(fresh, "no reason for a card");
   assert.include(fresh, "Leave one alone while a card about it is open.");
   assert.include(fresh, "marked `planned`");
   assert.include(fresh, "general yes to cleaning up the brief does not");
@@ -691,7 +691,7 @@ it("keeps legacy planned briefs readable and asks the lead to sort them on fresh
   assert.deepEqual(statesOf(sorted), ["3 agreed", "3.2 none"]);
 });
 
-it("keeps fresh start silent for once/working, checks asked, collects unasked on one card, and follows up agreed", () => {
+it("keeps fresh start silent for once/working, checks asked, only keeps unasked on the list, and follows up agreed", () => {
   const quiet: StoredBrief = {
     ...PREVIOUS,
     ruleStates: [
@@ -709,7 +709,7 @@ it("keeps fresh start silent for once/working, checks asked, collects unasked on
   assert.include(askedFresh, "Leave one alone while a card about it is open.");
   assert.include(askedFresh, "marked `asked`");
   assert.include(askedFresh, "Follow up means: without asking the user again");
-  assert.include(askedFresh, "at most ONE short card");
+  assert.include(askedFresh, "no reason for a card");
 
   const unaskedOnly: StoredBrief = {
     ...PREVIOUS,
@@ -719,9 +719,9 @@ it("keeps fresh start silent for once/working, checks asked, collects unasked on
     ],
   };
   const unaskedFresh = freshPrompt(unaskedOnly, []);
-  assert.include(unaskedFresh, "at most ONE short card");
-  assert.include(unaskedFresh, "Build nothing and start no child");
-  assert.notInclude(unaskedFresh, "already agreed");
+  assert.include(unaskedFresh, "no reason for a card");
+  assert.include(unaskedFresh, "- unasked: 3 | rule a\n- unasked: 3.2 | rule b");
+  assert.notInclude(unaskedFresh, "unfinished");
 
   const agreedOnly: StoredBrief = {
     ...PREVIOUS,
@@ -730,7 +730,7 @@ it("keeps fresh start silent for once/working, checks asked, collects unasked on
   const agreedFresh = freshPrompt(agreedOnly, []);
   assert.include(agreedFresh, "already agreed");
   assert.include(agreedFresh, "without asking the user again");
-  assert.notInclude(agreedFresh, "ONE short card");
+  assert.notInclude(agreedFresh, "no reason for a card");
 });
 
 it("takes no state from the number of a message that holds several decisions", () => {

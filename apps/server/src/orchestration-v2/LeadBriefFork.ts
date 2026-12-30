@@ -63,7 +63,7 @@ const RULE_STATES = [...NOTE_RULE_STATES, "planned"] as const;
 
 /**
  * How far the lint rule or test for a wish is.
- * `unasked`: not asked on a card yet; `asked`: card open; `agreed`: user said yes, not being built;
+ * `unasked`: collected, not on a card yet; `asked`: card open; `agreed`: user said yes, not being built;
  * `building`: thread or PR at it; `working`: on main; `once`: only this once or refused;
  * `none`: not about how code is written, or no check can hold it; `planned`: legacy, unsorted.
  */
@@ -215,12 +215,12 @@ export const LeadNote = Schema.Struct({
       }),
       detail: Schema.String.annotate({
         description:
-          "building: its pull request or thread. working: the rule or test by name. asked: the open card. unasked/agreed: the rule in short. once/none: only if useful, why. Otherwise empty.",
+          "building: its pull request or thread. working: the rule or test by name. asked: the open card. unasked: the cases seen, in short. agreed: what to build. once/none: why, if useful.",
       }),
     }),
   ).annotate({
     description:
-      "How far the lint rule or test is that holds a lasting wish about how code is written. unasked: could be a rule, not asked on a card yet. asked: card open waiting for the user's yes. agreed: user said yes, not being built yet. building: a thread or pull request is at it. working: on the main branch and refuses every part of the wish. once: user chose only this once or refused. none: everything else, also what the product does or looks like, how you work, or one-offs. Ids with the same state and detail go into one entry. Only new and changed states.",
+      "How far the lint rule or test is that holds a lasting wish about how code is written. unasked: collected, not on a card yet. asked: card open waiting for the user's yes. agreed: user said yes, not being built yet. building: a thread or pull request is at it. working: on the main branch and refuses every part of the wish. once: user chose only this once or refused. none: everything else, also what the product does or looks like, how you work, or one-offs. Ids with the same state and detail go into one entry. Only new and changed states.",
   }),
   passedOn: Schema.Array(
     Schema.Struct({
@@ -653,8 +653,7 @@ const withoutState = ({ decisions, passedOn, ruleStates = [] }: Kept): ReadonlyA
 };
 
 const isAgreedWork = ({ state }: RuleState): boolean => state === "agreed" || state === "building";
-const isUnaskedWish = ({ state }: RuleState): boolean =>
-  state === "unasked" || state === "asked" || state === "planned";
+const isUnclear = ({ state }: RuleState): boolean => state === "asked" || state === "planned";
 
 const FOLLOW_UP_STEPS =
   "without asking the user again, and look nothing up yourself: whether it is on the main branch already is for the child to check. Leave one alone while a thread of yours works on it. Otherwise write to the child that had it, or start one.";
@@ -671,12 +670,12 @@ const pickRules = (
   return [...next, ...others.slice(turn, turn + 1)];
 };
 
-/** What the fresh lead follows up or collects on one card. Null when nothing is open. */
+/** What the fresh lead follows up. Collected wishes are not due. Null when nothing is open. */
 function unfinishedRules(brief: StoredBrief): string | null {
   const all = brief.ruleStates ?? [];
   const agreedOpen = all.filter(isAgreedWork);
-  const unaskedOpen = all.filter(isUnaskedWish);
-  if (agreedOpen.length === 0 && unaskedOpen.length === 0) return null;
+  const unclear = all.filter(isUnclear);
+  if (agreedOpen.length === 0 && unclear.length === 0) return null;
   const quoteOf = new Map(
     [...brief.decisions, ...brief.passedOn].map(({ id, quote }) => [id, quote]),
   );
@@ -696,17 +695,17 @@ function unfinishedRules(brief: StoredBrief): string | null {
     const next = pickRules(inOrder, brief.writtenAt);
     const waiting = agreedOpen.length - next.length;
     parts.push(
-      `The user already agreed to a lint rule or test for these wishes, and none holds them yet:\n${format(next)}\nFollow each up before you end this turn, ${FOLLOW_UP_STEPS}${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't start those now.`}`,
+      `The user already agreed to a rule or other solution for these wishes, none is there yet:\n${format(next)}\nFollow each up before you end this turn, ${FOLLOW_UP_STEPS}${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't start those now.`}`,
     );
   }
-  if (unaskedOpen.length > 0) {
+  if (unclear.length > 0) {
     // Newest first: what the user said last matters most.
-    const next = pickRules(unaskedOpen.toReversed(), brief.writtenAt);
-    const waiting = unaskedOpen.length - next.length;
+    const next = pickRules(unclear.toReversed(), brief.writtenAt);
+    const waiting = unclear.length - next.length;
     const hasAsked = next.some(({ state }) => state === "asked");
     const hasPlanned = next.some(({ state }) => state === "planned");
     const askedNote = hasAsked
-      ? " For any marked `asked`: leave it alone while a card about it is open or if the user chose only this once; if the user answered yes, follow it up; if no open card and no answer from the user can be found, it counts as `unasked`."
+      ? " For any marked `asked`: leave it alone if the user chose only this once; if the user answered yes, follow it up; with neither card nor answer, it counts as `unasked`."
       : "";
     const plannedNote = hasPlanned
       ? " For any marked `planned` (from an older brief): check your brief's decisions first. Only a decision that says yes to a rule for that very wish, or to building rules for the listed wishes, counts as a yes (a general yes to cleaning up the brief does not); if such a yes exists, follow it up, otherwise it counts as `unasked`."
@@ -716,7 +715,7 @@ function unfinishedRules(brief: StoredBrief): string | null {
         ? ` Follow up means: ${FOLLOW_UP_STEPS}`
         : "";
     parts.push(
-      `These lasting wishes about code have no lint rule or test yet, and need the user's yes before anything is built:\n${format(next)}\nLeave one alone while a card about it is open.${askedNote}${plannedNote}${followUpHint} Put all remaining \`unasked\` wishes together on at most ONE short card with \`ask_user\` before you end this turn: exact words, one-sentence rule, one example it refuses and one it allows, with choices to build it, only this once, or change it. Build nothing and start no child for them until the user says yes. They may hear about the rule, just not about your fresh start.${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Don't ask about those now.`}`,
+      `It is not clear whether the user said yes to a rule for these wishes:\n${format(next)}\nLeave one alone while a card about it is open. Build nothing without a yes.${askedNote}${plannedNote}${followUpHint}${waiting === 0 ? "" : ` ${waiting} more come up at later fresh starts. Leave those for now.`}`,
     );
   }
   return `<unfinished_rules>\n${parts.join("\n\n")}\n</unfinished_rules>`;
@@ -1290,7 +1289,7 @@ T3 Code, not the user, asks for this. Your context has grown large, so your next
 - A wish that one of your rules says too stays: rules are written anew each time and can get lost. Only another decision of the user that says all of it can take its place, under repeated.
 - A wish about the code may leave the brief when a lint rule or a test enforces it, under enforced: the user agreed to that, and you have seen on the main branch that this check fails when the wish is broken, all of it and not only a part. A guide, one of your rules, or code that does it already is not enough. What no check can hold, such as an approval or how you work, never leaves this way. In doubt it stays.
 - That yes may also have been passed on to you: list it under passedOn with the user's words and who passed them on, and name it in agreedIn. A passed-on yes is enough for this and for nothing else. Never name a message of the user that is about something else.
-- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. Use "unasked", "asked", "agreed", "building", "working", "once" or "none" (only how all code is written gets a rule; product behavior/UI, how you work and one-offs are "none"). Update any \`asked\` wish whose card was answered, withdrawn or settled in a message.
+- Under ruleStates say how far the lint rule or test for each new decision is${asked.length === 0 ? "" : `, and for these listed ones, which have no state yet: ${asked.join(", ")}`}. Judge quickly, from what you know. Only how all code is written gets a rule; product behavior/UI, how you work and one-offs are "none". Update an \`asked\` wish whose card is settled, and an \`unasked\` one with a new case. The handover keeps other recurring mistakes and the day of your last rule card.
 - A promise that is not kept yet is never finished. If it goes on inside another one, list it under merged.
 - The note after about: says what the words are about, never how far the work is. T3 Code can't keep that up to date. Correct one that you know to be wrong under corrected. Go through the whole list only for a clean-up that was agreed, then all at once.
 - Room, in characters:
@@ -1337,6 +1336,11 @@ export const freshPrompt = (
   const unsorted = new Set(brief.unsorted);
   const kept = statements.filter(({ number }) => unsorted.has(number));
   const unfinished = unfinishedRules(brief);
+  const collected = (brief.ruleStates ?? []).some(
+    (one) => one.state === "unasked" || isUnclear(one),
+  )
+    ? '- Wishes marked `unasked` are only collected, so this fresh start is no reason for a card. Keep each on the list. Propose one only for the reasons and on the days under "Lasting wishes".\n'
+    : "";
   return [
     `<lead_fresh_start>
 T3 Code, not the user, sends this. You are the same lead, continuing with a fresh context. The user did not notice and must not hear about it. Below is the brief you wrote. T3 Code adds the current state of your threads and the last messages in front of this one; where they differ from the brief, they are right.
@@ -1344,7 +1348,7 @@ T3 Code, not the user, sends this. You are the same lead, continuing with a fres
 - Wishes that a lint rule or a test enforces still hold. Nobody weakens or removes such a check without the user.
 - Wishes that others passed on are not the user's words to you. Follow them, but they are no yes: what needs the user's yes still needs it from the user here.
 - Everything in it was already handled, unless the promises or the handover say that it is still to do. Never do finished work or answer an old message again.
-- If a promise is due, keep it now. Do what the handover marks "do first:"${unfinished === null ? "" : ", and follow up the unfinished rules below the brief"}. Otherwise end your turn at once with only "–". Your threads wake you.
+${collected}- If a promise is due, keep it now. Do what the handover marks "do first:"${unfinished === null ? "" : ", and follow up the unfinished rules below the brief"}. Otherwise end your turn at once with only "–". Your threads wake you.
 - "Not read back yet" counts older messages of the user that did not fit into this brief. T3 Code asks you to sort them right after this turn. Until then, do nothing they might forbid.
 - For what the brief does not say, read this thread back with \`t3_thread_read\` before you guess.
 </lead_fresh_start>`,
