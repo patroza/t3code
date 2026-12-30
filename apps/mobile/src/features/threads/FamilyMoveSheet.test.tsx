@@ -1,0 +1,142 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- the replaced modules need a device or a live server
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import type { ComponentType, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vite-plus/test";
+
+const state = vi.hoisted(() => ({ view: null as unknown, families: new Set<string>() }));
+
+type BoxProps = { children?: ReactNode };
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  View: ({ children }: BoxProps) => <div>{children}</div>,
+}));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("@legendapp/list/react-native", () => ({
+  LegendList: (props: {
+    data: ReadonlyArray<{ key: string }>;
+    renderItem: ComponentType<{ item: unknown }>;
+    contentInsetAdjustmentBehavior?: string;
+  }) => (
+    <section data-inset={props.contentInsetAdjustmentBehavior}>
+      {props.data.map((item) => (
+        <props.renderItem key={item.key} item={item} />
+      ))}
+    </section>
+  ),
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({
+  SymbolView: (props: { name: string; tintColorClassName?: string; className?: string }) => (
+    <i>{[props.name, props.tintColorClassName, props.className].filter(Boolean).join(" ")}</i>
+  ),
+}));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: BoxProps) => <span>{children}</span>,
+}));
+vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("../../components/ui/Progress", () => ({ Progress: () => null }));
+vi.mock("../../components/ui/RowPressable", () => ({
+  RowPressable: ({ children }: BoxProps) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/SheetScrollView", () => ({ SheetScrollView: () => null }));
+vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: () => null }));
+vi.mock("../../native/glass-header-options", () => ({ GLASS_HEADER_OPTIONS: {} }));
+vi.mock("../settings/components/SettingsSection", () => ({ SettingsSection: () => null }));
+vi.mock("./useHandoffProject", () => ({ useHandoffProject: () => ({}) }));
+vi.mock("../../state/presentation", () => ({
+  threadListEnvironmentsAtom: Atom.make({ machineByEnvironmentId: new Map() }),
+}));
+vi.mock("../../state/familyMove", () => ({
+  familyMoves: {
+    open: () => ({ viewAtom: Atom.make(() => state.view) }),
+    hasFamilyAtom: (key: string) => Atom.make(() => state.families.has(key)),
+  },
+}));
+
+const { familyKey } = await import("@t3tools/client-runtime/state/family-move");
+const { sheetRoute } = await import("../layout/route-options");
+const { FamilyMoveSheet } = await import("./FamilyMoveSheet");
+const { threadHandoffRoute } = await import("./threadHandoffRoute");
+
+const ref = (id: string) => ({
+  environmentId: EnvironmentId.make("env-1"),
+  threadId: ThreadId.make(id),
+});
+const row = (tone: string, check: unknown = null) => ({
+  key: tone,
+  environmentId: ref("a").environmentId,
+  depth: 0,
+  title: tone,
+  isLead: false,
+  machine: "Laptop",
+  to: "Workshop",
+  status: null,
+  tone,
+  label: () => tone,
+  lines: [],
+  check,
+  canRetry: false,
+});
+const text = () => "text";
+function render(view: object) {
+  state.view = { error: null, ...view };
+  const html = renderToStaticMarkup(<FamilyMoveSheet threadRef={ref("a")} onClose={() => {}} />);
+  return { html, icons: [...html.matchAll(/<i>(.*?)<\/i>/g)].map(([, icon]) => icon) };
+}
+
+it("gives each mark its own colour, and keeps the top of the list below the sheet's bar", () => {
+  const { html, icons } = render({
+    kind: "progress",
+    title: text,
+    alert: null,
+    moved: 1,
+    total: 4,
+    count: text,
+    sentence: null,
+    footnote: null,
+    start: null,
+    stop: null,
+    again: null,
+    rows: ["done", "active", "warning", "error"].map((tone) => row(tone)),
+  });
+  expect(icons).toEqual([
+    "checkmark.circle accent-adaptive-emerald-600-400",
+    "clock accent-primary-text",
+    "clock accent-warning-foreground",
+    "exclamationmark.triangle accent-danger-foreground",
+  ]);
+  expect(html).toContain('data-inset="automatic"');
+});
+
+it("draws a box that cannot be ticked paler than one that can", () => {
+  const { icons } = render({
+    kind: "choose",
+    destinations: [],
+    destination: null,
+    choices: [],
+    projects: [],
+    changed: null,
+    notes: [],
+    action: { label: text, enabled: true },
+    starting: false,
+    rows: [
+      row("plain", { checked: true, disabled: false }),
+      row("muted", { checked: false, disabled: false }),
+      row("error", { checked: false, disabled: true }),
+    ],
+  });
+  expect(icons).toEqual([
+    "checkmark.circle.fill accent-primary-text",
+    "circle accent-foreground-muted",
+    "circle accent-foreground-muted opacity-40",
+  ]);
+});
+
+it("opens at full height for a family only", () => {
+  state.families.add(familyKey(ref("lead")));
+  const plain = sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 });
+  expect(threadHandoffRoute(ref("single"))).toEqual(plain);
+  expect(threadHandoffRoute(ref("lead"))).toEqual({ ...plain, sheetInitialDetentIndex: "last" });
+});

@@ -45,6 +45,8 @@ export function FamilyMovePage(props: {
   }, [isShown, session]);
   return (
     <ScrollPage
+      // Another view starts at its top, also once a move is over with something left.
+      key={view.kind === "progress" && view.again !== null ? "over" : view.kind}
       gap={16}
       paddingTop={16}
       paddingBottom={24}
@@ -370,6 +372,8 @@ function TreeRow({
       : row.status === null
         ? undefined
         : MACHINE_SYMBOLS[machine ?? "server"];
+  const markColor =
+    row.tone === "done" ? theme.done : row.tone === "active" ? theme.primaryText : color;
   const label = familyText(row.label, m);
   const content = (
     <>
@@ -390,7 +394,7 @@ function TreeRow({
         </View>
       ) : showsMark ? (
         <View layout={{ width: 24, paddingTop: 9 }}>
-          {mark === undefined ? null : <Icon name={mark} size={16} color={color} />}
+          {mark === undefined ? null : <Icon name={mark} size={16} color={markColor} />}
         </View>
       ) : null}
       <View layout={{ flex: 1, gap: 2, paddingTop: 7, paddingBottom: 7 }}>

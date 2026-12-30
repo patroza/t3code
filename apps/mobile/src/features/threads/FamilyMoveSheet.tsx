@@ -13,7 +13,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { LegendList } from "@legendapp/list/react-native";
 import { msg, useMessages } from "gt-react-native";
 import { use, useEffect, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -22,6 +22,7 @@ import { Button } from "../../components/ui/Button";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Progress } from "../../components/ui/Progress";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { familyMoves } from "../../state/familyMove";
@@ -50,15 +51,19 @@ export function FamilyMoveSheet(props: {
   }, [isShown, registry, session]);
   if (view.kind === "loading")
     return (
-      <Text className="px-5 pt-4 text-sm text-foreground-muted">
-        {m(msg("Asking linked machines…"))}
-      </Text>
+      <SheetScrollView className="flex-1">
+        <Text className="px-5 pt-4 text-sm text-foreground-muted">
+          {m(msg("Asking linked machines…"))}
+        </Text>
+      </SheetScrollView>
     );
   return (
     <View className="flex-1" testID="family-move-sheet">
       <LegendList
         renderScrollComponent={NativeScrollView}
         className="flex-1"
+        // iOS draws its bar over the list. Android's is above it.
+        contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
         accessibilityLabel={m(msg("What moves where"))}
         contentContainerClassName="px-5 pt-4 pb-4"
         data={view.rows}
@@ -292,10 +297,10 @@ const TONES: Record<FamilyMoveRow["tone"], string> = {
   error: "text-danger-foreground",
 };
 const MARKS = {
-  done: { name: "checkmark.circle", tint: "text-success-foreground" },
-  active: { name: "clock", tint: "text-foreground" },
-  warning: { name: "clock", tint: "text-warning-foreground" },
-  error: { name: "exclamationmark.triangle", tint: "text-danger-foreground" },
+  done: { name: "checkmark.circle", tint: "accent-adaptive-emerald-600-400" },
+  active: { name: "clock", tint: "accent-primary-text" },
+  warning: { name: "clock", tint: "accent-warning-foreground" },
+  error: { name: "exclamationmark.triangle", tint: "accent-danger-foreground" },
 } as const;
 
 function TreeRow({
@@ -319,7 +324,7 @@ function TreeRow({
       ? MARKS[row.tone as keyof typeof MARKS]
       : row.status === null
         ? undefined
-        : { name: MACHINE_SYMBOLS[machine ?? "server"], tint: "text-foreground-muted" };
+        : { name: MACHINE_SYMBOLS[machine ?? "server"], tint: "accent-foreground-muted" };
   const where =
     row.status !== null
       ? familyText(row.status, m)
@@ -336,12 +341,15 @@ function TreeRow({
           <SymbolView
             name={row.check.checked ? "checkmark.circle.fill" : "circle"}
             size={20}
-            className={cn(row.check.checked ? "text-primary-text" : "text-foreground-muted")}
+            tintColorClassName={
+              row.check.checked ? "accent-primary-text" : "accent-foreground-muted"
+            }
+            className={row.check.disabled ? "opacity-40" : undefined}
           />
         ) : showsMark ? (
           <View className="w-5 items-center pt-0.5">
             {mark === undefined ? null : (
-              <SymbolView name={mark.name} size={16} className={mark.tint} />
+              <SymbolView name={mark.name} size={16} tintColorClassName={mark.tint} />
             )}
           </View>
         ) : null}
