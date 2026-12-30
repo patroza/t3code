@@ -7,6 +7,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@t3tools/contracts/settings";
 import {
   isSnoozeTellMessageId,
   openSummary,
@@ -18,6 +19,12 @@ import * as Atom from "effect/reactivity/Atom";
 import { type M, msg, type Msg } from "gt-i18n";
 
 import type { CardAnswerState } from "./cardAnswerState.ts";
+import {
+  pickSnoozePreset,
+  resolveSnoozePresets,
+  type SnoozePresetOptions,
+  snoozePresetId,
+} from "./threadSettled.ts";
 
 type Row = OrchestrationV2ThreadShell & {
   /** Kept on the row itself, because other hooks copy it. */
@@ -98,6 +105,35 @@ export const snoozedLabel = (count: number): Msg | string => msg`${{ count }} sn
 
 /** Whether the list of what needs the user shows what was put away. */
 export const snoozedShownAtom = Atom.make(false).pipe(Atom.keepAlive);
+
+const SHORT_SNOOZES: ReadonlyArray<SnoozePresetSetting> = [5, 15, 30].map((minutes) => ({
+  kind: "after",
+  minutes,
+}));
+const shortSnoozeIds = new Set(SHORT_SNOOZES.map(snoozePresetId));
+
+/** The choices for a question: a few short ones, then those of snoozing a thread. */
+export function questionSnoozes(now: Date, options: SnoozePresetOptions, resolve: M) {
+  const others = (options.presets ?? DEFAULT_SNOOZE_PRESETS).filter(
+    (setting) => !shortSnoozeIds.has(snoozePresetId(setting)),
+  );
+  const shown = [
+    ...resolveSnoozePresets(now, { ...options, presets: SHORT_SNOOZES }, resolve).filter(({ id }) =>
+      shortSnoozeIds.has(id),
+    ),
+    ...resolveSnoozePresets(now, { ...options, presets: others }, resolve),
+  ];
+  const presets = [...SHORT_SNOOZES, ...others];
+  return shown.map(({ id, label, whenLabel }) => ({
+    id,
+    title: label,
+    subtitle: whenLabel,
+    /** Counts from now, not from when the menu was drawn. Undefined once a set time has passed. */
+    pick: () =>
+      // oxlint-disable-next-line effecttsgo/global-date -- the moment of the user's choice
+      pickSnoozePreset({ ...options, id, shown, now: new Date(), presets, resolve })?.snoozedUntil,
+  }));
+}
 
 const formatLocalSnoozeTime = (untilIso: string): string => {
   const untilMs = DateTime.toEpochMillis(DateTime.makeUnsafe(untilIso));

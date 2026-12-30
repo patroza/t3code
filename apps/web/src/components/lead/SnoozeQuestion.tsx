@@ -1,6 +1,10 @@
 /** Fork: puts a question away until later, and leads to the ones that are. */
 import { useAtomValue } from "@effect/atom-react";
-import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
+import {
+  questionSnoozes,
+  snoozedLabel,
+  snoozedShownAtom,
+} from "@t3tools/client-runtime/state/question-snooze";
 import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -10,12 +14,14 @@ import { useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { getFormattingLocale } from "../../i18n/runtime";
 import { randomUUID } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { leadThreads } from "../../state/leadThreads";
+import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
-import { requestCustomSnooze, type SnoozeChoice } from "../customSnoozeDialogStore";
-import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
+import { formatShortTimestamp } from "../../timestampFormat";
+import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -29,9 +35,10 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { toastManager } from "../ui/toast";
 import { leadCommandSucceeded } from "./leadThreadMenu";
 
-/** The card's one control for it, with the choices of snoozing a thread. */
+/** The card's one control for it, with short choices and those of snoozing a thread. */
 export function SnoozeQuestionButton({
   thread,
   requestId,
@@ -46,14 +53,24 @@ export function SnoozeQuestionButton({
   const canTell = useAtomValue(leadThreads.canTellSnoozedQuestionAtom(thread, requestId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const presets = useAtomValue(serverEnvironment.settingsValueAtom(environmentId))?.snoozePresets;
   const [open, setOpen] = useState(false);
   const [tellOpen, setTellOpen] = useState(false);
   if (!canSnooze || !canOperate) return null;
-  const presets = open
-    ? // oxlint-disable-next-line react/purity -- resolved only while the menu is open, so each opening reads a fresh time
-      resolveSnoozePresets(new Date(), timestampFormat, environmentId, m)
+  const locale = getFormattingLocale();
+  const choices = open
+    ? questionSnoozes(
+        // oxlint-disable-next-line react/purity -- resolved only while the menu is open, so each opening reads a fresh time
+        new Date(),
+        {
+          ...(presets ? { presets } : {}),
+          formatTime: (date) => formatShortTimestamp(date.toISOString(), timestampFormat, locale),
+          locale,
+        },
+        m,
+      )
     : [];
-  const snooze = async ({ snoozedUntil }: SnoozeChoice, tell: boolean) =>
+  const snooze = async (snoozedUntil: string, tell: boolean) =>
     leadCommandSucceeded(
       await (tell ? leadThreads.snoozeQuestionAndTell : leadThreads.snoozeQuestion)(
         appAtomRegistry,
@@ -66,23 +83,30 @@ export function SnoozeQuestionButton({
     );
   const renderChoices = (tell: boolean) => (
     <>
-      {presets.map((preset) => (
+      {choices.map(({ id, title, subtitle, pick }) => (
         <MenuItem
-          key={preset.id}
+          key={id}
           onClick={() => {
-            const picked = pickSnoozePreset(presets, preset.id, timestampFormat, environmentId, m);
-            if (picked) void snooze(picked, tell);
+            const until = pick();
+            if (until !== undefined) void snooze(until, tell);
+            else {
+              toastManager.add({
+                type: "warning",
+                title: gt`Could not snooze the question`,
+                description: gt`That snooze time has passed. Choose another time.`,
+              });
+            }
           }}
         >
-          {preset.label}
-          <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
+          {title}
+          <MenuItemDetail>{subtitle}</MenuItemDetail>
         </MenuItem>
       ))}
-      {presets.length > 0 ? <MenuSeparator /> : null}
+      {choices.length > 0 ? <MenuSeparator /> : null}
       <MenuItem
         onClick={async () => {
           const choice = await requestCustomSnooze();
-          if (choice) void snooze(choice, tell);
+          if (choice) void snooze(choice.snoozedUntil, tell);
         }}
       >
         <T>Custom…</T>
