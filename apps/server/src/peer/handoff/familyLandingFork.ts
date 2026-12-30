@@ -93,7 +93,13 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
               rootThreadId: parentHere,
             },
           }
-        : { delegatedFrom: parent };
+        : {
+            delegatedFrom: parent,
+            // So that it reports to the parent here like a subagent does (`asReporting`).
+            ...(record !== undefined && parentHere !== undefined
+              ? { forkedFrom: { type: "node", nodeId: record.id } }
+              : {}),
+          };
   const unconfirmed =
     tag ??
     (isParentTrue || record === undefined || parentHere === undefined

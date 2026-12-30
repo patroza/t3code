@@ -15,11 +15,21 @@ interface TaggedThread {
 const ownTags = (thread: TaggedThread): ReadonlyArray<string> =>
   thread.lineage.relationshipToParent === "subagent" ? [] : (thread.tags ?? []);
 
+const withoutForkTags = (tags: ReadonlyArray<string>): ReadonlyArray<string> =>
+  tags.filter((tag) => !tag.startsWith("fork:") || isSnoozeTag(tag));
+
 /** The tags that stay when a subagent gets its parent elsewhere, where the copied ones would count. */
 export const tagsWithoutCopies = (thread: TaggedThread): ReadonlyArray<string> =>
   thread.lineage.relationshipToParent === "subagent"
-    ? (thread.tags ?? []).filter((tag) => !tag.startsWith("fork:") || isSnoozeTag(tag))
+    ? withoutForkTags(thread.tags ?? [])
     : (thread.tags ?? []);
+
+/** Whether a thread that arrives has only copied lead tags, which older versions still send. */
+export const hasCopiedLeadTags = (tags: ReadonlyArray<string>, isLead: boolean): boolean =>
+  !isLead && tags.includes(LEAD_THREAD_TAG);
+
+export const arrivedTags = (tags: ReadonlyArray<string>, isLead: boolean): ReadonlyArray<string> =>
+  hasCopiedLeadTags(tags, isLead) ? withoutForkTags(tags) : tags;
 
 export const isLeadThread = (thread: TaggedThread): boolean =>
   ownTags(thread).includes(LEAD_THREAD_TAG);

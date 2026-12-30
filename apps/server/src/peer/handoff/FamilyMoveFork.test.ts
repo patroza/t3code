@@ -265,7 +265,7 @@ it.live.each([
           const where = !isIn
             ? `stayed ${stayedOn(on, id)}`
             : on === c
-              ? `goes to Beta by itself, from Gamma (until then thread ${id}, environment ${c.environmentId})`
+              ? `was to go to Beta by itself, from Gamma (there thread ${id}, environment ${c.environmentId})`
               : `came along (now thread ${now.get(name)!.id})`;
           return `- "${name}"${below} ${where}.`;
         };

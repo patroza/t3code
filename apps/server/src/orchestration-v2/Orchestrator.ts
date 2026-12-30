@@ -27,9 +27,12 @@ import {
   worksWhileSettled,
 } from "./LeadThreadSettledFork.ts";
 import {
+  asReporting,
   familyUpdate,
   hasMovedResult,
+  reportingHere,
   runlessFollowup,
+  startsNoTaskOf,
   waitsWithoutRun,
 } from "./FamilyUpdateFork.ts";
 import {
@@ -12897,7 +12900,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (event.type === "run-attempt.created" && event.payload.runId === message.runId),
     );
     if (!startsAttempt) return;
-    const child = yield* projectionStore.getThread(command.threadId);
+    const thread = yield* projectionStore.getThread(command.threadId);
+    const child = yield* reportingHere(projectionStore, thread);
     const parentThreadId = child.lineage.parentThreadId;
     // A run the child queues for itself continues its current task; sends from another agent
     // (a peer or linked thread) are tracked quietly for the parent without waking it.
@@ -13003,6 +13007,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
+    if (startsNoTaskOf(thread, command)) return;
     const owner = followUpOwnerRun(parent.runs);
     // Fork: a moved thread may have had no turn here yet (FamilyLinksFork.ts tells it the result).
     if (owner === null && parent.thread.movedFrom !== undefined) {
@@ -18839,7 +18844,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    */
   const appOwnedSubagentParentThreadId = Effect.fn("Orchestrator.appOwnedSubagentParentThreadId")(
     function* (childThreadId: ThreadId) {
-      const childThread = yield* getThreadWithoutLinks(projectionStore, childThreadId);
+      const childThread = yield* reportingHere(
+        projectionStore,
+        yield* getThreadWithoutLinks(projectionStore, childThreadId),
+      );
       const lineage = childThread.lineage;
       return lineage.relationshipToParent === "subagent" &&
         lineage.parentThreadId !== null &&
@@ -19271,10 +19279,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
     ) {
       const childThreadId = childControls.thread.id;
-      const forkedFrom = childControls.thread.forkedFrom;
+      const { lineage, forkedFrom } = asReporting(childControls.thread);
       if (
-        childControls.thread.lineage.relationshipToParent !== "subagent" ||
-        childControls.thread.lineage.parentThreadId === null ||
+        lineage.relationshipToParent !== "subagent" ||
+        lineage.parentThreadId === null ||
         forkedFrom?.type !== "node"
       ) {
         return;
@@ -19307,7 +19315,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : "running";
         if (task.result !== null || task.status === status) return;
         const parent = yield* projectionStore.getThreadRecords(
-          childControls.thread.lineage.parentThreadId,
+          lineage.parentThreadId,
           ["nodes", "turnItems"],
           { nodeIds: [task.id], turnItemNodeIds: [task.id], turnItemTypes: ["subagent"] },
         );
@@ -19415,7 +19423,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerTurns: [...childResult.providerTurns, ...steeredTurns],
         attempts: childResult.attempts,
       };
-      const parentThreadId = childControls.thread.lineage.parentThreadId;
+      const parentThreadId = lineage.parentThreadId;
       // The task's node and turn item share its id.
       const parentTask = yield* projectionStore.getThreadRecords(
         parentThreadId,
@@ -19651,10 +19659,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const child = yield* getRecordsWithoutLinks(projectionStore, childThreadId, [
       "contextTransfers",
     ]);
-    const parentThreadId = child.thread.lineage.parentThreadId;
-    const forkedFrom = child.thread.forkedFrom;
+    const { lineage, forkedFrom } = asReporting(child.thread);
+    const parentThreadId = lineage.parentThreadId;
     if (
-      child.thread.lineage.relationshipToParent !== "subagent" ||
+      lineage.relationshipToParent !== "subagent" ||
       parentThreadId === null ||
       forkedFrom?.type !== "node"
     )
@@ -22203,9 +22211,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadIds,
           (threadId) =>
             Effect.gen(function* () {
-              const thread = yield* projectionStore.getThreadShell(threadId);
-              const parentThreadId = thread?.lineage.parentThreadId;
-              if (parentThreadId === undefined || parentThreadId === null) return;
+              const parentThreadId = yield* appOwnedSubagentParentThreadId(threadId);
+              if (parentThreadId === undefined) return;
               yield* threadDispatch.withLock(parentThreadId, finalizeAppOwnedSubagent(threadId));
             }).pipe(
               Effect.catchCause((cause) =>

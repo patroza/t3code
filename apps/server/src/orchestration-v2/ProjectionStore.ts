@@ -149,6 +149,7 @@ import {
   leadWorksWhileSettled,
   waitsAsReport,
 } from "./LeadThreadShellFork.ts";
+import { reportingThreadRows } from "./FamilyUpdateFork.ts";
 import { unreadReportRows } from "./LeadReportsFork.ts";
 import { openRequestRows, withOpenRequests } from "./OpenRequestsFork.ts";
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
@@ -8075,6 +8076,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                          ORDER BY ordinal DESC LIMIT 1
                     ) IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                   ))
+                UNION ${reportingThreadRows(sql)}
               `;
             case "restart-continuations":
               return sql`

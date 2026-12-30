@@ -38,7 +38,13 @@ import {
   type ThreadImportPartInput,
   type ThreadImportPartResult,
 } from "@t3tools/contracts/threadMoveFork";
-import { checkInLeadId, checkInTaskId, LED_BY_TAG_PREFIX } from "@t3tools/shared/leadThreads";
+import {
+  arrivedTags,
+  checkInLeadId,
+  checkInTaskId,
+  hasCopiedLeadTags,
+  LED_BY_TAG_PREFIX,
+} from "@t3tools/shared/leadThreads";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { movedRequestId, movedTags } from "@t3tools/shared/movedThread";
 import { snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
@@ -441,7 +447,7 @@ const make = Effect.gen(function* () {
     });
     const tags = movedTags(
       threadId,
-      state.tags,
+      arrivedTags(state.tags, state.lead !== undefined),
       state.cards.map(({ request }) => request.id),
     );
     // Over a limited link a move may take tools away here, never switch one on.
@@ -507,7 +513,7 @@ const make = Effect.gen(function* () {
         tags: [...tags, ...family.tags],
         autoSettleDisabledAt: state.autoSettleDisabledAt,
         lastVisitedAt: state.lastVisitedAt,
-        leadSince: state.leadSince,
+        leadSince: hasCopiedLeadTags(state.tags, state.lead !== undefined) ? null : state.leadSince,
         ...(state.toolOverrides === undefined
           ? {}
           : {

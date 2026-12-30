@@ -320,6 +320,145 @@ it.live.each([
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("a child the user made a lead still reports to its parent once they are together", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(a, b);
+      yield* net.link(b, a);
+      const { lead, far } = yield* family(a, b);
+      yield* b.orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make("command:mark"),
+        threadId: far,
+        tag: LEAD_THREAD_TAG,
+        tagged: true,
+      });
+      const ask = (on: Machine, to: ThreadId, text: string, sender?: ThreadId) =>
+        on.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "mcp",
+          ...(sender === undefined ? {} : { senderThreadId: sender }),
+          commandId: CommandId.make(`command:ask:${text}`),
+          threadId: to,
+          messageId: MessageId.make(`message:ask:${text}`),
+          text,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+      const tasks = Effect.map(
+        a.projections.getThreadRecords(lead, ["subagents"]),
+        ({ subagents }) =>
+          subagents
+            .filter(({ title }) => title !== "thread:near")
+            .map(({ prompt, status, result, childThreadId }) => ({
+              prompt,
+              status,
+              result,
+              childThreadId,
+            })),
+      );
+
+      // The parent's agent gives it more, which waits there as its turn has not begun.
+      yield* ask(b, far, "Later");
+      const { runs } = yield* b.projections.getThreadRecords(far, ["runs"]);
+      const queued = runs.find(({ status }) => status === "queued")!;
+      yield* say(a, lead, "Go on");
+      yield* finished(a, lead);
+      const { subagents } = yield* a.projections.getThreadRecords(lead, ["subagents"]);
+      yield* (yield* a.remote).followUp(
+        {
+          environmentId: a.environmentId,
+          requestNamespace: "test:later",
+          thread: {
+            threadId: lead,
+            providerSessionId: "session",
+            providerInstanceId: subagents[0]!.providerInstanceId,
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 0,
+        } as never,
+        b.environmentId,
+        { message: "Later" },
+        {
+          threadId: far,
+          messageId: queued.userMessageId,
+          runId: queued.id,
+          delivery: "queued",
+        } as never,
+      );
+      expect((yield* tasks).map(({ prompt, result }) => [prompt, result])).toEqual([
+        ["Do far.", "Beta replied."],
+        ["Later", null],
+      ]);
+
+      const home = yield* move(b, far, a);
+      const { thread } = yield* a.projections.getThreadRecords(home, []);
+      expect(isLeadThread(thread)).toBe(true);
+      expect(thread.lineage.relationshipToParent).toBeNull();
+      yield* until(a, lead, ({ subagents: all }) => all.every(({ result }) => result !== null));
+      yield* settle(a, b);
+      const later = { prompt: "Later", status: "completed", result: "Alpha replied." };
+      expect(yield* tasks).toEqual([
+        { prompt: "Do far.", status: "completed", result: "Beta replied.", childThreadId: home },
+        { ...later, childThreadId: home },
+      ]);
+
+      // A server that stopped before it could tell the parent does so when it is back.
+      yield* a.sql`
+        UPDATE orchestration_v2_projection_subagents
+        SET status = 'pending', payload_json =
+          json_set(payload_json, '$.result', NULL, '$.status', 'pending', '$.completedAt', NULL)
+        WHERE json_extract(payload_json, '$.prompt') = 'Later'`;
+      yield* a.sql`
+        DELETE FROM orchestration_v2_projection_context_transfers WHERE source_thread_id = ${home}`;
+      expect(yield* tasks).toMatchObject([{}, { result: null }]);
+      expect(yield* a.projections.getRecoveryThreadIds("subagent-results")).toContain(home);
+      yield* a.orchestrator.recoverDelegatedTasks;
+      yield* until(a, lead, ({ subagents: all }) => all.every(({ result }) => result !== null));
+      expect(yield* tasks).toMatchObject([{ result: "Beta replied." }, later]);
+
+      // One the user only put under this lead has no task there, so nothing begins one.
+      const byHand = yield* createLead(a, "thread:by-hand");
+      yield* a.orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make("command:by-hand"),
+        threadId: byHand,
+        tag: ledByTag(lead),
+        tagged: true,
+        leadParent: { ...at(a, lead), title: "Lead" },
+      });
+      yield* ask(a, byHand, "By the way", lead);
+      yield* say(a, byHand, "Go");
+      yield* finished(a, byHand);
+      expect(yield* tasks).toHaveLength(2);
+
+      // What the parent asks here comes back too. What the user says there is between those two.
+      yield* say(a, home, "Between us");
+      yield* finished(a, home);
+      expect(yield* tasks).toHaveLength(2);
+      yield* say(a, lead, "Ask it again");
+      yield* finished(a, lead);
+      yield* ask(a, home, "Once more", lead);
+      yield* say(a, home, "Go");
+      yield* until(a, lead, ({ subagents: all }) =>
+        all.some(({ prompt, result }) => prompt === "Once more" && result !== null),
+      );
+      yield* a.restart;
+      yield* a.orchestrator.recoverDelegatedTasks;
+      expect((yield* tasks).map(({ prompt, result }) => [prompt, result])).toEqual([
+        ["Do far.", "Beta replied."],
+        ["Later", "Alpha replied."],
+        ["Once more", "Alpha replied."],
+      ]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("a lead finds its moved child, and what waited there still reports to it", () =>
   Effect.scoped(
     Effect.gen(function* () {

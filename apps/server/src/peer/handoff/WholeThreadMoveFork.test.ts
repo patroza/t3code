@@ -610,6 +610,33 @@ it.live(
     ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("lead tags without a lead's data, as older versions send for a child, do not count", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const servers = yield* makeServers();
+      const { a, b } = servers;
+      yield* servers.link();
+      yield* seedLead(a, servers.laptopRepo, 3);
+      const asOlder =
+        b.sql`UPDATE t3_fork_thread_arrivals SET state_json = json_remove(state_json, '$.lead')`.pipe(
+          Effect.asVoid,
+          Effect.orDie,
+        );
+      yield* Ref.set(servers.fates, Array(8).fill(asOlder));
+      const departed = yield* a.handoff.start(move);
+      if (departed.state !== "departed") throw new Error(departed.state);
+      const { thread } = yield* b.projections.getThreadRecords(departed.threadId, []);
+      expect(isLeadThread(thread)).toBe(false);
+      expect(thread.tags).toEqual([
+        "release",
+        expect.stringMatching(/^fork:snoozed:/),
+        ledByTag("thread:stays"),
+      ]);
+      expect(thread.leadSince).toBeNull();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("nothing takes away what arrived while the thread is being written", () =>
   Effect.scoped(
     Effect.gen(function* () {

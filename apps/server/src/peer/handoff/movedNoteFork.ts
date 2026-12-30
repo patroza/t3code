@@ -52,7 +52,7 @@ const whereIs = (
     return `was on ${destination.label} already (thread ${thread.threadId})`;
   if (!thread.moves) return `stayed ${stayed}`;
   if (thread.environmentId !== here || row === undefined)
-    return `goes to ${destination.label} by itself, from ${thread.machine} (until then ${placeOf(thread)})`;
+    return `was to go to ${destination.label} by itself, from ${thread.machine} (there ${placeOf(thread)})`;
   switch (row.state) {
     case "moved":
       return `came along (now thread ${row.to_thread_id})`;
@@ -101,7 +101,7 @@ export const familyNote = (input: {
       ...lines.slice(0, MAX_LISTED),
       ...(more > 0 ? [`- ${more} more, which t3_thread_list can show.`] : []),
     ].join("\n"),
-    "They still belong to this thread, wherever they are, and their results still come here by themselves. To write to one on another machine, pass its environment id too; that needs a link from here to that machine. One that moves later gets a new id there.",
+    "They still belong to this thread, wherever they are. The result of work you delegated still comes here by itself. A thread under another one reports to that one instead. To write to one on another machine, pass its environment id too; that needs a link from here to that machine. One that moves later gets a new id there.",
   ].join("\n\n");
 };
 
