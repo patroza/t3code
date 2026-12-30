@@ -4299,7 +4299,7 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
-                  : ((originEnvironmentId === environmentId ? null : originEnvironmentLabel) ??
+                  : ((activeThreadShell.movedFrom === undefined ? originEnvironmentLabel : null) ??
                     activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}

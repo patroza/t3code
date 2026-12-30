@@ -216,12 +216,15 @@ type Parts = ReadonlyMap<EnvironmentId, Part>;
 export function familyMoveOf(
   jobs: ReadonlyMap<EnvironmentId, ReadonlyArray<FamilyMoveJob>>,
   thread: ScopedThreadRef,
+  /** Also this move, which may name the thread by the place an earlier one took it to. */
+  id: string | null = null,
 ): { readonly plan: FamilyMovePlan; readonly startedAt: string; readonly parts: Parts } | null {
   const key = threadKey(thread);
   let newest: FamilyMoveJob | undefined;
   for (const all of jobs.values())
     for (const job of all) {
       const isIn =
+        job.plan.id === id ||
         job.plan.threads.some((one) => one.moves && threadKey(one) === key) ||
         job.threads.some(({ to }) => to !== undefined && threadKey(to) === key) ||
         threadKey(job.plan.root) === key;
@@ -705,7 +708,8 @@ export function createFamilyMoves(
     const errorAtom = Atom.make<FamilyText | null>(null);
     const startingAtom = Atom.make(false);
     const startedAtom = Atom.make<string | null>(null);
-    const chooseAgainAtom = Atom.make<string | null>(null);
+    /** Moves the user left with "Choose again". */
+    const leftAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
     /** The tree as the user first saw it. */
     const openedAtom = Atom.make<ReadonlyMap<string, string> | null>(null);
 
@@ -785,15 +789,16 @@ export function createFamilyMoves(
       );
 
     const moveAtom = Atom.make((get): Move | null => {
-      const left = get(chooseAgainAtom);
+      const left = get(leftAtom);
+      const started = get(startedAtom);
       // Once shown, a move stays until the user leaves it: over, stopped, or its machine gone.
       const last = Option.getOrNull(get.self<Move | null>());
-      const before = last?.plan.id === left ? null : last;
-      const move = familyMoveOf(get(allJobsAtom), root);
-      if (move === null || move.plan.id === left) return before;
+      const before = last === null || left.has(last.plan.id) ? null : last;
+      const move = familyMoveOf(get(allJobsAtom), root, started);
+      if (move === null || left.has(move.plan.id)) return before;
       return isUnfinished(move) ||
         hasFailed(move) ||
-        get(startedAtom) === move.plan.id ||
+        started === move.plan.id ||
         before?.plan.id === move.plan.id
         ? move
         : before;
@@ -807,7 +812,7 @@ export function createFamilyMoves(
       errorAtom,
       startingAtom,
       startedAtom,
-      chooseAgainAtom,
+      leftAtom,
       openedAtom,
     ];
 
@@ -975,7 +980,9 @@ export function createFamilyMoves(
             ? failureText(options)
             : unsent.length > 0
               ? msg`A message to ${{ title: unsent[0]!.node.title }} is still waiting to send from this device. Send or discard it first.`
-              : get(errorAtom),
+              : target === null && get(destinationAtom) !== null
+                ? msg("The machine chosen for this move is not linked. Choose another one.")
+                : get(errorAtom),
         action: {
           label:
             target === null
@@ -1176,7 +1183,10 @@ export function createFamilyMoves(
         // What it is compared with is the family as it is now.
         registry.set(openedAtom, null);
         registry.set(pickedAtom, null);
-        if (stateIn(move, plan.root)?.state === "moved") {
+        if (
+          stateIn(move, plan.root)?.state === "moved" ||
+          plan.root.environmentId === plan.destination.environmentId
+        ) {
           // Its own machine is another one now, so the choices by machine mean something else.
           registry.set(choiceAtom, "own");
           registry.set(
@@ -1188,7 +1198,7 @@ export function createFamilyMoves(
             ),
           );
         }
-        registry.set(chooseAgainAtom, plan.id);
+        registry.set(leftAtom, new Set([...registry.get(leftAtom), plan.id]));
       },
     };
   };

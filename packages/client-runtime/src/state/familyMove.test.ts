@@ -152,7 +152,9 @@ type Input = Parameters<typeof createFamilyMoves>[1];
 const openDialog = (
   obstacles: Record<string, FamilyMoveInspected["obstacle"]> = {},
   leaves: Record<string, FamilyMoveInspected["leaves"]> = {},
+  suggested = WORKSHOP,
 ) => {
+  let ids = 0;
   const tasks: Array<() => void> = [];
   const registry = AtomRegistry.make({
     scheduleTask: (task) => {
@@ -231,9 +233,9 @@ const openDialog = (
     linkNamesAtom: () => Atom.make(AsyncResult.success({ links: [] })),
     outboxKeysAtom: Atom.make((): ReadonlySet<string> => new Set()),
     adopt: async () => AsyncResult.success({}),
-    newId: () => "move",
+    newId: () => `move ${(ids += 1)}`,
   });
-  const session = moves.open(root, { destination: EnvironmentId.make(WORKSHOP) });
+  const session = moves.open(root, { destination: EnvironmentId.make(suggested) });
   registry.mount(session.viewAtom);
   session.remember(registry);
   const view = <Kind extends FamilyMoveView["kind"]>(kind: Kind) => {
@@ -496,6 +498,72 @@ it("leads back to the choices when a machine never got its part, or has forgotte
   const before = started.length;
   await session.start(registry);
   expect(started.slice(before).some(({ input }) => !input.check)).toBe(true);
+});
+
+it("shows the next move too, once the lead is on the other machine", async () => {
+  const { registry, later, session, view, goes, machinesAtom, jobsAtom, started } = openDialog();
+  await session.start(registry);
+  const jobOf = (
+    plan: FamilyMovePlan,
+    stateOf: (title: string) => FamilyMoveThreadState["state"],
+  ): FamilyMoveJob => ({
+    plan,
+    startedAt: `2026-06-20T00:00:0${plan.id.slice(-1)}.000Z`,
+    paused: false,
+    threads: plan.threads
+      .filter(({ moves }) => moves)
+      .map(({ threadId, title }) => ({
+        threadId,
+        state: stateOf(title),
+        ...(title === "Release 4.2" ? { to: ref(WORKSHOP, "new") } : {}),
+      })),
+  });
+  const first = jobOf(started.at(-1)!.input.plan, (title) =>
+    title === "Payment form" ? "failed" : "moved",
+  );
+  registry.set(jobsAtom, { [LAPTOP]: [first] });
+  registry.set(machinesAtom, {
+    [LAPTOP]: [
+      lead("Release 4.2", {
+        handoff: { state: "departed", handoffId: "h", label: WORKSHOP, ...ref(WORKSHOP, "new") },
+      }),
+      shell("Payment form", sentBy(WORKSHOP, "new")),
+    ],
+    [WORKSHOP]: [lead("new", { title: "Release 4.2", movedFrom: root })],
+  });
+  later();
+  expect(say(view("progress").title)).toBe("Partly moved to Workshop");
+  session.chooseAgain(registry);
+  later();
+  expect(goes()).toEqual(["Payment form: Laptop to Workshop"]);
+
+  await session.start(registry);
+  const second = started.at(-1)!.input.plan;
+  registry.set(jobsAtom, { [LAPTOP]: [first, jobOf(second, () => "moving")] });
+  later();
+  expect(say(view("progress").title)).toBe("Moving Release 4.2 to Workshop");
+  expect(say(view("progress").count)).toBe("0 of 1 moved");
+
+  registry.set(jobsAtom, { [LAPTOP]: [first, jobOf(second, () => "failed")] });
+  later();
+  session.chooseAgain(registry);
+  later();
+  expect(goes()).toEqual(["Payment form: Laptop to Workshop"]);
+  // Until the third is known, neither move the user left comes back.
+  await session.start(registry);
+  later();
+  view("choose");
+});
+
+it("says that the machine an agent named is not linked, and leaves the choice to the user", () => {
+  const { registry, session, view } = openDialog({}, {}, "Old laptop");
+  const { destination, destinations, error, action } = view("choose");
+  expect(destination).toBeNull();
+  expect(destinations).toHaveLength(2);
+  expect(say(error!)).toBe("The machine chosen for this move is not linked. Choose another one.");
+  expect(action.enabled).toBe(false);
+  session.setDestination(registry, EnvironmentId.make(MINI));
+  expect(view("choose")).toMatchObject({ destination: { label: MINI }, error: null });
 });
 
 it("stays with a move until the user leaves it, and with the machine they chose", async () => {

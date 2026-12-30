@@ -147,7 +147,11 @@ function ChooseThreads({
               <SelectTrigger size="sm" className="min-w-0 flex-1" aria-labelledby="family-move-to">
                 <SelectValue>
                   {destination === null ? (
-                    m(msg("No linked machine"))
+                    m(
+                      view.destinations.length === 0
+                        ? msg("No linked machine")
+                        : msg("Choose a machine"),
+                    )
                   ) : (
                     <span className="flex min-w-0 items-center gap-2">
                       <EnvironmentMachineIcon
