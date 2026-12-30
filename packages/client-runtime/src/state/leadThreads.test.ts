@@ -816,12 +816,18 @@ it("shows only the user's own queued messages in a lead, in their order", () => 
       queued("first", "user"),
       queued("schedule", "user", "task"),
       queued("restart note", "system"),
+      { id: "snoozed", message: { id: snoozeTellMessageId("card"), createdBy: "agent" } },
       queued("second", "user"),
       { id: "not loaded", message: undefined },
     ],
   };
   const shown = leadQueue(queue, "working");
-  expect(shown.queuedRuns.map(({ id }) => id)).toEqual(["first", "second", "not loaded"]);
+  expect(shown.queuedRuns.map(({ id }) => id)).toEqual([
+    "first",
+    "snoozed",
+    "second",
+    "not loaded",
+  ]);
   expect(shown.canSendNow).toBe(true);
   expect(leadQueue(queue, "all")).toBe(queue);
 });

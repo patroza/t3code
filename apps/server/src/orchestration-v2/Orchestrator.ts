@@ -6318,6 +6318,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .filter(
             (message) =>
               message.role === "user" &&
+              !isSnoozeTellMessageId(message.id) &&
               (message.createdBy !== "user" ||
                 message.scheduledTaskId !== undefined ||
                 message.notification !== undefined ||

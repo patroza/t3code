@@ -48,6 +48,7 @@ export const waitsAsReport = (sql: SqlClient.SqlClient, alias: string, thread?: 
     SELECT 1 FROM orchestration_v2_projection_messages report
     WHERE report.message_id = json_extract(${run}.payload_json, '$.userMessageId')
       AND report.thread_id = ${run}.thread_id
+      AND report.message_id NOT LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}
       AND (
         json_extract(report.payload_json, '$.createdBy') IS NOT 'user'
         OR json_extract(report.payload_json, '$.scheduledTaskId') IS NOT NULL

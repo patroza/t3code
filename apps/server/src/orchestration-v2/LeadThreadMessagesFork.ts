@@ -13,6 +13,7 @@ import {
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { checkInTaskId } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { SNOOZE_TELL_MESSAGE_PREFIX } from "@t3tools/shared/questionSnooze";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -69,9 +70,11 @@ export const readLeadMessages = Effect.fn("LeadThread.readMessages")(function* (
     ) item
     WHERE CASE type
       WHEN 'user_message' THEN (
-        SELECT COALESCE(json_extract(stored.payload_json, '$.createdBy'), 'user') = 'user'
-          AND COALESCE(json_extract(stored.payload_json, '$.scheduledTaskId'), '')
-            NOT LIKE ${checkInTaskId("%")}
+        SELECT json_extract(stored.payload_json, '$.messageId')
+            LIKE ${`${SNOOZE_TELL_MESSAGE_PREFIX}%`}
+          OR (COALESCE(json_extract(stored.payload_json, '$.createdBy'), 'user') = 'user'
+            AND COALESCE(json_extract(stored.payload_json, '$.scheduledTaskId'), '')
+              NOT LIKE ${checkInTaskId("%")})
         FROM orchestration_v2_projection_turn_items stored
         WHERE stored.turn_item_id = item.turn_item_id
       )

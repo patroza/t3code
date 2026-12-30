@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import { snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import * as Effect from "effect/Effect";
 
 import * as LeadReportsWorker from "../src/orchestration-v2/LeadReportsWorkerFork.ts";
@@ -20,6 +21,27 @@ const tagLead = (threadId: ThreadId): CommandBuilder => ({
       threadId: tid,
       tag: LEAD_THREAD_TAG,
       tagged: true,
+    }),
+});
+
+const NOTICE = "the user postponed your question";
+
+/** What QuestionSnoozeTellFork sends. */
+const snoozeNotice = (threadId: ThreadId): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label: "snooze notice",
+  threadId,
+  build: (ctx, tid) =>
+    Effect.succeed({
+      type: "message.dispatch",
+      commandId: ctx.nextCommandId("snooze-tell"),
+      threadId: tid,
+      messageId: MessageId.make(snoozeTellMessageId("card")),
+      text: NOTICE,
+      attachments: [],
+      createdBy: "agent",
+      creationSource: "server",
+      dispatchMode: { type: "queue_after_active" },
     }),
 });
 
@@ -160,6 +182,63 @@ describe("Fork: Restart Queue Release", () => {
       );
     },
   );
+
+  it.effect.each(["lead", "normal thread"])(
+    "a %s still gets the notice of a snoozed question that a restart cut off, before any report",
+    (kind) => {
+      const fixture = makeFixture(`restart-queue-snooze-${kind}`);
+      const thread = Thread.ref("snoozed");
+      return fixture.story(
+        Story.runningTurn(thread, "initial turn"),
+        ...(kind === "lead" ? [Story.when(tagLead(thread))] : []),
+        Story.emit(Provider.turnCompleted(thread)),
+
+        Story.when(snoozeNotice(thread)),
+        Story.call(Provider.startTurn, { threadId: thread, text: /postponed/ }),
+        Story.succeed(Provider.startTurn),
+        Story.reconcile("startup"),
+
+        ...(kind === "lead"
+          ? [
+              Story.when(
+                Thread.send(thread, "a report", { createdBy: "agent", creationSource: "mcp" }),
+              ),
+              Story.advance("2 minutes"),
+              Story.when(fixture.leadReportsWorker(thread)),
+            ]
+          : []),
+        Story.projection(thread, (p) => {
+          const run = p.runs.find(
+            ({ userMessageId }) => userMessageId === snoozeTellMessageId("card"),
+          );
+          assert.equal(run?.status, "queued");
+          assert.isTrue(run?.queueHeldByRestart);
+        }),
+
+        Story.when(fixture.releaseRestartHolds(thread)),
+        Story.turnStarts(thread, /postponed/),
+        Story.emit(Provider.turnCompleted(thread)),
+        ...(kind === "lead"
+          ? [Story.turnStarts(thread, /a report/), Story.emit(Provider.turnCompleted(thread))]
+          : []),
+      );
+    },
+  );
+
+  it.effect("settling does not throw away the notice of a snoozed question", () => {
+    const fixture = makeFixture("restart-queue-snooze-settle");
+    const thread = Thread.ref("snoozed");
+    return fixture.story(
+      Story.runningTurn(thread, "initial turn"),
+      Story.when(snoozeNotice(thread)),
+      Story.when(Thread.stop(thread)),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.turnInterrupted(thread)),
+      Story.when(Thread.settle(thread)),
+      Story.rejected("OrchestratorDispatchError", /has a queued message/),
+    );
+  });
 
   it.effect("survives a double restart and delivers queued messages once in order", () => {
     const fixture = makeFixture("restart-queue-double-restart");

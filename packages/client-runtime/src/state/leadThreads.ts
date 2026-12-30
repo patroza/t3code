@@ -45,6 +45,7 @@ import {
 } from "@t3tools/shared/leadView";
 import {
   canTellSnoozedRequest,
+  isSnoozeTellMessageId,
   dueSince,
   snoozedTold,
   snoozeTag,
@@ -679,15 +680,21 @@ const leadCreateCommand = (
 interface LeadQueuedRun {
   readonly message?:
     | {
+        readonly id?: string;
         readonly createdBy: string;
         readonly scheduledTaskId?: string | undefined;
       }
     | undefined;
 }
 
-/** Schedules send in the user's name. A message that has not loaded yet counts as the user's. */
+/**
+ * Schedules send in the user's name. A message that has not loaded yet counts as the user's, and so
+ * does the notice of a question they snoozed.
+ */
 const isQueuedByUser = ({ message }: LeadQueuedRun) =>
-  message === undefined || (message.createdBy === "user" && message.scheduledTaskId === undefined);
+  message === undefined ||
+  isSnoozeTellMessageId(message.id) ||
+  (message.createdBy === "user" && message.scheduledTaskId === undefined);
 
 /** The queue as a lead's view shows it: only the user's own messages. Delivery is not affected. */
 export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<LeadQueuedRun> }>(
