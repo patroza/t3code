@@ -488,7 +488,7 @@ type RemoteTask = OrchestrationV2Subagent & {
 };
 
 /** Why a thread on another machine does not know yet where its lead went. */
-export const linkWaitLabel = (
+const linkWaitLabel = (
   waits: NonNullable<OrchestrationV2Subagent["remoteChild"]>["waits"],
 ): LeadChildReason | null => {
   if (waits === undefined) return null;

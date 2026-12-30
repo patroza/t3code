@@ -59,7 +59,7 @@ export const isUnconfirmed = (
 ): boolean =>
   tasks.some(({ remoteChild }) => remoteChild?.claimedFrom !== undefined && same(remoteChild, at));
 
-export const withoutFamily = <Thread extends OrchestrationV2AppThread>(thread: Thread): Thread => {
+const withoutFamily = <Thread extends OrchestrationV2AppThread>(thread: Thread): Thread => {
   const { delegatedFrom: _parent, ...rest } = thread;
   return {
     ...rest,
@@ -85,7 +85,7 @@ const leftBehind = <Thread extends OrchestrationV2AppThread>(
 type Parent = Extract<FamilyChange, { type: "parent" }>["to"];
 
 /** The thread under `parent`, in the way it was under its parent before. */
-export const withParent = <Thread extends OrchestrationV2AppThread>(
+const withParent = <Thread extends OrchestrationV2AppThread>(
   thread: Thread,
   parent: Parent,
   taskId: OrchestrationV2Subagent["id"] | undefined,
