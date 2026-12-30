@@ -62,3 +62,11 @@ describe("fork message outbox", () => {
     expect(readSrc(file)).toContain(hook);
   });
 });
+
+// Threads the user put under a lead follow it only while an app does this.
+it.each(["appInit.tsx", "../../mobile/src/App.tsx", "../../mobile-nitro/src/App.tsx"])(
+  "%s lets threads follow their lead",
+  (file) => {
+    expect(readSrc(file)).toContain("leadThreads.startFollowing(appAtomRegistry)");
+  },
+);

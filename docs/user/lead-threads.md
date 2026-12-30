@@ -275,6 +275,7 @@ Open the lead's menu and choose **Continue on another machine**. The lead arrive
 - **A thread that moves is found again too.** Its lead's follow-ups and stops go to where it is now.
 - **If one of the machines is off,** the link follows when it is back. Until then the lead's list says which machine it waits for. The machine the lead came from passes on the results of work that was already running, so leave it on until that is done.
 - **If two machines are not linked with each other,** the lead can see such a thread but not steer it. Link them to change that.
+- **A thread you put under the lead yourself** follows it too. If its machine is not linked with the one the lead came from, an app of yours that is connected to all of these machines does it, so open one. Until then the lead's list says which machine it waits for.
 - **It gets a new thread ID.** If a tool outside T3 Code gave the old ID a right, give it to the new one yourself.
 - **Both machines need this version.** Otherwise the dialog tells you which one to update.
 - **Check-ins and other scheduled tasks** that write to the lead move with it. Over a link with limited access, and for webhooks or tasks with a script, they arrive switched off.

@@ -58,6 +58,7 @@ import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLa
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { installCardAnswers } from "./state/cardAnswers";
+import { leadThreads } from "./state/leadThreads";
 import { installLeadPush } from "./state/leadPush";
 import { appAtomRegistry } from "./state/atom-registry";
 import {
@@ -306,6 +307,7 @@ const appServiceDisposers = [
   installAgentNotificationNavigation(linkToAppPath),
   installLeadPush(),
   installCardAnswers(),
+  leadThreads.startFollowing(appAtomRegistry),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installStoreUpdateChecks(),

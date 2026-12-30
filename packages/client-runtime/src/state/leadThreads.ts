@@ -69,6 +69,7 @@ import {
 } from "../threadPullRequests.ts";
 import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.ts";
 import { createLeadCatchUp } from "./leadCatchUp.ts";
+import { type LeadMove, leadFollows, type LeadPlace, startLeadFollow } from "./leadFollow.ts";
 import { createLeadCheckIns, type LeadCheckInChoice } from "./leadCheckIn.ts";
 import { createLeadConversation, leadMessagesPersistence } from "./leadConversation.ts";
 import { createLeadQuickAdd, type QuickAddSource } from "./leadQuickAdd.ts";
@@ -953,17 +954,26 @@ export function createLeadThreadAtoms<R, E>(
           else threads.push(linked);
         }
       }
-      // A thread this app alone put under a lead may still name the place the lead moved from.
-      if (byTag !== undefined)
-        for (const [environmentId] of get(input.serverConfigsAtom))
-          for (const { id, handoff } of get(input.snapshotAtom(environmentId))?.threads ?? []) {
-            const behind = handoff?.state === "departed" ? byTag.get(ledByTag(id)) : undefined;
-            if (behind === undefined || handoff?.state !== "departed") continue;
-            const tag = ledByTag(handoff.threadId);
-            byTag.set(tag, [...(byTag.get(tag) ?? []), ...behind]);
-          }
       return byTag ?? NO_LINKED_THREADS;
     },
+  );
+
+  // Threads the user put under a lead that still name its old place.
+  const followsAtom = Atom.make((get) =>
+    leadFollows(
+      [...get(input.serverConfigsAtom)].flatMap(([environmentId, config]): Array<LeadPlace> => {
+        const threads = get(input.snapshotAtom(environmentId))?.threads;
+        const connected = get(input.connectionPhaseAtom(environmentId)) === "connected";
+        return threads === undefined
+          ? []
+          : [{ environmentId, machine: config.environment.label, connected, threads }];
+      }),
+    ),
+  );
+  const followMovesAtom = Atom.map(followsAtom, ({ moves }) => moves).pipe(
+    Atom.withEquality<ReadonlyArray<LeadMove>>(
+      (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    ),
   );
 
   /** The threads a lead's row and list both show, each once. */
@@ -978,12 +988,14 @@ export function createLeadThreadAtoms<R, E>(
       readonly shell: OrchestrationV2ThreadShell;
       readonly linked: boolean;
       readonly presentation: LeadChildPresentation;
+      readonly waitsFor: string | null;
     }> = [];
     const add = (
       environmentId: EnvironmentId,
       machine: string,
       shell: OrchestrationV2ThreadShell,
       linked: boolean,
+      waitsFor: string | null = null,
     ) => {
       const thread = { environmentId, threadId: shell.id };
       const key = threadKey(thread);
@@ -996,11 +1008,17 @@ export function createLeadThreadAtoms<R, E>(
         shell,
         linked,
         presentation: asking.has(key) ? NEEDS_YOU : leadChildPresentation(environmentId, shell),
+        waitsFor,
       });
     };
     for (const { environmentId, machine, shell } of linkedByTag.get(ledByTag(lead.threadId)) ??
       []) {
       add(environmentId, machine, shell, true);
+    }
+    for (const { environmentId, machine, shell, waitsFor } of get(followsAtom).late.get(
+      threadKey(lead),
+    ) ?? []) {
+      add(environmentId, machine, shell, true, waitsFor);
     }
     for (const shell of leadChildThreads(lead.threadId, get(input.descendantSubagentsAtom(lead)))) {
       add(lead.environmentId, "", shell, false);
@@ -1145,7 +1163,7 @@ export function createLeadThreadAtoms<R, E>(
       const { listed, seen } = listedThreads(get, lead);
       const asks = get(input.leadAsksAtom(lead));
       const rows: Array<{ readonly at: number; readonly child: LeadChild }> = [];
-      for (const { thread, machine, shell, linked, presentation } of listed) {
+      for (const { thread, machine, shell, linked, presentation, waitsFor } of listed) {
         // Only a thread that asks something needs a detail subscription.
         const ask = asks.find(({ via, kind }) => via === threadKey(thread) && kind === "question");
         const question =
@@ -1156,7 +1174,10 @@ export function createLeadThreadAtoms<R, E>(
             thread,
             title: shell.title,
             ...presentation,
-            reason: leadChildReason(shell, presentation),
+            reason:
+              waitsFor === null
+                ? leadChildReason(shell, presentation)
+                : linkWaitLabel({ reason: "offline", machine: waitsFor }),
             question,
             machine,
             readOnly: false,
@@ -1750,6 +1771,26 @@ export function createLeadThreadAtoms<R, E>(
     );
   };
 
+  /** Each app's hook: threads the user put under a lead keep it when one of them moves. */
+  const startFollowing = (registry: AtomRegistry.AtomRegistry) =>
+    startLeadFollow(registry, {
+      movesAtom: followMovesAtom,
+      mayChange: (environmentId) =>
+        !sessionDeniesScope(
+          registry.get(sessionStateAtom(environmentId)),
+          AuthOrchestrationOperateScope,
+        ),
+      dispatch: async (environmentId, command) =>
+        (
+          await runAtomCommand(
+            registry,
+            dispatch,
+            { environmentId, input: command },
+            { reportFailure: false },
+          )
+        )._tag === "Success",
+    });
+
   /** Starts the next waiting update, as an idle lead's queue does by itself. */
   const deliverUpdates = (
     registry: AtomRegistry.AtomRegistry,
@@ -1808,6 +1849,7 @@ export function createLeadThreadAtoms<R, E>(
     setCheckIn: checkIns.setCheckIn,
     createLead,
     putUnderLead,
+    startFollowing,
     snoozeQuestion,
     snoozeQuestionAndTell,
     wakeQuestion,
