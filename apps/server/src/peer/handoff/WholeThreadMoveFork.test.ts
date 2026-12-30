@@ -78,6 +78,8 @@ const threadId = ThreadId.make("thread:lead");
 const requestId = RuntimeRequestId.make("ask-user:00000000-0000-4000-8000-000000000001");
 const SNOOZED_UNTIL = Date.UTC(2100, 0, 1);
 
+const notThere = { instanceId: ProviderInstanceId.make("not-there"), model: "other" };
+
 /** Every 25th message is the user's; the rest are agents' reports and replies. */
 const HISTORY = 2_600;
 const typed = (index: number) => index % 25 === 0;
@@ -619,8 +621,7 @@ it.live("a thread that is there has arrived, even while finishing it fails", () 
       const { a, b } = servers;
       yield* servers.link();
       yield* seedLead(a, servers.laptopRepo, 60);
-      const missing = { instanceId: ProviderInstanceId.make("not-there"), model: "other" };
-      yield* seedQueue(a, [{ id: "message:waiting", text: "WAITING WISH", model: missing }]);
+      yield* seedQueue(a, [{ id: "message:waiting", text: "WAITING WISH", model: notThere }]);
       yield* b.sql`
         CREATE TRIGGER stuck BEFORE DELETE ON t3_fork_thread_arrivals
         BEGIN SELECT RAISE(ABORT, 'disk full'); END`;
@@ -632,7 +633,7 @@ it.live("a thread that is there has arrived, even while finishing it fails", () 
       // It cannot start here, so it waits for the user, who picks another model and sends it.
       const held = yield* b.projections.getThreadRecords(there, ["runs"]);
       expect(held.runs).toMatchObject([
-        { status: "queued", queueHeld: true, modelSelection: missing },
+        { status: "queued", queueHeld: true, modelSelection: notThere },
       ]);
       const runId = held.runs[0]!.id;
       yield* b.orchestrator.dispatch({
@@ -804,6 +805,144 @@ it.live("what waits cannot change on the way, and a task that comes due runs aft
       expect(ran.runs[1]?.modelSelection.model).toBe(modelSelection.model);
       const first = ran.messages.find(({ text }) => text === "WAITING WISH");
       expect(first?.context?.records).toMatchObject([{ text: "EXCERPT of a terminal" }]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+const effort = { id: "effort", value: "high" };
+const agentMode = { id: "agent-mode", value: "bypass" };
+const acpMode = { id: "_t3/session-mode", value: "bypass" };
+const picked = [effort, agentMode, acpMode];
+
+const seedPicks = Effect.fn("seedPicks")(function* (a: Side) {
+  yield* seedQueue(a, [
+    { id: "message:sent", text: "SENT", model: { ...modelSelection, options: picked } },
+    { id: "message:held", text: "HELD", model: { ...notThere, options: picked } },
+  ]);
+  yield* a.tasks.upsert({
+    title: "Nightly",
+    prompt: "Look again.",
+    enabled: true,
+    schedule: { type: "interval", everyMs: 3_600_000 },
+    projectId: laptopProject,
+    threadId,
+    workspaceStrategy: { type: "root" },
+    modelSelection: { ...modelSelection, options: picked },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "user",
+    creationSource: "web",
+  });
+});
+
+it.live.each([
+  { access: "auto", kept: [effort], keptUnknown: [] },
+  { access: "full-access", kept: picked, keptUnknown: picked },
+] as const)(
+  "what moves over a link with $access brings no wider agent mode",
+  ({ access, kept, keptUnknown }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const servers = yield* makeServers();
+        const { a, b } = servers;
+        yield* servers.link(access);
+        yield* seedLead(a, servers.laptopRepo, 60);
+        yield* seedPicks(a);
+        const departed = yield* a.handoff.start(move);
+        if (departed.state !== "departed") throw new Error(departed.state);
+        const { runs } = yield* until(
+          b,
+          departed.threadId,
+          (projection) => projection.runs[0]?.status === "completed",
+        );
+        expect(runs[0]?.modelSelection.options).toEqual(kept);
+        expect(runs[1]).toMatchObject({ status: "queued", queueHeld: true });
+        expect(runs[1]?.modelSelection.options).toEqual(keptUnknown);
+        const [task] = (yield* b.tasks.list()).tasks;
+        expect(task?.modelSelection.options).toEqual(kept);
+        expect(task).toMatchObject({ enabled: access === "full-access", runtimeMode: access });
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("what is finished late keeps to what the link allowed when the thread arrived", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const servers = yield* makeServers();
+      const { a, b } = servers;
+      yield* servers.link("auto");
+      yield* seedLead(a, servers.laptopRepo, 60);
+      yield* seedPicks(a);
+      yield* b.sql`
+        CREATE TRIGGER stuck BEFORE DELETE ON t3_fork_thread_arrivals
+        BEGIN SELECT RAISE(ABORT, 'disk full'); END`;
+      yield* b.sql`
+        CREATE TRIGGER stuck_runs BEFORE INSERT ON orchestration_v2_projection_runs
+        BEGIN SELECT RAISE(ABORT, 'disk full'); END`;
+      const departed = yield* a.handoff.start(move);
+      if (departed.state !== "departed") throw new Error(departed.state);
+      const there = departed.threadId;
+      const [arrived] = (yield* b.tasks.list()).tasks;
+      yield* b.tasks.delete({ id: arrived!.id });
+      // The user takes the thread over and lets it do everything, before the rest is in.
+      yield* b.orchestrator.dispatch({
+        type: "thread.link-origin.adopt",
+        commandId: CommandId.make("command:adopt"),
+        threadId: there,
+      } as never);
+      yield* b.orchestrator.dispatch({
+        type: "thread.runtime-mode.set",
+        commandId: CommandId.make("command:mode"),
+        threadId: there,
+        runtimeMode: "full-access",
+      });
+      yield* b.sql`DROP TRIGGER stuck_runs`;
+      yield* b.sql`DROP TRIGGER stuck`;
+      yield* servers.restartBox;
+      yield* b.arrival.sweep;
+
+      const { runs } = yield* b.projections.getThreadRecords(there, ["runs"]);
+      expect(runs.map(({ queueHeld }) => queueHeld)).toEqual([true, true]);
+      expect(runs.map(({ modelSelection: { options } }) => options)).toEqual([[effort], []]);
+      expect((yield* b.tasks.list()).tasks).toMatchObject([
+        { enabled: false, runtimeMode: "auto", modelSelection: { options: [effort] } },
+      ]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a state sent again counts once, and a full machine says so", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { b } = yield* makeServers();
+      const source = { environmentId: laptop.environmentId, threadId, handoffId: "again" };
+      const post = (part: Parameters<typeof b.arrival.part>[0]["part"]) =>
+        b.arrival.part({ source, part });
+      const state = {
+        tags: ["x".repeat(60)],
+        autoSettleDisabledAt: null,
+        lastVisitedAt: null,
+        leadSince: null,
+        pullRequests: [],
+        issues: [],
+        cards: [],
+        queue: [],
+        scheduledTasks: [],
+      };
+      yield* post({ type: "begin", digest: "one", total: 0 });
+      const counted = b.sql<{ readonly bytes: number }>`SELECT bytes FROM t3_fork_thread_arrivals`;
+      yield* post({ type: "state", digest: "one", state });
+      const once = yield* counted;
+      expect(once[0]?.bytes).toBeGreaterThan(60);
+      yield* post({ type: "state", digest: "one", state });
+      expect(yield* counted).toEqual(once);
+
+      yield* b.sql`
+        INSERT INTO t3_fork_thread_arrivals (thread_id, digest, total, bytes, updated_at)
+        VALUES ('thread:other', 'x', 0, ${512 * 1024 * 1024}, '2026-12-30T00:00:00.000Z')`;
+      const more = { ...state, tags: [...state.tags, "more"] };
+      const refusal = yield* post({ type: "state", digest: "one", state: more }).pipe(Effect.flip);
+      expect(refusal.message).toContain("no room for this thread right now");
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

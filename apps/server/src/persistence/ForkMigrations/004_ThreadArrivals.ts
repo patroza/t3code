@@ -11,6 +11,7 @@ export default Effect.gen(function* () {
       total INTEGER NOT NULL,
       bytes INTEGER NOT NULL DEFAULT 0,
       state_json TEXT,
+      limits_json TEXT,
       updated_at TEXT NOT NULL
     )
   `;

@@ -27,7 +27,9 @@ import {
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadImportInput,
 } from "@t3tools/contracts/orchestratorMcp";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import {
   type MovedMessage,
@@ -81,12 +83,31 @@ interface ArrivalRow {
   readonly digest: string;
   readonly total: number;
   readonly state_json: string | null;
+  readonly limits_json: string | null;
 }
+
+/**
+ * What the link may do here, fixed when the thread is written. The user can lift the thread's own
+ * limits right after, and that must not reach what is started later from stored data.
+ */
+const Limits = Schema.Struct({
+  fenced: Schema.Boolean,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+type Limits = typeof Limits.Type;
+const LimitsJson = Schema.fromJsonString(Limits);
+const encodeLimits = Schema.encodeEffect(LimitsJson);
+const decodeLimits = Schema.decodeEffect(LimitsJson);
 
 interface Landing {
   readonly source: OrchestratorMcpThreadImportInput["source"];
   readonly projectId: ProjectId;
   readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  /** A model choice without what a link below full access may not pick. */
+  readonly movedSelection?: (selection: ModelSelection) => Effect.Effect<ModelSelection>;
 }
 
 const jsonSize = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -193,7 +214,7 @@ const make = Effect.gen(function* () {
   const rowOf = (threadId: ThreadId) =>
     Effect.map(
       sql<ArrivalRow>`
-        SELECT digest, total, state_json FROM t3_fork_thread_arrivals WHERE thread_id = ${threadId}`,
+        SELECT digest, total, state_json, limits_json FROM t3_fork_thread_arrivals WHERE thread_id = ${threadId}`,
       (rows) => rows[0],
     );
   // A part is one transaction and parts come in order, so the count is where to go on.
@@ -230,14 +251,25 @@ const make = Effect.gen(function* () {
     yield* sql`DELETE FROM t3_fork_thread_arrivals WHERE thread_id = ${threadId}`;
   });
 
-  /** Counts what this part adds, or refuses it. */
-  const makeRoom = Effect.fnUntraced(function* (threadId: ThreadId, bytes: number, most: number) {
-    const [all] = yield* sql<{ readonly total: number | null }>`
-      SELECT SUM(bytes) AS total FROM t3_fork_thread_arrivals`;
-    if (bytes > most || (all?.total ?? 0) + bytes > MAX_BYTES)
+  /** Counts what this part adds, less what it replaces, or refuses it. */
+  const makeRoom = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    bytes: number,
+    most: number,
+    replaced = 0,
+  ) {
+    const [used] = yield* sql<{ readonly own: number | null; readonly total: number | null }>`
+      SELECT SUM(bytes) FILTER (WHERE thread_id = ${threadId}) AS own, SUM(bytes) AS total
+      FROM t3_fork_thread_arrivals`;
+    const added = bytes - replaced;
+    if (bytes > most || (used?.own ?? 0) + added > MAX_BYTES)
       return yield* invalid("This thread is too large to move here.");
+    if (added > 0 && (used?.total ?? 0) + added > MAX_BYTES)
+      return yield* invalid(
+        "The other machine has no room for this thread right now. Try again later.",
+      );
     yield* sql`
-      UPDATE t3_fork_thread_arrivals SET bytes = bytes + ${bytes}, updated_at = ${yield* now}
+      UPDATE t3_fork_thread_arrivals SET bytes = bytes + ${added}, updated_at = ${yield* now}
       WHERE thread_id = ${threadId}`;
   });
 
@@ -271,7 +303,12 @@ const make = Effect.gen(function* () {
       if (stored !== row.total)
         return yield* invalid(`Only ${stored} of ${row.total} messages arrived.`);
       const state = yield* encodeState(part.state);
-      yield* makeRoom(threadId, Buffer.byteLength(state), MAX_STATE_BYTES);
+      yield* makeRoom(
+        threadId,
+        Buffer.byteLength(state),
+        MAX_STATE_BYTES,
+        Buffer.byteLength(row.state_json ?? ""),
+      );
       if (part.state.lead !== undefined)
         yield* sql`
           INSERT INTO t3_fork_moved_leads (thread_id, lead_json)
@@ -315,7 +352,7 @@ const make = Effect.gen(function* () {
 
   const land: ThreadArrival["Service"]["land"] = Effect.fn("ThreadArrival.land")(function* (
     threadId,
-    { source, projectId, linkOrigin },
+    { source, projectId, linkOrigin, runtimeMode, interactionMode, movedSelection },
   ) {
     const row = yield* rowOf(threadId);
     if (row?.digest !== source.partsDigest || row?.state_json === null)
@@ -327,6 +364,37 @@ const make = Effect.gen(function* () {
     const { total } = row;
     const state = yield* decodeState(row.state_json);
     const fenced = linkOrigin !== undefined && linkOriginIsFenced(linkOrigin);
+    yield* sql`
+      UPDATE t3_fork_thread_arrivals
+      SET limits_json = ${yield* encodeLimits({ fenced, runtimeMode, interactionMode })}
+      WHERE thread_id = ${threadId}`;
+    if (fenced) {
+      const narrow =
+        movedSelection ??
+        ((selection: ModelSelection) => Effect.succeed({ ...selection, options: [] }));
+      const narrowed = yield* encodeState({
+        ...state,
+        queue: yield* Effect.forEach(state.queue, (message) =>
+          message.modelSelection === undefined
+            ? Effect.succeed(message)
+            : Effect.map(narrow(message.modelSelection), (modelSelection) => ({
+                ...message,
+                modelSelection,
+              })),
+        ),
+        scheduledTasks: yield* Effect.forEach(state.scheduledTasks, (task) =>
+          Effect.map(narrow(task.modelSelection), (modelSelection) => ({
+            ...task,
+            modelSelection,
+          })),
+        ),
+      });
+      yield* sql`
+        UPDATE t3_fork_thread_arrivals
+        SET state_json = ${narrowed},
+          bytes = bytes + ${Buffer.byteLength(narrowed) - Buffer.byteLength(row.state_json)}
+        WHERE thread_id = ${threadId}`;
+    }
     const occurredAt = yield* DateTime.now;
     // Over a limited link a move may take tools away here, never switch one on.
     const allowed = (switches: Readonly<Record<string, boolean>> | undefined) =>
@@ -416,9 +484,9 @@ const make = Effect.gen(function* () {
     task: ScheduledTask,
     id: ScheduledTaskId,
     thread: OrchestrationV2ThreadShell,
+    { fenced, runtimeMode, interactionMode }: Limits,
   ) {
     const { schedule } = task;
-    const fenced = thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin);
     // A webhook has no address here yet, and a script would be the other machine's command.
     const needsUser = fenced || schedule.type === "webhook" || task.gateScript !== undefined;
     const at = yield* DateTime.now;
@@ -444,8 +512,8 @@ const make = Effect.gen(function* () {
       sendMode: task.sendMode,
       workspaceStrategy: { type: "root" },
       modelSelection: task.modelSelection,
-      runtimeMode: thread.runtimeMode,
-      interactionMode: thread.interactionMode,
+      runtimeMode,
+      interactionMode,
       ...(task.gateScript === undefined ? {} : { gateScript: task.gateScript }),
       createdBy: task.createdBy,
       creationSource: task.creationSource,
@@ -593,6 +661,7 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2ThreadShell,
     message: Queued,
     index: number,
+    { runtimeMode, interactionMode }: Limits,
   ) {
     const threadId = thread.id;
     const place = `${threadId}:queued:${index}`;
@@ -618,10 +687,7 @@ const make = Effect.gen(function* () {
         dispatchMode: { type: "queue_after_active" },
       })
       .pipe(
-        Effect.provideService(DispatchModeLimit, {
-          runtimeMode: thread.runtimeMode,
-          interactionMode: thread.interactionMode,
-        }),
+        Effect.provideService(DispatchModeLimit, { runtimeMode, interactionMode }),
         Effect.asVoid,
         Effect.catch((cause) =>
           Effect.gen(function* () {
@@ -636,7 +702,8 @@ const make = Effect.gen(function* () {
   const finish = Effect.fn("ThreadArrival.finish")(function* (threadId: ThreadId) {
     const row = yield* rowOf(threadId);
     const thread = yield* threads.getThreadShell(threadId);
-    if (row !== undefined && row.state_json !== null && thread !== null) {
+    if (row != null && row.state_json !== null && row.limits_json !== null && thread !== null) {
+      const limits = yield* decodeLimits(row.limits_json);
       const state = yield* decodeState(row.state_json);
       const present = new Set((yield* tasks.list()).tasks.map(({ id }) => id));
       for (const task of state.scheduledTasks) {
@@ -644,7 +711,7 @@ const make = Effect.gen(function* () {
           checkInLeadId(task.id) === null ? `${threadId}:${task.id}` : checkInTaskId(threadId),
         );
         if (present.has(id)) continue;
-        yield* arriveTask(task, id, thread).pipe(
+        yield* arriveTask(task, id, thread, limits).pipe(
           // One task that no longer fits must not keep the rest from arriving.
           Effect.catch((cause) =>
             Effect.logWarning("thread-arrival.task-failed", { threadId, taskId: task.id, cause }),
@@ -652,7 +719,7 @@ const make = Effect.gen(function* () {
         );
       }
       for (const [index, message] of state.queue.entries())
-        yield* arriveMessage(thread, message, index);
+        yield* arriveMessage(thread, message, index, limits);
     }
     yield* sql`DELETE FROM t3_fork_thread_arrivals WHERE thread_id = ${threadId}`;
   });

@@ -13,6 +13,7 @@ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchest
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { PullRequestDetail } from "@t3tools/contracts/pullRequest";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ThreadImportPartInput } from "@t3tools/contracts/threadMoveFork";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -62,6 +63,7 @@ import * as ThreadImportService from "../../orchestration-v2/ThreadImportService
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -191,6 +193,26 @@ const layerOrchestration = (
   );
 };
 
+/** The box knows one agent, with an ordinary option and one that sets the agent's own mode. */
+const codexProvider = {
+  instanceId: modelSelection.instanceId,
+  models: [
+    {
+      slug: modelSelection.model,
+      capabilities: {
+        optionDescriptors: [
+          { id: "effort", label: "Effort", type: "select", options: [] },
+          { id: "agent-mode", label: "Mode", type: "select", options: [], role: "mode" },
+        ],
+      },
+    },
+  ],
+} as unknown as ServerProvider;
+const layerProviders = Layer.succeed(ProviderRegistry.ProviderRegistry, {
+  getProviders: Effect.succeed([codexProvider]),
+  refreshWorkspaceSnapshot: () => Effect.succeed([codexProvider]),
+} as unknown as ProviderRegistry.ProviderRegistry["Service"]);
+
 const serviceOf = (descriptor: typeof laptop) =>
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(descriptor.environmentId),
@@ -285,6 +307,7 @@ export const makeServers = Effect.fn("makeServers")(function* (options?: {
     Layer.provide(layerArrival),
     Layer.provide(HandoffImport.layer.pipe(Layer.provide(HandoffGit.layer))),
     Layer.provide(layerUploads),
+    Layer.provide(layerProviders),
     // Uploads are stored where the served box's own upload route puts them.
     Layer.provide(Layer.succeedContext(Context.omit(ServerConfig.ServerConfig)(boxServices))),
     Layer.provide(serviceOf(there)),

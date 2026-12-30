@@ -64,6 +64,7 @@ import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import { hasUnknownAuthors, unknownAuthors } from "../../importAuthorsFork.ts";
+import { makeMovedSelection } from "../../movedModePicksFork.ts";
 import {
   launchCommandId,
   loadCaller,
@@ -868,6 +869,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             runtimeMode: offeredMode,
             interactionMode,
             linkOrigin,
+            movedSelection: makeMovedSelection(cwd, (instanceId) =>
+              Effect.flatMap(projects.workspaceScanDirectory(cwd), (scanCwd) =>
+                registry.refreshWorkspaceSnapshot({ instanceId, cwd, scanCwd }),
+              ),
+            ),
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(
