@@ -720,8 +720,7 @@ export function createFamilyMoves(
     treeAtom(JSON.stringify({ environmentId, threadId }));
 
   const allJobsAtom = Atom.make((get): Jobs => {
-    // A machine that is away, or back but not heard yet, stays as this app last saw it.
-    const all = new Map(Option.getOrNull(get.self<Jobs>()) ?? []);
+    const all = new Map<EnvironmentId, ReadonlyArray<FamilyMoveJob>>();
     for (const { environmentId, connected, able } of get(placesAtom)) {
       if (!connected || !able) continue;
       const jobs = AsyncResult.getOrElse(get(jobsAtom({ environmentId, input: {} })), () => null);
@@ -892,13 +891,17 @@ export function createFamilyMoves(
           .map(({ key }) => key),
       );
 
+    /** While this dialog is open, a machine that is away or not heard yet stays as last seen. */
+    const seenJobsAtom = Atom.make(
+      (get): Jobs => new Map([...(Option.getOrNull(get.self<Jobs>()) ?? []), ...get(allJobsAtom)]),
+    );
     const moveAtom = Atom.make((get): Move | null => {
       const left = get(leftAtom);
       const started = get(startedAtom);
       // Once shown, a move stays until the user leaves it: over, stopped, or its machine gone.
       const last = Option.getOrNull(get.self<Move | null>());
       const before = last === null || left.has(last.plan.id) ? null : last;
-      const move = familyMoveOf(get(allJobsAtom), root, started, left);
+      const move = familyMoveOf(get(seenJobsAtom), root, started, left);
       if (move === null) return before;
       return isUnfinished(move) ||
         hasFailed(move) ||
@@ -1284,7 +1287,7 @@ export function createFamilyMoves(
         const move = registry.get(moveAtom);
         if (move === null) return;
         const { plan } = move;
-        const jobs = registry.get(allJobsAtom);
+        const jobs = registry.get(seenJobsAtom);
         const running = runningIn(jobs);
         if (running.has(plan.id)) return;
         registry.set(errorAtom, null);

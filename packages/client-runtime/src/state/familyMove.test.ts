@@ -250,7 +250,7 @@ const openDialog = (
     newId: () => `move ${(ids += 1)}`,
   });
   const session = moves.open(root, { destination: EnvironmentId.make(suggested) });
-  registry.mount(session.viewAtom);
+  const close = registry.mount(session.viewAtom);
   session.remember(registry, "choose");
   const view = <Kind extends FamilyMoveView["kind"]>(kind: Kind) => {
     const now = registry.get(session.viewAtom);
@@ -265,6 +265,7 @@ const openDialog = (
     registry,
     later,
     moves,
+    close,
     session,
     view,
     goes,
@@ -770,6 +771,52 @@ it("keeps a move running while its machine is away, until that machine says how 
   // What was over stays so, without a "Try again" that cannot arrive.
   expect(see(LAPTOP, null)).toEqual({ ...over, retries: 0 });
   expect(see("", null)).toEqual(over);
+});
+
+it("lets a reopened dialog start again when a machine never comes back", async () => {
+  const { registry, later, moves, close, session, view, jobsAtom, offAtom, started } = openDialog();
+  session.setChoice(registry, "everywhere");
+  await session.start(registry);
+  const { plan } = started[0]!.input;
+  const partOf = (machine: string, state: FamilyMoveThreadState["state"]) => ({
+    ...jobOf(
+      { ...plan, threads: plan.threads.filter((one) => one.environmentId === machine) },
+      () => state,
+    ),
+    plan,
+  });
+  registry.set(jobsAtom, {
+    [LAPTOP]: [partOf(LAPTOP, "waiting")],
+    [MINI]: [partOf(MINI, "waiting")],
+  });
+  later();
+  registry.set(offAtom, MINI);
+  registry.set(jobsAtom, { [LAPTOP]: [partOf(LAPTOP, "stopped")], [MINI]: null });
+  later();
+  expect(say(view("progress").title)).toBe("Moving Release 4.2 to Workshop");
+  close();
+  later();
+
+  const next = moves.open(root);
+  registry.mount(next.viewAtom);
+  later();
+  const progress = registry.get(next.viewAtom);
+  if (progress.kind !== "progress") throw new Error(progress.kind);
+  expect(say(progress.title)).toBe("Stopped moving to Workshop");
+  expect(say(progress.again!)).toBe("Choose again");
+  expect(say(progress.footnote!)).toContain("This app is not connected to Mac mini.");
+  next.chooseAgain(registry);
+  later();
+  expect(registry.get(next.viewAtom).kind).toBe("choose");
+  await next.start(registry);
+  const second = started.at(-1)!.input;
+  expect(second.check).toBe(false);
+  registry.set(jobsAtom, {
+    [LAPTOP]: [partOf(LAPTOP, "stopped"), jobOf(second.plan, () => "waiting", 6)],
+    [MINI]: null,
+  });
+  later();
+  expect(registry.get(next.viewAtom)).toMatchObject({ kind: "progress", total: 5, again: null });
 });
 
 it("comes back to a move whose machine was away while a newer one was over", async () => {
