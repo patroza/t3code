@@ -13,8 +13,10 @@ import {
   cardPlace,
   entryPlace,
   jumpToPlace,
+  PLACE_NOTICE_MS,
   type PlaceRequest,
   placeRequestAtom,
+  quoteMissingAtom,
 } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react-native";
@@ -25,6 +27,7 @@ import { KeyboardController } from "react-native-keyboard-controller";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Toast } from "../../components/ui/Toast";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { cardAnswers } from "../../state/cardAnswers";
@@ -199,16 +202,36 @@ function PlaceSearch({ request }: { readonly request: PlaceRequest }) {
       findQuestionPlace(appAtomRegistry, request, (place) => {
         appAtomRegistry.set(placeRequestAtom, null);
         if (place !== null) jumpToPlace(appAtomRegistry, request.thread, place);
+        else if (request.messageId !== undefined) {
+          appAtomRegistry.set(quoteMissingAtom, keyOf(request.thread));
+        }
       }),
     [request],
   );
   return null;
 }
 
+function QuoteMissing() {
+  const gt = useGT();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes the notice away again after a moment
+  useEffect(() => {
+    const clear = () => appAtomRegistry.set(quoteMissingAtom, null);
+    const timer = setTimeout(clear, PLACE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <View testID="quote-missing" pointerEvents="none" className="mx-4 mb-2">
+      <Toast tone="warning" message={gt`Couldn't find this message in the conversation`} />
+    </View>
+  );
+}
+
 /** Reads the timeline only while a place is asked for. */
 export function PlaceJump({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const request = useAtomValue(placeRequestAtom);
-  return request !== null && keyOf(request.thread) === keyOf(threadRef) ? (
-    <PlaceSearch request={request} />
-  ) : null;
+  const isMissing = useAtomValue(quoteMissingAtom) === keyOf(threadRef);
+  if (request !== null && keyOf(request.thread) === keyOf(threadRef)) {
+    return <PlaceSearch request={request} />;
+  }
+  return isMissing ? <QuoteMissing /> : null;
 }

@@ -15,6 +15,7 @@ import {
   entryPlace,
   jumpToPlace,
   PLACE_MARK_MS,
+  PLACE_NOTICE_MS,
   type PlaceRequest,
   placeMarkAtom,
   placeRequestAtom,
@@ -33,7 +34,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { dismissKeyboard } from "../../ui/uikit.ts";
+import { dismissKeyboard, showToast } from "../../ui/uikit.ts";
 
 /** The thread that asks opens at the question, with the card open. */
 export function askPlace(card: LeadCard) {
@@ -206,14 +207,23 @@ export function OnTyping(props: {
   ) : null;
 }
 
+function showNotice(message: string) {
+  const hide = showToast({ message, actionTitle: "", onAction: () => {}, onDismiss: () => {} });
+  setTimeout(hide, PLACE_NOTICE_MS);
+}
+
 function PlaceSearch({ request }: { readonly request: PlaceRequest }) {
+  const m = useMessages();
   useEffect(
     () =>
       findQuestionPlace(appAtomRegistry, request, (place) => {
         appAtomRegistry.set(placeRequestAtom, null);
         if (place !== null) jumpToPlace(appAtomRegistry, request.thread, place);
+        else if (request.messageId !== undefined) {
+          showNotice(m(msg("Couldn't find this message in the conversation")));
+        }
       }),
-    [request],
+    [request, m],
   );
   return null;
 }
