@@ -18,6 +18,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import type * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { WakeWork } from "./FamilyUpdateFork.ts";
 import { delegatedCompletionText, isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
 import { forkParked } from "../serverActivation.ts";
 
@@ -291,7 +292,10 @@ export const layer = Layer.effectDiscard(
             // Only buffered wakes use creationSource "provider"; Claude would drain an empty buffer instead of prompting message_text.
             creationSource: request.delivery === "message_text" ? "server" : "provider",
           })
-          .pipe(Effect.tap((dispatched) => followRun(request, messageId, dispatched)));
+          .pipe(
+            Effect.provideService(WakeWork, request.work),
+            Effect.tap((dispatched) => followRun(request, messageId, dispatched)),
+          );
         yield* (request.dispatchIfCurrent ?? Effect.asSome)(dispatch).pipe(
           // Catch after dispatchIfCurrent so adapters see raw failures first; clearIfCurrent is idempotent and covers others.
           Effect.catchTags({

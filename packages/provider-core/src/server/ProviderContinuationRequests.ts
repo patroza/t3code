@@ -16,6 +16,11 @@ export interface ProviderContinuationRequest {
   readonly driver: ProviderDriverKind;
   readonly detail: string | null;
   readonly notification?: OrchestrationV2Notification;
+  /** Fork: the finished work, by the runs that began it or by its native task ids. */
+  readonly work?: {
+    readonly runIds?: ReadonlyArray<RunId>;
+    readonly taskIds?: ReadonlyArray<string>;
+  };
   readonly delegatedCompletion?: {
     readonly parentRunId: RunId;
     readonly generation: number;

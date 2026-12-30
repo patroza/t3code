@@ -19,7 +19,13 @@ import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isUserCardId } from "@t3tools/shared/userCards";
 
-import { namesTaskParent, reportingHere } from "./FamilyUpdateFork.ts";
+import {
+  askingTurn,
+  asksForTask,
+  namesTaskParent,
+  reportingHere,
+  taskOfTurn,
+} from "./FamilyUpdateFork.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -134,6 +140,7 @@ const make = Effect.gen(function* () {
             if (request.kind !== "user_input" || request.responseCapability.type !== "live") {
               continue;
             }
+            if (!(yield* asksForTask(projections, child.thread, request, task.id))) continue;
             yield* wakeParent(task, request).pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("catching up a delegated task question failed", {
@@ -207,23 +214,24 @@ const make = Effect.gen(function* () {
         yield* cancelQueuedWakes(parentThreadId, [event.payload.id]);
         return;
       }
+      // Fork: a lead is the user's to talk to, so only a turn that has a task asks the parent.
+      const askedIn = namesTaskParent(thread)
+        ? (event.runId ?? (yield* askingTurn(projections, child.id, request)))
+        : undefined;
       const {
         runs: [askingRun],
       } = yield* projections.getThreadRecords(child.id, ["runs"], {
         runIds: event.runId === undefined ? [] : [event.runId],
       });
-      // Fork: a lead is the user's to talk to, so only a turn that names a task asks the parent.
       const run =
         askingRun ??
-        (namesTaskParent(thread)
+        (yield* projections.getThreadRecords(child.id, ["runs"], { latestRunLimit: 1 })).runs[0];
+      const taskId = namesTaskParent(thread)
+        ? askedIn === undefined
           ? undefined
-          : (yield* projections.getThreadRecords(child.id, ["runs"], { latestRunLimit: 1 }))
-              .runs[0]);
-      const taskId =
-        run?.delegatedTaskId ??
-        (child.forkedFrom?.type === "node" && !namesTaskParent(thread)
-          ? child.forkedFrom.nodeId
-          : undefined);
+          : yield* taskOfTurn(projections, child.id, askedIn)
+        : (run?.delegatedTaskId ??
+          (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined));
       if (taskId === undefined) return;
       const parent = yield* projections.getThreadRecords(parentThreadId, ["subagents", "runs"], {
         subagentIds: [taskId],

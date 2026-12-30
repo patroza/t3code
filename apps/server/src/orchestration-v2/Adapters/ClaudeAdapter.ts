@@ -13486,6 +13486,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             driver: CLAUDE_PROVIDER,
             detail: buffered?.detail ?? null,
             ...(notification === null ? {} : { notification }),
+            work: { taskIds: [...(reports?.keys() ?? [])] },
             clearIfCurrent: retire,
             onRunEndedWithoutStarting: retire,
           });

@@ -9,6 +9,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
@@ -26,7 +27,7 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+import type { ProjectionRecords, ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { getThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 type Family = Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom" | "tags">;
@@ -241,6 +242,121 @@ export const carriedTask = (
       payload: { ...run.payload, delegatedTaskId: carried.taskId },
     } as Event,
   ];
+};
+
+type Records = Pick<ProjectionStoreV2Shape, "getThreadRecords">;
+type TaskId = OrchestrationV2Subagent["id"];
+
+/** The finished work a provider's wake reports, as its adapter knows it. */
+export const WakeWork = Context.Reference<
+  | {
+      readonly runIds?: ReadonlyArray<OrchestrationV2Run["id"]>;
+      readonly taskIds?: ReadonlyArray<string>;
+    }
+  | undefined
+>("t3/orchestration-v2/FamilyUpdateFork/WakeWork", { defaultValue: () => undefined });
+
+/**
+ * The parent's task a turn belongs to. A turn for the result of the thread's own child has no name
+ * of it, but says which turn began that child.
+ */
+export const taskOfTurn = Effect.fn("FamilyUpdate.taskOfTurn")(function* (
+  projections: Records,
+  threadId: OrchestrationV2AppThread["id"],
+  runId: OrchestrationV2Run["id"],
+) {
+  const seen = new Set<string>();
+  for (let at: OrchestrationV2Run["id"] | undefined = runId; at !== undefined && !seen.has(at);) {
+    seen.add(at);
+    const { runs, messages }: ProjectionRecords<"runs" | "messages"> =
+      yield* projections.getThreadRecords(threadId, ["runs", "messages"], {
+        runIds: [at],
+        messageRoles: ["user"],
+        messageRunIds: [at],
+      });
+    const run = runs.find(({ id }) => id === at);
+    if (run?.delegatedTaskId !== undefined) return run.delegatedTaskId;
+    at = messages.find(({ id }) => id === run?.userMessageId)?.delegatedCompletion?.parentRunId;
+  }
+  return undefined;
+});
+
+/** The turn that asks a question. After a restart only the question's node names it. */
+export const askingTurn = Effect.fn("FamilyUpdate.askingTurn")(function* (
+  projections: Records,
+  threadId: OrchestrationV2AppThread["id"],
+  { nodeId }: Pick<OrchestrationV2RuntimeRequest, "nodeId">,
+) {
+  const { nodes } = yield* projections.getThreadRecords(threadId, ["nodes"], { nodeIds: [nodeId] });
+  return nodes.find(({ id }) => id === nodeId)?.runId ?? undefined;
+});
+
+/** Whether this question is part of that task. In a thread that only names its parent, it says so. */
+export const asksForTask = Effect.fn("FamilyUpdate.asksForTask")(function* (
+  projections: Records,
+  thread: Reporting & Pick<OrchestrationV2AppThread, "id">,
+  request: Pick<OrchestrationV2RuntimeRequest, "nodeId">,
+  taskId: TaskId,
+) {
+  if (!namesTaskParent(thread)) return true;
+  const turn = yield* askingTurn(projections, thread.id, request);
+  return turn !== undefined && (yield* taskOfTurn(projections, thread.id, turn)) === taskId;
+});
+
+/**
+ * The parent's task a wake goes on with: that of the turns which began the work it reports. None if
+ * those are not known, or not all of one task.
+ */
+export const taskOfWake = Effect.fn("FamilyUpdate.taskOfWake")(function* (
+  projections: Records,
+  threadId: OrchestrationV2AppThread["id"],
+  { notification }: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+) {
+  const work = yield* WakeWork;
+  const source = notification?.source;
+  const turns: Array<OrchestrationV2Run["id"] | null | undefined> = [...(work?.runIds ?? [])];
+  const taskIds = work?.taskIds ?? [];
+  if (taskIds.length > 0) {
+    const { subagents, providerThreads } = yield* projections.getThreadRecords(threadId, [
+      "subagents",
+      "providerThreads",
+    ]);
+    const pending = providerThreads.flatMap((thread) => thread.pendingBackgroundTasks ?? []);
+    for (const taskId of taskIds)
+      turns.push(
+        subagents.find(({ nativeTaskRef }) => nativeTaskRef?.nativeId === taskId)?.runId ??
+          pending.find((task) => task.taskId === taskId)?.runId,
+      );
+  } else if (turns.length === 0) {
+    if (notification?.sourceRunId !== undefined) turns.push(notification.sourceRunId);
+    else if (source?.kind === "delegated_task") {
+      const { subagents } = yield* projections.getThreadRecords(threadId, ["subagents"], {
+        subagentIds: source.taskIds,
+      });
+      for (const taskId of source.taskIds)
+        turns.push(subagents.find(({ id }) => id === taskId)?.runId);
+    }
+  }
+  const tasks = new Set<TaskId | undefined>();
+  for (const turn of turns)
+    tasks.add(turn == null ? undefined : yield* taskOfTurn(projections, threadId, turn));
+  return tasks.size === 1 ? [...tasks][0] : undefined;
+});
+
+/**
+ * The turn whose lost work a restart does again. In a thread that only names its parent, work of
+ * several turns goes on with a task only if they all have it.
+ */
+export const ownerOfLostWork = (
+  thread: Reporting | undefined,
+  owners: ReadonlyArray<OrchestrationV2Run>,
+): OrchestrationV2Run | undefined => {
+  const [latest] = owners.toSorted((left, right) => right.ordinal - left.ordinal);
+  if (latest === undefined || thread === undefined || !namesTaskParent(thread)) return latest;
+  if (owners.every(({ delegatedTaskId }) => delegatedTaskId === latest.delegatedTaskId))
+    return latest;
+  const { delegatedTaskId: _task, ...run } = latest;
+  return run;
 };
 
 /** Those a restart has to look at too, as the search for subagents leaves them out. */

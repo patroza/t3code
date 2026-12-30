@@ -28,6 +28,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as DelegatedTaskQuestionReactor from "../../orchestration-v2/DelegatedTaskQuestionReactor.ts";
+import { WakeWork } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import type { StoredBrief } from "../../orchestration-v2/LeadBriefFork.ts";
 import { latestBrief } from "../../orchestration-v2/LeadBriefStoreFork.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
@@ -855,6 +856,8 @@ const heardOf = Effect.fn("heardOf")(function* (
   parent: ThreadId,
   child: ThreadId,
   said: string,
+  /** After a restart the event has no turn, only the question's node does. */
+  names: "turn" | "node" = "turn",
 ) {
   const { handle } = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor.pipe(
     Effect.provide(
@@ -866,12 +869,13 @@ const heardOf = Effect.fn("heardOf")(function* (
   );
   const { messages } = yield* on.projections.getThreadRecords(child, ["messages"]);
   const { runId } = messages.find(({ role, text }) => role === "user" && text === said)!;
-  const id = RuntimeRequestId.make(`request:live:${said}`);
+  const id = RuntimeRequestId.make(`request:live:${names}:${said}`);
   const events = cardEvents(child, id, "Which color?", 90, yield* DateTime.now).map(
     (event): OrchestrationV2DomainEvent =>
       ({
         ...event,
-        runId: runId!,
+        ...(event.type === "runtime-request.updated" && names === "node" ? {} : { runId: runId! }),
+        ...(event.type === "node.updated" ? { payload: { ...event.payload, runId } } : {}),
         ...(event.type === "runtime-request.updated"
           ? {
               payload: {
@@ -907,6 +911,122 @@ it.live("a question that blocks a lead wakes the parent only if its task asks", 
           json_set(payload_json, '$.result', NULL, '$.status', 'running', '$.completedAt', NULL)
         WHERE json_extract(payload_json, '$.prompt') = 'Once more'`;
       expect(yield* heardOf(a, lead, home, "Once more")).toBe(1);
+      expect(yield* heardOf(a, lead, home, "Once more", "node")).toBe(1);
+      expect(yield* heardOf(a, lead, home, "Go", "node")).toBe(0);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+/** A provider's wake for finished work, as ProviderContinuationService.ts sends it. */
+const wakeFor = Effect.fn("wakeFor")(function* (
+  on: Machine,
+  threadId: ThreadId,
+  text: string,
+  work: typeof WakeWork.Service,
+) {
+  yield* on.orchestrator
+    .dispatch({
+      type: "message.dispatch",
+      createdBy: "agent",
+      creationSource: "provider",
+      commandId: CommandId.make(`command:wake:${text}`),
+      threadId,
+      messageId: MessageId.make(`message:wake:${text}`),
+      text,
+      attachments: [],
+      notification: { source: { kind: "command" }, outcome: "completed", summary: text },
+      dispatchMode: { type: "queue_after_active" },
+    })
+    .pipe(Effect.provideService(WakeWork, work));
+  return yield* turnOf(on, threadId, text);
+});
+
+/** The turn that this message began. */
+const turnOf = Effect.fn("turnOf")(function* (on: Machine, threadId: ThreadId, said: string) {
+  const { runs, messages } = yield* on.projections.getThreadRecords(threadId, ["runs", "messages"]);
+  const { runId } = messages.find(({ role, text }) => role === "user" && text === said)!;
+  return runs.find(({ id }) => id === runId)!;
+});
+
+it.live("a wake of the user's work in a lead leaves the parent's waiting task alone", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, lead, home, tasks } = yield* leadsTogether();
+      const release = yield* holdTurns(a);
+      yield* say(a, home, "Go");
+      yield* running(a, home);
+      const mine = yield* turnOf(a, home, "Go");
+      yield* ask(a, home, "Once more", lead);
+      const asked = yield* turnOf(a, home, "Once more");
+      expect(asked).toMatchObject({ status: "queued", delegatedTaskId: expect.any(String) });
+
+      const known = yield* wakeFor(a, home, "The build is done.", { runIds: [mine.id] });
+      const unknown = yield* wakeFor(a, home, "Something is done.", undefined);
+      const heard = [
+        yield* heardOf(a, lead, home, "The build is done."),
+        yield* heardOf(a, lead, home, "Something is done."),
+      ];
+
+      // The parent gets the answer to what it asked, from the turn that it began.
+      yield* release;
+      yield* until(a, lead, ({ subagents }) =>
+        subagents.some(({ prompt, result }) => prompt === "Once more" && result !== null),
+      );
+      yield* until(a, home, ({ runs }) => runs.every(({ status }) => status === "completed"));
+      expect(yield* tasks).toHaveLength(3);
+      const { contextTransfers } = yield* a.projections.getThreadRecords(home, [
+        "contextTransfers",
+      ]);
+      const from = contextTransfers.flatMap(({ type, sourcePoint }) =>
+        type === "subagent_result" ? [sourcePoint.runId] : [],
+      );
+      expect({
+        heard,
+        answered: [mine, asked, known, unknown].map(({ id }) => from.includes(id)),
+      }).toEqual({ heard: [0, 0], answered: [false, true, false, false] });
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a wake in a lead goes on with the parent's task if that task's turn began the work", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, lead, home } = yield* leadsTogether();
+      yield* say(a, home, "Between us");
+      yield* until(a, home, ({ runs }) => runs.every(({ status }) => status === "completed"));
+      const mine = yield* turnOf(a, home, "Between us");
+      const release = yield* holdTurns(a);
+      yield* ask(a, home, "Once more", lead);
+      yield* say(a, home, "Go");
+      yield* running(a, home);
+      const { delegatedTaskId, id } = yield* turnOf(a, home, "Once more");
+      expect(delegatedTaskId).toBeDefined();
+      const { providerThreads } = yield* a.projections.getThreadRecords(home, ["providerThreads"]);
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("event:roster"),
+            type: "provider-thread.updated",
+            threadId: home,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...providerThreads[0]!,
+              pendingBackgroundTasks: [
+                { taskId: "theirs", kind: "command", runId: id },
+                { taskId: "mine", kind: "command", runId: mine.id },
+              ],
+            },
+          },
+        ],
+      });
+      const taskOf = (text: string, work: typeof WakeWork.Service) =>
+        Effect.map(wakeFor(a, home, text, work), (run) => run.delegatedTaskId);
+      expect(yield* taskOf("One", { taskIds: ["theirs"] })).toBe(delegatedTaskId);
+      expect(yield* taskOf("Two", { runIds: [id] })).toBe(delegatedTaskId);
+      expect(yield* taskOf("Three", { taskIds: ["mine"] })).toBeUndefined();
+      expect(yield* taskOf("Four", { taskIds: ["theirs", "mine"] })).toBeUndefined();
+      expect(yield* taskOf("Five", { taskIds: ["gone"] })).toBeUndefined();
+      yield* release;
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
