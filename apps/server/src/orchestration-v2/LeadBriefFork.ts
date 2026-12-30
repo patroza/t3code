@@ -90,6 +90,8 @@ export interface StoredBrief {
   readonly promises: ReadonlyArray<UserPromise>;
   readonly checks?: ReadonlyArray<Check>;
   readonly ruleStates?: ReadonlyArray<RuleState>;
+  /** Wishes that others went into. Which of them the state came from, and so its date, is not known. */
+  readonly mergedWishes?: ReadonlyArray<string>;
   readonly handover: string;
 }
 
@@ -490,15 +492,18 @@ function mergeRuleStates(input: {
   readonly kept: ReadonlyArray<string>;
   readonly added: ReadonlyArray<Decision>;
   readonly repeated: ReadonlyArray<{ readonly id: string; readonly sameAs: string }>;
-}): ReadonlyArray<RuleState> {
+}): Pick<StoredBrief, "ruleStates" | "mergedWishes"> {
   const { before, noted, kept, added, repeated } = input;
   const states = new Map((before?.ruleStates ?? []).map((state) => [state.id, state]));
   const all = new Set([...(before?.decisions ?? []).map(({ id }) => id), ...kept]);
   const ofMessage = (id: string) =>
     [...all].filter((one) => one === id || one.startsWith(`${id}.`)).length;
   const known = new Set([...all, ...(before?.passedOn ?? []).map(({ id }) => id)]);
-  const leaving = repeated.filter(({ id }) => known.has(id));
-  const stated = new Set([...kept, ...leaving.map(({ id }) => id)]);
+  const leaving = new Map<string, Set<string>>();
+  for (const { id, sameAs } of repeated) {
+    if (known.has(id)) leaving.set(sameAs, (leaving.get(sameAs) ?? new Set()).add(id));
+  }
+  const stated = new Set([...kept, ...[...leaving.values()].flatMap((ids) => [...ids])]);
   const ruledOut = new Set<string>();
   for (const { ids, state: word, detail } of noted) {
     const state = NOTE_RULE_STATES.find((one) => one === word.trim().toLowerCase());
@@ -516,31 +521,38 @@ function mergeRuleStates(input: {
       else ruledOut.delete(id);
     }
   }
-  // Passed-on wishes have no date.
-  const saidAt = new Map(
-    [...(before?.decisions ?? []), ...added].map(({ id, at }) => [id, DateTime.toEpochMillis(at)]),
-  );
-  const dateOf = ({ id }: { readonly id: string }) => saidAt.get(id) ?? Number.MAX_SAFE_INTEGER;
-  // Oldest first, so that of several wishes merged into one the newest has the last word.
-  for (const { id, sameAs } of leaving.toSorted((a, b) => dateOf(a) - dateOf(b))) {
-    const at = saidAt.get(id);
-    const stayingAt = saidAt.get(sameAs);
-    const unclear = at === undefined || stayingAt === undefined || at === stayingAt;
-    const order = unclear ? "unclear" : at > stayingAt ? "newer" : "older";
-    if (at !== undefined && order === "newer") saidAt.set(sameAs, at);
-    // The note itself says that no rule can hold the wish that stays.
-    if (order !== "newer" && ruledOut.has(sameAs)) continue;
-    const merged = mergeTwoStates(states.get(id), states.get(sameAs), order);
-    if (merged !== undefined) states.set(sameAs, { ...merged, id: sameAs });
+  const saidAt = new Map([...(before?.decisions ?? []), ...added].map(({ id, at }) => [id, at]));
+  const merged = new Set(before?.mergedWishes);
+  const wishOf = (id: string): MergingWish => {
+    const at = merged.has(id) ? undefined : saidAt.get(id);
+    return {
+      state: states.get(id)?.state ?? "none",
+      detail: states.get(id)?.detail ?? "",
+      at: at === undefined ? undefined : DateTime.toEpochMillis(at),
+      merged: merged.has(id),
+    };
+  };
+  const results = [...leaving].map(([id, ids]) => ({
+    id,
+    ...mergeStates(wishOf(id), [...ids].map(wishOf), ruledOut.has(id)),
+  }));
+  for (const result of results) {
+    if (states.has(result.id) || result.state !== "none") states.set(result.id, result);
+    merged.add(result.id);
   }
   let room = MAX_RULE_DETAILS_CHARS;
   const inOrder = kept
     .flatMap((id) => states.get(id) ?? [])
     .toSorted((a, b) => stateRank(a) - stateRank(b));
-  return inOrder.map((state) => {
+  const ruleStates = inOrder.map((state) => {
     room -= state.detail.length;
-    return room < 0 ? { ...state, detail: "" } : state;
+    return room < 0 ? { ...state, detail: OUTVOTED.exec(state.detail)?.[0] ?? "" } : state;
   });
+  const mergedWishes = kept.filter((id) => merged.has(id));
+  return {
+    ...(ruleStates.length === 0 ? {} : { ruleStates }),
+    ...(mergedWishes.length === 0 ? {} : { mergedWishes }),
+  };
 }
 
 type RuleStateWord = RuleState["state"];
@@ -560,52 +572,70 @@ const STATE_ORDER: ReadonlyArray<RuleStateWord> = [
 const further = (a: RuleStateWord, b: RuleStateWord) =>
   STATE_ORDER.indexOf(a) > STATE_ORDER.indexOf(b) ? a : b;
 
-/** The newer wish's answer or open card counts. Without one an older yes goes on, an older `once` never. */
-function stateAfter(older: RuleStateWord, newer: RuleStateWord): RuleStateWord {
-  if (isYes(newer) || newer === "once" || newer === "asked") return newer;
-  return older === "once" ? "unasked" : further(older, newer);
+interface MergingWish {
+  readonly state: RuleStateWord;
+  readonly detail: string;
+  /** Undefined when it is not known, as for passed-on wishes. */
+  readonly at: number | undefined;
+  readonly merged: boolean;
 }
 
-/** What both orders lead to. When they disagree, the user has to say it again. */
-function stateInAnyOrder(a: RuleStateWord, b: RuleStateWord): RuleStateWord {
-  const one = stateAfter(a, b);
-  const other = stateAfter(b, a);
-  if (one === other || (isYes(one) && isYes(other))) return further(one, other);
-  return one === "asked" || other === "asked" ? "asked" : "unasked";
-}
+/** The answers that did not count in a merge, at the start of a state's detail. */
+const OUTVOTED = /^other wording ([a-z, ]+)(?:; |$)/;
 
-/** The state of a wish that stays and says all of one that leaves. `order` is that of the leaving one. */
-function mergeTwoStates(
-  leaving: RuleState | undefined,
-  staying: RuleState | undefined,
-  order: "newer" | "older" | "unclear",
-): RuleState | undefined {
-  const own = staying?.state ?? "none";
-  let from = leaving?.state ?? "none";
-  // "none" says nothing about what the other wish wants. Only a "once" does not outlive it.
-  if (from === "none" && own !== "once") return staying;
+/**
+ * The state of a wish that others go into. The latest answer or open card counts. A yes also holds
+ * for later wishes without an answer, a `once` never does. Whenever the order is not known and
+ * matters, the user is asked again: once too often is better than building against a no.
+ */
+function mergeStates(
+  staying: MergingWish,
+  leaving: ReadonlyArray<MergingWish>,
+  ruledOut: boolean,
+): Pick<RuleState, "state" | "detail"> {
+  const all = [staying, ...leaving];
+  const isLater = (a: MergingWish, b: MergingWish) =>
+    a.at !== undefined && b.at !== undefined && a.at > b.at;
+  const isAnswer = (word: RuleStateWord) => isYes(word) || word === "once";
+  const answered = all.filter(({ state }) => isAnswer(state) || state === "asked");
+  const open = all.filter((one) => !answered.includes(one));
+  const answers = all.flatMap(({ state, detail }) => [
+    ...((OUTVOTED.exec(detail)?.[1]?.split(", ") ?? []) as ReadonlyArray<RuleStateWord>),
+    ...(isAnswer(state) ? [state] : []),
+  ]);
+
+  const noHolds = open.every((one) =>
+    answered.some((other) => other.state === "once" && isLater(other, one)),
+  );
+  const possible = new Set(
+    answered
+      .filter((one) => !answered.some((other) => isLater(other, one)))
+      .map(({ state }) => (state === "once" && !noHolds ? "unasked" : state)),
+  );
+  // One that others went into without an answer in the end can hide a no.
+  if (answered.length + answers.length > 0 && open.some(({ merged }) => merged)) {
+    possible.add("unasked");
+  }
+  let state: RuleStateWord;
+  // The note itself says that no rule can hold the wish that stays.
+  if (ruledOut && !answered.some((one) => isLater(one, staying))) state = "none";
+  else if (possible.size === 0) state = open.map((one) => one.state).reduce(further);
+  else if (possible.size === 1 || [...possible].every(isYes)) state = [...possible].reduce(further);
+  else state = possible.has("asked") ? "asked" : "unasked";
   // The wish that stays can say more than the other one's rule holds: somebody has to look again.
-  if (from === "working" && own !== "working") from = "building";
-  const state =
-    order === "unclear"
-      ? stateInAnyOrder(from, own)
-      : order === "newer"
-        ? stateAfter(own, from)
-        : stateAfter(from, own);
-  const both = [staying, leaving].filter((one) => one !== undefined);
-  const agrees = (one: RuleState) => one.state === state || (isYes(one.state) && isYes(state));
-  // An answer that no longer counts stays visible, and comes first so that it is not cut off.
-  const outvoted = both
-    .filter((one) => !agrees(one) && (isYes(one.state) || one.state === "once"))
-    .map(
-      ({ state, detail }) =>
-        `other wording ${state}${detail === "" ? "" : `: ${short(detail, 40)}`}`,
-    );
-  const details = (own === "working" && state === "working" ? both.slice(0, 1) : both)
-    .filter(agrees)
-    .map(({ detail }) => detail);
-  const detail = [...new Set([...outvoted, ...details])].filter(Boolean).join("; ");
-  return { id: "", state, detail: short(detail, MAX_RULE_DETAIL_CHARS) };
+  if (state === "working" && staying.state !== "working") state = "building";
+
+  const agrees = (word: RuleStateWord) => word === state || (isYes(word) && isYes(state));
+  const outvoted = [...new Set(answers.filter((word) => !agrees(word)))];
+  const details = [
+    ...(state === "working" ? [staying] : all.filter((one) => agrees(one.state))),
+    ...all.filter((one) => isAnswer(one.state) && !agrees(one.state)),
+  ].map(({ detail }) => detail.replace(OUTVOTED, ""));
+  const detail = [
+    ...(outvoted.length === 0 ? [] : [`other wording ${outvoted.join(", ")}`]),
+    ...new Set(details),
+  ];
+  return { state, detail: short(detail.filter(Boolean).join("; "), MAX_RULE_DETAIL_CHARS) };
 }
 
 /** Active work and pending cards come first, so their details keep room. */
@@ -944,7 +974,7 @@ export function mergeNote(input: {
       `Too many messages are not sorted: ${unsorted.map(({ number }) => number).join(", ")}. Quote their decisions or list them under noDecision.`,
     );
   }
-  const ruleStates = mergeRuleStates({
+  const states = mergeRuleStates({
     before: previous,
     noted: note.ruleStates,
     kept: [...passedOn, ...decisions].map(({ id }) => id),
@@ -968,7 +998,7 @@ export function mergeNote(input: {
       passedOn,
       promises,
       ...(checks.size === 0 ? {} : { checks: [...checks.values()] }),
-      ...(ruleStates.length === 0 ? {} : { ruleStates }),
+      ...states,
       handover: note.handover.trim(),
     },
     retiredNotes,
@@ -1007,6 +1037,7 @@ const CHECKS_TITLE = "Wishes of the user that a lint rule or a test enforces";
 const PASSED_ON_TITLE = "Wishes of the user that others passed on";
 const PROMISES_TITLE = "Promised to the user, not done yet";
 const HANDOVER_TITLE = "Handover";
+const MERGED_WISHES = "Decisions that others went into";
 const EMPTY = "(none)";
 const decodeString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
 const decodeStrings = Schema.decodeUnknownOption(
@@ -1089,6 +1120,9 @@ export const renderBrief = (brief: StoredBrief): string => {
     `Covers the user's messages up to: ${brief.through}`,
     `Not sorted: ${ranges(brief.unsorted)}`,
     `Not read back yet: ${ranges(brief.unread)}`,
+    ...(brief.mergedWishes === undefined
+      ? []
+      : [`${MERGED_WISHES}: ${brief.mergedWishes.join(", ")}`]),
     "## Goal",
     brief.goal,
     "## Decisions of the user, in their own words",
@@ -1199,6 +1233,7 @@ export function parseBrief(message: string): StoredBrief | null {
     const known = RULE_STATES.find((one) => one === state);
     return known === undefined ? [] : ids.split(", ").map((id) => ({ id, state: known, detail }));
   });
+  const mergedWishes = field(MERGED_WISHES)?.split(", ");
   return {
     noteRunId,
     writtenAt: DateTime.toUtc(writtenAt.value),
@@ -1215,6 +1250,7 @@ export function parseBrief(message: string): StoredBrief | null {
     promises,
     ...(checks.length === 0 ? {} : { checks }),
     ...(ruleStates.length === 0 ? {} : { ruleStates }),
+    ...(mergedWishes === undefined ? {} : { mergedWishes }),
     handover,
   };
 }

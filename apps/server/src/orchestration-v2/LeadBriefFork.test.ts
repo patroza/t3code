@@ -783,7 +783,9 @@ it("hands the state of a wish to the one that says it too", () => {
   assert.isUndefined(states([{ id: "3.2", state: "none", detail: "" }]));
   // What the note says itself counts.
   const noted = { ruleStates: [{ ids: ["3"], state: "none", detail: "" }] };
-  assert.deepEqual(states([building], noted), [{ id: "3", state: "none", detail: "" }]);
+  assert.deepEqual(states([building], noted), [
+    { id: "3", state: "none", detail: "other wording building; acme/app#7" },
+  ]);
 });
 
 it("lets the newer wish's answer count when two become one, whichever stays", () => {
@@ -843,42 +845,59 @@ it("lets the newer wish's answer count when two become one, whichever stays", ()
   }
 });
 
-it("keeps an outvoted answer visible, and lets the newest of several wishes count", () => {
-  const unclear = briefOf(
-    { repeated: [{ id: "3.2", sameAs: "3" }] },
-    {
-      ...PREVIOUS,
-      ruleStates: [
-        { id: "3", state: "agreed", detail: "acme/app#7" },
-        { id: "3.2", state: "once", detail: "only here" },
-      ],
-    },
-  );
-  assert.deepEqual(unclear.ruleStates, [
-    {
-      id: "3",
-      state: "unasked",
-      detail: "other wording agreed: acme/app#7; other wording once: only here",
-    },
-  ]);
-  const three = manyWishes(3);
-  const newest = briefOf(
-    {
-      repeated: [
-        { id: "3", sameAs: "1" },
-        { id: "2", sameAs: "1" },
-      ],
-    },
-    {
+it("never lets a merge of several wishes build against the latest no, also across notes", () => {
+  type State = NonNullable<StoredBrief["ruleStates"]>[number]["state"];
+  /** Wishes 1, 2 and 3 in the order of their days. Each step is one note: "2>1" puts 2 into 1. */
+  const after = (
+    states: ReadonlyArray<State | null>,
+    days: readonly [number, number, number],
+    ...notes: ReadonlyArray<ReadonlyArray<string>>
+  ) => {
+    const three = manyWishes(3);
+    const start: StoredBrief = {
       ...three,
-      decisions: three.decisions.map((one, index) => ({ ...one, at: at(index + 1) })),
-      ruleStates: [
-        { id: "2", state: "once", detail: "" },
-        { id: "3", state: "agreed", detail: "" },
-      ],
-    },
+      decisions: three.decisions.map((one, index) => ({ ...one, at: at(days[index]!) })),
+      ruleStates: states.flatMap((state, index) =>
+        state === null ? [] : [{ id: String(index + 1), state, detail: "" }],
+      ),
+    };
+    const end = notes.reduce(
+      (brief, moves) =>
+        briefOf(
+          { repeated: moves.map((move) => ({ id: move[0]!, sameAs: move[2]! })) },
+          parseBrief(renderBrief(brief))!,
+        ),
+      start,
+    );
+    return (end.ruleStates ?? []).map(({ state, detail }) => [state, detail].join(" | "));
+  };
+  const asks = (words: string) => [`unasked | other wording ${words}`];
+  // One message: the first two alone would only ask, and the yes must not win over that.
+  assert.deepEqual(
+    after(["once", null, "agreed"], [1, 1, 1], ["2>1", "3>1"]),
+    asks("once, agreed"),
   );
-  assert.deepEqual(statesOf(newest), ["1 agreed"]);
+  assert.deepEqual(
+    after(["agreed", "once", null], [1, 2, 3], ["1>3", "2>3"]),
+    asks("agreed, once"),
+  );
+  assert.deepEqual(after(["agreed", "once", "agreed"], [1, 2, 3], ["3>1", "2>1"]), [
+    "agreed | other wording once",
+  ]);
+  // The day of an answer taken over in an earlier note is not known any more.
+  assert.deepEqual(
+    after([null, "agreed", "once"], [1, 2, 3], ["3>1"], ["2>1"]),
+    asks("once, agreed"),
+  );
+  assert.deepEqual(
+    after([null, "agreed", "once"], [1, 2, 3], ["3>1"], ["1>2"]),
+    asks("agreed, once"),
+  );
+  assert.deepEqual(after([null, "once", null], [1, 2, 3], ["3>1"], ["2>1"]), asks("once"));
+  assert.deepEqual(
+    after(["agreed", "once", null], [1, 2, 3], ["2>3"], ["1>3"]),
+    asks("once, agreed"),
+  );
 });
 
 const manyWishes = (

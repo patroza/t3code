@@ -624,15 +624,15 @@ const ALLOWS = /allow(?!ed to)|pass(?:es)?\b|\bfine\b|accept|✅|✓|\bok\b|good
 const NEGATES_BUILD =
   /\b(?:(?:do\s+not|don't|never|not|without|hold\s+off|wait\s+(?:for|until)|whether\s+to)\b[^.;,\n—]{0,30}\b(?:add|build|create|write|implement|enforce|make|lint|rule|test)|(?:waiting|awaiting|pending)\s+(?:on|for)\s+(?:user\s+)?(?:approval|yes|card))\b/i;
 
-const BUILDER = "(?:we|you|i|they|any(?:one|body)|some(?:one|body)|(?:a|the|any)\\s+child)";
-const BUILD = "(?:add|build|create|write|implement|enforce|make)";
+const BUILD = "(?:add|build|create|write|implement|enforce|enforcing|make)";
 /** Only these words go, because the same clause can still ask for a rule. */
 const BEFORE_BUILD = new RegExp(
-  `\\bbefore\\s+${BUILDER}(?:\\s+or\\s+${BUILDER})*(?:['’](?:ll|d))?\\s+(?:(?:can|may|will|would|ever|even|actually|(?:start|try)\\s+to|go\\s+and)\\s+)*${BUILD}(?:\\s+(?:or|and)\\s+${BUILD})*\\b`,
+  `\\bbefore\\s+(?:[\\w'’]+\\s+){0,6}?${BUILD}(?:\\s+(?:or|and)\\s+${BUILD})*\\b`,
   "gi",
 );
 /** "Rebase before you build it" is an order, "I'll ask before we build it" is not. */
-const ASKS_USER = /\b(?:ask(?:s|ing|_user)?|card|yes|approval|permission)\b/i;
+const ASKS_USER =
+  /\b(?:ask(?:s|ing|_user)?|card|yes|approval|permission|with\s+the\s+user|user\s+(?:must|has\s+to|needs\s+to))\b/i;
 const HAS_YES = /\b(?:agreed|approved|answered|(?:said|says|chose)\s+yes)\b/i;
 
 const clauseBuildsRule = (part: string, waits: boolean): boolean => {
@@ -680,6 +680,11 @@ for (const [sample, expected] of [
   ["I'll ask the user before I'll build the lint rule", false],
   ["I'll ask the user before we'd add the lint rule", false],
   ["I'll ask the user before we go and build the lint rule", false],
+  ["The user must agree before we build the lint rule", false],
+  ["The user has to confirm before we build the lint rule", false],
+  ["I'll check with the user before we build a lint rule", false],
+  ["A card is open. Before we build the lint rule, the user has to agree", false],
+  ["ask before enforcing the rule", false],
 ] as const) {
   if (taskBuildsRule(sample) !== expected) {
     throw new Error(`taskBuildsRule(${JSON.stringify(sample)}) !== ${expected}`);
