@@ -17,8 +17,10 @@ import {
   LEAD_THREAD_TAG,
   ledByTag,
 } from "@t3tools/shared/leadThreads";
+import { filterLeadTurnItems } from "@t3tools/shared/leadView";
 import { movedRequestId } from "@t3tools/shared/movedThread";
 import { snoozedUntil, snoozeTag, snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -106,6 +108,30 @@ const seedLead = Effect.fn("seedLead")(function* (a: Side, repo: string, message
           ? { ...event, payload: { ...event.payload, messageId: notice } }
           : event,
     ),
+    // The lead's words to the user, between their first and second wish.
+    {
+      id: EventId.make("seed:said"),
+      type: "turn-item.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        ...place,
+        id: TurnItemId.make("turn-item:said"),
+        nodeId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: messages + 3,
+        status: "completed",
+        title: null,
+        startedAt: DateTime.makeUnsafe(at(10)),
+        completedAt: DateTime.makeUnsafe(at(10)),
+        updatedAt: now,
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__send_to_user",
+        input: {},
+        output: { sentMessage: "LEAD SAYS: on it" },
+      },
+    },
     {
       id: EventId.make("seed:node"),
       type: "node.updated",
@@ -253,6 +279,23 @@ it.live("a lead arrives as a lead, over a connection and a server that fail on t
       expect(theirs).toHaveLength(HISTORY / 25);
       expect(theirs.every(({ text }) => text.startsWith("Wish "))).toBe(true);
       expect(texts.find(({ text }) => text.startsWith("T3 NOTICE"))?.createdBy).toBe("agent");
+      // What the user sees of the conversation: their wishes, and the lead's words where they were.
+      const visible = filterLeadTurnItems(arrived.visibleTurnItems, {
+        isWorking: false,
+        leadSince: arrived.thread.leadSince?.epochMilliseconds ?? null,
+      }).flatMap(({ item }) =>
+        item.type === "user_message"
+          ? [item.text]
+          : item.type === "dynamic_tool"
+            ? [sentMessageFromToolItem(item)]
+            : [],
+      );
+      expect(visible.slice(0, 3)).toEqual([
+        "Wish 0 zanzibar",
+        "LEAD SAYS: on it",
+        "Wish 25 zanzibar",
+      ]);
+      expect(visible).toHaveLength(HISTORY / 25 + 1);
       // The brief's numbers still mean the same words.
       const after = yield* statementsOf(b, there);
       const own = before.filter(({ text }) => !text.startsWith("T3 NOTICE"));

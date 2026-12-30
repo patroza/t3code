@@ -68,6 +68,13 @@ export type MovedThreadState = typeof MovedThreadState.Type;
 
 const digest = Schema.String.check(Schema.isMaxLength(128));
 
+/** A message of the moved history. `said`: an agent sent it to the user with `send_to_user`. */
+export const MovedMessage = Schema.Struct({
+  ...OrchestratorMcpImportedMessage.fields,
+  said: Schema.optionalKey(Schema.Literal(true)),
+});
+export type MovedMessage = typeof MovedMessage.Type;
+
 export const ThreadImportPartInput = Schema.Struct({
   source: Schema.Struct({
     environmentId: EnvironmentId,
@@ -81,9 +88,7 @@ export const ThreadImportPartInput = Schema.Struct({
       type: Schema.Literal("messages"),
       digest,
       from: NonNegativeInt,
-      messages: Schema.Array(OrchestratorMcpImportedMessage).check(
-        Schema.isMaxLength(MAX_IMPORT_PART_MESSAGES),
-      ),
+      messages: Schema.Array(MovedMessage).check(Schema.isMaxLength(MAX_IMPORT_PART_MESSAGES)),
     }),
     /** Last, once every message is there. */
     Schema.Struct({ type: Schema.Literal("state"), digest, state: MovedThreadState }),

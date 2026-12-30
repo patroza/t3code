@@ -22,6 +22,7 @@ import {
 import { ThreadHandoffError } from "@t3tools/contracts/peerLink";
 import {
   MAX_IMPORT_PART_MESSAGES,
+  type MovedMessage,
   type MovedStatement,
   type MovedThreadState,
   type ThreadImportPartInput,
@@ -30,13 +31,16 @@ import {
 import { isLeadThread, isLedByTag } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
@@ -74,6 +78,9 @@ type UserMessage = Extract<OrchestrationV2TurnItem, { readonly type: "user_messa
 type SenderOf = (item: UserMessage) => Effect.Effect<OrchestratorMcpImportedSender | undefined>;
 type Departing = Extract<OrchestrationV2ThreadHandoff, { readonly state: "departing" }>;
 
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const parsed = (json: string | null): unknown => Option.getOrUndefined(decodeJson(json));
+
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 /** T3's own notices that are stored under the user's name; only their id tells. */
@@ -85,13 +92,13 @@ export const noticeSender = (
     : undefined;
 
 export const partsOf = (
-  messages: ReadonlyArray<OrchestratorMcpImportedMessage>,
+  messages: ReadonlyArray<MovedMessage>,
   from: number,
 ): ReadonlyArray<{
   readonly from: number;
-  readonly messages: ReadonlyArray<OrchestratorMcpImportedMessage>;
+  readonly messages: ReadonlyArray<MovedMessage>;
 }> => {
-  const parts: Array<{ from: number; messages: Array<OrchestratorMcpImportedMessage> }> = [];
+  const parts: Array<{ from: number; messages: Array<MovedMessage> }> = [];
   let bytes = 0;
   for (let index = from; index < messages.length; index++) {
     const message = messages[index]!;
@@ -348,7 +355,32 @@ const make = Effect.gen(function* () {
     return newestFirst.toReversed();
   });
 
-  /** All the user typed, then the newest of everything, without a message going twice. */
+  /** What agents here told the user with `send_to_user`, oldest first. Clients show it as a message. */
+  const saidToUser = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const rows = yield* sql<{
+      readonly at: string;
+      readonly toolName: string | null;
+      readonly output: string | null;
+    }>`
+      SELECT COALESCE(json_extract(item.payload_json, '$.startedAt'), item.updated_at) AS at,
+        json_extract(item.payload_json, '$.toolName') AS "toolName",
+        item.payload_json -> '$.output' AS output
+      FROM orchestration_v2_projection_turn_items AS item
+      LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+      WHERE item.thread_id = ${threadId} AND item.type = 'dynamic_tool'
+        AND item.status = 'completed' AND item.payload_json LIKE '%sentMessage%'
+        AND run.status IS NOT 'rolled_back'
+      ORDER BY at, item.ordinal`.pipe(NodeSqliteClient.readOnly);
+    return rows.flatMap(({ at, toolName, output }): ReadonlyArray<MovedMessage> => {
+      const text = sentMessageFromToolItem({ toolName, output: parsed(output) });
+      return text === undefined ? [] : [{ role: "assistant", text, createdAt: at, said: true }];
+    });
+  });
+
+  /**
+   * All the user typed and was told, and the newest of everything else, oldest first and without
+   * a message going twice.
+   */
   const history = Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
     readonly recent: ReadonlyArray<OrchestratorMcpImportedMessage>;
@@ -372,25 +404,37 @@ const make = Effect.gen(function* () {
     const kept = new Set(ordinary.slice(ordinary.length - newest));
     const tail = input.recent.filter((message) => isReport(message) || kept.has(message));
     const newestAt = all.at(-1)?.message.createdAt;
-    const places = new Map<string, number>();
-    older.forEach(({ messageId }, index) => places.set(messageId, index));
-    let place = older.length;
+    const entries: Array<{ readonly messageId?: string; readonly message: MovedMessage }> = [];
+    const said = (yield* saidToUser(input.threadId)).values();
+    let nextSaid = said.next();
+    const sayUntil = (at: string | undefined) => {
+      while (nextSaid.done !== true && (at === undefined || nextSaid.value.createdAt <= at)) {
+        entries.push({ message: nextSaid.value });
+        nextSaid = said.next();
+      }
+    };
+    for (const { messageId, message } of older) {
+      sayUntil(message.createdAt);
+      entries.push({ messageId, message });
+    }
     let seen = all.length - newest;
     for (const message of tail) {
-      if (!isReport(message)) places.set(all[seen++]!.messageId, place);
-      place += 1;
+      if (isReport(message)) {
+        // It is dated when it is read. A repeated move has to send the same again.
+        entries.push({ message: { ...message, createdAt: newestAt ?? message.createdAt } });
+        continue;
+      }
+      sayUntil(message.createdAt);
+      entries.push({ messageId: all[seen++]!.messageId, message });
     }
+    sayUntil(undefined);
     return {
-      places,
-      messages: [
-        ...older.map(({ message }) => message),
-        // A report is dated when it is read. A repeated move has to send the same again.
-        ...tail.map((message) =>
-          isReport(message) && newestAt !== undefined
-            ? { ...message, createdAt: newestAt }
-            : message,
+      places: new Map(
+        entries.flatMap(({ messageId }, place): Array<[string, number]> =>
+          messageId === undefined ? [] : [[messageId, place]],
         ),
-      ],
+      ),
+      messages: entries.map(({ message }) => message),
     };
   });
 

@@ -22,6 +22,7 @@ import { linkOriginIsFenced } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
+  type MovedMessage,
   MovedThreadState,
   type ThreadImportPartInput,
   type ThreadImportPartResult,
@@ -29,6 +30,7 @@ import {
 import { checkInLeadId, checkInTaskId } from "@t3tools/shared/leadThreads";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { movedRequestId, movedTags } from "@t3tools/shared/movedThread";
+import { SEND_TO_USER_TOOL_NAME } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -82,6 +84,34 @@ const unavailable = (cause: unknown) =>
         message: "The moved thread could not be stored here yet.",
       });
 
+/**
+ * A lead hides its plain replies as its own work, and what it said to the user is a tool step. So
+ * those words arrive as that step again, or the user would find half of the conversation gone.
+ */
+const movedMessageEvents = (
+  threadId: ThreadId,
+  index: number,
+  message: MovedMessage,
+): ReadonlyArray<OrchestrationV2DomainEvent> =>
+  importedMessageEvents({ prefix: EVENT_PREFIX, threadId, index, message }).flatMap((event) => {
+    if (message.said !== true) return [event];
+    if (event.type !== "turn-item.updated" || event.payload.type !== "assistant_message") return [];
+    const { type: _type, messageId: _id, text, streaming: _streaming, ...item } = event.payload;
+    return [
+      {
+        ...event,
+        payload: {
+          ...item,
+          type: "dynamic_tool",
+          // As providers name it; the bare name could be any server's tool.
+          toolName: `mcp__t3-code__${SEND_TO_USER_TOOL_NAME}`,
+          input: {},
+          output: { sentMessage: text },
+        },
+      },
+    ];
+  });
+
 export class ThreadArrival extends Context.Service<
   ThreadArrival,
   {
@@ -130,7 +160,7 @@ const make = Effect.gen(function* () {
   const storedCount = (threadId: ThreadId) =>
     Effect.map(
       sql<{ readonly stored: number }>`
-        SELECT COUNT(*) AS stored FROM orchestration_v2_projection_messages
+        SELECT COUNT(*) AS stored FROM orchestration_v2_projection_turn_items
         WHERE thread_id = ${threadId}`,
       (rows) => rows[0]?.stored ?? 0,
     );
@@ -195,14 +225,7 @@ const make = Effect.gen(function* () {
     if (part.from > stored || part.from + part.messages.length > row.total)
       return yield* invalid(`The next message to send is number ${stored}.`);
     const events = part.messages.flatMap((message, offset) =>
-      part.from + offset < stored
-        ? []
-        : importedMessageEvents({
-            prefix: EVENT_PREFIX,
-            threadId,
-            index: part.from + offset,
-            message,
-          }),
+      part.from + offset < stored ? [] : movedMessageEvents(threadId, part.from + offset, message),
     );
     if (events.length > 0) {
       yield* sink.write({ events });
