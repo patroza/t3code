@@ -169,24 +169,30 @@ const openDialog = (
     for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
   };
   const machinesAtom = Atom.make<Machines>(family());
-  const jobsAtom = Atom.make<Record<string, ReadonlyArray<FamilyMoveJob>>>({});
+  /** Null is a machine that has not said yet. */
+  const jobsAtom = Atom.make<Record<string, ReadonlyArray<FamilyMoveJob> | null>>({});
   const offAtom = Atom.make("");
   const isAskingAtom = Atom.make(false);
+  const asked: Array<string> = [];
   const answer = Atom.family((key: string) => {
     const { threadIds } = JSON.parse(key) as { threadIds: ReadonlyArray<ThreadId> };
-    return Atom.make(() =>
-      AsyncResult.success(
+    return Atom.make(() => {
+      asked.push(key);
+      return AsyncResult.success(
         threadIds.map((threadId) => ({
           threadId,
           projectId: ProjectId.make("project"),
           obstacle: obstacles[threadId] ?? null,
           ...(leaves[threadId] === undefined ? {} : { leaves: leaves[threadId] }),
         })),
-      ),
-    );
+      );
+    });
   });
   const jobs = Atom.family((id: string) =>
-    Atom.make((get) => AsyncResult.success(get(jobsAtom)[id] ?? [])),
+    Atom.make((get) => {
+      const said = get(jobsAtom)[id];
+      return said === null ? AsyncResult.initial(true) : AsyncResult.success(said ?? []);
+    }),
   );
   const started: Array<{
     readonly environmentId: EnvironmentId;
@@ -266,6 +272,7 @@ const openDialog = (
     jobsAtom,
     offAtom,
     isAskingAtom,
+    asked,
     started,
     refusing,
   };
@@ -723,6 +730,73 @@ it("keeps what has moved while its machine is away", async () => {
   expect(see()).toEqual(["3 of 8 moved", 8]);
 });
 
+it("keeps a move running while its machine is away, until that machine says how it is", async () => {
+  const { registry, later, session, view, jobsAtom, offAtom, started } = openDialog();
+  await session.start(registry);
+  const job = (state: FamilyMoveThreadState["state"]) =>
+    jobOf(started[0]!.input.plan, (title) => (title === "Receipt emails" ? "moved" : state));
+  const see = (off: string, jobs: ReadonlyArray<FamilyMoveJob> | null) => {
+    registry.set(offAtom, off);
+    registry.set(jobsAtom, { [LAPTOP]: jobs });
+    later();
+    const { title, count, rows, stop, again, footnote } = view("progress");
+    return {
+      title: say(title),
+      count: say(count),
+      rows: rows.map(({ status }) => (status === null ? null : say(status))),
+      stop: stop === null ? null : say(stop),
+      again: again === null ? null : say(again),
+      isAway: footnote !== null && say(footnote).includes("This app is not connected to Laptop."),
+      retries: rows.filter(({ canRetry }) => canRetry).length,
+    };
+  };
+  const running = see("", [job("waiting")]);
+  expect(running).toMatchObject({
+    title: "Moving Release 4.2 to Workshop",
+    count: "1 of 5 moved",
+    stop: "Stop, keep 4 on Laptop",
+    again: null,
+    isAway: false,
+  });
+  // Nobody hears a press on "Stop" now.
+  expect(see(LAPTOP, null)).toEqual({ ...running, stop: null, isAway: true });
+  expect(see("", null)).toEqual(running);
+  const over = see("", [job("failed")]);
+  expect(over).toMatchObject({
+    title: "Partly moved to Workshop",
+    again: "Choose again",
+    retries: 4,
+  });
+  // What was over stays so, without a "Try again" that cannot arrive.
+  expect(see(LAPTOP, null)).toEqual({ ...over, retries: 0 });
+  expect(see("", null)).toEqual(over);
+});
+
+it("comes back to a move whose machine was away while a newer one was over", async () => {
+  const { registry, later, session, view, jobsAtom, offAtom, started } = openDialog();
+  session.setChoice(registry, "everywhere");
+  await session.start(registry);
+  const { plan } = started[0]!.input;
+  const newer = jobOf(plan, () => "failed", 5);
+  const threads = plan.threads.map((one) => ({ ...one, moves: one.environmentId === MINI }));
+  const older = jobOf({ ...plan, id: "older", threads }, () => "waiting", 1);
+  registry.set(jobsAtom, { [LAPTOP]: [newer], [MINI]: [older] });
+  later();
+  expect(say(view("progress").title)).toBe("Moving 3 threads to Workshop");
+  registry.set(offAtom, MINI);
+  registry.set(jobsAtom, { [LAPTOP]: [newer], [MINI]: null });
+  later();
+  session.chooseAgain(registry);
+  later();
+  expect(say(view("progress").title)).toBe("Moving 3 threads to Workshop");
+  registry.set(offAtom, "");
+  later();
+  registry.set(jobsAtom, { [LAPTOP]: [newer], [MINI]: [older] });
+  later();
+  expect(say(view("progress").title)).toBe("Moving 3 threads to Workshop");
+  expect(say(view("progress").stop!)).toBe("Stop, keep 3 on Mac mini");
+});
+
 it("shows a move that still runs before a newer one that is over", async () => {
   const { registry, later, session, view, goes, jobsAtom, started } = openDialog();
   await session.start(registry);
@@ -790,13 +864,21 @@ it("asks again whether a thread can move when the user chooses again", async () 
   const obstacles: Record<string, FamilyMoveInspected["obstacle"]> = {
     "Receipt emails": { code: "folder" },
   };
-  const { registry, session, goes, jobsAtom, started } = openDialog(obstacles);
+  const { registry, later, session, goes, jobsAtom, asked, started } = openDialog(obstacles);
   expect(goes()).toHaveLength(4);
   await session.start(registry);
   registry.set(jobsAtom, { [LAPTOP]: [jobOf(started[0]!.input.plan, () => "failed")] });
   obstacles["Receipt emails"] = null;
+  asked.length = 0;
   session.chooseAgain(registry);
   expect(goes()).toHaveLength(5);
+  // Also once the first answers are forgotten, each of two machines gets its two questions once.
+  await session.start(registry);
+  registry.set(jobsAtom, { [LAPTOP]: [jobOf(started.at(-1)!.input.plan, () => "failed")] });
+  later();
+  asked.length = 0;
+  session.chooseAgain(registry);
+  expect(asked).toHaveLength(4);
 });
 
 it("says that a machine did not answer without its address", () => {

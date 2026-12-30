@@ -386,7 +386,9 @@ export function familyProgress(input: {
       lines: [],
       isNew: false,
       check: null,
-      canRetry: state?.state === "failed" || (state?.state === "stopped" && left.length > 0),
+      canRetry:
+        isConnected(thread.environmentId) &&
+        (state?.state === "failed" || (state?.state === "stopped" && left.length > 0)),
     };
     const say = (
       status: FamilyText | null,
@@ -472,7 +474,9 @@ export function familyProgress(input: {
     const state = stateIn(move, thread)?.state;
     return state === "waiting" || state === "finishing";
   });
-  const from = new Set(stays.map(({ machine }) => machine));
+  /** Those a press on "Stop" reaches. */
+  const stoppable = stays.filter(({ environmentId }) => isConnected(environmentId));
+  const from = new Set(stoppable.map(({ machine }) => machine));
   const [onlyFrom] = from;
   const isDone = left.length === 0;
   // A part nobody has, or that no machine will take any more, must not keep the user here.
@@ -482,6 +486,29 @@ export function familyProgress(input: {
   const unreachable = new Set(
     left.filter(({ environmentId }) => !isConnected(environmentId)).map(({ machine }) => machine),
   );
+  const footnotes: ReadonlyArray<FamilyText> = [
+    ...(mayBeThere !== undefined
+      ? [
+          msg`${{ title: mayBeThere.title }} was just moving and may already be on ${{ place: to }}. It waits, so that it never runs twice.`,
+        ]
+      : stoppable.length > 0
+        ? [
+            stoppable.length === 1
+              ? msg("If you stop, the thread that has not moved stays where it is.")
+              : msg`If you stop, the ${{ count: stoppable.length }} threads that have not moved stay where they are.`,
+            ...(moved === 0
+              ? []
+              : [msg`What has moved stays on ${{ place: to }} and still reports to its lead.`]),
+          ]
+        : isDone && failed > 0
+          ? [msg("What could not move works on where it is, and still reports to its lead.")]
+          : []),
+    ...(unreachable.size === 0
+      ? []
+      : [
+          msg`This app is not connected to ${{ machines: [...unreachable].join(", ") }}. Threads there may still move to ${{ place: to }}.`,
+        ]),
+  ];
   const root = byKey.get(threadKey(plan.root));
   const phase = !again
     ? isDone
@@ -525,37 +552,15 @@ export function familyProgress(input: {
             ].join(" "),
     rows,
     footnote:
-      mayBeThere !== undefined
-        ? msg`${{ title: mayBeThere.title }} was just moving and may already be on ${{ place: to }}. It waits, so that it never runs twice.`
-        : stays.length > 0
-          ? (m) =>
-              [
-                stays.length === 1
-                  ? m(msg("If you stop, the thread that has not moved stays where it is."))
-                  : m(
-                      msg`If you stop, the ${{ count: stays.length }} threads that have not moved stay where they are.`,
-                    ),
-                ...(moved === 0
-                  ? []
-                  : [
-                      m(
-                        msg`What has moved stays on ${{ place: to }} and still reports to its lead.`,
-                      ),
-                    ]),
-              ].join(" ")
-          : again && unreachable.size > 0
-            ? msg`This app is not connected to ${{ machines: [...unreachable].join(", ") }}. Threads there may still move to ${{ place: to }}.`
-            : isDone && failed > 0
-              ? msg("What could not move works on where it is, and still reports to its lead.")
-              : null,
+      footnotes.length === 0 ? null : (m) => footnotes.map((note) => familyText(note, m)).join(" "),
     error,
     start: notStarted.size === 0 ? null : msg`Start on ${{ machines: [...notStarted].join(", ") }}`,
     stop:
-      stays.length === 0
+      stoppable.length === 0
         ? null
         : from.size === 1
-          ? msg`Stop, keep ${{ count: stays.length }} on ${{ machine: onlyFrom! }}`
-          : msg`Stop, keep ${{ count: stays.length }} where they are`,
+          ? msg`Stop, keep ${{ count: stoppable.length }} on ${{ machine: onlyFrom! }}`
+          : msg`Stop, keep ${{ count: stoppable.length }} where they are`,
     again: again ? msg("Choose again") : null,
   };
 }
@@ -696,6 +701,15 @@ export function createFamilyMoves(
       threads: get(input.snapshotAtom(environmentId))?.threads ?? [],
     })),
   );
+  /** Machines that hear what is asked of them now. */
+  const connectedAtom = Atom.make(
+    (get): ReadonlySet<EnvironmentId> =>
+      new Set(
+        get(placesAtom)
+          .filter(({ connected, able }) => connected && able)
+          .map(({ environmentId }) => environmentId),
+      ),
+  );
   const treeAtom = Atom.family((key: string) => {
     const root = JSON.parse(key) as ScopedThreadRef;
     return Atom.make((get) =>
@@ -706,17 +720,8 @@ export function createFamilyMoves(
     treeAtom(JSON.stringify({ environmentId, threadId }));
 
   const allJobsAtom = Atom.make((get): Jobs => {
-    const all = new Map<EnvironmentId, ReadonlyArray<FamilyMoveJob>>();
-    // Of a machine that is away, what was over stays so. What still ran is not known.
-    for (const [environmentId, jobs] of Option.getOrNull(get.self<Jobs>()) ?? [])
-      all.set(
-        environmentId,
-        jobs.map((job) => ({
-          ...job,
-          paused: false,
-          threads: job.threads.filter(({ state }) => OVER.has(state)),
-        })),
-      );
+    // A machine that is away, or back but not heard yet, stays as this app last saw it.
+    const all = new Map(Option.getOrNull(get.self<Jobs>()) ?? []);
     for (const { environmentId, connected, able } of get(placesAtom)) {
       if (!connected || !able) continue;
       const jobs = AsyncResult.getOrElse(get(jobsAtom({ environmentId, input: {} })), () => null);
@@ -1126,11 +1131,7 @@ export function createFamilyMoves(
       for (const atom of sessionAtoms) get(atom);
       const move = get(moveAtom);
       if (move === null) return chooseView(get);
-      const connected = new Set(
-        get(placesAtom)
-          .filter((place) => place.connected && place.able)
-          .map(({ environmentId }) => environmentId),
-      );
+      const connected = get(connectedAtom);
       const rootState = stateIn(move, move.plan.root);
       const nodes = get(treeOf(rootState?.to ?? move.plan.root));
       return familyProgress({
@@ -1258,15 +1259,10 @@ export function createFamilyMoves(
         act(registry, async () => {
           const move = registry.get(moveAtom);
           if (move === null) return null;
-          const away = new Set(
-            registry
-              .get(placesAtom)
-              .filter(({ connected }) => !connected)
-              .map(({ environmentId }) => environmentId),
-          );
+          const connected = registry.get(connectedAtom);
           const results = await Promise.all(
             [...move.parts.keys()]
-              .filter((environmentId) => !away.has(environmentId))
+              .filter((environmentId) => connected.has(environmentId))
               .map((environmentId) =>
                 server.stop(registry, { environmentId, input: { id: move.plan.id } }),
               ),
@@ -1312,15 +1308,15 @@ export function createFamilyMoves(
             ),
           );
         }
-        const over = [...jobs.values()]
-          .flat()
-          .flatMap((job) => (running.has(job.plan.id) ? [] : [job.plan.id]));
-        registry.set(leftAtom, new Set([...registry.get(leftAtom), ...over, plan.id]));
-        // The user may have repaired what kept a thread here.
+        // The user may have repaired what kept a thread here. Before the choices show, which ask too.
         for (const { quick, slow } of registry.get(asksAtom)) {
           registry.refresh(quick);
           registry.refresh(slow);
         }
+        const over = [...jobs.values()]
+          .flat()
+          .flatMap((job) => (running.has(job.plan.id) ? [] : [job.plan.id]));
+        registry.set(leftAtom, new Set([...registry.get(leftAtom), ...over, plan.id]));
       },
     };
   };
