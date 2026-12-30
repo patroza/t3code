@@ -978,7 +978,8 @@ const make = Effect.gen(function* () {
             : "";
       const promptWith = (notice: string) =>
         continuation.slice(0, 120_000 - notice.length) + notice;
-      const reports = subagentReports(subagents, extras);
+      const plain = subagentReports(subagents, extras);
+      const reports = departure ? yield* departure.tell(thread, handoff, plain) : plain;
       const messagesToMove = yield* conversation(threadId, handoff, reports);
       const titles = new Map<ThreadId, string>();
       const sentAhead =

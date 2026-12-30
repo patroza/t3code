@@ -1,6 +1,7 @@
 import {
   CommandId,
   EventId,
+  NodeId,
   ProviderSessionId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -10,7 +11,7 @@ import type {
   FamilyMovePlan,
   FamilyMoveThreadState,
 } from "@t3tools/contracts/familyMoveRpc";
-import { familyPointer, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { familyPointer, isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -190,9 +191,11 @@ const expectPlaces = Effect.fn("expectPlaces")(function* (
     NAMES.filter((name) => moved.includes(name)),
   );
   for (const name of NAMES) {
-    const { parent } = tree[name];
-    if (parent === null) continue;
+    const { parent, isLead } = tree[name];
     const { on, id } = places.get(name)!;
+    const { thread: now } = yield* on.projections.getThreadRecords(id, []);
+    expect([name, isLeadThread(now)]).toEqual([name, isLead]);
+    if (parent === null) continue;
     const above = places.get(NAMES.find((other) => tree[other].id === parent.id)!)!;
     yield* until(
       on,
@@ -210,6 +213,20 @@ const linksFollow = Effect.fn("linksFollow")(function* (...machines: ReadonlyArr
   for (const on of machines) yield* Effect.flatMap(on.family, (links) => links.ask);
   yield* settle(...machines);
 });
+
+/** What the agent that arrived reads of its move, after everything that was said before. */
+const noteAt = Effect.fn("noteAt")(function* (on: Machine, id: ThreadId) {
+  const { messages } = yield* on.projections.getThreadRecords(id, ["messages"]);
+  const history = messages.filter(({ runId }) => runId === null).map(({ text }) => text);
+  expect(history.join("\n")).not.toContain("Subagents this thread started before it moved");
+  // Only the word about its checkout comes after it.
+  const note = history.at(-2) ?? "";
+  expect(history.at(-1)).toContain("on no branch here");
+  expect(note).toMatch(/^This thread has moved to Beta\. The move is finished\. No card/);
+  return note.split("\n").filter((line) => line.startsWith("- "));
+});
+const stayedOn = (on: Machine, id: ThreadId) =>
+  `on ${on.name} (thread ${id}, environment ${on.environmentId})`;
 
 it.live.each([
   { choice: "thread", moves: ["top"] },
@@ -240,6 +257,31 @@ it.live.each([
             name,
             [],
           ]);
+        }
+        const now = yield* placesOf(tree, b);
+        const wanted = (name: Name, below = "") => {
+          const { on, id } = tree[name];
+          const isIn = moves.some((one) => one === name);
+          const where = !isIn
+            ? `stayed ${stayedOn(on, id)}`
+            : on === c
+              ? `was to go to Beta by itself, from Gamma (there thread ${id}, environment ${c.environmentId})`
+              : `came along (now thread ${now.get(name)!.id})`;
+          return `- "${name}"${below} ${where}.`;
+        };
+        if (moves.some((one) => one === "top"))
+          expect((yield* noteAt(b, now.get("top")!.id)).toSorted()).toEqual(
+            [
+              wanted("sub"),
+              wanted("leaf", ', under "sub",'),
+              wanted("near"),
+              wanted("far"),
+              wanted("deep", ', under "far",'),
+            ].toSorted(),
+          );
+        else {
+          expect(yield* noteAt(b, now.get("sub")!.id)).toEqual([wanted("leaf")]);
+          expect(yield* noteAt(b, now.get("far")!.id)).toEqual([wanted("deep")]);
         }
         yield* linksFollow(a, c, b);
         yield* expectPlaces(tree, b, moves);
@@ -282,10 +324,40 @@ it.live("one thread that fails stays right, and moves when tried again", () =>
         UPDATE orchestration_v2_projection_threads
         SET payload_json = json_set(payload_json, '$.worktreePath', ${folder})
         WHERE thread_id = ${tree.leaf.id}`;
+      // One that ran inside the provider, which cannot move.
+      const { subagents } = yield* a.projections.getThreadRecords(tree.top.id, ["subagents"]);
+      const native = {
+        ...subagents[0]!,
+        id: NodeId.make("node:native"),
+        origin: "provider_native" as const,
+        childThreadId: null,
+        result: "NATIVE REPORT",
+      };
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("seed:native"),
+            type: "subagent.updated",
+            threadId: tree.top.id,
+            nodeId: native.id,
+            driver: native.driver,
+            occurredAt: yield* DateTime.now,
+            payload: native,
+          },
+        ],
+      });
       const moves: ReadonlyArray<Name> = ["top", "sub", "leaf", "near"];
       yield* begin(a, planOf(tree, b, moves, "machine"));
       const job = yield* jobUntil(a, isOver);
       expect(stateOf(job, tree.leaf)).toBe("failed");
+      const arrived = (yield* placesOf(tree, b)).get("top")!.id;
+      expect(yield* noteAt(b, arrived)).toContain(
+        `- "leaf", under "sub", could not move, so it stayed ${stayedOn(a, tree.leaf.id)}.`,
+      );
+      const { messages } = yield* b.projections.getThreadRecords(arrived, ["messages"]);
+      expect(messages.find(({ text }) => text.includes("NATIVE REPORT"))?.text).toMatch(
+        /^Subagents that ran inside this thread stayed on the source machine\./,
+      );
       expect(job.threads.find(({ threadId }) => threadId === tree.leaf.id)?.error).toMatch(/git/i);
       yield* linksFollow(a, c, b);
       yield* expectPlaces(tree, b, ["top", "sub", "near"]);
@@ -508,6 +580,12 @@ it.live("a move its agent suggested waits for that turn, and only that agent goe
       const turns = yield* Ref.get(b.turns);
       expect(turns).toHaveLength(1);
       expect(turns[0]?.text).toContain("Continue where it left off");
+      // It said last that the move waits for the user, so this comes after its own words.
+      const read = turns[0]!.text;
+      expect(read.lastIndexOf("Alpha replied.")).toBeGreaterThan(0);
+      expect(read.indexOf("The move is finished.")).toBeGreaterThan(
+        read.lastIndexOf("Alpha replied."),
+      );
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
@@ -547,6 +625,15 @@ it.live("stopping keeps what has not moved, and starts what waited there", () =>
       );
       yield* linksFollow(a, c, b);
       yield* expectPlaces(tree, b, ["near"]);
+      // Continued later, only this one goes after all.
+      yield* Effect.flatMap(a.moves, (move) => move.retry({ id: "move", threadId: tree.top.id }));
+      yield* jobUntil(a, (now) => stateOf(now, tree.top) === "moved");
+      const places = yield* placesOf(tree, b);
+      const lines = yield* noteAt(b, places.get("top")!.id);
+      expect(lines).toContain(
+        `- "sub" stayed ${stayedOn(a, tree.sub.id)}, because the user stopped its move.`,
+      );
+      expect(lines).toContain(`- "near" came along (now thread ${places.get("near")!.id}).`);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

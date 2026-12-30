@@ -12,8 +12,21 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import { isLedByTag, ledByTag, ledByTagOf, wasLedByTag } from "@t3tools/shared/leadThreads";
+import {
+  isLeadThread,
+  isLedByTag,
+  ledByTag,
+  ledByTagOf,
+  tagsWithoutCopies,
+  wasLedByTag,
+} from "@t3tools/shared/leadThreads";
+import { isMovedTaskId } from "@t3tools/shared/movedThread";
 import type * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
+
+import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+import { getThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 type Family = Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom" | "tags">;
 type Event = Omit<OrchestrationV2DomainEvent, "id">;
@@ -63,7 +76,12 @@ const withoutFamily = <Thread extends OrchestrationV2AppThread>(thread: Thread):
   const { delegatedFrom: _parent, ...rest } = thread;
   return {
     ...rest,
-    ...(thread.tags === undefined ? {} : { tags: thread.tags.filter((tag) => !isLedByTag(tag)) }),
+    // It names the task of the parent this thread had.
+    ...(thread.forkedFrom?.type === "node" ? { forkedFrom: null } : {}),
+    ...(thread.tags === undefined
+      ? {}
+      : { tags: tagsWithoutCopies(thread).filter((tag) => !isLedByTag(tag)) }),
+    ...(isLeadThread(thread) ? {} : { leadSince: null }),
     lineage:
       thread.lineage.relationshipToParent === "subagent"
         ? { parentThreadId: null, relationshipToParent: null, rootThreadId: thread.id }
@@ -98,7 +116,8 @@ const withParent = <Thread extends OrchestrationV2AppThread>(
   const tagged = led ? { ...free, tags: [...(free.tags ?? []), ledByTag(parent.threadId)] } : free;
   // A lead under a lead has only the tag, or it would leave the list.
   if (!wasNamed) return tagged;
-  if (parent.environmentId === here && isTask && taskId !== undefined)
+  // The lead tags of a subagent do not count, so one that is a lead itself does not become one.
+  if (parent.environmentId === here && isTask && taskId !== undefined && !isLeadThread(thread))
     return {
       ...tagged,
       forkedFrom: { type: "node", nodeId: taskId },
@@ -109,8 +128,106 @@ const withParent = <Thread extends OrchestrationV2AppThread>(
       },
     };
   const { environmentId, threadId, title } = parent;
-  return { ...tagged, delegatedFrom: { environmentId, threadId, title } };
+  return {
+    ...tagged,
+    ...(environmentId === here && taskId !== undefined
+      ? { forkedFrom: { type: "node", nodeId: taskId } }
+      : {}),
+    delegatedFrom: { environmentId, threadId, title },
+  };
 };
+
+type Reporting = Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom" | "forkedFrom">;
+
+/**
+ * Whether this thread only names the parent whose task it has, as one that is a lead does: as a
+ * subagent it would leave the list. Its parent can be on another machine if it moved before this.
+ */
+const namesTaskParent = (thread: Reporting): boolean =>
+  thread.lineage.relationshipToParent !== "subagent" &&
+  thread.delegatedFrom != null &&
+  thread.forkedFrom?.type === "node";
+
+/** The thread as the reports to its parent see it: one with a task there reports like a subagent. */
+export const asReporting = <Thread extends Reporting>(thread: Thread): Thread =>
+  namesTaskParent(thread)
+    ? {
+        ...thread,
+        lineage: {
+          ...thread.lineage,
+          parentThreadId: thread.delegatedFrom!.threadId,
+          relationshipToParent: "subagent",
+        },
+      }
+    : thread;
+
+/** `asReporting`, for a thread whose parent may be on another machine: only one here hears of it. */
+export const reportingHere = Effect.fn("FamilyUpdate.reportingHere")(function* <
+  Thread extends Reporting,
+>(projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">, thread: Thread) {
+  if (!namesTaskParent(thread)) return thread;
+  return yield* getThreadWithoutLinks(projections, thread.delegatedFrom!.threadId).pipe(
+    Effect.as(asReporting(thread)),
+    Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(thread) }),
+  );
+});
+
+/**
+ * Whether this message cannot begin a task of the parent. A thread that only names its parent is
+ * the user's to talk to, so that parent hears of what it asked for itself and of nothing else.
+ */
+export const startsNoTaskOf = Effect.fn("FamilyUpdate.startsNoTaskOf")(function* (
+  projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
+  thread: Reporting & Pick<OrchestrationV2AppThread, "id">,
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+) {
+  if (!namesTaskParent(thread)) return false;
+  const parentId = thread.delegatedFrom?.threadId;
+  const continued = command.usageLimitContinuationOfRunId;
+  if (continued === undefined)
+    return (
+      command.createdBy !== "agent" ||
+      command.linkedSender !== undefined ||
+      command.senderThreadId !== parentId
+    );
+  // It goes on with a task if the limit ended one. The first task's run has no name of it, so
+  // what tells is that the parent got its result from that run.
+  const { runs, contextTransfers } = yield* projections.getThreadRecords(
+    thread.id,
+    ["runs", "contextTransfers"],
+    { runIds: [continued] },
+  );
+  return !(
+    runs.some(({ id, delegatedTaskId }) => id === continued && delegatedTaskId !== undefined) ||
+    contextTransfers.some(
+      ({ type, targetThreadId, sourcePoint }) =>
+        type === "subagent_result" &&
+        targetThreadId === parentId &&
+        sourcePoint.runId === continued,
+    )
+  );
+});
+
+/** Those a restart has to look at too, as the search for subagents leaves them out. */
+export const reportingThreadRows = (sql: SqlClient.SqlClient) => sql`
+  SELECT task.child_thread_id FROM orchestration_v2_projection_subagents AS task
+  JOIN orchestration_v2_projection_threads AS child ON child.thread_id = task.child_thread_id
+  WHERE task.child_thread_id IS NOT NULL
+    AND task.status IN ('idle', 'pending', 'running', 'waiting')
+    AND CASE WHEN json_valid(child.payload_json) THEN
+      json_extract(child.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+      AND json_extract(child.payload_json, '$.delegatedFrom.threadId') = task.thread_id
+      AND json_extract(child.payload_json, '$.forkedFrom.type') = 'node'
+      ELSE 0 END`;
+
+/**
+ * Whether the parent has the result of this task from before a move. The child's record that it
+ * sent it stayed behind, so its next answer would replace it.
+ */
+export const hasMovedResult = (
+  task: Pick<OrchestrationV2Subagent, "id" | "result">,
+  child: Pick<OrchestrationV2AppThread, "movedFrom">,
+): boolean => task.result !== null && (child.movedFrom !== undefined || isMovedTaskId(task.id));
 
 /** A result for a moved thread that has had no turn at its new place, which a wake would need. */
 export const waitsWithoutRun = (

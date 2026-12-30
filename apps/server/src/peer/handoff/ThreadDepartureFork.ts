@@ -14,6 +14,7 @@ import {
   type OrchestratorMcpImportedMessage,
   type OrchestratorMcpImportedSender,
 } from "@t3tools/contracts/orchestratorMcp";
+import { FamilyMovePlan } from "@t3tools/contracts/familyMoveRpc";
 import { ThreadHandoffError } from "@t3tools/contracts/peerLink";
 import {
   MAX_IMPORT_PART_MESSAGES,
@@ -23,7 +24,7 @@ import {
   type ThreadImportPartInput,
   type ThreadMoveLeaves,
 } from "@t3tools/contracts/threadMoveFork";
-import { isLeadThread, isLedByTag } from "@t3tools/shared/leadThreads";
+import { isLeadThread, isLedByTag, tagsWithoutCopies } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
@@ -41,6 +42,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { ThreadImportPartTool } from "../../mcp/ThreadImportPartTool.ts";
 import { importableContext } from "../../orchestration-v2/importedHistory.ts";
+import { childOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
 import {
   alreadyIntentionallyHeld,
@@ -56,6 +58,13 @@ import * as PeerLinks from "../PeerLinks.ts";
 import { isPeerTransportFailure } from "../PeerMcpClient.ts";
 import { REMOTE_QUESTION_MESSAGE_PREFIX } from "../remoteQuestion.ts";
 import * as FamilyLinks from "./FamilyLinksFork.ts";
+import {
+  familyNote,
+  finishedNote,
+  isMovedNote,
+  type MovedRow,
+  withTrueHeading,
+} from "./movedNoteFork.ts";
 
 /** One part is one write there. More made other threads there wait noticeably. */
 const MAX_PART_BYTES = 256 * 1024;
@@ -79,6 +88,7 @@ type SenderOf = (item: UserMessage) => Effect.Effect<OrchestratorMcpImportedSend
 type Departing = Extract<OrchestrationV2ThreadHandoff, { readonly state: "departing" }>;
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodePlan = Schema.decodeEffect(Schema.fromJsonString(FamilyMovePlan));
 const parsed = (json: string | null): unknown => Option.getOrUndefined(decodeJson(json));
 
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -144,6 +154,15 @@ export class ThreadDeparture extends Context.Service<
       threadId: ThreadId,
       cwd: string | undefined,
     ) => Effect.Effect<ThreadMoveLeaves>;
+    /**
+     * The reports a move carries, with what the agent has to know of the move itself: that it is
+     * over, when the agent asked for it, and where the threads under it are.
+     */
+    readonly tell: (
+      thread: OrchestrationV2AppThread,
+      handoff: Departing,
+      reports: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<string>>;
     /** Sends everything but the thread. `quiet`: nothing there needs a first turn to go on. */
     readonly send: (input: {
       readonly thread: OrchestrationV2AppThread;
@@ -334,6 +353,72 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const tell: ThreadDeparture["Service"]["tell"] = Effect.fn("ThreadDeparture.tell")(
+    function* (thread, handoff, reports) {
+      const { subagents, turnItems } = yield* threads.getThreadRecords(
+        thread.id,
+        ["subagents", "turnItems"],
+        { turnItemTypes: ["handoff_request"] },
+      );
+      const [found] = yield* sql<{ readonly plan_json: string }>`
+        SELECT plan_json FROM t3_fork_family_moves WHERE id = ${handoff.family ?? null}`;
+      if (found !== undefined) {
+        const plan = yield* decodePlan(found.plan_json);
+        const self = plan.threads.find(({ threadId }) => threadId === thread.id);
+        if (self !== undefined) {
+          const rows = yield* sql<MovedRow & { readonly thread_id: ThreadId }>`
+            SELECT thread_id, state, to_thread_id FROM t3_fork_family_move_threads
+            WHERE move_id = ${plan.id}`;
+          const listed = new Set(plan.threads.map(({ threadId }) => threadId));
+          const leftOut = new Map(
+            subagents.flatMap((task) => {
+              const child = childOf(task, self.environmentId);
+              // One that is there already can be of this move, under its new id.
+              return child === null ||
+                listed.has(child.threadId) ||
+                child.environmentId === plan.destination.environmentId
+                ? []
+                : [
+                    [
+                      child.threadId,
+                      {
+                        ...child,
+                        title: task.title ?? task.remoteChild?.title ?? "Untitled",
+                        machine: task.remoteChild?.label ?? self.machine,
+                      },
+                    ] as const,
+                  ];
+            }),
+          );
+          const note = familyNote({
+            self,
+            plan,
+            rows: new Map(rows.map((row) => [row.thread_id, row])),
+            leftOut: [...leftOut.values()],
+          });
+          if (note !== null)
+            return [
+              ...withTrueHeading(
+                reports,
+                subagents.some((task) => childOf(task, self.environmentId) === null),
+              ),
+              note,
+            ];
+        }
+      }
+      const isAsked = turnItems.some(
+        (item) => item.type === "handoff_request" && item.handoffStatus === "accepted",
+      );
+      return isAsked ? [...reports, finishedNote(handoff.label)] : reports;
+    },
+    // A move does not fail for want of a note.
+    (effect, _thread, _handoff, reports) =>
+      effect.pipe(
+        Effect.tapError((cause) => Effect.logWarning("Could not write a move's note", cause)),
+        Effect.orElseSucceed(() => reports),
+      ),
+  );
+
   /** Every message the thread shows, oldest first, as an ordinary move reads it, without its limit. */
   const shown = Effect.fnUntraced(function* (threadId: ThreadId, senderOf: SenderOf) {
     const newestFirst: Array<{
@@ -441,6 +526,7 @@ const make = Effect.gen(function* () {
     }
     let seen = all.length - newest;
     for (const message of tail) {
+      if (isReport(message) && isMovedNote(message.text)) continue;
       if (isReport(message)) {
         // It is dated when it is read. A repeated move has to send the same again.
         entries.push({ message: { ...message, createdAt: newestAt ?? message.createdAt } });
@@ -450,6 +536,18 @@ const make = Effect.gen(function* () {
       entries.push({ messageId: all[seen++]!.messageId, message });
     }
     sayUntil(undefined);
+    // After what the agent said itself, such as that the move still waits for an answer. It is not
+    // the agent's own word, or it would count as its last answer.
+    for (const text of input.reports)
+      if (isMovedNote(text))
+        entries.push({
+          message: {
+            role: "user",
+            text,
+            createdAt: newestAt ?? input.recent.at(-1)!.createdAt,
+            sender: { createdBy: "agent", creationSource: "server" },
+          },
+        });
     return {
       places: new Map(
         entries.flatMap(({ messageId }, place): Array<[string, number]> =>
@@ -522,10 +620,10 @@ const make = Effect.gen(function* () {
         }
       : undefined;
     return {
-      tags: (thread.tags ?? []).filter((tag) => !isLedByTag(tag)),
+      tags: tagsWithoutCopies(thread).filter((tag) => !isLedByTag(tag)),
       autoSettleDisabledAt: thread.autoSettleDisabledAt ?? null,
       lastVisitedAt: thread.lastVisitedAt,
-      leadSince: thread.leadSince ?? null,
+      leadSince: isLeadThread(thread) ? (thread.leadSince ?? null) : null,
       ...(thread.toolOverrides === undefined ? {} : { toolOverrides: thread.toolOverrides }),
       pullRequests: threadPullRequestsOf(thread),
       issues: thread.issues ?? [],
@@ -624,6 +722,7 @@ const make = Effect.gen(function* () {
   return ThreadDeparture.of({
     movesWhole,
     leaves,
+    tell,
     send,
     giveUp,
     left: family.left,

@@ -246,7 +246,7 @@ const make = Effect.gen(function* () {
               payload: thread,
             },
             ...historyEvents(threadId, input.messages),
-            ...(arrived?.events ?? []),
+            ...(arrived?.events(workspace) ?? []),
           ],
         })
         .pipe(

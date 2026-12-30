@@ -35,12 +35,15 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
   family: MovedThreadState["family"],
   {
     from,
+    isLead,
     here,
     linkOrigin,
     taggedHere,
     confirmsMove,
   }: {
     readonly from: FamilyThread;
+    /** The lead tags of a subagent do not count, so a lead does not become one. */
+    readonly isLead: boolean;
     readonly here: EnvironmentId;
     readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
     /** The threads here that a lead's tag can name, as it holds only the end of an id. */
@@ -81,7 +84,7 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
   const thread: Partial<OrchestrationV2AppThread> =
     parent === null || !isParentTrue
       ? {}
-      : record !== undefined && tag === null && parentHere !== undefined
+      : record !== undefined && tag === null && !isLead && parentHere !== undefined
         ? {
             forkedFrom: { type: "node", nodeId: record.id },
             lineage: {
@@ -90,7 +93,13 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
               rootThreadId: parentHere,
             },
           }
-        : { delegatedFrom: parent };
+        : {
+            delegatedFrom: parent,
+            // So that it reports to the parent here like a subagent does (`asReporting`).
+            ...(record !== undefined && parentHere !== undefined
+              ? { forkedFrom: { type: "node", nodeId: record.id } }
+              : {}),
+          };
   const unconfirmed =
     tag ??
     (isParentTrue || record === undefined || parentHere === undefined

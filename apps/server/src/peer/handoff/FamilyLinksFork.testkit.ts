@@ -406,6 +406,7 @@ export const adopt = Effect.fn("adopt")(function* (on: Machine, parent: ThreadId
   const now = yield* DateTime.now;
   const task = NodeId.make(`node:task:${id}`);
   const { thread } = yield* on.projections.getThreadRecords(child, []);
+  const { thread: above } = yield* on.projections.getThreadRecords(parent, []);
   yield* on.sink.write({
     events: [
       {
@@ -443,6 +444,9 @@ export const adopt = Effect.fn("adopt")(function* (on: Machine, parent: ThreadId
         occurredAt: now,
         payload: {
           ...thread,
+          // A subagent starts as a copy of its parent.
+          tags: above.tags,
+          leadSince: above.leadSince,
           lineage: {
             parentThreadId: parent,
             relationshipToParent: "subagent",
