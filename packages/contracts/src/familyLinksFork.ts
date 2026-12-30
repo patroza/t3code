@@ -1,7 +1,7 @@
 /** Fork: how parent and child threads find each other again after one of them moved. */
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, NodeId, RuntimeRequestId, ThreadId } from "./baseSchemas.ts";
+import { EnvironmentId, NodeId, RunId, RuntimeRequestId, ThreadId } from "./baseSchemas.ts";
 
 export const FamilyThread = Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId });
 export type FamilyThread = typeof FamilyThread.Type;
@@ -12,6 +12,13 @@ export const FamilyWait = Schema.Struct({
   machine: Schema.String,
 });
 export type FamilyWait = typeof FamilyWait.Type;
+
+/** Where a child was before a move that nobody could confirm yet, to go back to if it is untrue. */
+export const FamilyOrigin = Schema.Struct({
+  ...FamilyThread.fields,
+  label: Schema.String,
+  runId: Schema.optionalKey(RunId),
+});
 
 /** The thread's parent moved. `taskId` is the new parent's record of it, if it keeps one. */
 export const ParentMoved = Schema.Struct({
@@ -33,7 +40,14 @@ export type ChildMoved = typeof ChildMoved.Type;
 /** What a thread's record of its family can change to, under that thread's own lock. */
 export const FamilyChange = Schema.Union([
   ParentMoved,
-  ChildMoved,
+  /** `unproven`: this machine has no link to ask the new place whether the child came there. */
+  Schema.Struct({ ...ChildMoved.fields, unproven: Schema.optionalKey(Schema.Boolean) }),
+  /** The answer, once there is one, for the child that is said to be there. */
+  Schema.Struct({
+    type: Schema.Literal("origin"),
+    child: FamilyThread,
+    isTrue: Schema.Boolean,
+  }),
   /** The copy a move left behind has no family any more. */
   Schema.Struct({ type: Schema.Literal("detach") }),
   Schema.Struct({

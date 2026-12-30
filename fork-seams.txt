@@ -139,7 +139,7 @@ apps/server/src/orchestration-v2/ThreadManagementService.ts  # identity: sendToT
 apps/server/src/orchestration-v2/ThreadSettlementService.ts  # delegated-open-pr: keep delegated threads from auto-settling while an owned PR is open (delegatedOpenPullRequestFork.ts); lead-threads: a lead's settle script waits for its threads in the same worktree (LeadThreadSettledFork.ts)
 apps/server/src/orchestration-v2/restartSteerPrompt.ts  # lead-threads: a card answer in a prompt says the card is closed (withCardAnswerNote, UserCardAnswerFork.ts)
 apps/server/src/orchestration-v2/runtimeLayer.ts  # whole-thread-move: provides the receiver to the import and its tool (peer/handoff/threadArrivalLayerFork.ts)
-apps/server/src/peer/PeerForwarding.ts  # lead-threads: the sender says whether it is a lead
+apps/server/src/peer/PeerForwarding.ts  # lead-threads: the sender says whether it is a lead; lead-links: refuseUnconfirmed keeps a parent away from a thread its child is only said to have become (handoff/unconfirmedChildFork.ts)
 apps/server/src/peer/PeerMcpClient.ts  # lead-threads: sends that as a header (orchestration-v2/LeadFamilyFork.ts)
 apps/server/src/peer/RemoteDelegation.ts  # quota-hold: forwards remote child quota holds to parent notifications (syncRemoteQuotaHold, DelegateQuotaHoldFork.ts) and reads them for task_status (runQuotaHold); family-links: leaves tasks to the old copy that follows them, looks for a child that moved, and notes questions for it (handoff/FamilyLinksFork.ts)
 apps/server/src/peer/handoff/HandoffImport.ts  # whole-thread-move: discard, for an import refused before it looks at its bundle

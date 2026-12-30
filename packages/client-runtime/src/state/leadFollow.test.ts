@@ -108,6 +108,37 @@ it("follows a lead through several places, and a thread whose lead could not be 
   expect(leadFollows([home, place("far", [])]).moves).toEqual([]);
 });
 
+it("does not take another machine's thread for the lead of a sub-lead", () => {
+  const sub = lead("sub");
+  const named = { ...sub, tags: [...(sub.tags ?? []), ledByTag("lead")] };
+  // Any machine can have a thread of that name that "moved" to a lead of its own.
+  const evil = place("evil", [
+    shell("lead", { tags: [LEAD_THREAD_TAG], ...left("evil", "evil lead") }),
+    lead("evil lead", ref("evil", "lead")),
+  ]);
+  const home = place("home", [lead("lead"), named]);
+  const away = place("away", [named]);
+  for (const places of [
+    [home, evil],
+    [evil, home],
+    [evil, old, now, away],
+    [now, old, away, evil],
+  ])
+    expect(leadFollows(places)).toMatchObject({ moves: [] });
+  // Where only one machine has it, or its own one does, it follows.
+  expect(leadFollows([away, old, now]).moves).toMatchObject([{ lead: ref("new", "lead 2") }]);
+  const left2 = place("old", [...old.threads, named]);
+  for (const places of [
+    [evil, left2, now],
+    [now, left2, evil],
+  ])
+    expect(leadFollows(places).moves).toMatchObject([
+      { thread: ref("old", "sub"), lead: ref("new", "lead 2") },
+    ]);
+  // A machine that is off now cannot vouch for a name.
+  expect(leadFollows([away, { ...old, connected: false }, now]).moves).toEqual([]);
+});
+
 it("sends one change from several open apps, and tries a failed one again", async () => {
   vi.useFakeTimers();
   onTestFinished(() => void vi.useRealTimers());

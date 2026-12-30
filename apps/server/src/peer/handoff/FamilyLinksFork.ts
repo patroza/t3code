@@ -63,6 +63,7 @@ import { forkParked } from "../../serverActivation.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { remoteQuestionNotice, remoteQuestionPrefix } from "../remoteQuestion.ts";
+import { arrivedOver } from "./familyLandingFork.ts";
 import { noteTaskQuestions, questionsOfTask } from "./familyQuestionsFork.ts";
 
 const LOOK_EVERY = "10 seconds";
@@ -289,6 +290,26 @@ const make = Effect.gen(function* () {
       : (traces.find((trace) => trace.threadId === threadId) ?? null);
   });
 
+  /**
+   * Whether the thread at `at` came from `origin`, in one move or several, as each place it was at
+   * says itself. A wait: one of them cannot be asked.
+   */
+  const cameAllFrom = Effect.fnUntraced(function* (
+    as: ThreadId,
+    at: FamilyThread,
+    origin: FamilyThread,
+  ) {
+    let place = at;
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const trace = yield* traceOf(as, place);
+      if (trace !== null && "reason" in trace) return trace;
+      if (trace?.from === undefined) return false;
+      if (sameThread(trace.from, origin)) return true;
+      place = trace.from;
+    }
+    return false;
+  });
+
   /** Whether the thread at `to` says that it came from `from`. A wait: nobody there to ask. */
   const cameFrom = Effect.fnUntraced(function* (
     as: ThreadId,
@@ -320,14 +341,14 @@ const make = Effect.gen(function* () {
 
   /** Whether a parent here may get this thread: it knows it, or nobody but the user put it there. */
   const accepts = (
-    parent: Pick<OrchestrationV2AppThread, "linkOrigin">,
+    parent: OrchestrationV2AppThread,
     tasks: ReadonlyArray<OrchestrationV2Subagent>,
     thread: OrchestrationV2AppThread,
   ) => {
     const { linkOrigin, movedFrom } = thread;
     if (linkOrigin === undefined || linkOrigin.adopted === true) return true;
     if (thread.tags?.includes(PLACED_HERE_TAG) === true) return true;
-    if (parent.linkOrigin?.sessionId === linkOrigin.sessionId) return true;
+    if (arrivedOver(parent, linkOrigin)) return true;
     return tasks.some((task) => {
       const child = childOf(task, here);
       return (
@@ -371,14 +392,28 @@ const make = Effect.gen(function* () {
     }
     if (change.type === "child") {
       // The thread there says so too, or a child's machine could send what the parent does next to
-      // any thread. A machine without a link gets nothing from this one either way.
-      if (change.from.environmentId !== here) {
-        const arrived = yield* cameFrom(threadId, change.to, change.from);
-        if (arrived === false) return yield* unproven;
-        if (arrived !== true && arrived.reason === "offline")
+      // any thread. Without a link to ask there, it is noted as a claim, and nothing goes there.
+      const { type, from, to } = change;
+      const claimed = (yield* tasksOf(threadId)).flatMap(({ remoteChild }) =>
+        remoteChild?.claimedFrom !== undefined && sameThread(remoteChild, from)
+          ? [remoteChild.claimedFrom]
+          : [],
+      )[0];
+      let isUnproven = false;
+      if (from.environmentId !== here) {
+        const arrived = yield* cameAllFrom(threadId, to, claimed ?? from);
+        if (arrived === false) {
+          yield* updateWaits(threadId, [{ child: from, wait: null }]);
+          return yield* unproven;
+        }
+        if (arrived !== true && (arrived.reason !== "unlinked" || to.environmentId === here)) {
+          // On this lead's list too, which is where the user looks.
+          yield* updateWaits(threadId, [{ child: from, wait: arrived }]);
           return answer({ state: "moving", wait: arrived });
+        }
+        isUnproven = arrived !== true;
       }
-      yield* update(threadId, change);
+      yield* update(threadId, { type, from, to, unproven: isUnproven });
       return answer({ state: "applied" });
     }
     const thread = yield* threadOf(threadId);
@@ -529,6 +564,9 @@ const make = Effect.gen(function* () {
             label: task.remoteChild?.label ?? label,
             ...(title == null ? {} : { title }),
             ...(owed ? { relayed: true } : {}),
+            ...(task.remoteChild?.claimedFrom === undefined
+              ? {}
+              : { claimedFrom: task.remoteChild.claimedFrom }),
           },
         };
       }),
@@ -992,6 +1030,32 @@ const make = Effect.gen(function* () {
     Effect.ignoreCause(step, { log: true }),
   ).pipe(Effect.asVoid);
 
+  /** Asks the places children are said to have moved to, now that some may be linked. */
+  const settleClaims = Effect.gen(function* () {
+    const rows = yield* sql<{ readonly thread_id: ThreadId }>`
+      SELECT DISTINCT thread_id FROM orchestration_v2_projection_subagents
+      WHERE ${sql.literal(REMOTE_DELEGATED_TASK_CONDITION)}
+        AND json_type(payload_json, '$.remoteChild.claimedFrom') = 'object'`.pipe(
+      NodeSqliteClient.readOnly,
+    );
+    for (const { thread_id: owner } of rows) {
+      if ((yield* threadOf(owner)).handoff?.state === "departed") continue;
+      const claims = new Map(
+        (yield* tasksOf(owner)).flatMap(({ remoteChild }) =>
+          remoteChild?.claimedFrom === undefined
+            ? []
+            : [[keyOf(remoteChild), [remoteChild, remoteChild.claimedFrom]] as const],
+        ),
+      );
+      for (const [{ environmentId, threadId }, origin] of claims.values()) {
+        const child = { environmentId, threadId };
+        const isTrue = yield* cameAllFrom(owner, child, origin);
+        if (typeof isTrue === "boolean") yield* update(owner, { type: "origin", child, isTrue });
+        else if (isTrue.reason !== "unlinked") yield* updateWaits(owner, [{ child, wait: isTrue }]);
+      }
+    }
+  });
+
   const ask = Effect.gen(function* () {
     const linked = new Set((yield* links.list).map(({ environmentId }): string => environmentId));
     if (linked.size === 0) return;
@@ -1040,6 +1104,7 @@ const make = Effect.gen(function* () {
       WHERE ${active}`.pipe(NodeSqliteClient.readOnly);
     for (const { owner, environment: at, there } of children)
       put(at, { owner, there, is: "child" });
+    yield* Effect.ignoreCause(settleClaims, { log: true });
     const told = yield* sql<Row>`
       SELECT * FROM t3_fork_family_updates
       WHERE state = 'done' AND change_json LIKE '%"type":"parent"%'`;
@@ -1271,7 +1336,10 @@ const make = Effect.gen(function* () {
       const parent = { environmentId: here, threadId: parentThreadId };
       const change = { type: "child" as const, from: child, to: trace.to };
       const reply = yield* deliver(parentThreadId, parent, change);
-      return reply.state === "applied" || reply.state === "moving";
+      if (reply.state !== "moving") return reply.state === "applied";
+      // Who follows the task looks again at once, and its new place cannot be asked yet.
+      yield* Effect.sleep(LOOK_EVERY);
+      return true;
     },
     Effect.orElseSucceed(() => false),
   );

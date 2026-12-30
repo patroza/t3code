@@ -52,6 +52,13 @@ export const childOf = (
         ? null
         : { environmentId: task.remoteChild.environmentId, threadId: task.remoteChild.threadId };
 
+/** Whether this machine still has to ask if a child of these tasks really moved to that place. */
+export const isUnconfirmed = (
+  tasks: ReadonlyArray<Pick<OrchestrationV2Subagent, "remoteChild">>,
+  at: FamilyThread,
+): boolean =>
+  tasks.some(({ remoteChild }) => remoteChild?.claimedFrom !== undefined && same(remoteChild, at));
+
 export const withoutFamily = <Thread extends OrchestrationV2AppThread>(thread: Thread): Thread => {
   const { delegatedFrom: _parent, ...rest } = thread;
   return {
@@ -238,7 +245,17 @@ export const familyUpdate = (
         const relayed = task.remoteChild?.relayed === true && task.result === null;
         if (environmentId === here && !relayed)
           return taskEvents(task, { childThreadId: threadId, remoteChild: undefined });
-        const { runId, waits: _waits, ...before } = task.remoteChild ?? { runId: undefined };
+        const {
+          runId,
+          waits: _waits,
+          claimedFrom,
+          ...before
+        } = task.remoteChild ?? { runId: undefined, label: "" };
+        const origin = claimedFrom ?? {
+          ...child,
+          label: before.label,
+          ...(runId === undefined ? {} : { runId }),
+        };
         return taskEvents(task, {
           childThreadId: null,
           remoteChild: {
@@ -248,7 +265,23 @@ export const familyUpdate = (
             label,
             // The run it named stayed behind. What waited there runs as a new one.
             ...(runId === undefined || task.result === null ? {} : { runId }),
+            ...(change.unproven === true
+              ? { claimedFrom: origin, waits: { reason: "unlinked" as const, machine: label } }
+              : {}),
           },
+        });
+      });
+    case "origin":
+      return subagents.flatMap((task) => {
+        const child = childOf(task, here);
+        if (child === null || !same(child, change.child)) return [];
+        const { claimedFrom, waits: _waits, ...remoteChild } = task.remoteChild ?? {};
+        if (claimedFrom === undefined) return [];
+        return taskEvents(task, {
+          childThreadId: null,
+          remoteChild: { ...remoteChild, ...(change.isTrue ? {} : claimedFrom) } as NonNullable<
+            typeof task.remoteChild
+          >,
         });
       });
     case "waits":

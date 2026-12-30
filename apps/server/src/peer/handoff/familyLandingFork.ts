@@ -16,6 +16,19 @@ import * as Effect from "effect/Effect";
 import { childOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 
+/**
+ * Whether this thread came here itself over that link, and the user has not taken it over since. The
+ * machine behind the link gave it to this one, so it may add to it, and to nothing else.
+ */
+export const arrivedOver = (
+  thread: Pick<OrchestrationV2AppThread, "linkOrigin" | "movedFrom">,
+  linkOrigin: Pick<OrchestrationV2LinkOrigin, "sessionId"> | undefined,
+): boolean =>
+  linkOrigin !== undefined &&
+  thread.movedFrom !== undefined &&
+  thread.linkOrigin?.sessionId === linkOrigin.sessionId &&
+  thread.linkOrigin.adopted !== true;
+
 export const landFamily = Effect.fn("FamilyLinks.land")(function* (
   threads: Pick<ThreadManagementService["Service"], "getThreadRecords">,
   threadId: ThreadId,
@@ -39,33 +52,34 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
   const parent = family?.parent ?? null;
   const fenced = linkOrigin !== undefined && linkOriginIsFenced(linkOrigin);
   const tag = family?.leadTag != null && isLedByTag(family.leadTag) ? family.leadTag : null;
-  const parentHere =
-    parent?.environmentId === here
-      ? parent.threadId
-      : tag === null
-        ? undefined
-        : (yield* taggedHere(tag))[0];
-  const known =
-    parentHere === undefined
-      ? undefined
-      : yield* threads
-          .getThreadRecords(parentHere, ["subagents"])
-          .pipe(Effect.orElseSucceed(() => undefined));
-  const records = (known?.subagents ?? []).filter((task) => {
-    const child = childOf(task, here);
-    return child?.environmentId === from.environmentId && child.threadId === from.threadId;
+  /** What the lead here knows of the thread that comes, and whether that makes it its child. */
+  const underLead = Effect.fnUntraced(function* (leadId: ThreadId) {
+    const known = yield* threads
+      .getThreadRecords(leadId, ["subagents"])
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const records = (known?.subagents ?? []).filter((task) => {
+      const child = childOf(task, here);
+      return child?.environmentId === from.environmentId && child.threadId === from.threadId;
+    });
+    const record = records.findLast(({ result }) => result === null) ?? records.at(-1);
+    // A lead here has to know the thread that comes, and the thread has to be the one it says it
+    // is, unless both came over this link. Otherwise any machine could put a thread under one of
+    // the user's leads, or take a child's place.
+    const isTrue =
+      !fenced ||
+      (known !== undefined && arrivedOver(known.thread, linkOrigin)) ||
+      (record !== undefined && confirmsMove !== undefined && (yield* confirmsMove(leadId)));
+    return { record, isTrue };
   });
-  const record = records.findLast(({ result }) => result === null) ?? records.at(-1);
-  // A parent here has to know the thread that comes, and the thread has to be the one it says it
-  // is. Otherwise any machine could put a thread under one of the user's, or take a child's place.
-  const isTrue =
-    parentHere === undefined ||
-    !fenced ||
-    (record !== undefined &&
-      (known?.thread.linkOrigin?.sessionId === linkOrigin?.sessionId ||
-        (confirmsMove !== undefined && (yield* confirmsMove(parentHere)))));
+  const parentHere = parent?.environmentId === here ? parent.threadId : undefined;
+  const underParent = parentHere === undefined ? undefined : yield* underLead(parentHere);
+  // The tag can name another lead than the parent, so each is checked for itself.
+  const tagged = tag === null ? [] : yield* taggedHere(tag);
+  const isTagTrue = (yield* Effect.forEach(tagged, underLead)).every(({ isTrue }) => isTrue);
+  const isParentTrue = underParent?.isTrue !== false;
+  const record = underParent?.record;
   const thread: Partial<OrchestrationV2AppThread> =
-    parent === null || !isTrue
+    parent === null || !isParentTrue
       ? {}
       : record !== undefined && tag === null && parentHere !== undefined
         ? {
@@ -78,17 +92,17 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
           }
         : { delegatedFrom: parent };
   const unconfirmed =
-    tag ?? (record === undefined || parentHere === undefined ? null : ledByTag(parentHere));
+    tag ??
+    (isParentTrue || record === undefined || parentHere === undefined
+      ? null
+      : ledByTag(parentHere));
   return {
     thread,
     // Not cut off without a word: an app of the user that knows both can put it back.
-    tags: isTrue
-      ? tag === null
+    tags:
+      unconfirmed === null
         ? []
-        : [tag]
-      : unconfirmed === null
-        ? []
-        : [wasLedByTag(unconfirmed)],
+        : [tag !== null && isTagTrue && isParentTrue ? tag : wasLedByTag(unconfirmed)],
     events: (occurredAt: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEvent> =>
       (family?.tasks ?? []).map((task) => {
         const id = NodeId.make(movedTaskId(threadId, task.id));

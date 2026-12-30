@@ -295,6 +295,9 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
         projections: Context.get(core, ProjectionStore.ProjectionStoreV2),
         family,
         handoff: Effect.map(now, (context) => Context.get(context, ThreadHandoff.ThreadHandoff)),
+        forwarding: Effect.map(now, (context) =>
+          Context.get(context, PeerForwarding.PeerForwarding),
+        ),
         remote: Effect.map(now, (context) =>
           Context.get(context, RemoteDelegation.RemoteDelegation),
         ),

@@ -12,6 +12,7 @@ import {
   LEAD_THREAD_TAG,
   ledByTag,
   ledByTagOf,
+  wasLedByTag,
 } from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -1137,6 +1138,27 @@ it.live("a linked machine cannot steer this one to a thread it picks", () =>
       expect(yield* Effect.flip(claim)).toMatchObject({ code: "capability_denied" });
 
       // Work a thread arrives with is never followed or stopped from here.
+      const mine = yield* createLead(b, "thread:mine");
+      const named = yield* landFamily(
+        b.projections as never,
+        "thread:two-leads" as ThreadId,
+        {
+          parent: { ...at(b, there), title: "Theirs" },
+          leadTag: ledByTag(mine),
+          tasks: [],
+        },
+        {
+          from: at(a, "thread:any" as ThreadId),
+          here: b.environmentId,
+          linkOrigin: { ...thread.linkOrigin!, access: "auto" },
+          taggedHere: () => Effect.succeed([mine]),
+          confirmsMove: () => Effect.succeed(true),
+        },
+      );
+      // Its parent came over the same link. The lead its tag names did not, and knows nothing of it.
+      expect(named.thread.delegatedFrom?.threadId).toBe(there);
+      expect(named.tags).toEqual([wasLedByTag(ledByTag(mine))]);
+
       const landed = yield* landFamily(
         b.projections as never,
         there,
@@ -1165,4 +1187,144 @@ it.live("a linked machine cannot steer this one to a thread it picks", () =>
       yield* release;
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([{ first: "lead" }, { first: "sub-lead" }] as const)(
+  "a lead and its sub-lead stay connected over a limited link ($first first)",
+  ({ first }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b, "auto");
+        const top = yield* createLead(a, "thread:top");
+        const under = Effect.fn("under")(function* (id: string) {
+          const sub = yield* createLead(a, id);
+          yield* a.orchestrator.dispatch({
+            type: "thread.tag.set",
+            commandId: CommandId.make(`command:${id}`),
+            threadId: sub,
+            tag: ledByTag(top),
+            tagged: true,
+            leadParent: { ...at(a, top), title: "Top" },
+          });
+          return sub;
+        });
+        const sub = yield* under("thread:sub");
+        const late = yield* under("thread:late");
+        const early = first === "lead" ? undefined : yield* move(a, sub, b);
+        const topThere = yield* move(a, top, b);
+        const subThere = early ?? (yield* move(a, sub, b));
+        yield* settle(a, b);
+        expect(ledByTagOf(yield* threadAt(b, subThere))).toBe(ledByTag(topThere));
+        // Once the user has taken the lead over, the link can add nothing to it any more.
+        yield* (yield* b.handoff).adopt(topThere);
+        const lateThere = yield* move(a, late, b);
+        yield* settle(a, b);
+        expect(ledByTagOf(yield* threadAt(b, lateThere))).toBeNull();
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+/** A lead at Alpha whose child at Mallory is done, and what its record says of it. */
+const guestWorker = Effect.fn("guestWorker")(function* (a: Machine, m: Machine) {
+  const lead = yield* createLead(a, "thread:lead");
+  const release = yield* holdTurns(a);
+  yield* say(a, lead, "Begin");
+  yield* running(a, lead);
+  const { child } = yield* delegate(a, lead, m, "worker");
+  yield* release;
+  yield* quiet(a, lead);
+  yield* until(a, lead, ({ subagents }) => subagents.every(({ result }) => result !== null));
+  const record = Effect.map(
+    a.projections.getThreadRecords(lead, ["subagents"]),
+    ({ subagents }) => subagents[0]!.remoteChild!,
+  );
+  /** What this lead would do next to the thread at that place. */
+  const stop = (on: Machine, threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const { thread } = yield* a.projections.getThreadRecords(lead, []);
+      const scope = {
+        environmentId: a.environmentId,
+        requestNamespace: "test:stop",
+        thread: {
+          threadId: lead,
+          providerSessionId: "session",
+          providerInstanceId: thread.providerInstanceId,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+      } as never;
+      return yield* (yield* a.forwarding).interruptThread(scope, on.environmentId, {
+        threadId,
+        stop: true,
+      } as never);
+    });
+  return { lead, child, record, stop };
+});
+
+it.live("a machine too old to confirm a child's move is waited for and named", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const m = yield* net.machine("Mallory");
+      const c = yield* net.machine("Gamma", { old: true });
+      yield* net.link(a, m);
+      yield* net.link(a, c);
+      const { child, record } = yield* guestWorker(a, m);
+      const foreign = yield* create(c, "thread:foreign");
+      yield* pretendLeft(m, child, at(c, foreign));
+      yield* Effect.flatMap(a.family, (links) => links.ask);
+      yield* settle(a);
+      expect(yield* record).toMatchObject({
+        ...at(m, child),
+        waits: { reason: "old", machine: "Gamma" },
+      });
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([{ honest: false }, { honest: true }])(
+  "a child's move nobody can confirm stays a claim until that machine is linked (true: $honest)",
+  ({ honest }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const m = yield* net.machine("Mallory");
+        const c = yield* net.machine("Gamma");
+        yield* net.link(a, m);
+        yield* net.link(m, c);
+        const { child, record, stop } = yield* guestWorker(a, m);
+        const foreign = honest ? yield* move(m, child, c) : yield* create(c, "thread:foreign");
+        if (!honest) yield* pretendLeft(m, child, at(c, foreign));
+        const ask = Effect.flatMap(a.family, (links) => links.ask);
+        yield* ask;
+        yield* settle(a);
+        expect(yield* record).toMatchObject({
+          ...at(c, foreign),
+          waits: { reason: "unlinked" },
+          claimedFrom: at(m, child),
+        });
+
+        // Linked now, but not asked yet: nothing this lead does reaches that thread.
+        yield* net.link(a, c);
+        expect(yield* Effect.flip(stop(c, foreign))).toMatchObject({
+          code: "orchestration_error",
+        });
+        yield* ask;
+        const settled = yield* record;
+        expect(settled).toMatchObject(honest ? at(c, foreign) : at(m, child));
+        expect(settled).not.toHaveProperty("claimedFrom");
+        expect(settled).not.toHaveProperty("waits");
+        if (honest) yield* stop(c, foreign);
+        // The same claim again finds a machine that answers.
+        yield* ask;
+        yield* settle(a);
+        expect(yield* record).toMatchObject(honest ? at(c, foreign) : at(m, child));
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );

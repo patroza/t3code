@@ -118,9 +118,14 @@ export function leadFollows(places: ReadonlyArray<LeadPlace>): LeadFollows {
   for (const thread of placed) {
     const { shell, tag, isFormer, place } = thread;
     const from = shell.delegatedFrom ?? undefined;
-    const named = (byTag.get(tag) ?? []).find(
-      ({ environmentId }) => from === undefined || environmentId === from.environmentId,
-    );
+    const candidates = byTag.get(tag) ?? [];
+    const at = (from ?? thread).environmentId;
+    // The tag of a lead under a lead names no machine, and any machine can have a thread of that
+    // name. The thread's own machine goes first, and otherwise there has to be just one.
+    const named =
+      candidates.find(({ environmentId }) => environmentId === at) ??
+      (from === undefined && candidates.length === 1 ? candidates[0] : undefined);
+    if (named === undefined && from === undefined && candidates.length > 1) continue;
     if (named === undefined) {
       // This app does not know the old place. That the lead says it came from there is enough to
       // show the thread, but not to change it.
@@ -139,6 +144,10 @@ export function leadFollows(places: ReadonlyArray<LeadPlace>): LeadFollows {
     // Its machine could not confirm its lead, so the place it came from has to.
     if (isFormer && (old === undefined || formerLedByTagOf(old.shell) !== tag)) {
       show(thread, lead, shell.linkOrigin?.label ?? place.machine);
+      continue;
+    }
+    if (from === undefined && named.environmentId !== at && !named.place.connected) {
+      show(thread, lead, named.place.machine);
       continue;
     }
     show(thread, lead, place.connected ? null : place.machine);

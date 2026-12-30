@@ -58,7 +58,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
-import { FamilyChange, FamilyWait } from "./familyLinksFork.ts";
+import { FamilyChange, FamilyOrigin, FamilyWait } from "./familyLinksFork.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -1232,6 +1232,8 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
   relayed: Schema.optionalKey(Schema.Boolean),
   /** Fork: what keeps the thread there from pointing to its parent's new place. */
   waits: Schema.optionalKey(FamilyWait),
+  /** Fork: set while its move there is unconfirmed. Nothing is sent there before that. */
+  claimedFrom: Schema.optionalKey(FamilyOrigin),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
