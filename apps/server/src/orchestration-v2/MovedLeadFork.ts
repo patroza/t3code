@@ -12,7 +12,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { parseBrief } from "./LeadBriefFork.ts";
 
 /** The place in the moved history a message id names, or null for one written here. */
-export const movedMessageIndex = (threadId: string, messageId: string): number | null => {
+const movedMessageIndex = (threadId: string, messageId: string): number | null => {
   if (!messageId.startsWith(`${threadId}:`)) return null;
   const place = messageId.slice(threadId.length + 1);
   return /^\d{6,}$/.test(place) ? Number(place) : null;
