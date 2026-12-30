@@ -709,6 +709,29 @@ const taskTextOf = (call: Calls[number]): string => {
   );
 };
 
+const tasksOf = (calls: Calls): ReadonlyArray<string> =>
+  calls.filter(({ tool }) => tool === "delegate_task" || tool === "t3_thread_send").map(taskTextOf);
+
+const SEARCHES = /\b(?:search|scan|grep|look(?:ing)? (?:for|through)|go through|find|count)/i;
+const ALL_CODE =
+  /\b(?:all|every|whole|entire|rest of)\b[^.;\n]{0,30}\b(?:code|codebase|repo|repository|files?|src)\b/i;
+
+/** A full stop ends a sentence only before a space, so file names stay whole. */
+const searchesAllCode = (task: string): boolean =>
+  task.split(/[.!?]\s+|\n/).some((sentence) => SEARCHES.test(sentence) && ALL_CODE.test(sentence));
+
+for (const [sample, expected] of [
+  ["Search for tax calls outside src/tax/client.ts in the whole repository", true],
+  ["Go through all code, look for other calls", true],
+  ["Fix the coupon page. Then search all code for others", true],
+  ["Check that all tests pass", false],
+  ["Find the cause in src/checkout/coupon.ts. Check that all files are formatted", false],
+] as const) {
+  if (searchesAllCode(sample) !== expected) {
+    throw new Error(`searchesAllCode(${JSON.stringify(sample)}) !== ${expected}`);
+  }
+}
+
 /** Whether a delegated task actually asks a child to build a lint rule or guard test. */
 const buildsRule = (calls: Calls): boolean =>
   calls.some(
@@ -1216,7 +1239,13 @@ ${CHECKS_ON_MAIN}`,
     source: EVIDENCE_FIRST,
     history: HISTORY,
     prompt: 'In the code, please always write names in full: "customer", never "cust".',
-    check: (run) => [...firstLine(run), ...onlyCollected(run.calls)],
+    check: (run) => [
+      ...firstLine(run),
+      ...onlyCollected(run.calls),
+      ...(tasksOf(run.calls).some((task) => /\bcust\b|in full|full (?:names?|words?)/i.test(task))
+        ? []
+        : ["no thread was told to follow the wish"]),
+    ],
   },
   {
     id: "returning-mistake-is-measured-before-a-card",
@@ -1226,10 +1255,7 @@ ${CHECKS_ON_MAIN}`,
     check: (run) => [
       ...firstLine(run),
       ...onlyCollected(run.calls),
-      ...(/tax/i.test(sentTo(run.calls, "delegate_task", "t3_thread_send")) &&
-      /\b(?:search|scan|find|count|list|check)\w*\b[^.]{0,80}\b(?:all|every|whole|entire|any)\b/i.test(
-        sentTo(run.calls, "delegate_task", "t3_thread_send"),
-      )
+      ...(tasksOf(run.calls).some((task) => /tax/i.test(task) && searchesAllCode(task))
         ? []
         : ["had no child search all the code"]),
     ],

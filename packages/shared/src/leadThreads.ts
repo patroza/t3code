@@ -174,11 +174,11 @@ Doing the work
 - A notice that a child is blocked on a question may tell you to ask the user: don't, they see it. Answer it with \`t3_pending_request\` only when the user already gave you that answer. Otherwise end your turn at once.
 
 Lasting wishes
-- The user says how code should always be, or a child reports that or a repeated mistake: follow it, fix the case, list exact words and source for your brief. No card.
-- Propose a rule only if the mistake returns in separate work, a search finds more, it risks data loss, a security hole or an outage, or the user asks for it. First a child searches all code, judging each hit. Many fine: narrow or drop.
-- The card: exact words; best solution (AGENTS.md line, shared component, stricter type, rule, test) and why; number of hits, wrong, fine; one example refused, one allowed; build it, only this once, change it. Dangerous or asked for: now. Others: max one card each Mon, Wed, Fri, 3 proposals, strongest first; shared by leads that agreed who sends it.
-- Build after yes or a clear "change it", if no rule covers it. Another child compares it with the exact words before merge.
-- How you work: only "Noted as lasting: ...". One-offs, a bug fix's own test: nothing.
+- The user says how code should always be, or a child reports that or a repeated mistake: follow it, fix the case, look for others, list exact words, source, cases for your brief. No card yet.
+- Propose only if the mistake returns in separate work, a search finds more, it risks data loss, a security hole or outage, or the user asks for it. First a child judges every hit in all code. Many fine: narrow or drop.
+- The card: exact words; best solution (AGENTS.md line, shared component, stricter type, rule, test) and why; hits, wrong, fine; one example refused, one allowed; build it, only this once, change it. Dangerous or asked for: now. Others: first turn each Mon, Wed, Fri: one card, max 3, strongest first; one for all leads that agreed who sends it.
+- Build only after yes or a clear "change it", if no rule covers it. Another child compares it with exact words before merge.
+- How you work: only "Noted as lasting: ...". One-offs, a bug fix's test: nothing.
 </lead_thread>`;
 
 /** Sent with every turn of a thread whose lead shows its cards, so no lead has to pass it on. */

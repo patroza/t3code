@@ -959,6 +959,31 @@ it("gives a fresh lead a few unfinished rules at a time, those being built first
   assert.deepEqual(listed({ ...few, ruleStates }).slice(0, 2), [1, 5]);
 });
 
+it("asks which answer holds when a yes and a no became one wish", () => {
+  const fresh = (detail: string) =>
+    freshPrompt({ ...PREVIOUS, ruleStates: [{ id: "3", state: "unasked", detail }] }, []);
+  const both = fresh("other wording once, agreed; rule a");
+  assert.include(both, "unasked: other wording once, agreed; rule a");
+  assert.include(both, "ask on one card for all of them which answer holds");
+  // A no alone loses nothing while the wish is only collected.
+  assert.notInclude(fresh("other wording once"), "unfinished");
+});
+
+it("keeps earlier answers when a note adds a case, until the user answers again", () => {
+  const before: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [{ id: "3", state: "unasked", detail: "other wording once, agreed; rule a" }],
+  };
+  const noted = (state: string, detail: string, previous = before) =>
+    briefOf({ ruleStates: [{ ids: ["3"], state, detail }] }, previous);
+  const detailOf = (brief: StoredBrief) => brief.ruleStates?.[0]?.detail;
+  assert.equal(detailOf(noted("unasked", "seen twice")), "other wording once, agreed; seen twice");
+  assert.equal(detailOf(noted("unasked", "")), "other wording once, agreed");
+  const asked = noted("asked", "other wording once, agreed; card open");
+  assert.equal(detailOf(asked), "other wording once, agreed; card open");
+  assert.equal(detailOf(noted("agreed", "rule b", asked)), "rule b");
+});
+
 it("lets no stuck rule keep the others waiting for good", () => {
   const stuck = manyWishes(10, "building");
   const seen = new Set<string>();

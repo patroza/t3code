@@ -5,12 +5,12 @@ upstream's file and stays upstream's apart from the one line that points here. W
 disagree, this file wins.
 
 Follow a lasting directive about code at once. Build no rule unasked. A thread under a lead reports
-it, or a mistake that keeps coming back, to its lead with the maintainer's exact words. A rule is
-proposed only when the mistake came back in separate work, several places have it, one case risks
-data loss, a security hole or an outage, or the maintainer asks for it. The proposal has the exact
-words, the best solution (maybe a stricter type), how many hits are wrong or fine, one example
-refused and one allowed. After a yes, check that no rule covers it. Before the merge, someone other
-than its author compares it with those words.
+it, or a mistake that keeps returning, to its lead with the maintainer's exact words. One without a
+lead asks them on a card or as usual, only when the mistake came back in separate work, several
+places have it, it risks data loss, a security hole or an outage, or they ask. Give the exact words,
+best solution (line here, shared component, stricter type, rule), hits wrong and fine, one example
+refused, one allowed. After a yes, check that no rule covers it. Before the merge, someone other than
+its author compares it with those words.
 
 ## Branches
 
