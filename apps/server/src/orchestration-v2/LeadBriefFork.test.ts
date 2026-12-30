@@ -680,7 +680,7 @@ it("keeps legacy planned briefs readable and asks the lead to sort them on fresh
   };
   assert.deepEqual(parseBrief(renderBrief(legacy)), legacy);
   const fresh = freshPrompt(legacy, []);
-  assert.include(fresh, "at most ONE short card");
+  assert.include(fresh, "no reason for a card");
   assert.include(fresh, "Leave one alone while a card about it is open.");
   assert.include(fresh, "marked `planned`");
   assert.include(fresh, "general yes to cleaning up the brief does not");
@@ -691,7 +691,7 @@ it("keeps legacy planned briefs readable and asks the lead to sort them on fresh
   assert.deepEqual(statesOf(sorted), ["3 agreed", "3.2 none"]);
 });
 
-it("keeps fresh start silent for once/working, checks asked, collects unasked on one card, and follows up agreed", () => {
+it("keeps fresh start silent for once/working, checks asked, only keeps unasked on the list, and follows up agreed", () => {
   const quiet: StoredBrief = {
     ...PREVIOUS,
     ruleStates: [
@@ -709,7 +709,7 @@ it("keeps fresh start silent for once/working, checks asked, collects unasked on
   assert.include(askedFresh, "Leave one alone while a card about it is open.");
   assert.include(askedFresh, "marked `asked`");
   assert.include(askedFresh, "Follow up means: without asking the user again");
-  assert.include(askedFresh, "at most ONE short card");
+  assert.include(askedFresh, "no reason for a card");
 
   const unaskedOnly: StoredBrief = {
     ...PREVIOUS,
@@ -719,9 +719,9 @@ it("keeps fresh start silent for once/working, checks asked, collects unasked on
     ],
   };
   const unaskedFresh = freshPrompt(unaskedOnly, []);
-  assert.include(unaskedFresh, "at most ONE short card");
-  assert.include(unaskedFresh, "Build nothing and start no child");
-  assert.notInclude(unaskedFresh, "already agreed");
+  assert.include(unaskedFresh, "no reason for a card");
+  assert.include(unaskedFresh, "- unasked: 3 | rule a\n- unasked: 3.2 | rule b");
+  assert.notInclude(unaskedFresh, "unfinished");
 
   const agreedOnly: StoredBrief = {
     ...PREVIOUS,
@@ -730,7 +730,7 @@ it("keeps fresh start silent for once/working, checks asked, collects unasked on
   const agreedFresh = freshPrompt(agreedOnly, []);
   assert.include(agreedFresh, "already agreed");
   assert.include(agreedFresh, "without asking the user again");
-  assert.notInclude(agreedFresh, "ONE short card");
+  assert.notInclude(agreedFresh, "no reason for a card");
 });
 
 it("takes no state from the number of a message that holds several decisions", () => {
@@ -957,6 +957,31 @@ it("gives a fresh lead a few unfinished rules at a time, those being built first
     one.id === "1" ? { ...one, state: "building" as const } : one,
   );
   assert.deepEqual(listed({ ...few, ruleStates }).slice(0, 2), [1, 5]);
+});
+
+it("asks which answer holds when a yes and a no became one wish", () => {
+  const fresh = (detail: string) =>
+    freshPrompt({ ...PREVIOUS, ruleStates: [{ id: "3", state: "unasked", detail }] }, []);
+  const both = fresh("other wording once, agreed; rule a");
+  assert.include(both, "unasked: other wording once, agreed; rule a");
+  assert.include(both, "ask on one card for all of them which answer holds");
+  // A no alone loses nothing while the wish is only collected.
+  assert.notInclude(fresh("other wording once"), "unfinished");
+});
+
+it("keeps earlier answers when a note adds a case, until the user answers again", () => {
+  const before: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [{ id: "3", state: "unasked", detail: "other wording once, agreed; rule a" }],
+  };
+  const noted = (state: string, detail: string, previous = before) =>
+    briefOf({ ruleStates: [{ ids: ["3"], state, detail }] }, previous);
+  const detailOf = (brief: StoredBrief) => brief.ruleStates?.[0]?.detail;
+  assert.equal(detailOf(noted("unasked", "seen twice")), "other wording once, agreed; seen twice");
+  assert.equal(detailOf(noted("unasked", "")), "other wording once, agreed");
+  const asked = noted("asked", "other wording once, agreed; card open");
+  assert.equal(detailOf(asked), "other wording once, agreed; card open");
+  assert.equal(detailOf(noted("agreed", "rule b", asked)), "rule b");
 });
 
 it("lets no stuck rule keep the others waiting for good", () => {

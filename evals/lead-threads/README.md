@@ -6,7 +6,7 @@ for the user goes on a card, from a lead and from a thread under it, that a comm
 a code block, a long one before the card and not on it, and that a check-in stays silent
 without news, and that the brief for a fresh context keeps the user's lasting wishes, what others
 passed on and what was promised, and leaves out finished jobs, and that a lasting
-wish about code becomes a lint rule or test. Run it when
+wish about code is collected first, and gets a card for a rule only with evidence. Run it when
 `LEAD_THREAD_INSTRUCTIONS`, `LEAD_CHILD_INSTRUCTIONS`, `leadCatchUpInstructions` or `leadCheckInInstructions` in `packages/shared/src/leadThreads.ts`
 changes, the cases with a card when the description in `apps/server/src/mcp/AskUserTool.ts` does, and the `brief-` cases when `notePrompt` or `LeadNote` in
 `apps/server/src/orchestration-v2/LeadBriefFork.ts` does. This eval belongs to the fork.

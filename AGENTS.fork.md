@@ -4,13 +4,13 @@ Fork-only rules for `patroza/t3code`, a downstream fork of `pingdotgg/t3code`. `
 upstream's file and stays upstream's apart from the one line that points here. Where the two
 disagree, this file wins.
 
-A lasting directive about code becomes a lint rule or a test where one can hold it, not more text
-here. A thread under a lead reports such a directive, or a mistake that keeps coming back, to its
-lead with the maintainer's exact words and builds no rule unasked. The lead asks the maintainer on
-a card first, and a thread without a lead asks the maintainer first in its usual way (same content:
-exact words, the rule in one sentence, one example it refuses and one it allows), and only after a
-yes checks that no rule covers it yet and has it built. Before the merge, someone other than its
-author compares the rule with those exact words.
+Follow a lasting directive about code at once. Build no rule unasked. A thread under a lead reports
+it, or a mistake that keeps returning, to its lead with the maintainer's exact words. One without a
+lead asks them on a card or as usual, only when the mistake came back in separate work, several
+places have it, it risks data loss, a security hole or an outage, or they ask. Give the exact words,
+best solution (line here, shared component, stricter type, rule), hits wrong and fine, one example
+refused, one allowed. After a yes, check that no rule covers it. Before the merge, someone other than
+its author compares it with those words.
 
 ## Branches
 

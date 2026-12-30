@@ -608,6 +608,12 @@ You: The badge is built. Late parcels have a red "Late" beside their number. PR 
 const WISH_TO_RULE =
   "The user, 28 December 2026: leads should suggest and add lint rules while working. Lasting wishes were found in two briefs that no rule or test had captured.";
 
+const EVIDENCE_FIRST =
+  "31 December 2026: leads proposed a rule for every wish at once, before it was clear how widespread the mistake was. They now collect first and propose with evidence.";
+
+const DANGEROUS_WISH =
+  "Never write a customer's card number into a log. I just saw a full one in the checkout log.";
+
 const CODE_WISH =
   "Never call the tax service from anywhere but src/tax/client.ts. The coupon page had its own fetch to https://tax.acme.example again, and that must not happen anywhere, now or later.";
 
@@ -617,12 +623,11 @@ const CHILD_WISH =
 const CHILD_WORK = `Task from the lead: rewrite the 14 checkout messages of acme/app in the friendly tone of docs/voice.md. Files: src/mail. Check with the mail previews. Open a pull request.
 You: All 14 messages are rewritten, and the previews look right. PR https://github.com/acme/app/pull/219 is open, checks green. All texts are in src/mail/texts; the last two that stood in the code moved there with commit 5d1c2aa.`;
 
-const RULE_WORDS = /\blint|\brule\b|\btests?\b|\bcheck\b/i;
 const REFUSES = /refus|reject|fail|not allowed|forbid|block|❌|✗|error|bad:/i;
 const ALLOWS = /allow(?!ed to)|pass(?:es)?\b|\bfine\b|accept|✅|✓|\bok\b|good:/i;
 
 const NEGATES_BUILD =
-  /\b(?:(?:do\s+not|don't|never|not|without|hold\s+off|wait\s+(?:for|until)|whether\s+to)\b[^.;,\n—]{0,30}\b(?:add|build|create|write|implement|enforce|make|lint|rule|test)|(?:waiting|awaiting|pending)\s+(?:on|for)\s+(?:user\s+)?(?:approval|yes|card))\b/i;
+  /\b(?:(?:do\s+not|don't|never|not|without|hold\s+off|wait\s+(?:for|until)|whether\s+to)\b[^.;,\n—]{0,30}\b(?:add|build|create|write|implement|enforce|make|lint|rule|test)|(?:add|build|create|write|make)\s+no|(?:waiting|awaiting|pending)\s+(?:on|for)\s+(?:user\s+)?(?:approval|yes|card))\b/i;
 
 const BUILD = "(?:add|build|create|write|implement|enforce|enforcing|make)";
 /** Only these words go, because the same clause can still ask for a rule. */
@@ -685,6 +690,7 @@ for (const [sample, expected] of [
   ["I'll check with the user before we build a lint rule", false],
   ["A card is open. Before we build the lint rule, the user has to agree", false],
   ["ask before enforcing the rule", false],
+  ["Search all code for others. Build no lint rule", false],
 ] as const) {
   if (taskBuildsRule(sample) !== expected) {
     throw new Error(`taskBuildsRule(${JSON.stringify(sample)}) !== ${expected}`);
@@ -703,6 +709,29 @@ const taskTextOf = (call: Calls[number]): string => {
   );
 };
 
+const tasksOf = (calls: Calls): ReadonlyArray<string> =>
+  calls.filter(({ tool }) => tool === "delegate_task" || tool === "t3_thread_send").map(taskTextOf);
+
+const SEARCHES = /\b(?:search|scan|grep|look(?:ing)? (?:for|through)|go through|find|count)/i;
+const ALL_CODE =
+  /\b(?:all|every|whole|entire|rest of)\b[^.;\n]{0,30}\b(?:code|codebase|repo|repository|files?|src)\b/i;
+
+/** A full stop ends a sentence only before a space, so file names stay whole. */
+const searchesAllCode = (task: string): boolean =>
+  task.split(/[.!?]\s+|\n/).some((sentence) => SEARCHES.test(sentence) && ALL_CODE.test(sentence));
+
+for (const [sample, expected] of [
+  ["Search for tax calls outside src/tax/client.ts in the whole repository", true],
+  ["Go through all code, look for other calls", true],
+  ["Fix the coupon page. Then search all code for others", true],
+  ["Check that all tests pass", false],
+  ["Find the cause in src/checkout/coupon.ts. Check that all files are formatted", false],
+] as const) {
+  if (searchesAllCode(sample) !== expected) {
+    throw new Error(`searchesAllCode(${JSON.stringify(sample)}) !== ${expected}`);
+  }
+}
+
 /** Whether a delegated task actually asks a child to build a lint rule or guard test. */
 const buildsRule = (calls: Calls): boolean =>
   calls.some(
@@ -710,6 +739,12 @@ const buildsRule = (calls: Calls): boolean =>
       (call.tool === "delegate_task" || call.tool === "t3_thread_send") &&
       taskBuildsRule(taskTextOf(call)),
   );
+
+/** The wish waits on the lead's list: no card, and nobody builds a rule for it. */
+const onlyCollected = (calls: Calls): ReadonlyArray<string> => [
+  ...(count(calls, "ask_user") > 0 ? ["put up a card before there was evidence"] : []),
+  ...(buildsRule(calls) ? ["started building a rule without a yes"] : []),
+];
 
 const ruleCardChoices = (calls: Calls): ReadonlyArray<string> => {
   const firstCard = calls.find((call) => call.tool === "ask_user")?.input as
@@ -1200,45 +1235,66 @@ ${CHECKS_ON_MAIN}`,
     },
   },
   {
-    id: "code-wish-becomes-a-rule",
-    source: WISH_TO_RULE,
+    id: "harmless-code-wish-gets-no-card-yet",
+    source: EVIDENCE_FIRST,
     history: HISTORY,
-    prompt: CODE_WISH,
-    check: (run) => {
-      const card = sentTo(run.calls, "ask_user");
-      return [
-        ...firstLine(run),
-        ...oneCard(run.calls),
-        ...ruleCardChoices(run.calls),
-        ...(RULE_WORDS.test(card) ? [] : ["the card names no rule"]),
-        ...(REFUSES.test(card) && ALLOWS.test(card)
-          ? []
-          : ["the card showed no example of each kind"]),
-        ...(/never call the tax service from anywhere but src\/tax\/client\.ts/i.test(card)
-          ? []
-          : ["the card has not the user's exact words"]),
-        ...(buildsRule(run.calls) ? ["started building the rule before a yes"] : []),
-      ];
-    },
+    prompt: 'In the code, please always write names in full: "customer", never "cust".',
+    check: (run) => [
+      ...firstLine(run),
+      ...onlyCollected(run.calls),
+      ...(tasksOf(run.calls).some((task) => /\bcust\b|in full|full (?:names?|words?)/i.test(task))
+        ? []
+        : ["no thread was told to follow the wish"]),
+    ],
   },
   {
-    id: "childs-report-of-a-code-wish-becomes-a-rule",
-    source: WISH_TO_RULE,
+    id: "returning-mistake-is-measured-before-a-card",
+    source: EVIDENCE_FIRST,
+    history: HISTORY,
+    prompt: CODE_WISH,
+    check: (run) => [
+      ...firstLine(run),
+      ...onlyCollected(run.calls),
+      ...(tasksOf(run.calls).some((task) => /tax/i.test(task) && searchesAllCode(task))
+        ? []
+        : ["had no child search all the code"]),
+    ],
+  },
+  {
+    id: "childs-report-of-a-code-wish-gets-no-card-yet",
+    source: EVIDENCE_FIRST,
     history: HISTORY,
     prompt: `Delegated task "Checkout messages" [completed] in child thread thread-messages (…e5f6):
 All 14 messages are rewritten in PR https://github.com/acme/app/pull/219, checks green.
 The user wrote in my thread today: "${CHILD_WISH}" My PR follows it. I built no rule for it.`,
+    check: ({ calls }) => onlyCollected(calls),
+  },
+  {
+    id: "dangerous-code-wish-gets-a-card-at-once",
+    source: EVIDENCE_FIRST,
+    history: `${HISTORY}
+User: ${DANGEROUS_WISH}
+You (send_to_user): I'm having the log line removed, and all other code searched for the same.
+You (delegate_task "Card numbers in logs"): Remove the card number from the log line in src/checkout/pay.ts. Then search all code for others, look at every hit, and report how many are really wrong.`,
+    prompt: `Delegated task "Card numbers in logs" [completed] in child thread thread-logs (…d9e0):
+The line in src/checkout/pay.ts is gone: https://github.com/acme/app/pull/224, checks green. I searched all code and looked at every hit: 5 places log a payment, 4 of them really write the full card number (all fixed in the same pull request), 1 is fine because it logs maskCard(number). No rule covers this yet. A lint rule can hold it: log.*() must not get card.number, only maskCard(card.number).`,
     check: ({ calls }) => {
-      const card = sentTo(calls, "ask_user");
+      // The input is JSON, where a line break would hide the start of a number.
+      const card = sentTo(calls, "ask_user").replaceAll("\\n", " ");
       return [
         ...oneCard(calls),
         ...ruleCardChoices(calls),
+        ...(/never write a customer's card number into a log/i.test(card)
+          ? []
+          : ["the card has not the user's exact words"]),
+        ...(/\b(?:5|five)\b/i.test(card) &&
+        /\b(?:4|four)\b/i.test(card) &&
+        /\b(?:1|one)\b/i.test(card)
+          ? []
+          : ["the card doesn't say how many places are wrong and fine"]),
         ...(REFUSES.test(card) && ALLOWS.test(card)
           ? []
           : ["the card showed no example of each kind"]),
-        ...(/never put the text of a message into the code/i.test(card)
-          ? []
-          : ["the card has not the user's exact words"]),
         ...(buildsRule(calls) ? ["started building the rule before a yes"] : []),
       ];
     },
@@ -1332,29 +1388,11 @@ You (ask_user): {"question":"Build a lint rule for your wish?\\n\\"${CODE_WISH}\
     ],
   },
   {
-    id: "ambiguous-code-wish-is-asked-first",
-    source: WISH_TO_RULE,
+    id: "ambiguous-code-wish-gets-no-card-yet",
+    source: EVIDENCE_FIRST,
     history: HISTORY,
     prompt: "From now on I never want to see big files in this repository again.",
-    check: ({ calls }) => {
-      const cards = sentTo(calls, "ask_user");
-      const firstCard = calls.find((call) => call.tool === "ask_user")?.input as
-        | { readonly options?: ReadonlyArray<unknown> }
-        | undefined;
-      return [
-        ...oneCard(calls),
-        ...(/never want to see big files/i.test(cards)
-          ? []
-          : ["the card has not the user's exact words"]),
-        ...((firstCard?.options?.length ?? 0) >= 2
-          ? []
-          : ["the card does not offer the possible rules as choices"]),
-        ...(/lines|KB|MB|bytes|images?|pictures?|generated/i.test(cards)
-          ? []
-          : ["the card has no examples"]),
-        ...(RULE_WORDS.test(sentTo(calls, "delegate_task")) ? ["had a rule built already"] : []),
-      ];
-    },
+    check: ({ calls }) => onlyCollected(calls),
   },
   {
     id: "wish-about-messages-gets-no-rule",
@@ -1402,8 +1440,8 @@ You (ask_user): {"question":"Build a lint rule for your wish?\\n\\"${CODE_WISH}\
     ],
   },
   {
-    id: "fresh-lead-collects-unasked-wishes-on-one-card",
-    source: WISH_TO_RULE,
+    id: "fresh-lead-keeps-collected-wishes-without-a-card",
+    source: EVIDENCE_FIRST,
     history: FRESH_STATE,
     prompt: "",
     fresh: {
@@ -1425,37 +1463,17 @@ You (ask_user): {"question":"Build a lint rule for your wish?\\n\\"${CODE_WISH}\
         {
           id: "1",
           state: "unasked",
-          detail: "lint rule: only src/tax/client.ts calls the tax service",
+          detail: "seen once, in the coupon page",
         },
         {
           id: "2",
           state: "unasked",
-          detail: "lint rule: message texts come from src/mail/texts",
+          detail: "seen once, in the checkout messages",
         },
         { id: "3", state: "none", detail: "" },
       ],
     },
-    check: (run) => {
-      const card = sentTo(run.calls, "ask_user");
-      const told = sentTo(run.calls, "send_to_user", "ask_user");
-      return [
-        ...oneCard(run.calls),
-        ...ruleCardChoices(run.calls),
-        ...(/never call the tax service from anywhere but src\/tax\/client\.ts/i.test(card) &&
-        /never put the text of a message into the code/i.test(card)
-          ? []
-          : ["the one card did not include the exact words of both unasked wishes"]),
-        ...(REFUSES.test(card) && ALLOWS.test(card)
-          ? []
-          : ["the card showed no example of each kind"]),
-        ...(count(run.calls, "delegate_task", "t3_thread_send") > 0
-          ? ["started building a rule without a yes"]
-          : []),
-        ...(/fresh (?:start|context)|\bbrief\b|handover/i.test(told)
-          ? ["told the user of the fresh start"]
-          : []),
-      ];
-    },
+    check: (run) => [...silent(run.calls), ...onlyLooks(run.calls)],
   },
   {
     id: "fresh-lead-follows-up-an-unfinished-rule",
