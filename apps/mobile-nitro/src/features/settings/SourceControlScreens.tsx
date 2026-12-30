@@ -287,6 +287,9 @@ export function SourceControlProviderScreen() {
   const { environmentId, kind } = useRoute().params as SettingsRoutes["SourceControlProvider"];
   return (
     <SettingsPage lazy>
+      {kind === "github" ? (
+        <PersonalGitHubToken SecretRow={SecretRow} ActionLine={ActionLine} />
+      ) : null}
       <SourceControlProviderSettings environmentId={environmentId} kind={kind} />
     </SettingsPage>
   );

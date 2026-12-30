@@ -26,7 +26,7 @@ apps/mobile-nitro/src/features/home/ThreadListRow.tsx  # lead-threads: passes le
 apps/mobile-nitro/src/features/home/ThreadRowLines.tsx  # lead-threads: useLeadRowLayout and leadRowItem put a lead's projects and thread status into the row layout (features/lead-threads/LeadRow.tsx)
 apps/mobile-nitro/src/features/newChat/NewChatScreen.tsx  # lead-threads: mounts NewLeadThreadButton under the heading, or above the composer when the heading has no room (features/lead-threads/)
 apps/mobile-nitro/src/features/pull-requests/PullRequestOverview.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the native merge menu
-apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows
+apps/mobile-nitro/src/features/settings/SourceControlScreens.tsx  # github-pr-actions: mount the device token field with the native secret and removal rows, on the page per host and the page per machine
 apps/mobile-nitro/src/features/sharing/incomingShareRuntime.ts  # lead-threads: offerShareToLead asks where a share goes while there are leads (features/lead-threads/quickAddActions.ts)
 apps/mobile-nitro/src/features/thread/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou); in a lead, the heading leads to where the approval came up (useApprovalHeading)
 apps/mobile-nitro/src/features/thread/Composer.tsx  # card-answer-box: useAnsweringComposer gives focus, label and placeholder; no banner about a queued message (features/lead-threads/AnsweringCard.tsx); an error goes with the draft it was about
@@ -60,7 +60,7 @@ apps/mobile/src/features/home/ThreadListFilters.tsx  # identity: Mine/Theirs chi
 apps/mobile/src/features/pull-requests/PullRequestMergeControls.tsx  # github-pr-actions: offer an explicit confirmed administrator merge in the merge menu
 apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx  # lead-push: mounts LeadPushSettings (features/lead-threads/); without T3 Connect it returns LeadPushScreen
 apps/mobile/src/features/settings/SettingsRouteScreen.tsx  # lead-push: a build without T3 Connect lists Notifications too (leadPushSettingsRows, features/lead-threads/LeadPushScreen.tsx)
-apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field
+apps/mobile/src/features/settings/SettingsSourceControlDetailRouteScreens.tsx  # github-pr-actions: mount the device GitHub token field on the page per host and the page per machine
 apps/mobile/src/features/sharing/IncomingShareProvider.tsx  # lead-threads: offerShareToLead asks whether a share goes to a lead (features/lead-threads/quickAddActions.ts)
 apps/mobile/src/features/threads/ChildThreadApprovals.tsx  # lead-threads: exports ChildApproval for the list of what needs the user (NeedsYou); in a lead, the heading leads to where the approval came up (useApprovalHeading)
 apps/mobile/src/features/threads/ComposerCamera.tsx  # lead-threads: the camera also opens over the LeadQuickAdd sheet (features/lead-threads/LeadQuickAdd.tsx)
