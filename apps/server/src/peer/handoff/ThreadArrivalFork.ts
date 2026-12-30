@@ -105,7 +105,8 @@ const decodeLimits = Schema.decodeEffect(LimitsJson);
 
 interface Landing {
   readonly source: OrchestratorMcpThreadImportInput["source"];
-  readonly here: EnvironmentId;
+  /** This environment. Only an ordinary import can leave it out. */
+  readonly here?: EnvironmentId | undefined;
   readonly projectId: ProjectId;
   readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
   readonly runtimeMode: RuntimeMode;
@@ -370,6 +371,7 @@ const make = Effect.gen(function* () {
         message: "What was sent ahead of this thread is no longer here. Move it again.",
       });
     if (row === undefined) return { thread: {}, events: [] };
+    if (here === undefined) return yield* invalid("A moved thread needs to know where it arrives.");
     const { total } = row;
     const state = yield* decodeState(row.state_json);
     const fenced = linkOrigin !== undefined && linkOriginIsFenced(linkOrigin);
