@@ -2,7 +2,9 @@ import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import * as DateTime from "effect/DateTime";
+import { formatSnoozeTellMessage, snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import {
@@ -1190,5 +1192,35 @@ it.effect("reads a lead's messages without holding up the server's writes", () =
     );
     assert.isAbove(queries.length, 5);
     assert.deepEqual([...new Set(queries.map(({ connection }) => connection))], ["reader"]);
+  }).pipe(Effect.provide(layerReaderDatabase)),
+);
+
+it.effect("a snoozed question leaves no words of the user, but still reaches a fresh start", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const lead = ThreadId.make("lead");
+    const note = formatSnoozeTellMessage({ untilMs: DateTime.toEpochMillis(at(50)) });
+    const add = (minute: number, id: string, text: string) =>
+      sql`INSERT INTO orchestration_v2_projection_messages
+        (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES (${id}, ${lead}, 'user', 0, ${DateTime.formatIso(at(minute))},
+          ${DateTime.formatIso(at(minute))},
+          ${JSON.stringify({ createdBy: "user", text, attachments: [] })})`;
+    yield* add(1, "message:1", "Ship it on Friday.");
+    yield* add(2, snoozeTellMessageId("card"), note);
+    yield* add(3, "message:2", "And keep the logo red.");
+
+    // The notice keeps its number, or stored briefs would point at the wrong messages.
+    assert.deepEqual(
+      (yield* userStatements(lead)).map(({ number, text }) => [number, text]),
+      [
+        [1, "Ship it on Friday."],
+        [3, "And keep the logo red."],
+      ],
+    );
+    assert.deepEqual(
+      (yield* noticesSince(lead, at(1), "run")).map(({ text }) => text),
+      [note],
+    );
   }).pipe(Effect.provide(layerReaderDatabase)),
 );

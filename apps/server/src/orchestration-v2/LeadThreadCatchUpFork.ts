@@ -32,7 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { showsUser } from "./LeadThreadShellFork.ts";
+import { isSnoozeNotice, showsUser } from "./LeadThreadShellFork.ts";
 import { leadThreadsEnabled } from "./LeadThreadTurnFork.ts";
 import type { OrchestratorV2 } from "./Orchestrator.ts";
 import type { ProjectionStoreV2, ProjectionStoreV2Shape } from "./ProjectionStore.ts";
@@ -146,6 +146,7 @@ export const makeLeadAwayTags = Effect.fn("LeadCatchUp.makeLeadAwayTags")(functi
         AND json_valid(payload_json)
         AND json_extract(payload_json, '$.createdBy') = 'user'
         AND json_extract(payload_json, '$.scheduledTaskId') IS NULL
+        AND NOT ${isSnoozeNotice(sql, "message_id")}
         AND updated_at > ${DateTime.formatIso(DateTime.makeUnsafe(afterMs))}
       ORDER BY updated_at DESC, message_id DESC LIMIT ${MAX_WRITTEN}
     `.pipe(

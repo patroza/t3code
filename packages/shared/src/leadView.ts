@@ -28,6 +28,7 @@ import {
   LEAD_FRESH_MESSAGE_PREFIX,
   LEAD_NOTE_MESSAGE_PREFIX,
 } from "./leadThreads.ts";
+import { isSnoozeTellMessageId } from "./questionSnooze.ts";
 import { isQuestionAnswerMessageId } from "./userCards.ts";
 
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
@@ -400,6 +401,7 @@ const isDirectUserMessage = (
   item.idleCompaction === undefined &&
   item.workflowScript !== true &&
   !isQuestionAnswerMessageId(item.messageId) &&
+  !isSnoozeTellMessageId(item.messageId) &&
   !item.messageId.startsWith(LEAD_NOTE_MESSAGE_PREFIX) &&
   !item.messageId.startsWith(LEAD_FRESH_MESSAGE_PREFIX);
 
