@@ -80,6 +80,7 @@ import {
 } from "../antigravityAuthSupport.ts";
 import type { AntigravityAcpRuntimeInput } from "../acp/AntigravityAcpSupport.ts";
 import { makeAntigravitySessionShell } from "../acp/AntigravitySessionShell.ts";
+import { withoutAntigravityServerToken } from "../antigravityServerTokenFork.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { makeSharedAcpProcesses } from "@t3tools/provider-acp/server/SharedAcpProcess";
 import type { ServerProviderDraft } from "@t3tools/provider-core/server/snapshotProbe";
@@ -135,7 +136,7 @@ const sharedProcessKey = (
   JSON.stringify([
     executable.executablePath,
     executable.version,
-    process,
+    withoutAntigravityServerToken(process),
     mcpServers
       .map((server) => {
         const url = "url" in server ? String(server.url) : "";
