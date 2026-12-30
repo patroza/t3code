@@ -80,3 +80,9 @@ export const awaitsUserCard = <Input, E, R>(
     read(input, ["runtimeRequests"], { runtimeRequestStatuses: ["pending"] }),
     ({ runtimeRequests }) => runtimeRequests.some((request) => isUserCardId(request.id)),
   );
+
+/** The open questions a delegating agent may hear of. Only the user answers an `ask_user` card. */
+export const agentQuestions = <Request extends Pick<OrchestrationV2RuntimeRequest, "id" | "kind">>(
+  requests: ReadonlyArray<Request>,
+): ReadonlyArray<Request> =>
+  requests.filter(({ id, kind }) => kind === "user_input" && !isUserCardId(id));

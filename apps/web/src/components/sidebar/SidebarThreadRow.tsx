@@ -1395,7 +1395,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-        shouldRecede ? "font-normal" : "font-medium",
+        // A wrapped title keeps one weight: a heavier selected one can take a second line.
+        shouldRecede || titleWraps ? "font-normal" : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
