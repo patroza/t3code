@@ -8,10 +8,12 @@ import {
   type EnvironmentId,
   MessageId,
   NodeId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
+  type CarriedRun,
   ChildMoved,
   type FamilyChange,
   type FamilyThread,
@@ -34,7 +36,7 @@ import {
   ledByTagOf,
   PLACED_HERE_TAG,
 } from "@t3tools/shared/leadThreads";
-import { movedTaskId } from "@t3tools/shared/movedThread";
+import { movedTaskId, queuedPrefix } from "@t3tools/shared/movedThread";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
@@ -55,6 +57,7 @@ import {
   familyUpdate,
   isChildOf,
   parentOf,
+  keepsParent,
 } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
 import { REMOTE_DELEGATED_TASK_CONDITION } from "../../orchestration-v2/remoteDelegatedTask.ts";
@@ -268,8 +271,24 @@ const make = Effect.gen(function* () {
               leaving: { environmentId: handoff.environmentId, handoffId: handoff.handoffId },
             }
           : {}),
+      ...(shell.movedFrom === undefined ? {} : { carried: yield* carriedTo(threadId) }),
     };
     return trace;
+  });
+  /** What waited in a thread that came here, by the run it had and the one it became. */
+  const carriedTo = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const prefix = queuedPrefix(threadId);
+    const rows = yield* sql<{ readonly to: RunId; readonly message: string }>`
+      SELECT run_id AS "to", payload_json ->> '$.userMessageId' AS message
+      FROM orchestration_v2_projection_runs
+      WHERE thread_id = ${threadId}
+        AND substr(payload_json ->> '$.userMessageId', 1, ${prefix.length}) = ${prefix}`.pipe(
+      NodeSqliteClient.readOnly,
+    );
+    return rows.map(({ to, message }): CarriedRun => ({
+      from: RunId.make(message.slice(prefix.length)),
+      to,
+    }));
   });
   /** What the machine these threads are or were on says of them, over this one's own link. */
   const tracesOf = Effect.fnUntraced(function* (
@@ -308,6 +327,51 @@ const make = Effect.gen(function* () {
       place = trace.from;
     }
     return false;
+  });
+
+  /**
+   * The runs at `to` of the tasks of this parent that waited in the thread at `from`. Each place it
+   * was at since says what came along to it. None: one of them cannot be asked, or is too old.
+   */
+  const runsThere = Effect.fnUntraced(function* (
+    parentId: ThreadId,
+    from: FamilyThread,
+    to: FamilyThread,
+  ) {
+    const tasks = (yield* tasksOf(parentId)).filter((task) => {
+      const child = childOf(task, here);
+      return isOpen(task) && child !== null && sameThread(child, from);
+    });
+    if (tasks.length === 0) return [];
+    let place = to;
+    let carried: ReadonlyArray<CarriedRun> | undefined;
+    for (let step = 0; step < MAX_STEPS && !sameThread(place, from); step++) {
+      const trace = yield* traceOf(parentId, place);
+      if (trace === null || "reason" in trace || trace.from === undefined) return [];
+      const before = trace.carried ?? [];
+      const after = carried;
+      carried =
+        after === undefined
+          ? before
+          : before.flatMap((run) => {
+              const last = after.find((next) => next.from === run.to);
+              return last === undefined ? [] : [{ from: run.from, to: last.to }];
+            });
+      place = trace.from;
+    }
+    if (carried === undefined || carried.length === 0) return [];
+    const { runs } =
+      from.environmentId === here
+        ? yield* threads.getThreadRecords(from.threadId, ["runs"], {
+            runIds: carried.map((run) => run.from),
+          })
+        : { runs: [] };
+    return tasks.flatMap((task) => {
+      const runId =
+        task.remoteChild?.runId ?? runs.find((run) => run.delegatedTaskId === task.id)?.id;
+      const moved = carried.find((run) => run.from === runId);
+      return moved === undefined ? [] : [{ taskId: task.id, runId: moved.to }];
+    });
   });
 
   /** Whether the thread at `to` says that it came from `from`. A wait: nobody there to ask. */
@@ -413,7 +477,8 @@ const make = Effect.gen(function* () {
         }
         isUnproven = arrived !== true;
       }
-      yield* update(threadId, { type, from, to, unproven: isUnproven });
+      const runs = isUnproven ? [] : yield* runsThere(threadId, from, to);
+      yield* update(threadId, { type, from, to, unproven: isUnproven, runs });
       return answer({ state: "applied" });
     }
     const thread = yield* threadOf(threadId);
@@ -444,7 +509,8 @@ const make = Effect.gen(function* () {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
       runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
     });
-    if (runs.length > 0) return answer({ state: "working" });
+    if (runs.length > 0 && keepsParent({ from: change.from, to }, here))
+      return answer({ state: "working" });
     const applied = yield* update(threadId, {
       type: "parent",
       from: change.from,
@@ -855,7 +921,13 @@ const make = Effect.gen(function* () {
       // Its result goes to the parent it began for, so that one has to have it first.
       const working = (yield* tasksOf(change.from.threadId)).some((task) => {
         const child = childOf(task, here);
-        return isOpen(task) && child !== null && sameThread(child, target);
+        // One it follows by its run elsewhere is not mixed up with what the new parent asks.
+        return (
+          isOpen(task) &&
+          task.remoteChild?.runId === undefined &&
+          child !== null &&
+          sameThread(child, target)
+        );
       });
       if (working) return yield* retry(row, undefined);
     }

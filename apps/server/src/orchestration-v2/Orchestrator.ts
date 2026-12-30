@@ -28,8 +28,11 @@ import {
 } from "./LeadThreadSettledFork.ts";
 import {
   asReporting,
+  CarriedMessage,
+  carriedTask,
   familyUpdate,
   hasMovedResult,
+  isFollowedElsewhere,
   reportingHere,
   runlessFollowup,
   startsNoTaskOf,
@@ -10260,7 +10263,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         dispatchMode = { type: "queue_after_active" };
       }
     }
-    const leadRoute = leadReportRoute(projection, command, delegatedCompletion, modelSelection);
+    const leadRoute =
+      (yield* CarriedMessage)?.taskId === undefined
+        ? leadReportRoute(projection, command, delegatedCompletion, modelSelection)
+        : null;
     if (leadRoute === "wait") dispatchMode = { type: "queue_after_active" };
     // Deliver background results under the thread lock. Never interrupt or restart a turn for one.
     const noticeKind = command.notification?.source.kind;
@@ -12883,8 +12889,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     answeredRunId?: RunId,
   ) {
-    if (!mayStartSubagentFollowup(command)) return;
     const pending = yield* Ref.get(events);
+    const carried = carriedTask(yield* CarriedMessage, pending, command);
+    if (carried !== null) {
+      for (const event of carried) yield* emit(events, command)(event);
+      return;
+    }
+    if (!mayStartSubagentFollowup(command)) return;
     const message = pending
       .flatMap((event) =>
         event.type === "message.updated" && event.payload.id === command.messageId
@@ -12951,10 +12962,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const original = parent.subagents.find(
       (task) =>
         task.origin === "app_owned" &&
-        task.childThreadId === child.id &&
+        (task.childThreadId === child.id || isFollowedElsewhere(task, child)) &&
         task.id === (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined),
     );
-    if (original === undefined || original.result === null) return;
+    if (original === undefined) return;
+    if (
+      original.result === null &&
+      !(isFollowedElsewhere(original, child) && command.senderThreadId === parentThreadId)
+    )
+      return;
     // A follow-up that a child run names always ends with a result, so one still missing its
     // result has an open status and this filter skips nothing a wake can join.
     const { subagents: followupTasks } =
@@ -13007,7 +13023,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    if (yield* startsNoTaskOf(projectionStore, thread, command)) return;
+    if (yield* startsNoTaskOf(projectionStore, thread, command, answeredRunId)) return;
     const owner = followUpOwnerRun(parent.runs);
     // Fork: a moved thread may have had no turn here yet (FamilyLinksFork.ts tells it the result).
     if (owner === null && parent.thread.movedFrom !== undefined) {
@@ -13030,6 +13046,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const task: OrchestrationV2Subagent = {
       ...original,
+      childThreadId: child.id,
+      remoteChild: undefined,
       createdBy: command.createdBy,
       driver: adapter.driver,
       id: taskId,

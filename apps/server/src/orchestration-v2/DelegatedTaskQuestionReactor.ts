@@ -19,6 +19,7 @@ import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isUserCardId } from "@t3tools/shared/userCards";
 
+import { reportingHere } from "./FamilyUpdateFork.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -197,7 +198,7 @@ const make = Effect.gen(function* () {
       if (isUserCardId(event.payload.id)) {
         return;
       }
-      const child = yield* projections.getThread(event.threadId);
+      const child = yield* reportingHere(projections, yield* projections.getThread(event.threadId));
       const parentThreadId = child.lineage.parentThreadId;
       if (parentThreadId === null) return;
       const request = yield* projections.getRuntimeRequest(event.threadId, event.payload.id);
@@ -271,9 +272,10 @@ const make = Effect.gen(function* () {
         return Effect.succeed(event.payload.threadId);
       case "runtime-request.updated":
         return event.payload.kind === "user_input"
-          ? projections
-              .getThread(event.threadId)
-              .pipe(Effect.map((child) => child.lineage.parentThreadId))
+          ? projections.getThread(event.threadId).pipe(
+              Effect.flatMap((child) => reportingHere(projections, child)),
+              Effect.map((child) => child.lineage.parentThreadId),
+            )
           : Effect.succeed(null);
       default:
         return Effect.succeed(null);

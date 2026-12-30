@@ -21,6 +21,7 @@ import {
   wasLedByTag,
 } from "@t3tools/shared/leadThreads";
 import { isMovedTaskId } from "@t3tools/shared/movedThread";
+import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -180,17 +181,19 @@ export const startsNoTaskOf = Effect.fn("FamilyUpdate.startsNoTaskOf")(function*
   projections: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
   thread: Reporting & Pick<OrchestrationV2AppThread, "id">,
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  /** The turn whose question this message answers. */
+  answeredRunId: OrchestrationV2Run["id"] | undefined,
 ) {
   if (!namesTaskParent(thread)) return false;
   const parentId = thread.delegatedFrom?.threadId;
-  const continued = command.usageLimitContinuationOfRunId;
+  const continued = command.usageLimitContinuationOfRunId ?? answeredRunId;
   if (continued === undefined)
     return (
       command.createdBy !== "agent" ||
       command.linkedSender !== undefined ||
       command.senderThreadId !== parentId
     );
-  // It goes on with a task if the limit ended one. The first task's run has no name of it, so
+  // It goes on with a task if that turn was one. The first task's run has no name of it, so
   // what tells is that the parent got its result from that run.
   const { runs, contextTransfers } = yield* projections.getThreadRecords(
     thread.id,
@@ -207,6 +210,38 @@ export const startsNoTaskOf = Effect.fn("FamilyUpdate.startsNoTaskOf")(function*
     )
   );
 });
+
+/**
+ * A message that waited in a thread before it moved. It names the task it had there, if any, and
+ * begins no other. Undefined for every message sent here.
+ */
+export const CarriedMessage = Context.Reference<
+  { readonly taskId: OrchestrationV2Subagent["id"] | undefined } | undefined
+>("t3/orchestration-v2/FamilyUpdateFork/CarriedMessage", { defaultValue: () => undefined });
+
+/** The events that give the run of a message that came along its task. Null: it did not come. */
+export const carriedTask = (
+  carried: typeof CarriedMessage.Service,
+  pending: ReadonlyArray<OrchestrationV2DomainEvent>,
+  { messageId }: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): ReadonlyArray<Event> | null => {
+  if (carried === undefined) return null;
+  const run = pending.findLast(
+    (event) =>
+      (event.type === "run.created" || event.type === "run.updated") &&
+      event.payload.userMessageId === messageId,
+  );
+  if (carried.taskId === undefined || run === undefined) return [];
+  return [
+    {
+      type: "run.updated",
+      threadId: run.threadId,
+      runId: run.runId,
+      occurredAt: run.occurredAt,
+      payload: { ...run.payload, delegatedTaskId: carried.taskId },
+    } as Event,
+  ];
+};
 
 /** Those a restart has to look at too, as the search for subagents leaves them out. */
 export const reportingThreadRows = (sql: SqlClient.SqlClient) => sql`
@@ -228,6 +263,24 @@ export const hasMovedResult = (
   task: Pick<OrchestrationV2Subagent, "id" | "result">,
   child: Pick<OrchestrationV2AppThread, "movedFrom">,
 ): boolean => task.result !== null && (child.movedFrom !== undefined || isMovedTaskId(task.id));
+
+/**
+ * Whether this is the parent's record of a child here that it began before it moved to the child's
+ * machine. Its old copy follows it to the end, while what the parent asks since is a task here.
+ */
+export const isFollowedElsewhere = (
+  { remoteChild }: Pick<OrchestrationV2Subagent, "remoteChild">,
+  child: Pick<OrchestrationV2AppThread, "id">,
+): boolean => remoteChild?.relayed === true && remoteChild.threadId === child.id;
+
+/**
+ * Whether a child at work has to keep its parent for now, as the turn's result goes to whichever it
+ * names. If that parent is on another machine it follows the turn by itself.
+ */
+export const keepsParent = (
+  { from, to }: Pick<Extract<FamilyChange, { type: "parent" }>, "from" | "to">,
+  here: EnvironmentId,
+): boolean => from.environmentId === here || to.environmentId !== here;
 
 /** A result for a moved thread that has had no turn at its new place, which a wake would need. */
 export const waitsWithoutRun = (
@@ -271,6 +324,8 @@ export const runlessFollowup = ({
       occurredAt: now,
       payload: {
         ...original,
+        childThreadId: child.id,
+        remoteChild: undefined,
         createdBy: command.createdBy,
         id,
         runId: null,
@@ -350,7 +405,7 @@ export const familyUpdate = (
     case "parent": {
       if (!isChildOf(thread, change.from, here)) return [];
       // What it is at work on belongs to the parent it had when it began.
-      if (runs.length > 0) return "working";
+      if (runs.length > 0 && keepsParent(change, here)) return "working";
       return [threadEvent(withParent(thread, change.to, change.taskId, here))];
     }
     case "child":
@@ -368,6 +423,10 @@ export const familyUpdate = (
           claimedFrom,
           ...before
         } = task.remoteChild ?? { runId: undefined, label: "" };
+        const there =
+          task.result === null
+            ? change.runs?.find(({ taskId }) => taskId === task.id)?.runId
+            : runId;
         const origin = claimedFrom ?? {
           ...child,
           label: before.label,
@@ -380,8 +439,9 @@ export const familyUpdate = (
             environmentId,
             threadId,
             label,
-            // The run it named stayed behind. What waited there runs as a new one.
-            ...(runId === undefined || task.result === null ? {} : { runId }),
+            // The run it named stayed behind. What waited there runs as a new one, which only the
+            // new place can name. Without its name the thread's latest is the best guess.
+            ...(there === undefined ? {} : { runId: there }),
             ...(change.unproven === true
               ? { claimedFrom: origin, waits: { reason: "unlinked" as const, machine: label } }
               : {}),

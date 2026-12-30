@@ -46,7 +46,7 @@ import {
   LED_BY_TAG_PREFIX,
 } from "@t3tools/shared/leadThreads";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { movedRequestId, movedTags } from "@t3tools/shared/movedThread";
+import { movedRequestId, movedTags, queuedPrefix } from "@t3tools/shared/movedThread";
 import { snoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import { SEND_TO_USER_TOOL_NAME } from "@t3tools/shared/toolOutput";
 import * as Cause from "effect/Cause";
@@ -63,6 +63,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { noBranchNote } from "./movedNoteFork.ts";
 import { landFamily } from "./familyLandingFork.ts";
 import { DispatchModeLimit } from "../../orchestration-v2/DispatchModeLimit.ts";
+import { asReporting, CarriedMessage } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
 import { encodeMovedLead } from "../../orchestration-v2/MovedLeadFork.ts";
@@ -104,6 +105,8 @@ const Limits = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   here: EnvironmentId,
+  /** The parent's tasks here that came along in the queue, by the run each had where it waited. */
+  waiting: Schema.optionalKey(Schema.Array(Schema.Struct({ taskId: NodeId, runId: RunId }))),
 });
 type Limits = typeof Limits.Type;
 const LimitsJson = Schema.fromJsonString(Limits);
@@ -398,10 +401,6 @@ const make = Effect.gen(function* () {
     const { total } = row;
     const state = yield* decodeState(row.state_json);
     const fenced = linkOrigin !== undefined && linkOriginIsFenced(linkOrigin);
-    yield* sql`
-      UPDATE t3_fork_thread_arrivals
-      SET limits_json = ${yield* encodeLimits({ fenced, runtimeMode, interactionMode, here })}
-      WHERE thread_id = ${threadId}`;
     if (fenced) {
       const narrow =
         movedSelection ??
@@ -445,6 +444,11 @@ const make = Effect.gen(function* () {
           Effect.orDie,
         ),
     });
+    const { waiting } = family;
+    yield* sql`
+      UPDATE t3_fork_thread_arrivals
+      SET limits_json = ${yield* encodeLimits({ fenced, runtimeMode, interactionMode, here, waiting })}
+      WHERE thread_id = ${threadId}`;
     const tags = movedTags(
       threadId,
       arrivedTags(state.tags, state.lead !== undefined),
@@ -596,6 +600,7 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2ThreadShell,
     messageId: MessageId,
     message: Queued,
+    taskId: NodeId | undefined,
   ) {
     const threadId = thread.id;
     const [last] = yield* sql<{ readonly ordinal: number }>`
@@ -652,6 +657,7 @@ const make = Effect.gen(function* () {
             activeAttemptId: attemptId,
             status: "queued",
             queueHeld: true,
+            ...(taskId === undefined ? {} : { delegatedTaskId: taskId }),
             queuePosition: ordinal,
             requestedAt: at,
             startedAt: null,
@@ -728,10 +734,11 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2ThreadShell,
     message: Queued,
     index: number,
-    { runtimeMode, interactionMode }: Limits,
+    { runtimeMode, interactionMode, waiting }: Limits,
   ) {
     const threadId = thread.id;
-    const place = `${threadId}:queued:${index}`;
+    const place = `${queuedPrefix(threadId)}${message.runId ?? index}`;
+    const taskId = waiting?.find(({ runId }) => runId === message.runId)?.taskId;
     const messageId = MessageId.make(
       message.snoozeNotice === true ? snoozeTellMessageId(place) : place,
     );
@@ -739,7 +746,7 @@ const make = Effect.gen(function* () {
       .getMessagesById(threadId, [messageId])
       .pipe(Effect.map((found) => found.has(messageId)));
     if (yield* isHere) return;
-    if (message.held === true) return yield* hold(thread, messageId, message);
+    if (message.held === true) return yield* hold(thread, messageId, message, taskId);
     yield* threads
       .dispatch({
         type: "message.dispatch",
@@ -756,12 +763,13 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.provideService(DispatchModeLimit, { runtimeMode, interactionMode }),
+        Effect.provideService(CarriedMessage, message.runId === undefined ? undefined : { taskId }),
         Effect.asVoid,
         Effect.catch((cause) =>
           Effect.gen(function* () {
             if (yield* isHere) return;
             yield* Effect.logWarning("thread-arrival.message-held", { threadId, messageId, cause });
-            yield* hold(thread, messageId, message);
+            yield* hold(thread, messageId, message, taskId);
           }),
         ),
       );
@@ -772,7 +780,7 @@ const make = Effect.gen(function* () {
     const thread = yield* threads.getThreadShell(threadId);
     if (row != null && row.state_json !== null && row.limits_json !== null && thread !== null) {
       const limits = yield* decodeLimits(row.limits_json);
-      const parentId = thread.lineage.parentThreadId;
+      const parentId = asReporting(thread).lineage.parentThreadId;
       // Before anything starts here, so that its result finds the parent's record.
       if (parentId !== null && thread.movedFrom !== undefined)
         yield* threads.dispatch({

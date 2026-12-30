@@ -64,7 +64,8 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
       const child = childOf(task, here);
       return child?.environmentId === from.environmentId && child.threadId === from.threadId;
     });
-    const record = records.findLast(({ result }) => result === null) ?? records.at(-1);
+    const open = records.filter(({ result }) => result === null);
+    const record = open.at(-1) ?? records.at(-1);
     // A lead here has to know the thread that comes, and the thread has to be the one it says it
     // is, unless both came over this link. Otherwise any machine could put a thread under one of
     // the user's leads, or take a child's place.
@@ -72,7 +73,7 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
       !fenced ||
       (known !== undefined && arrivedOver(known.thread, linkOrigin)) ||
       (record !== undefined && confirmsMove !== undefined && (yield* confirmsMove(leadId)));
-    return { record, isTrue };
+    return { record, open, isTrue };
   });
   const parentHere = parent?.environmentId === here ? parent.threadId : undefined;
   const underParent = parentHere === undefined ? undefined : yield* underLead(parentHere);
@@ -107,6 +108,12 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
       : ledByTag(parentHere));
   return {
     thread,
+    /** The parent's tasks that wait in the thread. An old copy of the parent follows the others. */
+    waiting: (isParentTrue ? (underParent?.open ?? []) : []).flatMap(({ id, remoteChild }) =>
+      remoteChild?.runId === undefined || remoteChild.relayed === true
+        ? []
+        : [{ taskId: id, runId: remoteChild.runId }],
+    ),
     // Not cut off without a word: an app of the user that knows both can put it back.
     tags:
       unconfirmed === null
