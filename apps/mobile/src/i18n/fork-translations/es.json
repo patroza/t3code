@@ -276,7 +276,7 @@
   "2a0f3a6da283f667": "Seguir esperando",
   "04a9d614c5f42031": "Detener y mover",
   "46d2df0534a0508e": "Elegir de nuevo",
-  "461a30821b40b9da": "Movido",
+  "da520b96b652f9d4": ["Movido a ", ["machine"]],
   "aa28d99a6f49bd39": "Los hilos acaban de cambiar, así que no se ha iniciado nada. Revisa la lista e inténtalo de nuevo.",
   "355c8660a703d88f": "No se pudieron mover los hilos.",
   "de0dadded2d808b3": "Nuevo desde que abriste esto.",
@@ -466,8 +466,12 @@
   "a18593e05f80b743": ["Sin vincular con ", ["machine"]],
   "13392ea7d64b130b": ["Actualiza T3 Code en ", ["machine"]],
   "aed395b885491bcc": [["machine"], " no permite el cambio"],
-  "556fc2477dafd8c3": "La máquina de la que vino este líder debe seguir encendida hasta que esto termine",
+  "d6796a4230d51729": "Todas las máquinas de las que vino este líder deben seguir encendidas hasta que esto termine",
   "39828dfc6b4695f9": [["machine"], " debe seguir encendida hasta que esto termine"],
+  "f52c785a67a8acaa": [
+    "Estas máquinas deben seguir encendidas hasta que esto termine: ",
+    ["machines"]
+  ],
   "bc4a8040fe52e7c0": "Ningún hilo trabajando",
   "d15a75b3e4f823e1": "1 hilo te necesita",
   "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],

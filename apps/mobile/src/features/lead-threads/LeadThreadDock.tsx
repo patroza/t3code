@@ -98,7 +98,7 @@ export function ChildRow({
           {child.title}
         </Text>
         {details ? (
-          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+          <Text className="text-xs text-foreground-muted" numberOfLines={overview ? 1 : undefined}>
             {details}
           </Text>
         ) : null}

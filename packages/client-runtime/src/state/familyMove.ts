@@ -806,15 +806,16 @@ export const familyIsMoving = (handoff: EnvironmentThreadShell["handoff"] | unde
   (handoff?.state === "pending" || handoff?.state === "departing") && handoff.family !== undefined;
 
 /** What a row says of the copy a move left behind, if nothing in it still asks or runs. */
-export const MOVED_STATUS = msg({
-  context: "thread status, the thread goes on on another machine",
-})`Moved`;
-export const showsAsMoved = (
+export const movedStatusLabel = (
   { handoff }: { readonly handoff?: EnvironmentThreadShell["handoff"] | undefined },
   status: ThreadListStatus,
-): boolean =>
+): Msg | string | null =>
   handoff?.state === "departed" &&
-  (status === "ready" || status === "failed" || status === "limited");
+  (status === "ready" || status === "failed" || status === "limited")
+    ? msg({
+        context: "thread status, the thread goes on on another machine, keep it short",
+      })`Moved to ${{ machine: handoff.label }}`
+    : null;
 
 /** What the server refuses for a family's move too. Everything else waits. */
 export const familyCanStartMove = (

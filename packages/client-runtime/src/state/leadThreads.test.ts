@@ -501,14 +501,21 @@ it("lists threads on linked machines, and answers only where this app is connect
     ),
     {
       serverConfigsAtom: Atom.make(
-        new Map([config("here"), config("laptop")]) as unknown as ServerConfigs,
+        new Map([config("here"), config("laptop"), config("attic")]) as unknown as ServerConfigs,
       ),
       snapshotAtom: (id) =>
         Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
       descendantSubagentsAtom: () => Atom.make([]),
-      threadShellAtom: () =>
+      // The lead went from the attic to the laptop, and from there to this machine.
+      threadShellAtom: ({ threadId }) =>
         Atom.make({
-          movedFrom: { environmentId: laptop, threadId: ThreadId.make("before") },
+          createdAt: DateTime.formatIso(DateTime.subtract(v2Now, { hours: 1 })),
+          movedFrom:
+            threadId === "before"
+              ? { environmentId: EnvironmentId.make("attic"), threadId: ThreadId.make("first") }
+              : threadId === "first"
+                ? undefined
+                : { environmentId: laptop, threadId: ThreadId.make("before") },
         } as EnvironmentThreadShell),
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
@@ -526,6 +533,10 @@ it("lists threads on linked machines, and answers only where this app is connect
             withWait(task(vps, "finished", "completed")),
             task(vps, "readable", "completed"),
             relayed(task(vps, "readable", "running")),
+            {
+              ...relayed(task(vps, "older", "running")),
+              startedAt: DateTime.subtract(v2Now, { hours: 2 }),
+            },
           ],
         }),
       linkedThreadViewAtom: ({ input }) => {
@@ -545,13 +556,18 @@ it("lists threads on linked machines, and answers only where this app is connect
   );
   const registry = AtomRegistry.make();
   const children = registry.get(atoms.childrenAtom(lead));
+  const reasonOf = (title: string) =>
+    children.find((child) => child.title === title)?.reason?.(mSource);
   // It does not know yet where its lead moved, and the list says which machine is waited for.
-  expect(children[1]?.reason?.(mSource)).toBe("Waiting for vps");
-  // The copy this lead left on the laptop passes that answer on.
-  expect(children[2]?.reason?.(mSource)).toBe("laptop must stay on until this is done");
+  expect(reasonOf("finished")).toBe("Waiting for vps");
+  // The copy this lead left on the laptop passes that answer on. What it brought there from the
+  // attic takes the same way back.
+  expect(reasonOf("readable")).toBe("laptop must stay on until this is done");
+  expect(reasonOf("older")).toBe("These machines must stay on until this is done: laptop, attic");
   expect(
     children.map(({ title, state, machine, readOnly }) => [title, state, machine, readOnly]),
   ).toEqual([
+    ["older", "needs-you", "vps", true],
     ["answerable", "needs-you", "laptop", false],
     ["finished", "settled", "vps", true],
     ["readable", "needs-you", "vps", true],
@@ -560,7 +576,7 @@ it("lists threads on linked machines, and answers only where this app is connect
     { title: "answerable", thread: { environmentId: laptop }, question: { requestId: request.id } },
   ]);
   // A finished thread is not worth a stream over the link.
-  expect(linkedReads).toEqual(["readable"]);
+  expect(linkedReads).toEqual(["readable", "older"]);
   expect(registry.get(atoms.countsAtom(lead))["needs-you"]).toBe(1);
 });
 

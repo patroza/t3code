@@ -138,7 +138,7 @@ export function ChildRow<Row extends LeadRowChild>(props: {
           {child.title}
         </Text>
         {details ? (
-          <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+          <Text fontSize={12} color={theme.muted} numberOfLines={overview ? 1 : undefined}>
             {details}
           </Text>
         ) : null}
