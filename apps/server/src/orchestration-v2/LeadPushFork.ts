@@ -48,6 +48,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import { PhoneUse } from "../background/phoneUseFork.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
@@ -243,10 +244,14 @@ interface WaitingLead {
   readonly environmentId?: EnvironmentId;
 }
 
-/** When the phone app was last on screen, as far as it said so. */
-const phoneUsedAt = (clients: ReadonlyArray<ClientActivityLease>, now: number): number =>
+/** When a phone was last used. One still on screen says so too rarely to go by its last word. */
+const phoneUsedAt = (
+  clients: ReadonlyArray<ClientActivityLease>,
+  lastAt: number,
+  now: number,
+): number =>
   Math.max(
-    Number.NEGATIVE_INFINITY,
+    lastAt,
     ...clients
       .filter(
         (client) =>
@@ -483,6 +488,7 @@ export const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const background = yield* BackgroundPolicy.BackgroundPolicy;
+  const phoneUse = yield* PhoneUse;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const http = yield* HttpClient.HttpClient;
   const sql = yield* SqlClient.SqlClient;
@@ -996,10 +1002,11 @@ export const make = Effect.gen(function* () {
 
     if (moving.length > 0) {
       const asks = moving.map(({ ask }) => ask);
+      const phoneAt = phoneUsedAt((yield* background.snapshot).leases, yield* phoneUse.lastAt, now);
       const targets = whereTo({
         devices: answering,
         hasPhone,
-        phoneUsedAt: phoneUsedAt((yield* background.snapshot).leases, now),
+        phoneUsedAt: phoneAt,
         now,
         startedAt,
       });
@@ -1020,6 +1027,13 @@ export const make = Effect.gen(function* () {
             break;
           }
         }
+        yield* Effect.logInfo("a lead notification goes out", {
+          to: shown?.deviceId ?? (hasPhone ? "phone" : "nobody"),
+          computersIdleMs: Object.fromEntries(
+            answering.map(({ deviceId, idleMs }) => [deviceId, idleMs]),
+          ),
+          phoneUsedMsAgo: Number.isFinite(phoneAt) ? now - phoneAt : null,
+        });
         if (shown !== null) {
           usedAt.set(shown.deviceId, now);
           for (const { entry } of moving) kept.push({ ...entry, shown });
@@ -1377,6 +1391,7 @@ export const make = Effect.gen(function* () {
         const outcome = pending ? ("refused" as const) : ("over" as const);
         return { outcome, proof: outcomeProof(key, signature, outcome) };
       }
+      yield* phoneUse.note;
       const outcome = yield* giveAnswer(
         watch.answers !== undefined
           ? { threadId, requestId, answers: watch.answers }
@@ -1387,6 +1402,7 @@ export const make = Effect.gen(function* () {
       return { outcome, proof: outcomeProof(key, signature, outcome) };
     }
     const given = Option.getOrNull(decodeLeadAnswer(body));
+    if (given !== null) yield* phoneUse.note;
     const outcome =
       given === null || phone.asked?.includes(given.requestId) !== true
         ? "refused"
@@ -1435,7 +1451,17 @@ export const makeLeadPushWsHandlers = Effect.fnUntraced(function* (sessionId: st
     [LEAD_THREAD_WS_METHODS.leadNotifyConnect]: (input: {
       readonly deviceId: string;
       readonly showing?: ReadonlyArray<string> | undefined;
-    }) => push?.devices?.connect(input.deviceId, input.showing) ?? Stream.fromEffect(unavailable),
+    }) => {
+      const events = push?.devices?.connect(input.deviceId, input.showing);
+      if (events === undefined) return Stream.fromEffect(unavailable);
+      // Says which computer the ids in the log of each choice are.
+      return Stream.unwrap(
+        Effect.logInfo("a computer can show lead notifications", {
+          deviceId: input.deviceId,
+          sessionId,
+        }).pipe(Effect.as(events)),
+      );
+    },
     [LEAD_THREAD_WS_METHODS.leadNotifyOver]: ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
       push === null ? unavailable : push.over(ids).pipe(Effect.map((over) => ({ ids: over }))),
     [LEAD_THREAD_WS_METHODS.leadNotifyReply]: (reply: LeadNotifyReply) =>

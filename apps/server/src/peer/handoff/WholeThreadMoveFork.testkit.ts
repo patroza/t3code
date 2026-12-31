@@ -52,6 +52,7 @@ import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.t
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
+import { PhoneUse } from "../../background/phoneUseFork.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../../http.ts";
@@ -546,6 +547,10 @@ export const startPush = Effect.fn("startPush")(function* (
         Layer.succeed(BackgroundPolicy.BackgroundPolicy, {
           snapshot: Effect.succeed({ leases: [] }),
         } as unknown as BackgroundPolicy.BackgroundPolicy["Service"]),
+        Layer.succeed(PhoneUse, {
+          lastAt: Effect.succeed(Number.NEGATIVE_INFINITY),
+          note: Effect.void,
+        }),
         Layer.succeed(HostProcess.Environment, { T3CODE_FEATURE_FLAGS: "lead_push" }),
         Layer.succeed(
           HttpClient.HttpClient,

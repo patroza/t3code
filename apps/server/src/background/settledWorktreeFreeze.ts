@@ -1,8 +1,10 @@
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as BackgroundPolicy from "./BackgroundPolicy.ts";
+import { PhoneUse, withPhoneUse } from "./phoneUseFork.ts";
 
 // Settling and unsettling a thread show up in PR polling within this window.
 const SETTLED_SNAPSHOT_TTL = "30 seconds";
@@ -43,9 +45,8 @@ export const withSettledWorktreeFreeze = (
     }),
   });
 
-/** BackgroundPolicy.layer plus the settled-worktree freeze. */
-export const layer = Layer.effect(
-  BackgroundPolicy.BackgroundPolicy,
+/** BackgroundPolicy.layer plus the settled-worktree freeze, and when a phone was last used. */
+export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const base = yield* BackgroundPolicy.make();
     const sql = yield* SqlClient.SqlClient;
@@ -57,6 +58,9 @@ export const layer = Layer.effect(
       ),
       SETTLED_SNAPSHOT_TTL,
     );
-    return withSettledWorktreeFreeze(base, settledWorktrees);
+    const { policy, phoneUse } = withPhoneUse(withSettledWorktreeFreeze(base, settledWorktrees));
+    return Context.make(BackgroundPolicy.BackgroundPolicy, policy).pipe(
+      Context.add(PhoneUse, phoneUse),
+    );
   }),
 );

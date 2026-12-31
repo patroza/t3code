@@ -4,7 +4,13 @@ import * as NodeCrypto from "node:crypto";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import type { ClientActivityLease } from "@t3tools/contracts/background";
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  RpcClientId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { LeadNotifyEvent } from "@t3tools/contracts/leadThreadRpc";
 import type {
   OrchestrationV2DomainEvent,
@@ -32,6 +38,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import { PhoneUse, withPhoneUse } from "../background/phoneUseFork.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { noteLinkedSender } from "./LeadFamilyFork.ts";
@@ -117,6 +124,23 @@ const makeServer = Effect.fnUntraced(function* (
   const secrets = options.secrets ?? new Map<string, Uint8Array>();
   const sent: Array<ReadonlyArray<Sent>> = [];
   const clients: Array<ClientActivityLease> = [];
+  const activity = withPhoneUse({
+    snapshot: Effect.map(Clock.currentTimeMillis, (now) => ({
+      leases: clients.filter(({ expiresAt }) => DateTime.toEpochMillis(expiresAt) > now),
+    })),
+    reportClientActivity: (_session: string, _connection: string, input: { visible: boolean }) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        const updatedAt = DateTime.makeUnsafe(now);
+        const expiresAt = DateTime.makeUnsafe(now + 120_000);
+        clients.splice(0, clients.length, {
+          ...input,
+          updatedAt,
+          expiresAt,
+        } as unknown as ClientActivityLease);
+      }),
+    removeRpcClient: () => Effect.sync(() => void (clients.length = 0)),
+  } as unknown as BackgroundPolicy.BackgroundPolicy["Service"]);
+  const phoneConnection = [AuthSessionId.make("session"), RpcClientId.make(1)] as const;
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const asked = new Map<string, { readonly questions?: ReadonlyArray<unknown> | undefined }>();
   const threadRecords = new Map<
@@ -182,9 +206,8 @@ const makeServer = Effect.fnUntraced(function* (
             get: (name: string) => Effect.sync(() => Option.fromUndefinedOr(secrets.get(name))),
             set: (name: string, value: Uint8Array) => Effect.sync(() => secrets.set(name, value)),
           } as unknown as ServerSecretStore.ServerSecretStore["Service"]),
-          Layer.succeed(BackgroundPolicy.BackgroundPolicy, {
-            snapshot: Effect.sync(() => ({ leases: clients })),
-          } as unknown as BackgroundPolicy.BackgroundPolicy["Service"]),
+          Layer.succeed(BackgroundPolicy.BackgroundPolicy, activity.policy),
+          Layer.succeed(PhoneUse, activity.phoneUse),
           Layer.succeed(ServerEnvironment.ServerEnvironment, {
             getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
           } as unknown as ServerEnvironment.ServerEnvironment["Service"]),
@@ -225,6 +248,18 @@ const makeServer = Effect.fnUntraced(function* (
     secrets,
     sent,
     clients,
+    /** The phone's app comes on screen or leaves it, as the app itself reports it. */
+    phone: (visible: boolean) =>
+      activity.policy.reportClientActivity(...phoneConnection, {
+        clientId: "phone",
+        clientKind: "mobile",
+        visible,
+        focused: visible,
+        recentlyInteracted: visible,
+        scopes: [],
+        observedAt: DateTime.makeUnsafe(0),
+      }),
+    phoneGone: activity.policy.removeRpcClient(...phoneConnection),
     put,
     setRecords,
     turnOn: (includeQuestion = false) =>
@@ -551,6 +586,41 @@ it.effect("picks the device used last, phone included, and moves on between comp
       assert.lengthOf(desktop.shown, 2);
     }),
   ),
+);
+
+it.effect(
+  "whichever of phone and computer was used last gets it, also once the phone is locked",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const server = yield* makeServer();
+        yield* server.turnOn();
+        const desktop = yield* makeComputer("desktop");
+        yield* desktop.connect(server);
+
+        // From the computer to the phone, which is then locked and loses its connection.
+        yield* desktop.use;
+        yield* TestClock.adjust("20 seconds");
+        yield* server.phone(true);
+        yield* TestClock.adjust("40 seconds");
+        yield* server.phone(false);
+        yield* server.phoneGone;
+        yield* TestClock.adjust("30 seconds");
+        yield* server.ask(childAsks("a"));
+        yield* TestClock.adjust("10 seconds");
+        assert.lengthOf(desktop.shown, 0);
+        assert.lengthOf(server.sent, 1);
+
+        // Back at the computer. An app that only wakes in the background takes nothing from it.
+        yield* desktop.use;
+        yield* TestClock.adjust("10 seconds");
+        yield* server.phone(false);
+        yield* server.ask(childAsks("b"));
+        yield* TestClock.adjust("10 seconds");
+        assert.lengthOf(desktop.shown, 1);
+        assert.lengthOf(server.sent, 1);
+      }),
+    ),
 );
 
 it.effect("each server asks the same computer, whichever one is used there", () =>
