@@ -118,11 +118,13 @@ export function createOverviewAtoms(input: {
   };
 }) {
   const { leadIdsAtom, countsAtom, askingThreadsAtom } = input.leadThreads;
-  const { visibleThreadShellsAtom, delegatedUnderParentAtom } = input.threadShells;
 
   /** Every thread once: where a moved one was before is left out, as in the thread list. */
   const threadsAtom = Atom.make((get) => {
-    const threads = get(visibleThreadShellsAtom).filter(({ archivedAt }) => archivedAt === null);
+    // Read here and not above: a caller's atoms may not exist yet while modules load.
+    const threads = get(input.threadShells.visibleThreadShellsAtom).filter(
+      ({ archivedAt }) => archivedAt === null,
+    );
     const copies = movedThreadCopyKeys(threads);
     return copies.size === 0
       ? threads
@@ -237,7 +239,7 @@ export function createOverviewAtoms(input: {
       return at > now;
     };
     const asking = get(askingThreadsAtom);
-    const underParent = get(delegatedUnderParentAtom);
+    const underParent = get(input.threadShells.delegatedUnderParentAtom);
     const presentations = [...get(input.presentationsAtom)].filter(
       ([, { entry }]) => entry.enabled,
     );
