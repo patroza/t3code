@@ -30,6 +30,7 @@ import {
   holdTurns,
   type Machine,
   makeNetwork,
+  move,
   parentAt,
   quiet,
   running,
@@ -816,6 +817,28 @@ it.live("names the threads on other machines, also those only another machine kn
         { threads: sorted(far, deep, isAt(c, placed, tree.top.id)), unasked: [] },
         { threads: [], unasked: [] },
       ]);
+
+      // One that moved on and got another lead there is no longer under this one, whatever the copy
+      // it left behind says.
+      const lent = yield* createLead(c, "thread:lent");
+      const put = (on: Machine, threadId: ThreadId, lead: ThreadId, leadOn: Machine) =>
+        on.orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(`command:put:${threadId}`),
+          threadId,
+          tag: ledByTag(lead),
+          tagged: true,
+          leadParent: { ...at(leadOn, lead), title: "Lead" },
+        });
+      yield* put(c, lent, tree.top.id, a);
+      const moved = yield* move(c, lent, b);
+      yield* settle(a, b, c);
+      const isNamed = Effect.map(elsewhere(tree.top), ([one]) =>
+        one!.threads.some(({ threadId }) => threadId === moved),
+      );
+      expect(yield* isNamed).toBe(true);
+      yield* put(b, moved, yield* createLead(b, "thread:other"), yield* net.machine("Delta"));
+      expect(yield* isNamed).toBe(false);
 
       // Of a lead that moved from under its lead there is no record but the copy it left behind.
       yield* begin(a, planOf(tree, b, ["sub", "leaf"]));

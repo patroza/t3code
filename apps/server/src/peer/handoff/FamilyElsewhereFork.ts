@@ -232,23 +232,22 @@ export const makeElsewhere = Effect.gen(function* () {
           : peers.filter(({ environmentId }) => reachable.has(environmentId)),
         ({ environmentId, label }) =>
           Effect.map(askPeer(as!, environmentId, askedThere), (members) => {
-            if (members !== null) return members;
+            if (members !== null) return members.map((member) => ({ member, by: environmentId }));
             reachable.delete(environmentId);
             unasked.set(environmentId, label);
             return [];
           }),
         { concurrency: "unbounded" },
       );
-      const members = [...(yield* under(asked)), ...answers.flat()];
-      // A machine that answered has the last word on its own threads. Another one's record of them
-      // can be old: archived there, put under another lead, or moved on.
-      const said = new Set(answers.flat().map(keyOf));
-      for (const member of members) {
+      const mine = (yield* under(asked)).map((member) => ({ member, by: here }));
+      for (const { member, by } of [...mine, ...answers.flat()]) {
         const { environmentId } = member;
         const parent = known.get(keyOf(member.parent));
         if (parent === undefined || known.has(keyOf(member))) continue;
+        // A machine that answered has the last word on its own threads. Another one's record of them
+        // can be old: archived there, put under another lead, or moved on.
         const isAsked = reachable.has(environmentId) && !limited.has(parent.top);
-        if (isAsked && !said.has(keyOf(member))) continue;
+        if ((isAsked || environmentId === here) && by !== environmentId) continue;
         const at = { environmentId, threadId: member.threadId };
         known.set(keyOf(at), { at, top: parent.top });
         next.push(at);
