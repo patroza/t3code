@@ -3,6 +3,7 @@ import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-projec
 import { projectShortcuts } from "@t3tools/client-runtime/state/project-shortcuts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useGT } from "gt-react-native";
+import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { ProjectFavicon } from "../../components/ProjectFavicon";
@@ -10,6 +11,9 @@ import { cn } from "../../lib/cn";
 import { leadThreads } from "../../state/leadThreads";
 import { LeadQuickAddButton, useHasLeads } from "../lead-threads/LeadQuickAddButton";
 import { NeedsYouChip } from "../lead-threads/NeedsYouChip";
+
+// Android swaps its list for another view when a filter empties it, and the row starts anew there.
+let scrolledTo = 0;
 
 /**
  * HomeScreen's hook above the thread filters: the way to the overview, then a button per pinned
@@ -31,6 +35,7 @@ export function ProjectShortcuts(props: {
     askingLeads,
   });
   const hasLeads = useHasLeads();
+  const [startsAt] = useState(() => ({ x: scrolledTo, y: 0 }));
   return (
     <View
       className="flex-row"
@@ -39,6 +44,11 @@ export function ProjectShortcuts(props: {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        contentOffset={startsAt}
+        onScroll={({ nativeEvent }) => {
+          scrolledTo = nativeEvent.contentOffset.x;
+        }}
+        scrollEventThrottle={16}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingLeft: 20, paddingRight: 8, gap: 8 }}
       >
