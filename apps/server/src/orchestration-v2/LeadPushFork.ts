@@ -311,6 +311,19 @@ function whereTo(input: {
   };
 }
 
+/** For the log. Of several tabs in one browser, the one used last decides. */
+const leastByDevice = (
+  devices: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>,
+  idleOf: (device: LeadNotifyDevices.AnsweringDevice) => number | undefined,
+) => {
+  const least: Record<string, number> = {};
+  for (const device of devices) {
+    const idle = idleOf(device);
+    if (idle !== undefined) least[device.deviceId] = Math.min(idle, least[device.deviceId] ?? idle);
+  }
+  return least;
+};
+
 /** The one thing it is about. Several have no room, and get the wording for no text. */
 function onlyAsk(asks: ReadonlyArray<WaitingAsk>) {
   const [ask, ...others] = asks;
@@ -1058,12 +1071,9 @@ export const make = Effect.gen(function* () {
         yield* Effect.logInfo("a lead notification goes out", {
           to: shown?.deviceId ?? (hasPhone ? "phone" : "nobody"),
           rule: where.rule,
-          computersIdleMs: Object.fromEntries(
-            answering.map(({ deviceId, idleMs }) => [deviceId, idleMs]),
-          ),
-          t3IdleMs: Object.fromEntries(
-            answering.map(({ deviceId, appIdleMs }) => [deviceId, appIdleMs ?? "older app"]),
-          ),
+          computersIdleMs: leastByDevice(answering, ({ idleMs }) => idleMs),
+          // An older app has none, and its first number decides.
+          t3IdleMs: leastByDevice(answering, ({ appIdleMs }) => appIdleMs),
           phoneUsedMsAgo: Number.isFinite(phoneAt) ? now - phoneAt : null,
         });
         if (shown !== null) {
@@ -1347,6 +1357,11 @@ export const make = Effect.gen(function* () {
           : answerCommand(target, item.questions, watch)
         : null;
     if (command === null) return request.status === "pending" ? "refused" : "over";
+    // One that arrives again is accepted as well, but nobody used the phone for it.
+    const accepted = Effect.as(
+      request.status === "pending" ? phoneUse.note : Effect.void,
+      "accepted" as const,
+    );
     /** Null when it is taken, now or before. */
     const failureOf = (attempt: OrchestrationV2Command) =>
       dispatch(attempt).pipe(Effect.as(null), Effect.catch(Effect.succeed));
@@ -1356,7 +1371,7 @@ export const make = Effect.gen(function* () {
           ? command
           : { ...command, commandId: CommandId.make(`${command.commandId}:${tries}`) };
       const failure = yield* failureOf(attempt);
-      if (failure === null) return "accepted";
+      if (failure === null) return yield* accepted;
       // The engine repeats a refusal for good, though its reason may be gone. The next id is only
       // tried after this one was refused, and a question ends once, so two never both count.
       if (isRefusedBefore(failure)) continue;
@@ -1365,7 +1380,7 @@ export const make = Effect.gen(function* () {
       }
       // It may have been this very answer, stored before something after it failed.
       const again = yield* failureOf(attempt);
-      if (again === null) return "accepted";
+      if (again === null) return yield* accepted;
       return isRefusedBefore(again) ? "over" : yield* Effect.fail(again);
     }
     return "refused";
@@ -1435,7 +1450,6 @@ export const make = Effect.gen(function* () {
         const outcome = pending ? ("refused" as const) : ("over" as const);
         return { outcome, proof: outcomeProof(key, signature, outcome) };
       }
-      yield* phoneUse.note;
       const outcome = yield* giveAnswer(
         watch.answers !== undefined
           ? { threadId, requestId, answers: watch.answers }
@@ -1446,7 +1460,6 @@ export const make = Effect.gen(function* () {
       return { outcome, proof: outcomeProof(key, signature, outcome) };
     }
     const given = Option.getOrNull(decodeLeadAnswer(body));
-    if (given !== null) yield* phoneUse.note;
     const outcome =
       given === null || phone.asked?.includes(given.requestId) !== true
         ? "refused"

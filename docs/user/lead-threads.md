@@ -128,7 +128,7 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 ### Where it appears
 
 - **On the computer you used last,** while you use it. In the desktop app, activity anywhere on that computer counts while it is awake and unlocked; in a browser, typing, clicking, scrolling or moving the mouse in T3 Code counts. An app that is only open does not.
-- **On your iPhone, for 30 minutes after you last used T3 Code there,** also once it is locked. Having the app open on the iPhone counts, and so does an answer on a notification or the watch. A game or another program on a computer does not change this. Clicking, typing or scrolling in T3 Code on a computer does, and that computer gets it from then on. After the 30 minutes, a computer you use for anything gets it again. An older desktop app cannot tell T3 Code from other programs, so there any activity takes it back until you update the app.
+- **On your iPhone, for 30 minutes after you last used T3 Code there,** also once it is locked. Having the app open on the iPhone counts, and so does an answer on a notification or the watch. A game or another program on a computer does not change this. Clicking, typing or scrolling in T3 Code does, on a computer that shows these notifications, and that computer gets it from then on. After the 30 minutes, a computer you use for anything gets it again. An older desktop app cannot tell T3 Code from other programs, so there any activity takes it back until you update the app.
 - **On your iPhone** when you are not at a computer: after 3 minutes without input, or about a minute after the app closed, the laptop went to sleep or the connection was lost.
 - **First on the computer, then on the iPhone,** when you leave without answering. That happens once, and not if the question was answered or taken back.
 - When the computer does not show it, for example because its system blocks notifications, the iPhone gets it at once.
@@ -166,7 +166,7 @@ Once what a notification asks for no longer waits, it disappears from every devi
 - **Select it** to open the lead. On a computer it goes to the exact place where the question was asked, unless it is about several. When several leads wait, the list of everything that waits opens.
 - **What it says:** the lead's name and the question, shortened if it is long. For an approval, or when several questions come together, it says “Needs you”. On the iPhone, the notification passes through Expo and Apple, so the question's text stays out of it unless you turn on **Show the question**. On a computer it does not leave the connection to your server.
 - **Turning the iPhone switch off** works at once on every server the app reaches. A server it cannot reach may still notify you. The switch names it, and turns it off when the app next connects to it.
-- After a server restarts, it waits up to a minute for your computers to reconnect before it uses the iPhone.
+- After a server restarts, it no longer knows which device you used last, and waits up to a minute for your computers to reconnect before it uses the iPhone.
 - Each server notifies you about its own threads. When a lead's thread runs on another machine, that machine sends the notification, provided the lead's own server has contacted it since it last started.
 - While this is on for a computer, **Thread notifications** there leave out the questions of leads, so you do not get them twice.
 

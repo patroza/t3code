@@ -686,6 +686,15 @@ it.effect("after T3 on the phone, a game on the computer keeps nothing from it f
       yield* TestClock.adjust("10 seconds");
       assert.lengthOf(laptop.shown, 1);
       assert.deepEqual([desktop.shown.length, server.sent.length], [1, 1]);
+
+      // It left the screen long ago, and only now gets to say so.
+      yield* server.phone(true);
+      yield* TestClock.adjust("35 minutes");
+      yield* server.phone(false);
+      yield* server.ask(childAsks("d"));
+      yield* TestClock.adjust("10 seconds");
+      // The phone's second is "c", from the laptop that was left.
+      assert.deepEqual([desktop.shown.length, server.sent.length], [2, 2]);
     }),
   ),
 );
@@ -1302,6 +1311,46 @@ it.effect("takes an answer from the notification once, however often it arrives"
         server.sent.flatMap(([one]) => one!.data.leadHandled ?? []),
         2,
       );
+    }),
+  ),
+);
+
+it.effect("only an answer that ends a question counts as use of the phone", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const { give, state } = yield* makeAnswering(server);
+      const child = thread("child", { ...under("lead"), ...asksCard("q-child") });
+      yield* server.ask(child);
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      const desktop = yield* makeComputer("desktop");
+      yield* desktop.connect(server);
+      desktop.play();
+      // Without the silent ones that take a question off the phone.
+      const onEach = () => [
+        desktop.shown.length,
+        server.sent.filter(([one]) => one?.data.leadHandled === undefined).length,
+      ];
+
+      state.isDisabled = true;
+      assert.strictEqual(yield* give(child, { choice: 1 }), "refused");
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(onEach(), [1, 1]);
+
+      state.isDisabled = false;
+      assert.strictEqual(yield* give(child, { choice: 1 }), "accepted");
+      yield* TestClock.adjust("20 minutes");
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(onEach(), [1, 2]);
+
+      assert.strictEqual(yield* give(child, { choice: 1 }), "accepted");
+      yield* TestClock.adjust("11 minutes");
+      yield* server.ask(childAsks("c"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(onEach(), [2, 2]);
     }),
   ),
 );

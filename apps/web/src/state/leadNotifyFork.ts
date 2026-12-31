@@ -26,6 +26,7 @@ import {
   useThreadPopoutStore,
 } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { appIdleMs, followInput, noteAppUse, pageIdleMs } from "./appUseFork";
 import { leadThreads } from "./leadThreads";
 import { environmentPresentations } from "./presentation";
 
@@ -84,17 +85,6 @@ export async function setLeadNotifyOn(on: boolean): Promise<boolean> {
 }
 
 let router: AnyRouter | null = null;
-// Wall-clock time, because the page's own clock may stand still while the computer sleeps.
-let usedAt = Date.now();
-const noteUse = () => {
-  usedAt = Date.now();
-};
-/** Not when the mouse only crosses the window, and not from the start: opening it is no use. */
-let appUsedAt = 0;
-const noteAppUse = () => {
-  noteUse();
-  appUsedAt = Date.now();
-};
 
 /** On this computer's screen or in its notification centre. */
 const open = new Map<
@@ -175,6 +165,7 @@ function display(input: {
       if (open.get(id)?.notification === notification && from !== null) noteSeen(id, from);
     });
     notification.addEventListener("click", () => {
+      noteAppUse();
       if (from !== null) noteSeen(id, from);
       forget(id);
       onClick();
@@ -187,9 +178,9 @@ const screen: LeadNotifyScreen = {
     const systemIdleMs = await window.desktopBridge?.getSystemIdleMs?.().catch(() => null);
     return typeof systemIdleMs === "number" && Number.isFinite(systemIdleMs)
       ? systemIdleMs
-      : Date.now() - usedAt;
+      : pageIdleMs();
   },
-  appIdleMs: () => Date.now() - appUsedAt,
+  appIdleMs,
   isLookingAt: (lead) => {
     if (isThreadPopoutFocused(lead)) return true;
     const params: { readonly environmentId?: string; readonly threadId?: string } =
@@ -265,19 +256,6 @@ export const isLeadNotified = (
   (isLeadThread(thread) || ledByTagOf(thread) !== null) &&
   appAtomRegistry.get(enabledAtom) &&
   appAtomRegistry.get(leadNotify.sendersAtom).includes(environmentId);
-
-const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
-let pointerAt = "";
-/** Content that moves under a resting mouse may look like a move, on a computer nobody uses. */
-const notePointer = ({ screenX, screenY }: PointerEvent) => {
-  const at = `${screenX},${screenY}`;
-  if (at !== pointerAt) noteUse();
-  pointerAt = at;
-};
-const followInput = (target: Window) => {
-  for (const input of INPUTS) target.addEventListener(input, noteAppUse, { passive: true });
-  target.addEventListener("pointermove", notePointer, { passive: true });
-};
 
 /** For the life of the page. */
 export function startLeadNotify(appRouter: AnyRouter): void {

@@ -19,23 +19,29 @@ export class PhoneUse extends Context.Service<
   }
 >()("t3/background/phoneUseFork/PhoneUse") {}
 
+/** As long as the longest lease. A phone that was silent for longer left the screen unnoticed. */
+const ON_SCREEN_MS = 120_000;
+
 const isOnScreen = ({ visible, focused }: ClientActivityReportInput) => visible && focused;
 const connectionOf = (sessionId: string, rpcClientId: number) => `${sessionId}:${rpcClientId}`;
 
 export const withPhoneUse = (base: BackgroundPolicy.BackgroundPolicy["Service"]) => {
   let lastAt = Number.NEGATIVE_INFINITY;
-  const onScreen = new Set<string>();
+  /** The phones on screen, and when each last said so. */
+  const onScreen = new Map<string, number>();
   const note = Effect.map(Clock.currentTimeMillis, (now) => void (lastAt = now));
   const phoneUse: PhoneUse["Service"] = { lastAt: Effect.sync(() => lastAt), note };
   const policy: BackgroundPolicy.BackgroundPolicy["Service"] = {
     ...base,
     reportClientActivity: (sessionId, rpcClientId, input) =>
-      Effect.suspend(() => {
+      Effect.flatMap(Clock.currentTimeMillis, (now) => {
         if (input.clientKind !== "mobile") return Effect.void;
         const phone = connectionOf(sessionId, rpcClientId);
         // An app that only wakes up in the background was not used.
-        const wasOnScreen = onScreen.delete(phone);
-        if (isOnScreen(input)) onScreen.add(phone);
+        const saidAt = onScreen.get(phone);
+        onScreen.delete(phone);
+        if (isOnScreen(input)) onScreen.set(phone, now);
+        const wasOnScreen = saidAt !== undefined && now - saidAt <= ON_SCREEN_MS;
         return wasOnScreen || isOnScreen(input) ? note : Effect.void;
       }).pipe(Effect.andThen(base.reportClientActivity(sessionId, rpcClientId, input))),
     removeRpcClient: (sessionId, rpcClientId) =>
