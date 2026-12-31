@@ -28,11 +28,19 @@ import {
 } from "./LeadThreadSettledFork.ts";
 import {
   asReporting,
+  CarriedMessage,
+  carriedTask,
   familyUpdate,
   hasMovedResult,
+  isFollowedElsewhere,
+  hasTurnOf,
+  namesTaskParent,
+  ownerOfLostWork,
   reportingHere,
   runlessFollowup,
   startsNoTaskOf,
+  taskOfTurn,
+  taskOfWake,
   waitsWithoutRun,
 } from "./FamilyUpdateFork.ts";
 import {
@@ -9394,6 +9402,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const lostWorkOwner = Effect.fnUntraced(function* (
     source: OrchestrationV2Run,
     providerTurns: OrchestrationV2ThreadProjection["providerTurns"],
+    thread?: OrchestrationV2AppThread,
   ) {
     // A source cut mid-turn still owes its own report.
     if (!isRestartNoteSource(source, providerTurns)) return source;
@@ -9401,7 +9410,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (runIds.length === 0) return source;
     // The dispatch projection can omit older completed runs.
     const { runs } = yield* projectionStore.getThreadRecords(source.threadId, ["runs"], { runIds });
-    return runs.toSorted((a, b) => b.ordinal - a.ordinal)[0] ?? source;
+    return ownerOfLostWork(thread, runs) ?? source;
   });
 
   /**
@@ -9791,7 +9800,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // spawned the work, which delegatedTaskRuns traces through its delivery message.
     const taskSourceRunId =
       command.restartContinuationOfRunId ??
-      (command.delegatedCompletion === undefined ? command.steerFollowUpOfRunId : undefined);
+      (command.delegatedCompletion === undefined &&
+      // Fork: nor does a report in a lead belong to the turn it was given to (taskOfWake).
+      !(command.notification !== undefined && namesTaskParent(projection.thread))
+        ? command.steerFollowUpOfRunId
+        : undefined);
     const taskSourceRun = projection.runs.find((run) =>
       taskSourceRunId === undefined
         ? command.senderThreadId === command.threadId && isActiveRun(run)
@@ -9800,7 +9813,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskOwnerRun =
       command.restartContinuationOfRunId === undefined || taskSourceRun === undefined
         ? taskSourceRun
-        : yield* lostWorkOwner(taskSourceRun, projection.providerTurns).pipe(
+        : yield* lostWorkOwner(taskSourceRun, projection.providerTurns, projection.thread).pipe(
             mapDispatchError(command),
           );
     const continuedTaskId = taskOwnerRun?.delegatedTaskId;
@@ -10260,7 +10273,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         dispatchMode = { type: "queue_after_active" };
       }
     }
-    const leadRoute = leadReportRoute(projection, command, delegatedCompletion, modelSelection);
+    const leadRoute =
+      (yield* CarriedMessage)?.taskId === undefined
+        ? leadReportRoute(projection, command, delegatedCompletion, modelSelection)
+        : null;
     if (leadRoute === "wait") dispatchMode = { type: "queue_after_active" };
     // Deliver background results under the thread lock. Never interrupt or restart a turn for one.
     const noticeKind = command.notification?.source.kind;
@@ -12883,8 +12899,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     answeredRunId?: RunId,
   ) {
-    if (!mayStartSubagentFollowup(command)) return;
     const pending = yield* Ref.get(events);
+    const carried = carriedTask(yield* CarriedMessage, pending, command);
+    if (carried !== null) {
+      for (const event of carried) yield* emit(events, command)(event);
+      return;
+    }
+    if (!mayStartSubagentFollowup(command)) return;
     const message = pending
       .flatMap((event) =>
         event.type === "message.updated" && event.payload.id === command.messageId
@@ -12951,10 +12972,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const original = parent.subagents.find(
       (task) =>
         task.origin === "app_owned" &&
-        task.childThreadId === child.id &&
+        (task.childThreadId === child.id || isFollowedElsewhere(task, child)) &&
         task.id === (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined),
     );
-    if (original === undefined || original.result === null) return;
+    if (original === undefined) return;
+    // Fork: a moved turn names the first task too, so what follows it counts only by name as well.
+    const isNamed =
+      original.result === null &&
+      (yield* hasTurnOf(projectionStore, thread, original.id).pipe(mapDispatchError(command)));
+    if (
+      original.result === null &&
+      !isNamed &&
+      !(isFollowedElsewhere(original, child) && command.senderThreadId === parentThreadId)
+    )
+      return;
     // A follow-up that a child run names always ends with a result, so one still missing its
     // result has an open status and this filter skips nothing a wake can join.
     const { subagents: followupTasks } =
@@ -12975,8 +13006,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     // A wake continues the follow-up whose run started the held work, else the latest, while it
     // is open, as it continues the original task.
-    let latestFollowupId = answeredTaskId;
-    if (answeredRunId === undefined && openFollowups.length > 0) {
+    let latestFollowupId: typeof answeredTaskId | null = answeredTaskId;
+    if (isNamed && command.usageLimitContinuationOfRunId !== undefined)
+      latestFollowupId = yield* taskOfTurn(
+        projectionStore,
+        thread.id,
+        command.usageLimitContinuationOfRunId,
+      ).pipe(mapDispatchError(command));
+    const isWake = command.notification !== undefined && answeredRunId === undefined;
+    if (isWake && (isNamed || namesTaskParent(thread)))
+      latestFollowupId = yield* taskOfWake(projectionStore, thread.id, command).pipe(
+        mapDispatchError(command),
+      );
+    if (
+      isWake &&
+      latestFollowupId === undefined &&
+      !namesTaskParent(thread) &&
+      openFollowups.length > 0
+    ) {
       const records = yield* projectionStore
         .getThreadRecords(command.threadId, ["runs", "providerThreads"])
         .pipe(mapDispatchError(command));
@@ -13007,7 +13054,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    if (yield* startsNoTaskOf(projectionStore, thread, command)) return;
+    // Fork: until the first task has its result, only the parent begins another one.
+    if (isNamed && command.senderThreadId !== parentThreadId) return;
+    if (yield* startsNoTaskOf(projectionStore, thread, command, answeredRunId)) return;
     const owner = followUpOwnerRun(parent.runs);
     // Fork: a moved thread may have had no turn here yet (FamilyLinksFork.ts tells it the result).
     if (owner === null && parent.thread.movedFrom !== undefined) {
@@ -13030,6 +13079,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const task: OrchestrationV2Subagent = {
       ...original,
+      childThreadId: child.id,
+      remoteChild: undefined,
       createdBy: command.createdBy,
       driver: adapter.driver,
       id: taskId,

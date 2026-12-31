@@ -604,6 +604,7 @@ const make = Effect.gen(function* () {
             ...(notification === undefined || notification.source.kind === "subagent"
               ? {}
               : { notification }),
+            runId: run.id,
           },
         ];
       }),

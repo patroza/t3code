@@ -30,6 +30,7 @@ import {
   leadTurn,
   neverRead,
   STEER_COMMAND_PREFIX,
+  answersTask,
 } from "./LeadReportsFork.ts";
 import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import { restartHoldBlocksSteer, restartHoldDelaysReports } from "./RestartQueueReleaseFork.ts";
@@ -177,13 +178,15 @@ function nextMove(records: Records): Move | null {
       return null;
     // Writing to the user ends no answer: a lead's first message only says what it understood.
     const now = turn.kind === "reports" || urgent;
-    const steers = waiting.filter((run) =>
-      unattendedSteerAllowed(
-        ignoringOpenCards(records),
-        turn.run.id,
-        records.thread.modelSelection,
-        messageOf(run)!.attachments.length > 0,
-      ),
+    const steers = waiting.filter(
+      (run) =>
+        !answersTask(run) &&
+        unattendedSteerAllowed(
+          ignoringOpenCards(records),
+          turn.run.id,
+          records.thread.modelSelection,
+          messageOf(run)!.attachments.length > 0,
+        ),
     );
     return steers.length === 0
       ? null

@@ -33,6 +33,10 @@ export const ParentMoved = Schema.Struct({
 });
 export type ParentMoved = typeof ParentMoved.Type;
 
+/** A run that waited in a thread when it moved, and the one it became. */
+export const CarriedRun = Schema.Struct({ from: RunId, to: RunId });
+export type CarriedRun = typeof CarriedRun.Type;
+
 /** A child of the thread moved. */
 export const ChildMoved = Schema.Struct({
   type: Schema.Literal("child"),
@@ -45,7 +49,12 @@ export type ChildMoved = typeof ChildMoved.Type;
 export const FamilyChange = Schema.Union([
   ParentMoved,
   /** `unproven`: this machine has no link to ask the new place whether the child came there. */
-  Schema.Struct({ ...ChildMoved.fields, unproven: Schema.optionalKey(Schema.Boolean) }),
+  Schema.Struct({
+    ...ChildMoved.fields,
+    unproven: Schema.optionalKey(Schema.Boolean),
+    /** The runs at the new place of tasks that waited in the child. */
+    runs: Schema.optionalKey(Schema.Array(Schema.Struct({ taskId: NodeId, runId: RunId }))),
+  }),
   /** The answer, once there is one, for the child that is said to be there. */
   Schema.Struct({
     type: Schema.Literal("origin"),
@@ -107,6 +116,8 @@ export const FamilyTrace = Schema.Struct({
   leaving: Schema.optionalKey(
     Schema.Struct({ environmentId: EnvironmentId, handoffId: Schema.String }),
   ),
+  /** What came with it from `from`. Older versions leave it out. */
+  carried: Schema.optionalKey(Schema.Array(CarriedRun)),
 });
 export type FamilyTrace = typeof FamilyTrace.Type;
 

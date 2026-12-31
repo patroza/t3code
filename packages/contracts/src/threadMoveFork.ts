@@ -5,7 +5,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadToolOverrides } from "./agentTools.ts";
-import { EnvironmentId, NonNegativeInt, ThreadId } from "./baseSchemas.ts";
+import { EnvironmentId, NonNegativeInt, RunId, ThreadId } from "./baseSchemas.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ThreadIssueLink } from "./issue.ts";
 import { ModelSelection } from "./modelSelection.ts";
@@ -52,6 +52,8 @@ const MovedQueuedMessage = Schema.Struct({
   modelSelection: Schema.optionalKey(ModelSelection),
   /** It was on hold, as after Stop, and starts only when the user sends it. */
   held: Schema.optionalKey(Schema.Literal(true)),
+  /** The run it had where it waited, by which a parent knows its task. Older versions leave it out. */
+  runId: Schema.optionalKey(RunId),
 });
 
 export const MovedThreadState = Schema.Struct({

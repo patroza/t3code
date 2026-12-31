@@ -275,6 +275,10 @@ export function waitsForMoreReports(
   );
 }
 
+/** A parent waits for the answer to this very message, so it stays a turn of its own. */
+export const answersTask = (run: Pick<OrchestrationV2Run, "delegatedTaskId">): boolean =>
+  run.delegatedTaskId !== undefined;
+
 /** Queued reports that may share a turn with others. */
 const mayJoin = (run: OrchestrationV2Run, message: OrchestrationV2ConversationMessage): boolean =>
   isReport(message) &&
@@ -324,7 +328,7 @@ export function reportsJoining(
   const joining: Array<Joining> = [];
   let room = MAX_JOINED_CHARS - firstMessage.text.length;
   for (const run of queued) {
-    if (run.id === first.id) continue;
+    if (run.id === first.id || answersTask(run)) continue;
     const message = messageOf(run);
     if (message === undefined || !mayJoin(run, message)) continue;
     room -= message.text.length;

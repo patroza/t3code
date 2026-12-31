@@ -19,6 +19,13 @@ import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isUserCardId } from "@t3tools/shared/userCards";
 
+import {
+  askingTurn,
+  asksForTask,
+  namesTaskParent,
+  reportingHere,
+  taskOfTurn,
+} from "./FamilyUpdateFork.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -133,6 +140,7 @@ const make = Effect.gen(function* () {
             if (request.kind !== "user_input" || request.responseCapability.type !== "live") {
               continue;
             }
+            if (!(yield* asksForTask(projections, child.thread, request, task.id))) continue;
             yield* wakeParent(task, request).pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("catching up a delegated task question failed", {
@@ -197,7 +205,8 @@ const make = Effect.gen(function* () {
       if (isUserCardId(event.payload.id)) {
         return;
       }
-      const child = yield* projections.getThread(event.threadId);
+      const thread = yield* projections.getThread(event.threadId);
+      const child = yield* reportingHere(projections, thread);
       const parentThreadId = child.lineage.parentThreadId;
       if (parentThreadId === null) return;
       const request = yield* projections.getRuntimeRequest(event.threadId, event.payload.id);
@@ -205,6 +214,10 @@ const make = Effect.gen(function* () {
         yield* cancelQueuedWakes(parentThreadId, [event.payload.id]);
         return;
       }
+      // Fork: a lead is the user's to talk to, so only a turn that has a task asks the parent.
+      const askedIn = namesTaskParent(thread)
+        ? (event.runId ?? (yield* askingTurn(projections, child.id, request)))
+        : undefined;
       const {
         runs: [askingRun],
       } = yield* projections.getThreadRecords(child.id, ["runs"], {
@@ -213,9 +226,12 @@ const make = Effect.gen(function* () {
       const run =
         askingRun ??
         (yield* projections.getThreadRecords(child.id, ["runs"], { latestRunLimit: 1 })).runs[0];
-      const taskId =
-        run?.delegatedTaskId ??
-        (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined);
+      const taskId = namesTaskParent(thread)
+        ? askedIn === undefined
+          ? undefined
+          : yield* taskOfTurn(projections, child.id, askedIn)
+        : (run?.delegatedTaskId ??
+          (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined));
       if (taskId === undefined) return;
       const parent = yield* projections.getThreadRecords(parentThreadId, ["subagents", "runs"], {
         subagentIds: [taskId],
@@ -271,9 +287,10 @@ const make = Effect.gen(function* () {
         return Effect.succeed(event.payload.threadId);
       case "runtime-request.updated":
         return event.payload.kind === "user_input"
-          ? projections
-              .getThread(event.threadId)
-              .pipe(Effect.map((child) => child.lineage.parentThreadId))
+          ? projections.getThread(event.threadId).pipe(
+              Effect.flatMap((child) => reportingHere(projections, child)),
+              Effect.map((child) => child.lineage.parentThreadId),
+            )
           : Effect.succeed(null);
       default:
         return Effect.succeed(null);

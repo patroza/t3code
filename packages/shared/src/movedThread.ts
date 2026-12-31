@@ -42,6 +42,9 @@ export const movedTags = (
     return id === undefined ? [] : [retagSnooze(tag, movedRequestId(newThreadId, id))];
   });
 
+/** How the id of a message begins that waited in the thread's queue. The run it had there follows. */
+export const queuedPrefix = (newThreadId: string): string => `${newThreadId}:queued:`;
+
 const MOVED_TASK = "node:moved-task:";
 
 export const isMovedTaskId = (taskId: string): boolean => taskId.startsWith(MOVED_TASK);
