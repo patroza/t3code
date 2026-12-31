@@ -19,6 +19,11 @@ it.each([
     "../../../../mobile-nitro/src/features/home/HomeScreen.tsx",
     "<MenuChips groups={shortcutChips}",
   ],
+  // iOS has its own above the empty list, below the translucent bar.
+  [
+    "../../../../mobile-nitro/src/features/home/HomeScreen.tsx",
+    "<EmptyListShortcuts chips={shortcutChips}",
+  ],
   // One key whatever is selected, or the list makes a new row, which starts unscrolled.
   ["../../../../mobile-nitro/src/features/home/HomeScreen.tsx", 'key: "chips",'],
   // The same elements around it with and without measuring, or React makes a new row.
