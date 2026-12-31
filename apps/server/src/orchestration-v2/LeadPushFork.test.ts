@@ -449,7 +449,7 @@ const makeComputer = Effect.fnUntraced(function* (
     readonly isSlow?: boolean;
   } = {},
 ) {
-  const { canShow = true, isMute = false, isSlow = false } = options;
+  const { canShow = true, isMute = false } = options;
   const state = { usedAt: yield* Clock.currentTimeMillis, awake: true };
   const shown: Array<LeadNotifyEvent & { readonly type: "show" }> = [];
   const closed: Array<string> = [];
@@ -477,7 +477,7 @@ const makeComputer = Effect.fnUntraced(function* (
             }
             if (event.type === "show") {
               asked += 1;
-              if (isSlow) yield* Effect.sleep("8 seconds");
+              if (options.isSlow) yield* Effect.sleep("8 seconds");
               if (canShow) {
                 shown.push(event);
                 onScreen.add(event.id);
@@ -847,6 +847,43 @@ it.effect("without a phone it moves on from a computer that was closed, to the o
       yield* laptop.use;
       yield* TestClock.adjust("1 minute");
       assert.lengthOf(laptop.shown, 1);
+    }),
+  ),
+);
+
+it.effect("without a phone it waits for a computer that shows it", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const system = { isSlow: true };
+      const desktop = yield* makeComputer("desktop", system);
+      const connection = yield* desktop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("20 seconds");
+      assert.deepEqual([desktop.asked, desktop.onScreen.size], [1, 0]);
+      system.isSlow = false;
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(desktop.asked, 1);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepEqual([desktop.asked, desktop.onScreen.size], [2, 1]);
+      server.put(thread("a", under("lead")));
+      yield* Fiber.interrupt(connection);
+
+      // Asked with nobody there. One is answered by the time a computer connects.
+      yield* server.ask(childAsks("b"), childAsks("c"));
+      yield* TestClock.adjust("1 minute");
+      server.put(thread("b", under("lead")));
+      // To a phone that is only now set up, it is no news.
+      yield* server.turnOn();
+      yield* TestClock.adjust("1 minute");
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* TestClock.adjust("20 seconds");
+      assert.deepEqual(
+        laptop.shown.map(({ asked }) => asked?.threadId as string | undefined),
+        ["c"],
+      );
+      assert.lengthOf(server.sent, 0);
     }),
   ),
 );

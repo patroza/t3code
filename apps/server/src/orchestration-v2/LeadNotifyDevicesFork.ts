@@ -124,7 +124,9 @@ export const make = Effect.gen(function* () {
     /** One browser may have the app open more than once, and each page knows only its own. */
     isOpenTwice: (deviceId: string) =>
       [...connections].filter((one) => one.deviceId === deviceId).length > 1,
-    hasOther: (deviceId: string) => [...connections].some((one) => one.deviceId !== deviceId),
+    /** Whether one is connected besides this one, or any at all. */
+    hasOther: (deviceId: string | undefined) =>
+      [...connections].some((one) => one.deviceId !== deviceId),
     close,
   };
 });

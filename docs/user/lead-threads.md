@@ -130,10 +130,11 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 - **On the computer you used last,** while you use it. In the desktop app, activity anywhere on that computer counts while it is awake and unlocked; in a browser, typing, clicking, scrolling or moving the mouse in T3 Code counts. An app that is only open does not. If you used T3 Code on your phone after that, or answered on a notification there, your phone gets it, also once it is locked.
 - **On a shared computer,** turn on **Only count this computer while I use T3 Code** in the desktop app, under **Settings → General → Notifications**. Then games, videos or other people using it do not bring notifications there, and about 3 minutes after you last used T3 Code on it they go to your iPhone or another computer you use.
 - **On your iPhone** when you are not at a computer: after 3 minutes without input, or about a minute after the app closed, the laptop went to sleep or the connection was lost. It also goes there when you used the iPhone app last.
-- **It follows you while it waits.** Once you use another computer, or open T3 Code on your iPhone or answer something there, it moves there within about half a minute and disappears from the first computer. A short glance at the phone or the other computer does not move it when you come back within about 15 seconds. When you switch back and forth between two computers, it moves once and then stays until you have been away from that computer for 3 minutes. On the iPhone it stays.
+- **It follows you while it waits.** Once you use another computer, or open T3 Code on your iPhone or answer something there, it moves there, usually within half a minute and at most about 45 seconds, and disappears from the first computer. A short glance at the phone or the other computer does not move it when you come back within about 15 seconds. When you switch back and forth between two computers, it moves once and then stays until you have been away from that computer for 3 minutes. On the iPhone it stays.
 - **When you just leave,** it moves to the iPhone after those 3 minutes. It does not if the question was answered or taken back.
 - When the computer does not show it, for example because its system blocks notifications, the iPhone gets it at once.
-- When Apple or Expo refuses it for the iPhone, it goes to a computer. If none can show it, T3 Code keeps it and tries again every few minutes, or as soon as another computer connects.
+- When Apple or Expo refuses it for the iPhone, it goes to a computer.
+- When it has no iPhone to go to and no computer is connected or can show it, T3 Code keeps it while it waits for your answer. It appears as soon as another computer connects, and a computer that could not show it is tried again every few minutes.
 - Without an iPhone set up, it appears on a connected computer even if you are away from it.
 
 ### Answer on the notification
@@ -163,7 +164,7 @@ Once what a notification asks for no longer waits, it disappears from every devi
 
 ### What to expect
 
-- **When:** once for each new question, approval or sign-in in a lead or below it. What you answer within a few seconds sends nothing, and several at about the same time become one notification. Finished work and threads without a lead send nothing. What waits already when you turn it on sends nothing either.
+- **When:** once for each new question, approval or sign-in in a lead or below it. What you answer within a few seconds sends nothing, and several at about the same time become one notification. Finished work and threads without a lead send nothing. What waits already when you turn it on for your iPhone sends nothing there.
 - **Not while you look at it:** with that lead open and in front of you, only its card shows.
 - **Select it** to open the lead. On a computer it goes to the exact place where the question was asked, unless it is about several. When several leads wait, the list of everything that waits opens.
 - **What it says:** the lead's name and the question, shortened if it is long. For an approval, or when several questions come together, it says “Needs you”. On the iPhone, the notification passes through Expo and Apple, so the question's text stays out of it unless you turn on **Show the question**. On a computer it does not leave the connection to your server.
