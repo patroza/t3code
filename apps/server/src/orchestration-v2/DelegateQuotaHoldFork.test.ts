@@ -79,7 +79,8 @@ describe("DelegateQuotaHoldFork", () => {
         const launches = yield* DelegateLaunches.DelegateLaunches;
         const instance = ProviderInstanceId.make("antigravity-alpha");
         const now = yield* Clock.currentTimeMillis;
-        const refillMs = now + 52 * 60_000;
+        // Upstream refuses a launch that would wait more than 5 minutes.
+        const refillMs = now + 4 * 60_000;
         const resetAt = isoAt(refillMs);
 
         yield* launches.observe(instance, {
@@ -124,12 +125,12 @@ describe("DelegateQuotaHoldFork", () => {
         ]);
 
         // Still held before refill
-        yield* TestClock.adjust("50 minutes");
+        yield* TestClock.adjust("3 minutes");
         assert.isFalse(started);
         assert.equal(observedHolds.length, 1);
 
         // Starts automatically at refill and clears the hold
-        yield* TestClock.adjust("2 minutes");
+        yield* TestClock.adjust("1 minute");
         yield* Fiber.join(fiber);
         assert.isTrue(started);
         assert.deepEqual(observedHolds, [
@@ -195,7 +196,7 @@ describe("DelegateQuotaHoldFork", () => {
 
       // Longer hold interrupted (cancelled): clears hold via acquireRelease finalizer
       const now2 = yield* Clock.currentTimeMillis;
-      const longReset = isoAt(now2 + 30 * 60_000);
+      const longReset = isoAt(now2 + 4 * 60_000);
       yield* launches.observe(instance, {
         id: TurnItemId.make("err:long"),
         providerThreadId,
@@ -242,8 +243,8 @@ describe("DelegateQuotaHoldFork", () => {
       const launches = yield* DelegateLaunches.DelegateLaunches;
       const instance = ProviderInstanceId.make("claude-beta");
       const now = yield* Clock.currentTimeMillis;
-      const firstReset = isoAt(now + 5 * 60_000);
-      const extendedReset = isoAt(now + 45 * 60_000);
+      const firstReset = isoAt(now + 2 * 60_000);
+      const extendedReset = isoAt(now + 4 * 60_000);
 
       yield* launches.observe(
         instance,
@@ -294,7 +295,7 @@ describe("DelegateQuotaHoldFork", () => {
         },
       ]);
 
-      // Deadline extends to 45 minutes -> updated hold emitted
+      // Deadline extends to 4 minutes -> updated hold emitted
       yield* launches.observe(
         instance,
         {
