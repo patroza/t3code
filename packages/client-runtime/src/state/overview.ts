@@ -21,6 +21,7 @@ import {
   type LeadChildState,
   type LeadRowChild,
   leadStatus,
+  openPullRequests,
 } from "./leadThreads.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { shortProjectTitles } from "./projectShortcuts.ts";
@@ -130,27 +131,50 @@ export function createOverviewAtoms(input: {
         );
   });
 
-  const openLeadsAtom = Atom.make((get) => {
+  /**
+   * Whether a thread under a settled lead can be blocked or just finished, from the lead's own row:
+   * reading the threads of every old one to find out would cost a request each.
+   */
+  const mayHaveNews = (
+    get: Atom.AtomContext,
+    { environmentId, source }: EnvironmentThreadShell,
+  ) => {
+    const { id: threadId, settledAt, latestRunRequestedAt, latestRunCompletedAt } = source;
+    const since = settledAt === null ? 0 : DateTime.toEpochMillis(settledAt);
+    return (
+      // oxlint-disable-next-line effecttsgo/global-date -- compared with times shown to the viewer
+      since + DAY_MS > Date.now() ||
+      // A thread that ends its turn reports to its lead, which then takes one too.
+      [latestRunRequestedAt, latestRunCompletedAt].some(
+        (at) => at != null && DateTime.toEpochMillis(at) > since,
+      ) ||
+      openPullRequests(source).length > 0 ||
+      get(countsAtom({ environmentId, threadId })).working > 0
+    );
+  };
+
+  /** The leads whose threads are read. */
+  const readLeadsAtom = Atom.make((get) => {
     const presentations = get(input.presentationsAtom);
     return get(threadsAtom)
       .filter(
-        ({ environmentId, id, source }) =>
-          source.settledOverride !== "settled" &&
-          presentations.get(environmentId)?.connection.phase === "connected" &&
-          get(leadIdsAtom(environmentId)).has(id),
+        (row) =>
+          presentations.get(row.environmentId)?.connection.phase === "connected" &&
+          get(leadIdsAtom(row.environmentId)).has(row.id) &&
+          (row.source.settledOverride !== "settled" || mayHaveNews(get, row)),
       )
       .map(({ environmentId, id }) => threadKey({ environmentId, threadId: id }));
   }).pipe(Atom.withEquality(arrayElementsEqual<string>));
 
   /**
-   * While mounted, brings in the threads under every open lead: a server leaves the idle ones out
+   * While mounted, brings in the threads under those leads: a server leaves the idle ones out
    * of what it sends by itself. Subscribed, because bringing them in changes what it reads.
    */
   const leadFamiliesAtom = Atom.make((get) => {
     const held = new Map<string, () => void>();
     get.addFinalizer(() => held.forEach((release) => release()));
     get.subscribe(
-      openLeadsAtom,
+      readLeadsAtom,
       (leads) => {
         for (const [key, release] of held) {
           if (leads.includes(key)) continue;
@@ -176,10 +200,9 @@ export function createOverviewAtoms(input: {
     const { needsYou, label } = leadStatus(counts, activity, row);
     const works = counts.working > 0 || own.state === "working";
     const ready = counts.ready > 0 || own.state === "ready";
-    const read =
-      row.source.settledOverride === "settled"
-        ? "settled"
-        : threadFamilyRead(get(input.threadFamilies.familyAtom(thread.environmentId, row.id)));
+    const read = get(readLeadsAtom).includes(threadKey(thread))
+      ? threadFamilyRead(get(input.threadFamilies.familyAtom(thread.environmentId, row.id)))
+      : "settled";
     // Nothing can be said to be idle before its threads are known.
     const says =
       read !== "settled" && label === leadActivityLabel(null)

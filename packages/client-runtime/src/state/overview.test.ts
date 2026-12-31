@@ -78,8 +78,10 @@ const open = (
   ).pipe(Atom.keepAlive);
   const threadsAtom = Atom.make((get) =>
     Object.entries(machines).flatMap(([id, { threads, leftOut = [] }]) => {
-      const shows = get(mounted).size > 0 && AsyncResult.isSuccess(get(familyRead));
-      return [...threads, ...(shows ? leftOut : [])].map((shell) =>
+      const shown = AsyncResult.isSuccess(get(familyRead))
+        ? leftOut.filter(({ lineage }) => get(mounted).has(lineage.rootThreadId))
+        : [];
+      return [...threads, ...shown].map((shell) =>
         presentThreadShell(EnvironmentId.make(id), shell),
       );
     }),
@@ -278,7 +280,7 @@ it("does not call it empty while a machine still connects", () => {
   expect(starting).toMatchObject({ groups: [], connecting: true });
 });
 
-it("brings in the threads under open leads that the server leaves out, while it is open", () => {
+it("brings in the threads under leads that the server leaves out, while it is open", () => {
   const app = open({
     here: {
       threads: [lead("Lead"), lead("Put away", settled(-30))],
@@ -309,6 +311,57 @@ it("brings in the threads under open leads that the server leaves out, while it 
   app.release();
   vi.advanceTimersByTime(1);
   expect(app.mounted()).toEqual([]);
+
+  // Under a settled lead only while something can be new there.
+  const conflict = pullRequest({ mergeability: "conflicting" });
+  const failed: Partial<Shell> = { status: "failed" };
+  const away: Partial<Shell> = {
+    ...settled(-72),
+    latestRunRequestedAt: at(-74),
+    latestRunCompletedAt: at(-73),
+  };
+  const later = open({
+    here: {
+      threads: [
+        lead("Today", { ...away, ...settled(-2) }),
+        // A thread that ends its turn reports to its lead, which then takes one too.
+        lead("Went on", { ...away, latestRunCompletedAt: at(-50) }),
+        lead("Goes on", { ...away, latestRunRequestedAt: at(0), latestRunCompletedAt: null }),
+        // Nothing has run since, but it knows the pull request of its thread.
+        lead("Has a pull request", { ...away, ...pullRequest({}, "agent") }),
+        lead("Works", away),
+        thread("Child", { ...under("Works"), ...working }),
+        lead("Over", { ...away, ...pullRequest({ state: "merged" }, "agent") }),
+      ],
+      leftOut: [
+        thread("Failed today", { ...under("Today"), ...failed }),
+        thread("Merged today", {
+          ...under("Today"),
+          ...pullRequest({ state: "merged", mergedAt: DateTime.formatIso(at(-1)) }),
+        }),
+        thread("Failed later", { ...under("Went on"), ...failed }),
+        thread("Conflict", { ...under("Has a pull request"), ...conflict }),
+        thread("Beside it", { ...under("Works"), ...failed }),
+        thread("Not known", { ...under("Over"), ...failed }),
+      ],
+    },
+  });
+  expect(later.mounted()).toEqual(["Today", "Went on", "Goes on", "Has a pull request", "Works"]);
+  expect(later.groups()).toEqual({
+    Blocked: [
+      ["Failed today", "Failed"],
+      ["Failed later", "Failed"],
+      ["Conflict", "PR #12 has conflicts"],
+      ["Beside it", "Failed"],
+    ],
+    Leads: [["Works", "1 thread working"]],
+    Finished: [
+      ["Merged today", "PR #12 merged"],
+      ["Today", "Settled"],
+    ],
+  });
+  later.waiting();
+  expect(later.list().loading).toBe(true);
 });
 
 it("does not say that a lead is idle before its threads are read", () => {

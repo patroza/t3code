@@ -53,7 +53,7 @@ const MARK_ICONS = {
 
 type OpenChild = (child: LeadChild) => void;
 
-export function ChildRows<Row extends LeadRowChild>({
+export function ChildRows<Row extends LeadRowChild & { readonly id?: string }>({
   label,
   rows,
   onOpen,
@@ -73,7 +73,7 @@ export function ChildRows<Row extends LeadRowChild>({
         const extra = overview?.(child);
         const details =
           extra?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
-        const key = child.thread === null ? child.title : threadKey(child.thread);
+        const key = child.thread === null ? child.id : threadKey(child.thread);
         return (
           <li key={key} data-entry={key}>
             <button

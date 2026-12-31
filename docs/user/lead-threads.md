@@ -83,7 +83,7 @@ It has these parts, and leaves out the empty ones:
 - **Finished in the last 24 hours:** threads whose pull request was merged, and threads that were settled.
 - **Machines that can't be reached:** each with its open leads. What those leads do now is unknown, so it does not say.
 
-A thread shows once, in the first part that fits. Select it to open it. Back returns to the overview where you left it. A long part shows 10 threads, and **Show all** brings up the rest.
+A thread shows once, in the first part that fits. Select it to open it. Back returns to the overview where you left it. A long part shows 10 threads, and **Show all** brings up the rest. Threads that you hide by tag are left out, except in **Needs you**.
 
 ## Everything that waits for you
 

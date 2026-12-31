@@ -325,7 +325,9 @@ const isAuthored = (thread: OrchestrationV2ThreadShell, link: ThreadPullRequestL
  * The thread's open pull requests, most pressing first. As when the server settles it, its own go
  * before ones an agent linked in passing or that only share a stack.
  */
-function openPullRequests(thread: OrchestrationV2ThreadShell): ReadonlyArray<OpenPullRequest> {
+export function openPullRequests(
+  thread: OrchestrationV2ThreadShell,
+): ReadonlyArray<OpenPullRequest> {
   const open = visibleThreadPullRequests(threadPullRequestsOf(thread))
     .filter(({ snapshot }) => snapshot === null || snapshot.state === "open")
     .map((link) => {

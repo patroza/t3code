@@ -527,9 +527,10 @@ it("always has the overview, which says so when empty and leads to each thread a
       },
       {
         label: "Machines that can't be reached",
-        count: 1,
+        count: 2,
         rows: [
           row("far", { thread: null, title: "far", mark: null, reason: () => "Offline" }),
+          row("same-name", { thread: null, title: "far", mark: null }),
           row("away", { mark: null, receded: true }),
         ],
       },
@@ -542,7 +543,11 @@ it("always has the overview, which says so when empty and leads to each thread a
   });
   const machines = list.getByRole("region", { name: "Machines that can't be reached" });
   await expect.element(machines.getByText("Offline")).toBeVisible();
-  await expect.element(machines.getByRole("button", { name: /far/ })).toBeDisabled();
+  await expect.element(machines.getByRole("button", { name: /far/ }).first()).toBeDisabled();
+  const machineKeys = [...machines.element().querySelectorAll("[data-entry]")]
+    .map((item) => item.getAttribute("data-entry"))
+    .slice(0, 2);
+  expect(new Set(machineKeys).size).toBe(2);
   await expect.element(list.getByRole("region", { name: "Leads" })).not.toBeInTheDocument();
   await list.getByRole("button", { name: /Thread stuck/ }).click();
   await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/stuck"));
