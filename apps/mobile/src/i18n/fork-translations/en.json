@@ -232,12 +232,12 @@
   "de0dadded2d808b3": "New since you opened this.",
   "ebd78056abdc17e4": "Working. Moves when its turn ends.",
   "68509e8168607094": "Waits for your answer. Moves when its turn ends.",
-  "849d8cb08ab5de78": [
+  "73e459cdb8fd2e4a": [
     "Its link to ",
     ["parent"],
     " may not be updated, because ",
     ["from"],
-    " is not linked with its machine."
+    " can’t change anything on its machine."
   ],
   "0c2868d1998af7ae": "Just this lead",
   "d010c5cf3d6538c2": "Just this thread",
@@ -256,6 +256,7 @@
     ]
   ],
   "cfba0c60897b2860": ["No longer here: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Still asking ", ["machines"], " about the threads there…"],
   "a46ab664f242f00d": [["title"], " stays, and still reports to ", ["parent"], "."],
   "0d2943de40d66046": "Threads that stay keep reporting to their lead.",
   "e2dc48d5c5a6e10b": [

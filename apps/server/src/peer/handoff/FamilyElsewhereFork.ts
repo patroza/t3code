@@ -8,6 +8,7 @@ import type { FamilyMoveElsewhere } from "@t3tools/contracts/familyMoveRpc";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import {
   isProviderNativeSubagentThread,
+  linkOriginIsFenced,
   OrchestrationV2RemoteTaskChild,
 } from "@t3tools/contracts/orchestrationV2";
 import { formerLedByTagOf, isLeadThread, ledByTag } from "@t3tools/shared/leadThreads";
@@ -191,7 +192,9 @@ export const makeElsewhere = Effect.gen(function* () {
         unasked.set(environmentId, label);
     const reachable = new Set(peers.map(({ environmentId }) => environmentId));
     const isLinked = new Set(
-      linked.flatMap(({ environmentId, status }) => (status === "expired" ? [] : [environmentId])),
+      linked.flatMap(({ environmentId, status, access }) =>
+        status === "expired" || access === "read-only" ? [] : [environmentId],
+      ),
     );
 
     interface Asked {
@@ -202,24 +205,33 @@ export const makeElsewhere = Effect.gen(function* () {
     /** By each place a thread is or was at: a relative can still name the one it left. */
     const known = new Map<string, Asked>();
     let next: Array<FamilyThread> = [];
+    /** Threads that came over a limited link. Nothing is asked of other machines for them. */
+    const limited = new Set<ThreadId>();
     for (const threadId of threadIds) {
       const at = { environmentId: here, threadId };
       known.set(keyOf(at), { at, top: threadId });
       next.push(at);
-      const from = (yield* threads.getThreadShell(threadId))?.movedFrom;
+      const shell = yield* threads.getThreadShell(threadId);
+      if (shell?.linkOrigin !== undefined && linkOriginIsFenced(shell.linkOrigin))
+        limited.add(threadId);
+      const from = shell?.movedFrom;
       if (from === undefined || known.has(keyOf(from))) continue;
       const before = { environmentId: from.environmentId, threadId: from.threadId };
       known.set(keyOf(before), { at, top: threadId });
       next.push(before);
     }
-    const [as] = threadIds;
-    for (let depth = 0; as !== undefined && next.length > 0 && depth < MAX_DEPTH; depth++) {
+    const mayAsk = (one: FamilyThread) => !limited.has(known.get(keyOf(one))!.top);
+    const as = threadIds.find((threadId) => !limited.has(threadId));
+    for (let depth = 0; next.length > 0 && depth < MAX_DEPTH; depth++) {
       const asked = next;
+      const askedThere = asked.filter(mayAsk);
       next = [];
       const answers = yield* Effect.forEach(
-        peers.filter(({ environmentId }) => reachable.has(environmentId)),
+        as === undefined || askedThere.length === 0
+          ? []
+          : peers.filter(({ environmentId }) => reachable.has(environmentId)),
         ({ environmentId, label }) =>
-          Effect.map(askPeer(as, environmentId, asked), (members) => {
+          Effect.map(askPeer(as!, environmentId, askedThere), (members) => {
             if (members !== null) return members;
             reachable.delete(environmentId);
             unasked.set(environmentId, label);
@@ -235,7 +247,8 @@ export const makeElsewhere = Effect.gen(function* () {
         const { environmentId } = member;
         const parent = known.get(keyOf(member.parent));
         if (parent === undefined || known.has(keyOf(member))) continue;
-        if (reachable.has(environmentId) && !said.has(keyOf(member))) continue;
+        const isAsked = reachable.has(environmentId) && !limited.has(parent.top);
+        if (isAsked && !said.has(keyOf(member))) continue;
         const at = { environmentId, threadId: member.threadId };
         known.set(keyOf(at), { at, top: parent.top });
         next.push(at);
@@ -255,8 +268,10 @@ export const makeElsewhere = Effect.gen(function* () {
     }
     return (threadId: ThreadId): FamilyMoveElsewhere => ({
       threads: found.get(threadId) ?? [],
-      answered: [...reachable],
-      unasked: [...unasked].map(([environmentId, machine]) => ({ environmentId, machine })),
+      answered: limited.has(threadId) ? [] : [...reachable],
+      unasked: [...new Map([...(limited.has(threadId) ? names : []), ...unasked])].map(
+        ([environmentId, machine]) => ({ environmentId, machine }),
+      ),
     });
   });
 });

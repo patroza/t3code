@@ -236,12 +236,12 @@
   "de0dadded2d808b3": "Neu, seit du das hier geöffnet hast.",
   "ebd78056abdc17e4": "Arbeitet. Zieht um, wenn sein Durchgang endet.",
   "68509e8168607094": "Wartet auf deine Antwort. Zieht um, wenn sein Durchgang endet.",
-  "849d8cb08ab5de78": [
+  "73e459cdb8fd2e4a": [
     "Seine Verknüpfung zu ",
     ["parent"],
     " wird vielleicht nicht aktualisiert, weil ",
     ["from"],
-    " nicht mit seinem Rechner verknüpft ist."
+    " auf seinem Rechner nichts ändern kann."
   ],
   "0c2868d1998af7ae": "Nur dieser Lead",
   "d010c5cf3d6538c2": "Nur dieser Thread",
@@ -260,6 +260,7 @@
     ]
   ],
   "cfba0c60897b2860": ["Nicht mehr hier: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": [["machines"], " wird noch nach den Threads dort gefragt …"],
   "a46ab664f242f00d": [["title"], " bleibt und berichtet weiter an ", ["parent"], "."],
   "0d2943de40d66046": "Threads, die bleiben, berichten weiter an ihren Lead.",
   "e2dc48d5c5a6e10b": [

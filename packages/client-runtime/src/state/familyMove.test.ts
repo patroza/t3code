@@ -175,13 +175,21 @@ const openDialog = (
   const jobsAtom = Atom.make<Record<string, ReadonlyArray<FamilyMoveJob> | null>>({});
   const offAtom = Atom.make("");
   const isAskingAtom = Atom.make(false);
+  /** A machine that takes long to say anything of its threads. */
+  const slowAtom = Atom.make("");
   const asked: Array<string> = [];
   const answer = Atom.family((key: string) => {
-    const { threadIds, leaves: isSlow } = JSON.parse(key) as {
+    const {
+      machine,
+      threadIds,
+      leaves: isSlow,
+    } = JSON.parse(key) as {
+      machine: string;
       threadIds: ReadonlyArray<ThreadId>;
       leaves: boolean;
     };
-    return Atom.make(() => {
+    return Atom.make((get) => {
+      if (get(slowAtom) === machine) return AsyncResult.initial(true);
       asked.push(key);
       return AsyncResult.success(
         threadIds.map((threadId) => ({
@@ -209,7 +217,8 @@ const openDialog = (
   const refusing = { machine: "" };
   const done = async () => AsyncResult.success({});
   const server: Parameters<typeof createFamilyMoves>[0] = {
-    inspectAtom: ({ input }) => answer(JSON.stringify(input)),
+    inspectAtom: ({ environmentId, input }) =>
+      answer(JSON.stringify({ machine: environmentId, ...input })),
     jobsAtom: ({ environmentId }) => jobs(environmentId),
     start: async (_registry, target) => {
       started.push(target);
@@ -281,6 +290,7 @@ const openDialog = (
     jobsAtom,
     offAtom,
     isAskingAtom,
+    slowAtom,
     asked,
     started,
     refusing,
@@ -390,7 +400,7 @@ it("shows the threads on machines it never saw, which stay, and says why", async
   expect(rowOf("Thread without a known title")).toMatchObject({
     lines: [
       "Can’t move. This app is not connected to its machine.",
-      "Its link to Release 4.2 may not be updated, because Laptop is not linked with its machine.",
+      "Its link to Release 4.2 may not be updated, because Laptop can’t change anything on its machine.",
     ],
     label: expect.stringContaining("Stays on another machine"),
   });
@@ -451,6 +461,133 @@ it("believes a machine that was asked about its own threads, not an old record o
     ["Receipt texts", ATTIC],
   ]);
   expect(titles([ATTIC])).toEqual([["Release 4.2", LAPTOP]]);
+});
+
+it("calls no thread new that is only an old record, nor what is below it", async () => {
+  const { registry, session, view, machinesAtom, jobsAtom, started } = openDialog(
+    {},
+    {},
+    WORKSHOP,
+    allSay({ "Release 4.2": { answered: [EnvironmentId.make(ATTIC)] } }),
+  );
+  const left = shell("Receipt texts", {
+    ...below("Release 4.2"),
+    handoff: { state: "departed", handoffId: "h", label: ATTIC, ...ref(ATTIC, "archived there") },
+  });
+  registry.set(machinesAtom, {
+    ...family(),
+    [LAPTOP]: [...family()[LAPTOP], left],
+    [MINI]: [...family()[MINI], shell("Lone", sentBy(ATTIC, "archived there"))],
+  });
+  const titles = (kind: "choose" | "progress") => view(kind).rows.map(({ title }) => say(title));
+  const chosen = titles("choose");
+  expect(chosen).not.toContain("Receipt texts");
+  await session.start(registry);
+  const job = jobOf(started[0]!.input.plan, () => "waiting");
+  const threads = job.threads.map(({ threadId, state }) => ({ threadId, state }));
+  registry.set(jobsAtom, { [LAPTOP]: [{ ...job, threads }] });
+  expect(titles("progress")).toEqual(chosen);
+});
+
+it("finds the parent of a thread that still names the place its parent left", () => {
+  const OLD = "Old laptop";
+  const nodesOf = (
+    top: OrchestrationV2ThreadShell,
+    answered: ReadonlyArray<string> = [],
+    child = shell("Child", sentBy(OLD, "before")),
+  ) =>
+    familyTree(
+      placesOf({ [LAPTOP]: [top], [MINI]: [child] }),
+      root,
+      [],
+      new Map([
+        [
+          threadKey(root),
+          {
+            threads: [unseen(MINI, "Child", root)],
+            answered: answered.map((id) => EnvironmentId.make(id)),
+          },
+        ],
+      ]),
+    ).map(({ title, place }) => [title, place]);
+  const both = [
+    ["Release 4.2", "ready"],
+    ["Child", "ready"],
+  ];
+  const moved = lead("Release 4.2", { movedFrom: ref(OLD, "before") });
+  expect(nodesOf(moved)).toEqual(both);
+  expect(nodesOf(moved, [], shell("Child", { tags: [ledByTag("before")] }))).toEqual(both);
+  // It moved more than once, so only a server knows. That has to be the child's own word.
+  expect(nodesOf(lead("Release 4.2"), [MINI])).toEqual(both);
+  expect(nodesOf(lead("Release 4.2"))).toEqual(both.slice(0, 1));
+  // One that names no parent has none, whatever a server remembers.
+  expect(nodesOf(moved, [MINI], shell("Child"))).toEqual(both.slice(0, 1));
+});
+
+it("asks only the parent's machine whether it can tell a thread that its parent moved", () => {
+  const child = (linked: boolean) => ({
+    threads: [unseen(ATTIC, "Store texts", root, { linked })],
+    answered: [],
+  });
+  const linkedOf = (here: boolean) => {
+    const says: ReadonlyArray<[string, ReturnType<typeof child>]> = [
+      [threadKey(root), child(here)],
+      [threadKey(ref(MINI, "iOS build")), child(!here)],
+    ];
+    return [says, says.toReversed()].map(
+      (all) =>
+        familyTree(placesOf(family()), root, [], new Map(all)).find(
+          ({ title }) => title === "Store texts",
+        )!.elsewhere,
+    );
+  };
+  expect(linkedOf(true)).toEqual([{ linked: true }, { linked: true }]);
+  expect(linkedOf(false)).toEqual([{ linked: false }, { linked: false }]);
+});
+
+it("opens for every lead, as only a server may know of its threads", () => {
+  const { registry, moves, machinesAtom } = openDialog();
+  registry.set(machinesAtom, { [LAPTOP]: [lead("Alone"), shell("Single")] });
+  const hasFamily = (id: string) =>
+    registry.get(moves.hasFamilyAtom(JSON.stringify(ref(LAPTOP, id))));
+  expect([hasFamily("Alone"), hasFamily("Single")]).toEqual([true, false]);
+});
+
+it("says who is still asked, and lets the lead go alone meanwhile", () => {
+  const { registry, session, view, slowAtom } = openDialog({}, {}, WORKSHOP, allSay({}));
+  const asking = "Still asking Mac mini about the threads there…";
+  const now = () => {
+    const { action, notes } = view("choose");
+    return { enabled: action.enabled, says: notes.map(say).includes(asking) };
+  };
+  registry.set(slowAtom, MINI);
+  expect(now()).toEqual({ enabled: false, says: true });
+  session.setChoice(registry, "thread");
+  expect(now()).toEqual({ enabled: true, says: true });
+  registry.set(slowAtom, LAPTOP);
+  expect(view("choose").action.enabled).toBe(false);
+  registry.set(slowAtom, "");
+  session.setChoice(registry, "machine");
+  expect(now()).toEqual({ enabled: true, says: false });
+});
+
+it("calls no thread new that a server had named before its machine connected", () => {
+  const { registry, view, machinesAtom, offAtom } = openDialog(
+    {},
+    {},
+    MINI,
+    allSay({ "Release 4.2": { threads: [unseen(WORKSHOP, "Store texts", root)] } }),
+  );
+  registry.set(offAtom, WORKSHOP);
+  const rowOf = () => view("choose").rows.find(({ title }) => title === "Store texts");
+  expect(rowOf()).toMatchObject({ to: null, isNew: false });
+  registry.set(machinesAtom, {
+    ...family(),
+    [WORKSHOP]: [shell("Store texts", sentBy(LAPTOP, "Release 4.2"))],
+  });
+  registry.set(offAtom, "");
+  expect(rowOf()).toMatchObject({ isNew: false });
+  expect(view("choose").changed).toBeNull();
 });
 
 it("says that threads may be missing when a server is too old to name them", () => {

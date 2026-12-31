@@ -164,12 +164,12 @@
   "de0dadded2d808b3": "Nouveau depuis l’ouverture.",
   "ebd78056abdc17e4": "Travaille. Part à la fin de son tour.",
   "68509e8168607094": "Attend votre réponse. Part à la fin de son tour.",
-  "849d8cb08ab5de78": [
+  "73e459cdb8fd2e4a": [
     "Son lien avec ",
     ["parent"],
     " ne sera peut-être pas mis à jour, car ",
     ["from"],
-    " n’est pas liée à sa machine."
+    " ne peut rien modifier sur sa machine."
   ],
   "0c2868d1998af7ae": "Seulement ce responsable",
   "d010c5cf3d6538c2": "Seulement ce fil",
@@ -188,6 +188,11 @@
     ]
   ],
   "cfba0c60897b2860": ["Plus ici : ", ["titles"], "."],
+  "aaea1cb8a32fcf51": [
+    "En attente de la réponse de ",
+    ["machines"],
+    " sur les fils qui s’y trouvent…"
+  ],
   "a46ab664f242f00d": [["title"], " reste et rend toujours compte à ", ["parent"], "."],
   "0d2943de40d66046": "Les fils qui restent rendent toujours compte à leur responsable.",
   "e2dc48d5c5a6e10b": [

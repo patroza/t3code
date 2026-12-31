@@ -49,7 +49,7 @@ export interface FamilyNode {
   readonly status: "idle" | "working" | "asking";
   readonly workingSince: number | null;
   readonly place: "ready" | "unreachable" | "old";
-  /** Only others know of it. False `linked`: its parent's machine has no link to it. */
+  /** Only others know of it. False `linked`: its parent's machine cannot change anything there. */
   readonly elsewhere?: { readonly linked: boolean | undefined };
 }
 
@@ -98,9 +98,19 @@ export function familyTree(
       if (same === undefined) byTag.set(tag, [copy]);
       else same.push(copy);
     }
+  /** By places this app does not see, the thread that came from there. */
+  const cameFrom = new Map<string, string>();
+  for (const [key, copy] of copies) {
+    const { movedFrom } = copy.shell;
+    if (movedFrom === undefined || copies.has(threadKey(movedFrom))) continue;
+    cameFrom.set(threadKey(movedFrom), key);
+    const tag = ledByTag(movedFrom.threadId);
+    byTag.set(tag, [...(byTag.get(tag) ?? []), copy]);
+  }
   /** Where a thread is now. A relative can still name the place it left. */
   const latest = (ref: ScopedThreadRef): string => {
     let at = threadKey(ref);
+    if (!copies.has(at)) at = cameFrom.get(at) ?? at;
     for (let step = 0; step < MAX_DEPTH; step++) {
       const handoff = copies.get(at)?.shell.handoff;
       if (handoff?.state !== "departed") return at;
@@ -125,6 +135,13 @@ export function familyTree(
     return from === null ? null : latest(refOf(from));
   };
   const children = new Map<string, Array<Copy>>();
+  const addChild = (parent: string, copy: Copy) => {
+    const beside = children.get(parent);
+    if (beside === undefined) children.set(parent, [copy]);
+    else beside.push(copy);
+  };
+  /** Those that name a parent this app does not see. */
+  const lost = new Map<string, Copy>();
   for (const copy of copies.values()) {
     const { shell } = copy;
     if (
@@ -136,10 +153,9 @@ export function familyTree(
     )
       continue;
     const parent = parentOf(copy);
-    if (parent === null) continue;
-    const beside = children.get(parent);
-    if (beside === undefined) children.set(parent, [copy]);
-    else beside.push(copy);
+    if (parent !== null) addChild(parent, copy);
+    const namesOne = parent !== null || (ledByTagOf(shell) ?? formerLedByTagOf(shell)) !== null;
+    if (namesOne && (parent === null || !copies.has(parent))) lost.set(threadKey(copy), copy);
   }
 
   const first = copies.get(latest(root));
@@ -161,6 +177,9 @@ export function familyTree(
       environmentId,
       threadId,
       ...said,
+      ...(said.linked === undefined && before === parent && known?.linked !== undefined
+        ? { linked: known.linked }
+        : {}),
       title: said.title || (known?.title ?? ""),
       machine: said.machine || (known?.machine ?? ""),
     });
@@ -189,8 +208,24 @@ export function familyTree(
         isLead: isLeadThread(copy.shell),
       });
   }
-  for (const { threads } of elsewhere.values())
-    for (const { parent, ...thread } of threads) addUnseen(latest(parent), thread);
+  for (const [asked, { threads }] of elsewhere)
+    for (const { parent, linked, ...thread } of threads) {
+      const above = latest(parent);
+      // Only the parent's own machine tells its child of a move, so only its link counts.
+      const isItsMachine = copies.get(above)?.environmentId === copies.get(asked)?.environmentId;
+      addUnseen(above, { ...thread, ...(isItsMachine && linked !== undefined ? { linked } : {}) });
+    }
+  // This app sees these, but only a server knows who their parent is now.
+  for (const { threads, answered } of elsewhere.values())
+    for (const { parent, ...thread } of threads) {
+      const key = latest(thread);
+      const copy = lost.get(key);
+      if (copy === undefined || !answered.includes(copy.environmentId)) continue;
+      const named = parentOf(copy);
+      if (named !== null && parentOfUnseen.has(named)) continue;
+      lost.delete(key);
+      addChild(latest(parent), copy);
+    }
 
   const nodes: Array<FamilyNode> = [];
   const seen = new Set<string>();

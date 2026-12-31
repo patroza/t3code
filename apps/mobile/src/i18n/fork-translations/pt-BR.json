@@ -236,12 +236,12 @@
   "de0dadded2d808b3": "Novo desde que você abriu isto.",
   "ebd78056abdc17e4": "Trabalhando. Vai quando seu turno terminar.",
   "68509e8168607094": "Espera sua resposta. Vai quando seu turno terminar.",
-  "849d8cb08ab5de78": [
+  "73e459cdb8fd2e4a": [
     "O vínculo dela com ",
     ["parent"],
     " talvez não seja atualizado, porque ",
     ["from"],
-    " não está vinculada à máquina dela."
+    " não pode alterar nada na máquina dela."
   ],
   "0c2868d1998af7ae": "Só este líder",
   "d010c5cf3d6538c2": "Só este thread",
@@ -260,6 +260,7 @@
     ]
   ],
   "cfba0c60897b2860": ["Não estão mais aqui: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Ainda consultando ", ["machines"], " sobre as threads de lá…"],
   "a46ab664f242f00d": [["title"], " fica e continua respondendo a ", ["parent"], "."],
   "0d2943de40d66046": "Os threads que ficam continuam respondendo ao seu líder.",
   "e2dc48d5c5a6e10b": [

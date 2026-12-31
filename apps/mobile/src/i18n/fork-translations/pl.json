@@ -248,12 +248,12 @@
   "de0dadded2d808b3": "Nowy od otwarcia tego okna.",
   "ebd78056abdc17e4": "Pracuje. Przeniesie się po zakończeniu tury.",
   "68509e8168607094": "Czeka na twoją odpowiedź. Przeniesie się po zakończeniu tury.",
-  "849d8cb08ab5de78": [
+  "73e459cdb8fd2e4a": [
     "Jego powiązanie z ",
     ["parent"],
     " może nie zostać zaktualizowane, bo ",
     ["from"],
-    " nie jest połączony z jego komputerem."
+    " nie może nic zmienić na jego komputerze."
   ],
   "0c2868d1998af7ae": "Tylko ten lider",
   "d010c5cf3d6538c2": "Tylko ten wątek",
@@ -274,6 +274,7 @@
     ]
   ],
   "cfba0c60897b2860": ["Już ich tu nie ma: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Wciąż czekam na odpowiedź o wątkach na: ", ["machines"], "…"],
   "a46ab664f242f00d": [["title"], " zostaje i nadal raportuje do: ", ["parent"], "."],
   "0d2943de40d66046": "Wątki, które zostają, nadal raportują swojemu liderowi.",
   "e2dc48d5c5a6e10b": [

@@ -236,12 +236,12 @@
   "de0dadded2d808b3": "Ny sedan du öppnade det här.",
   "ebd78056abdc17e4": "Arbetar. Flyttas när omgången är klar.",
   "68509e8168607094": "Väntar på ditt svar. Flyttas när omgången är klar.",
-  "849d8cb08ab5de78": [
+  "73e459cdb8fd2e4a": [
     "Dess koppling till ",
     ["parent"],
     " kanske inte uppdateras, eftersom ",
     ["from"],
-    " inte är länkad med dess dator."
+    " inte kan ändra något på dess dator."
   ],
   "0c2868d1998af7ae": "Bara den här ledaren",
   "d010c5cf3d6538c2": "Bara den här tråden",
@@ -260,6 +260,7 @@
     ]
   ],
   "cfba0c60897b2860": ["Inte längre här: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Frågar fortfarande ", ["machines"], " om trådarna där…"],
   "a46ab664f242f00d": [["title"], " stannar och rapporterar fortfarande till ", ["parent"], "."],
   "0d2943de40d66046": "Trådar som stannar rapporterar fortfarande till sin ledare.",
   "e2dc48d5c5a6e10b": [

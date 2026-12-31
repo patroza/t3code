@@ -236,12 +236,12 @@
   "de0dadded2d808b3": "Nuevo desde que abriste esto.",
   "ebd78056abdc17e4": "Trabajando. Se mueve cuando termine su turno.",
   "68509e8168607094": "Espera tu respuesta. Se mueve cuando termine su turno.",
-  "849d8cb08ab5de78": [
+  "73e459cdb8fd2e4a": [
     "Puede que su enlace con ",
     ["parent"],
     " no se actualice, porque ",
     ["from"],
-    " no está enlazado con su equipo."
+    " no puede cambiar nada en su equipo."
   ],
   "0c2868d1998af7ae": "Solo este líder",
   "d010c5cf3d6538c2": "Solo este hilo",
@@ -260,6 +260,7 @@
     ]
   ],
   "cfba0c60897b2860": ["Ya no están aquí: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Aún se está preguntando a ", ["machines"], " por los hilos que hay allí…"],
   "a46ab664f242f00d": [["title"], " se queda y sigue informando a ", ["parent"], "."],
   "0d2943de40d66046": "Los hilos que se quedan siguen informando a su líder.",
   "e2dc48d5c5a6e10b": [

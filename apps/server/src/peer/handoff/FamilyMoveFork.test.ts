@@ -836,6 +836,33 @@ it.live("names the threads on other machines, also those only another machine kn
         },
       ]);
 
+      // A thread that came over a limited link asks nobody, and keeps no other from asking.
+      const { thread } = yield* a.projections.getThreadRecords(tree.near.id, []);
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("event:limited"),
+            type: "thread.metadata-updated",
+            threadId: thread.id,
+            occurredAt: thread.updatedAt,
+            payload: {
+              ...thread,
+              linkOrigin: { sessionId: "session", label: "Zeta", access: "auto" },
+            },
+          },
+        ],
+      });
+      const [limited, free] = yield* elsewhere(tree.near, tree.top);
+      expect(limited).toEqual({ threads: [], unasked: ["Beta", "Gamma"] });
+      expect(free!.threads).toHaveLength(5);
+      expect(free!.unasked).toEqual([]);
+
+      // Over a link that only reads, nothing there can be told of a move.
+      yield* net.link(a, c, "read-only");
+      const [reading] = yield* elsewhere(tree.top);
+      expect(reading!.threads.find(({ threadId }) => threadId === tree.far.id)!.linked).toBe(false);
+      yield* net.link(a, c);
+
       // What this machine itself knows stays, and who could not be asked is said.
       yield* net.link(a, yield* net.machine("Epsilon", { old: true }));
       yield* b.turnOff;
