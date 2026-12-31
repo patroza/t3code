@@ -49,7 +49,7 @@ apps/mobile-nitro/src/state/composerDrafts.ts  # card-answer-box: a card answer'
 apps/mobile-nitro/src/state/threadRequests.ts  # lead-threads: a card whose answer was refused shows its text again (refusedDrafts, client-runtime state/cardAnswerState.ts)
 apps/mobile-nitro/src/state/threadRun.ts  # card-answer-box: withCardAnswerBoxes lets the message box answer a question card as if it edited a queued message; saving that sends the answer; family-move: no steering while a thread waits for the move (waitsForFamilyMove)
 apps/mobile-nitro/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts); instant-answers: withInstantAnswers closes a question or approval at the press and sends through client-runtime's state/cardAnswers.ts; question-snooze: the approvals of child threads leave out those that were put away (awakeRequestsAtom)
-apps/mobile-nitro/src/ui/ScrollPage.tsx  # family-move: insetBehavior lets FamilyMovePage start below the header when it fits on the screen; scrollsInSheet lets its list scroll back up before the sheet moves
+apps/mobile-nitro/src/ui/ScrollPage.tsx  # family-move: insetBehavior lets FamilyMovePage start below the header when it fits on the screen; isNestedScrollingEnabled lets every page scroll back up before its sheet moves
 apps/mobile-nitro/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
 apps/mobile/fingerprint.config.js  # watch: hash resolved watch copy translations via watchFingerprintSources (plugins/withWatchFork.cjs)
@@ -102,7 +102,7 @@ apps/mobile/src/state/threads.ts  # open-requests: wraps the thread details in w
 apps/mobile/src/state/use-selected-thread-requests.ts  # instant-answers: exports the answer drafts, so that an answer taken back finds its text again (state/cardAnswers.ts)
 apps/mobile/src/state/use-thread-composer-state.ts  # card-answer-box: saving such an edit sends the answer (state/sendAnswerFromBox.ts); picked images go to the draft in the box, not to one the React compiler cached (upstream candidate); family-move: no steering while a thread waits for the move (waitsForFamilyMove)
 apps/mobile/tsconfig.json  # shared-store: paths to types that packages in pnpm's shared store use but do not declare
-apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare; lead-threads: reactTests lists LeadQuickAdd.test.tsx and leadActionsPlacement.test.tsx, which need a DOM
+apps/mobile/vite.config.ts  # shared-store: undeclaredImports() lets tests load what packages in pnpm's shared store use but do not declare; lead-threads: reactTests lists LeadQuickAdd.test.tsx, leadActionsPlacement.test.tsx and FamilyMoveSheet.test.tsx, which need a DOM
 apps/server/src/auth/EnvironmentAuth.ts  # identity + mcp-tokens: exports MCP_CLIENT_SUBJECT; issueSession passes a runtimeModeCeiling through
 apps/server/src/auth/RpcAuthorization.ts  # identity: spreads IDENTITY_READ_RPC_SCOPES into RPC_REQUIRED_SCOPES; bot-browser: spreads PREVIEW_AUTOMATION_HOST_RPC_SCOPES (previewAutomationHostRpc.ts); lead-threads: spreads LEAD_THREAD_RPC_SCOPES; family-move: FAMILY_MOVE_RPC_SCOPES
 apps/server/src/cli/auth.ts  # mcp-tokens: --runtime-mode-ceiling flag on auth session issue (cli/mcpClientTokenCeiling.ts)

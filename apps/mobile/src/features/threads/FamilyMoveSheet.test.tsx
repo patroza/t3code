@@ -1,11 +1,26 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the replaced modules need a device or a live server
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
-import type { ComponentType, ReactNode } from "react";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { RegistryContext } from "@effect/atom-react";
+import {
+  act,
+  type ComponentType,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useState,
+} from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ view: null as unknown, families: new Set<string>() }));
+const state = vi.hoisted(() => ({
+  viewAtom: null as unknown,
+  families: new Set<string>(),
+  lists: 0,
+  toTop: vi.fn(),
+}));
 
 type BoxProps = { children?: ReactNode };
 vi.mock("react-native", () => ({
@@ -18,13 +33,20 @@ vi.mock("@legendapp/list/react-native", () => ({
     data: ReadonlyArray<{ key: string }>;
     renderItem: ComponentType<{ item: unknown }>;
     contentInsetAdjustmentBehavior?: string;
-  }) => (
-    <section data-inset={props.contentInsetAdjustmentBehavior}>
-      {props.data.map((item) => (
-        <props.renderItem key={item.key} item={item} />
-      ))}
-    </section>
-  ),
+    ListHeaderComponent?: ReactNode;
+    ref?: Ref<unknown>;
+  }) => {
+    useState(() => state.lists++);
+    useImperativeHandle(props.ref, () => ({ scrollToOffset: state.toTop }));
+    return (
+      <section data-inset={props.contentInsetAdjustmentBehavior}>
+        {props.ListHeaderComponent}
+        {props.data.map((item) => (
+          <props.renderItem key={item.key} item={item} />
+        ))}
+      </section>
+    );
+  },
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({
   SymbolView: (props: { name: string; tintColorClassName?: string; className?: string }) => (
@@ -42,9 +64,6 @@ vi.mock("../../components/ui/Progress", () => ({ Progress: () => null }));
 vi.mock("../../components/ui/RowPressable", () => ({
   RowPressable: ({ children }: BoxProps) => <div>{children}</div>,
 }));
-vi.mock("../../components/ui/SheetScrollView", () => ({
-  SheetScrollView: ({ children }: BoxProps) => <div>{children}</div>,
-}));
 vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: () => null }));
 vi.mock("../../native/glass-header-options", () => ({ GLASS_HEADER_OPTIONS: {} }));
 vi.mock("../settings/components/SettingsSection", () => ({ SettingsSection: () => null }));
@@ -59,7 +78,7 @@ vi.mock("../../state/leadThreads", () => ({
 }));
 vi.mock("../../state/familyMove", () => ({
   familyMoves: {
-    open: () => ({ viewAtom: Atom.make(() => state.view) }),
+    open: () => ({ viewAtom: state.viewAtom, remember: () => {} }),
     hasFamilyAtom: (key: string) => Atom.make(() => state.families.has(key)),
   },
 }));
@@ -90,7 +109,7 @@ const row = (tone: string, check: unknown = null) => ({
 });
 const text = () => "text";
 function render(view: object) {
-  state.view = { error: null, ...view };
+  state.viewAtom = Atom.make({ error: null, ...view });
   const html = renderToStaticMarkup(<FamilyMoveSheet threadRef={ref("a")} onClose={() => {}} />);
   return { html, icons: [...html.matchAll(/<i>(.*?)<\/i>/g)].map(([, icon]) => icon) };
 }
@@ -119,6 +138,48 @@ it("gives each mark its own colour, and keeps the top of the list below the shee
     "exclamationmark.triangle accent-danger-foreground",
   ]);
   expect(html).toContain('data-inset="automatic"');
+});
+
+const progress = {
+  kind: "progress",
+  title: text,
+  alert: null,
+  moved: 1,
+  total: 4,
+  count: text,
+  sentence: null,
+  footnote: null,
+  start: null,
+  stop: null,
+  cut: null,
+  confirm: null,
+  again: null,
+  error: null,
+  rows: [row("done")],
+};
+
+it("keeps Android's list through every page, as the sheet cannot be dragged without it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const viewAtom = Atom.make<object>({ kind: "loading" });
+  Object.assign(state, { lists: 0, viewAtom });
+  const registry = AtomRegistry.make();
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <RegistryContext.Provider value={registry}>
+        <FamilyMoveSheet keepsList threadRef={ref("a")} onClose={() => {}} />
+      </RegistryContext.Provider>,
+    ),
+  );
+  const confirm = { title: text, text, keep: text, cut: text };
+  for (const view of [progress, { ...progress, confirm }, progress]) {
+    state.toTop.mockClear();
+    await act(async () => registry.set(viewAtom, view));
+    expect(state.toTop).toHaveBeenCalledOnce();
+  }
+  expect(state.lists).toBe(1);
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
 });
 
 it("asks in place of the list before it ends running turns", () => {
