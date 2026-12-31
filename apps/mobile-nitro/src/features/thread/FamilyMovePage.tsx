@@ -13,12 +13,14 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { useEffect, useState } from "react";
+import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { familyMoves } from "../../state/familyMove.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { threadListEnvironmentsAtom } from "../../state/threadList.ts";
+import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -46,31 +48,56 @@ export function FamilyMovePage(props: {
   if (next !== shown) setShown(next);
   // At the sides the page pads itself, which "always" would do twice.
   const { left, right } = useSafeArea("left", "right");
+  const bottomInset = useBottomInset();
   // Notes that it is on screen, and what the user saw first.
   useEffect(() => {
     session.remember(appAtomRegistry, kind);
   }, [kind, session]);
   return (
-    <ScrollPage
-      key={next.page}
-      // Below the header even when it all fits, where UIKit would leave it behind.
-      insetBehavior={left === 0 && right === 0 ? "always" : "automatic"}
-      gap={16}
-      paddingTop={16}
-      paddingBottom={24}
-      paddingHorizontal={20}
-      background={theme.sheet}
-    >
-      {view.kind === "loading" ? (
-        <Text fontSize={14} color={theme.muted}>
-          {m(msg("Asking linked machines…"))}
-        </Text>
-      ) : view.kind === "choose" ? (
-        <ChooseThreads view={view} session={session} />
-      ) : (
-        <MoveProgress view={view} session={session} onClose={props.onClose} />
+    <View layout={{ flex: 1 }} style={{ background: theme.sheet }}>
+      <ScrollPage
+        key={next.page}
+        // Below the header even when it all fits, where UIKit would leave it behind.
+        insetBehavior={left === 0 && right === 0 ? "always" : "automatic"}
+        gap={16}
+        paddingTop={16}
+        paddingBottom={24}
+        paddingHorizontal={20}
+        background={theme.sheet}
+      >
+        {view.kind === "loading" ? (
+          <Text fontSize={14} color={theme.muted}>
+            {m(msg("Asking linked machines…"))}
+          </Text>
+        ) : view.kind === "choose" ? (
+          <ChooseThreads view={view} session={session} />
+        ) : (
+          <MoveProgress view={view} session={session} onClose={props.onClose} />
+        )}
+      </ScrollPage>
+      {/* Below the list, which is often longer than the screen. */}
+      {view.kind !== "choose" ? null : (
+        <View
+          layout={{
+            gap: 12,
+            paddingTop: 12,
+            paddingLeft: left + 20,
+            paddingRight: right + 20,
+            // Android's sheet already ends above the system's bar.
+            paddingBottom: Platform.OS === "android" ? 16 : Math.max(bottomInset, 16),
+          }}
+        >
+          <Notes notes={[]} error={view.error} />
+          <Button
+            label={familyText(view.action.label, m)}
+            tone="primary"
+            fullWidth
+            disabled={!view.action.enabled}
+            onPress={() => void session.start(appAtomRegistry)}
+          />
+        </View>
       )}
-    </ScrollPage>
+    </View>
   );
 }
 
@@ -134,14 +161,7 @@ function ChooseThreads({
         />
       ))}
       <FamilyTree rows={view.rows} session={session} showsMarks={false} />
-      <Notes notes={view.notes} error={view.error} />
-      <Button
-        label={familyText(view.action.label, m)}
-        tone="primary"
-        fullWidth
-        disabled={!view.action.enabled}
-        onPress={() => void session.start(appAtomRegistry)}
-      />
+      <Notes notes={view.notes} error={null} />
     </>
   );
 }

@@ -323,6 +323,7 @@
     " är på, och deras ledare kan inte styra dem."
   ],
   "655417a81dda68e3": "Den flyttade tråden får ett nytt tråd-ID. Rättigheter som andra verktyg gett det gamla ID:t följer inte med.",
+  "602d4a9fcb8d72e0": "De flyttade trådarna får nya tråd-ID:n. Rättigheter som andra verktyg gett de gamla ID:na följer inte med.",
   "a6dc48c5eab922b7": [
     "Ett meddelande till ",
     ["title"],

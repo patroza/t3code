@@ -4,6 +4,7 @@ import {
   type MobileThreadMenuEntry,
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -99,7 +100,8 @@ export function useLeadTitleMenu(
       canShareWithGuest,
       canMoveWorkspace:
         canMoveWorkspaceBase && threadCanChangeProject(shell) && shell.archivedAt === null,
-      canContinueElsewhere: canMoveThreads && threadCanStartHandoff(shell.handoff),
+      canContinueElsewhere:
+        canMoveThreads && (threadCanStartHandoff(shell.handoff) || familyIsMoving(shell.handoff)),
       movesWhileWorking,
       canTurnIntoProject:
         shell.lineage.sideChat !== true &&

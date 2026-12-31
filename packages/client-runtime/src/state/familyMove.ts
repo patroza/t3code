@@ -491,6 +491,8 @@ export function familyProgress(input: {
   const unsure = new Set<string>();
   for (const node of nodes) {
     if (known.has(node.key)) continue;
+    // One that arrived is listed there a moment before the machine it left says where it went.
+    if (node.movedFrom !== undefined && known.has(threadKey(node.movedFrom))) continue;
     const isUnder = node.parent !== null && unsure.has(threadKey(node.parent));
     if (node.elsewhere !== undefined || isUnder) {
       unsure.add(node.key);
@@ -781,7 +783,7 @@ export function createMovesWhileWorking(input: FamilyThreads) {
         const place = places.find(({ environmentId }) => environmentId === ref.environmentId);
         const shell = place?.threads.find(({ id }) => id === ref.threadId);
         if (place?.able !== true || shell === undefined) return false;
-        if (isLeadThread(shell)) return true;
+        if (isLeadThread(shell) || familyIsMoving(shell.handoff)) return true;
         const recorded = isOpen ? (get(input.subagentsAtom(ref))?.subagents ?? []) : [];
         // The whole tree is only built where there can be one, as a list asks for many threads.
         return (
@@ -797,6 +799,10 @@ export function createMovesWhileWorking(input: FamilyThreads) {
     openAtom: familyOf(true),
   };
 }
+
+/** Whether a family's move has yet to take the thread. Its menu entry then opens the progress. */
+export const familyIsMoving = (handoff: EnvironmentThreadShell["handoff"] | undefined): boolean =>
+  (handoff?.state === "pending" || handoff?.state === "departing") && handoff.family !== undefined;
 
 /** What the server refuses for a family's move too. Everything else waits. */
 export const familyCanStartMove = (
@@ -1335,9 +1341,13 @@ export function createFamilyMoves(
               : msg`${{ place }} is not linked with ${{ machine }}. Threads there can still report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`,
           ),
           ...(target === null ? [] : unseenNotes(get, nodes, quickAnswers, elsewhere)),
-          msg(
-            "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
-          ),
+          going.length === 1
+            ? msg(
+                "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
+              )
+            : msg(
+                "The moved threads get new thread IDs. Rights that other tools gave the old IDs do not carry over.",
+              ),
         ],
         error:
           options._tag === "Failure"

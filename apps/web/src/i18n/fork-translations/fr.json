@@ -254,6 +254,7 @@
     " est allumée, et leur responsable ne peut pas les diriger."
   ],
   "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
+  "602d4a9fcb8d72e0": "Les fils déplacés reçoivent de nouveaux identifiants. Les droits accordés aux anciens identifiants par d’autres outils ne sont pas repris.",
   "a6dc48c5eab922b7": [
     "Un message pour ",
     ["title"],

@@ -266,6 +266,7 @@
     " jest włączony, a ich lider nie może nimi kierować."
   ],
   "655417a81dda68e3": "Przeniesiony wątek dostaje nowy identyfikator. Uprawnienia, które inne narzędzia nadały staremu identyfikatorowi, nie przechodzą.",
+  "602d4a9fcb8d72e0": "Przeniesione wątki dostają nowe identyfikatory. Uprawnienia, które inne narzędzia nadały starym identyfikatorom, nie przechodzą.",
   "a6dc48c5eab922b7": [
     "Wiadomość do ",
     ["title"],

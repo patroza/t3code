@@ -6,6 +6,7 @@ import {
   type MobileThreadMenuEntry,
   NO_LEAD_ACTIONS,
 } from "@t3tools/client-runtime/state/lead-threads";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -122,7 +123,8 @@ export function useLeadTitleMenu(
       canShareWithGuest,
       canMoveWorkspace:
         canMoveWorkspaceBase && threadCanChangeProject(thread) && thread.archivedAt === null,
-      canContinueElsewhere: canMoveThreads && threadCanStartHandoff(thread.handoff),
+      canContinueElsewhere:
+        canMoveThreads && (threadCanStartHandoff(thread.handoff) || familyIsMoving(thread.handoff)),
       movesWhileWorking,
       canTurnIntoProject: canTurnThreadIntoProject(thread),
       canGroupThreads: canOperate && serverConfig?.settings.threadGroupsEnabled === true,

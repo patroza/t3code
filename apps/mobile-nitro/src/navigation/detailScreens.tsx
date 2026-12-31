@@ -60,6 +60,7 @@ import { WrappedScreen } from "../features/wrapped/WrappedScreen.tsx";
 import type { MessageResolver } from "../i18n/messages.ts";
 import type { DetailRoutes } from "../routes.ts";
 import { sideSafe } from "../ui/sideSafe.tsx";
+import { threadHandoffSheet } from "./threadHandoffRouteFork.ts";
 
 const SideSafePullRequestDiff = sideSafe(PullRequestDiffScreen);
 const SideSafeThreadReview = sideSafe(ThreadReviewScreen);
@@ -319,7 +320,10 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="ThreadHandoff"
         component={ThreadHandoffSheet}
-        options={{ title: m(msg("Continue on another machine")) }}
+        options={({ route }) => ({
+          title: m(msg("Continue on another machine")),
+          ...threadHandoffSheet(route.params),
+        })}
       />
       <DetailStack.Screen
         name="ThreadWorkspace"

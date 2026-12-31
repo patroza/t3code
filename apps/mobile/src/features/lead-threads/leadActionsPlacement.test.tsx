@@ -35,6 +35,8 @@ const shown = vi.hoisted(() => ({
   menus: [] as Array<{ title: string; items: ReadonlyArray<unknown> }>,
 }));
 const server = vi.hoisted(() => ({
+  canMove: false,
+  handoff: null as unknown,
   isLead: false,
   actions: null as unknown,
   catchUp: vi.fn(async (..._args: unknown[]) => null),
@@ -154,7 +156,7 @@ vi.mock("../../state/shell", () => ({ shellEnvironment: {} }));
 vi.mock("../../state/movesWhileWorkingFork", () => ({
   useOpenThreadMovesWhileWorking: () => false,
 }));
-vi.mock("../../state/threadHandoff", () => ({ useCanMoveThreads: () => false }));
+vi.mock("../../state/threadHandoff", () => ({ useCanMoveThreads: () => server.canMove }));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,
   useEnvironmentScope: () => true,
@@ -245,7 +247,7 @@ const actions: LeadThreadActions = {
 // A folder that is no Git repository.
 const OpenThread = () => (
   <ThreadHeader
-    thread={thread}
+    thread={{ ...thread, handoff: server.handoff as EnvironmentThreadShell["handoff"] }}
     title="Launch the shop"
     subtitle="Shop"
     hasThreadCwd
@@ -309,7 +311,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
   Object.assign(shown, { titleMenu: [], menus: [] });
-  Object.assign(server, { isLead: false, actions });
+  Object.assign(server, { isLead: false, actions, canMove: false, handoff: null });
   container = document.createElement("div");
   root = createRoot(container);
 });
@@ -398,6 +400,15 @@ it("a normal thread's title menu includes copy, rename, organize (with lead opti
   ).toEqual(["Checkout"]);
   expect(menu).not.toContain("Catch me up");
 });
+
+it.each(["pending", "departing"])(
+  "a thread's title menu opens its family's progress while %s",
+  async (state) => {
+    Object.assign(server, { canMove: true, handoff: { state, family: "move" } });
+    await open(OpenThread);
+    expect(titles(topEntries())).toContain("Continue on another machine");
+  },
+);
 
 it("the new-thread screen starts a lead with its project and model, and opens it", async () => {
   server.createLead.mockResolvedValue({

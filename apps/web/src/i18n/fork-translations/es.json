@@ -255,6 +255,7 @@
     " esté encendido, y su líder no puede dirigirlos."
   ],
   "655417a81dda68e3": "El hilo movido recibe un nuevo ID de hilo. Los permisos que otras herramientas dieron al ID anterior no se transfieren.",
+  "602d4a9fcb8d72e0": "Los hilos movidos reciben nuevos ID de hilo. Los permisos que otras herramientas dieron a los ID anteriores no se transfieren.",
   "a6dc48c5eab922b7": [
     "Un mensaje para ",
     ["title"],

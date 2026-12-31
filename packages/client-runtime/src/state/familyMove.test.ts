@@ -167,6 +167,15 @@ it("lets a lead or a thread with others under it leave while it works, and no si
       shell("only an old one"),
       shell("archived", { ...below("only an old one"), archivedAt: v2Now }),
       shell("sent away"),
+      shell("goes along", {
+        handoff: {
+          state: "departing",
+          handoffId: "h",
+          environmentId: EnvironmentId.make(MINI),
+          label: MINI,
+          family: "move",
+        },
+      }),
     ],
   };
   const isOld = Atom.make(false);
@@ -196,6 +205,8 @@ it("lets a lead or a thread with others under it leave while it works, and no si
   const listed = (id: string, machine = LAPTOP) =>
     registry.get(moves.listedAtom(familyKey(ref(machine, id))));
   expect(["Release 4.2", "parent"].map((id) => listed(id))).toEqual([true, true]);
+  // Its entry opens the progress of the family it moves with.
+  expect(listed("goes along")).toBe(true);
   expect(["child", "only an old one", "sent away"].map((id) => listed(id))).toEqual([
     false,
     false,
@@ -964,6 +975,7 @@ const progressOf = (
     connected = true,
     mayBeThere,
     picked,
+    since,
   }: {
     readonly paused?: boolean;
     readonly pauses?: boolean;
@@ -974,6 +986,8 @@ const progressOf = (
     readonly mayBeThere?: string;
     /** What moves, when that is not everything on the laptop. */
     readonly picked?: ReadonlyArray<string>;
+    /** What a machine lists by now, if not the same as at the start. */
+    readonly since?: Machines;
   } = {},
 ) => {
   const all = family();
@@ -1019,7 +1033,7 @@ const progressOf = (
   const move = familyMoveOf(new Map([[EnvironmentId.make(LAPTOP), [job]]]), root)!;
   const view = familyProgress({
     move,
-    nodes,
+    nodes: since === undefined ? nodes : familyTree(placesOf({ ...machines, ...since }), root),
     isConnected: () => connected,
     now: DateTime.toEpochMillis(v2Now) + 72 * 60_000,
     error: null,
@@ -1076,6 +1090,28 @@ it("shows who still works while the others are paused, and what stopping either 
   expect(moving.status["Release 4.2"]).toBe("Moves soon");
   expect([moving.view.cut, moving.view.confirm]).toEqual([null, null]);
   expect(progressOf(states, { connected: false }).view.cut).toBeNull();
+});
+
+it("shows a thread once while it arrives, and still names one that is new", () => {
+  const { view } = progressOf(
+    { "Release 4.2": "waiting", "Checkout rewrite": "waiting", "Receipt emails": "moving" },
+    {
+      since: {
+        [WORKSHOP]: [
+          shell("arrived", {
+            ...sentBy(LAPTOP, "Checkout rewrite"),
+            title: "Receipt emails",
+            movedFrom: ref(LAPTOP, "Receipt emails"),
+          }),
+          shell("Refunds", sentBy(LAPTOP, "Checkout rewrite")),
+        ],
+      },
+    },
+  );
+  const linesOf = (name: string) =>
+    view.rows.filter(({ title }) => title === name).map(({ lines }) => lines.map(say));
+  expect(linesOf("Receipt emails")).toEqual([[]]);
+  expect(linesOf("Refunds")).toEqual([["New since the start, so it is not part of this move."]]);
 });
 
 it("promises no pause where the server is too old for one", () => {

@@ -319,6 +319,7 @@
     " is on, and their lead cannot steer them."
   ],
   "655417a81dda68e3": "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
+  "602d4a9fcb8d72e0": "The moved threads get new thread IDs. Rights that other tools gave the old IDs do not carry over.",
   "a6dc48c5eab922b7": [
     "A message to ",
     ["title"],
