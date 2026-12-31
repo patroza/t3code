@@ -11,9 +11,9 @@ import {
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { LegendList } from "@legendapp/list/react-native";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { msg, useMessages } from "gt-react-native";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -23,7 +23,6 @@ import { Button } from "../../components/ui/Button";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Progress } from "../../components/ui/Progress";
 import { RowPressable } from "../../components/ui/RowPressable";
-import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { familyMoves } from "../../state/familyMove";
@@ -34,8 +33,16 @@ import { useHandoffProject } from "./useHandoffProject";
 type Choose = Extract<FamilyMoveView, { kind: "choose" }>;
 type Progressing = Extract<FamilyMoveView, { kind: "progress" }>;
 
+const NO_ROWS: ReadonlyArray<FamilyMoveRow> = [];
+// Android's sheet holds on to its first list, and cannot be dragged once that is gone.
+const KEEPS_LIST = Platform.OS === "android";
+
 /** The body of the sheet. `onTitle` hears what its bar should say. */
-export function FamilyMoveSheet(props: {
+export function FamilyMoveSheet({
+  keepsList = KEEPS_LIST,
+  ...props
+}: {
+  readonly keepsList?: boolean;
   readonly threadRef: ScopedThreadRef;
   readonly suggested?: Parameters<typeof familyMoves.open>[1];
   readonly onClose: () => void;
@@ -53,20 +60,22 @@ export function FamilyMoveSheet(props: {
   useEffect(() => {
     session.remember(registry, kind);
   }, [kind, registry, session]);
-  if (view.kind === "loading")
-    return (
-      <SheetScrollView className="flex-1">
-        <Text className="px-5 pt-4 text-sm text-foreground-muted">
-          {m(msg("Asking linked machines…"))}
-        </Text>
-      </SheetScrollView>
-    );
-  if (view.kind === "progress" && view.confirm !== null)
-    return <ConfirmCut confirm={view.confirm} session={session} />;
+  const confirm = view.kind === "progress" ? view.confirm : null;
+  const page = confirm === null ? `${next.page}` : `${next.page}-confirm`;
+  const listRef = useRef<LegendListRef>(null);
+  const atPage = useRef(page);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native list, which outlives its pages on Android
+  useEffect(() => {
+    if (atPage.current === page) return;
+    atPage.current = page;
+    if (keepsList) void listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [keepsList, page]);
+  const isList = view.kind !== "loading" && confirm === null;
   return (
     <View className="flex-1" testID="family-move-sheet">
       <LegendList
-        key={next.page}
+        ref={listRef}
+        key={keepsList ? undefined : page}
         renderScrollComponent={NativeScrollView}
         // Or Android's sheet takes every drag down, however far the list has scrolled.
         nestedScrollEnabled
@@ -75,7 +84,7 @@ export function FamilyMoveSheet(props: {
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
         accessibilityLabel={m(msg("What moves where"))}
         contentContainerClassName="px-5 pt-4 pb-4"
-        data={view.rows}
+        data={isList ? view.rows : NO_ROWS}
         keyExtractor={(row) => row.key}
         estimatedItemSize={56}
         recycleItems={false}
@@ -88,61 +97,71 @@ export function FamilyMoveSheet(props: {
           />
         )}
         ListHeaderComponent={
-          view.kind === "choose" ? (
+          view.kind === "loading" ? (
+            <Text className="text-sm text-foreground-muted">
+              {m(msg("Asking linked machines…"))}
+            </Text>
+          ) : view.kind === "choose" ? (
             <ChooseHeader view={view} session={session} />
+          ) : confirm !== null ? (
+            <ConfirmCut confirm={confirm} session={session} />
           ) : (
             <ProgressHeader view={view} />
           )
         }
-        ListFooterComponent={<Notes view={view} />}
+        ListFooterComponent={
+          isList ? <Notes view={view} /> : <View style={{ height: insets.bottom }} />
+        }
       />
-      <View
-        className="gap-2 border-t border-border px-5 pt-3"
-        style={{ paddingBottom: Math.max(insets.bottom, 16) }}
-      >
-        {view.kind === "choose" ? (
-          <Button
-            fullWidth
-            tone="primary"
-            label={familyText(view.action.label, m)}
-            loading={view.starting}
-            disabled={!view.action.enabled}
-            onPress={() => void session.start(registry)}
-          />
-        ) : (
-          <>
-            {view.start === null ? null : (
-              <Button
-                fullWidth
-                label={familyText(view.start, m)}
-                onPress={() => void session.startRest(registry)}
-              />
-            )}
-            {view.cut === null ? null : (
-              <Button
-                fullWidth
-                label={familyText(view.cut, m)}
-                onPress={() => session.askCut(registry, true)}
-              />
-            )}
-            {view.stop === null ? null : (
-              <Button
-                fullWidth
-                label={familyText(view.stop, m)}
-                onPress={() => void session.stop(registry)}
-              />
-            )}
-            {view.again === null ? null : (
-              <Button
-                fullWidth
-                label={familyText(view.again, m)}
-                onPress={() => session.chooseAgain(registry)}
-              />
-            )}
-            <Button fullWidth tone="primary" label={m(msg("Close"))} onPress={props.onClose} />
-          </>
-        )}
-      </View>
+      {!isList ? null : (
+        <View
+          className="gap-2 border-t border-border px-5 pt-3"
+          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+        >
+          {view.kind === "choose" ? (
+            <Button
+              fullWidth
+              tone="primary"
+              label={familyText(view.action.label, m)}
+              loading={view.starting}
+              disabled={!view.action.enabled}
+              onPress={() => void session.start(registry)}
+            />
+          ) : (
+            <>
+              {view.start === null ? null : (
+                <Button
+                  fullWidth
+                  label={familyText(view.start, m)}
+                  onPress={() => void session.startRest(registry)}
+                />
+              )}
+              {view.cut === null ? null : (
+                <Button
+                  fullWidth
+                  label={familyText(view.cut, m)}
+                  onPress={() => session.askCut(registry, true)}
+                />
+              )}
+              {view.stop === null ? null : (
+                <Button
+                  fullWidth
+                  label={familyText(view.stop, m)}
+                  onPress={() => void session.stop(registry)}
+                />
+              )}
+              {view.again === null ? null : (
+                <Button
+                  fullWidth
+                  label={familyText(view.again, m)}
+                  onPress={() => session.chooseAgain(registry)}
+                />
+              )}
+              <Button fullWidth tone="primary" label={m(msg("Close"))} onPress={props.onClose} />
+            </>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -158,27 +177,23 @@ function ConfirmCut({
   const m = useMessages();
   const registry = use(RegistryContext);
   return (
-    <SheetScrollView className="flex-1">
-      <View className="gap-3 px-5 pt-4 pb-4">
-        <Text accessibilityRole="header" className="text-lg font-t3-bold text-foreground">
-          {familyText(confirm.title, m)}
-        </Text>
-        <Text className="text-sm leading-normal text-foreground">
-          {familyText(confirm.text, m)}
-        </Text>
-        <Button
-          fullWidth
-          tone="danger"
-          label={familyText(confirm.cut, m)}
-          onPress={() => void session.cut(registry)}
-        />
-        <Button
-          fullWidth
-          label={familyText(confirm.keep, m)}
-          onPress={() => session.askCut(registry, false)}
-        />
-      </View>
-    </SheetScrollView>
+    <View className="gap-3">
+      <Text accessibilityRole="header" className="text-lg font-t3-bold text-foreground">
+        {familyText(confirm.title, m)}
+      </Text>
+      <Text className="text-sm leading-normal text-foreground">{familyText(confirm.text, m)}</Text>
+      <Button
+        fullWidth
+        tone="danger"
+        label={familyText(confirm.cut, m)}
+        onPress={() => void session.cut(registry)}
+      />
+      <Button
+        fullWidth
+        label={familyText(confirm.keep, m)}
+        onPress={() => session.askCut(registry, false)}
+      />
+    </View>
   );
 }
 

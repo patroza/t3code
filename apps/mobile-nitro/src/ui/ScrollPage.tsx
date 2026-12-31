@@ -74,8 +74,6 @@ export function ScrollPage(props: {
   readonly refreshControl?: RefreshControl;
   /** Fork: how UIKit insets a page that is not `lazy`. */
   readonly insetBehavior?: ComponentProps<typeof ScrollView>["contentInsetAdjustmentBehavior"];
-  /** Fork: a page that is not `lazy` scrolls back up before Android's sheet moves, as a `lazy` one does. */
-  readonly scrollsInSheet?: boolean;
   /**
    * Render blocks only as they scroll into view: for a long list of blocks, and for pages with
    * text fields, since a List is the only scroller KeyboardInset lifts above the keyboard.
@@ -125,7 +123,8 @@ export function ScrollPage(props: {
         <ScrollView
           layout={{ flex: 1 }}
           contentInsetAdjustmentBehavior={props.insetBehavior ?? "automatic"}
-          isNestedScrollingEnabled={props.scrollsInSheet === true}
+          // Fork: in a sheet on Android, a drag down scrolls back up first, as a List's does.
+          isNestedScrollingEnabled
           {...(props.background === undefined ? {} : { style: { background: props.background } })}
         >
           <ScrollViewContent
