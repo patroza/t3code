@@ -48,10 +48,10 @@ const whereIs = (
   row: MovedRow | undefined,
 ): string => {
   const stayed = `on ${thread.machine} (${placeOf(thread)})`;
-  if (thread.environmentId === destination.environmentId)
-    return `was on ${destination.label} already (thread ${thread.threadId})`;
   if (thread.unconfirmed === true)
     return `was last known on ${thread.machine || "another machine"} (${placeOf(thread)}), which did not confirm that it is still there under the same thread`;
+  if (thread.environmentId === destination.environmentId)
+    return `was on ${destination.label} already (thread ${thread.threadId})`;
   if (!thread.moves) return `stayed ${stayed}`;
   if (thread.environmentId !== here || row === undefined)
     return `was to go to ${destination.label} by itself, from ${thread.machine} (there ${placeOf(thread)})`;

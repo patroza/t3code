@@ -277,6 +277,14 @@
   "aaea1cb8a32fcf51": ["Ainda consultando ", ["machines"], " sobre as threads de lá…"],
   "a46ab664f242f00d": [["title"], " fica e continua respondendo a ", ["parent"], "."],
   "0d2943de40d66046": "Os threads que ficam continuam respondendo ao seu líder.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " não está vinculada a ",
+    ["machine"],
+    ". Os threads de lá que ainda pertencem a este lugar podem responder, mas só enquanto ",
+    ["from"],
+    " estiver ligada, e o líder não pode dirigi-los."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " não está vinculada a ",

@@ -204,6 +204,14 @@
   ],
   "a46ab664f242f00d": [["title"], " reste et rend toujours compte à ", ["parent"], "."],
   "0d2943de40d66046": "Les fils qui restent rendent toujours compte à leur responsable.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " n’est pas liée à ",
+    ["machine"],
+    ". Les fils de là-bas qui ont encore leur place ici peuvent rendre compte, mais seulement tant que ",
+    ["from"],
+    " est allumée, et leur responsable ne peut pas les diriger."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " n’est pas liée à ",

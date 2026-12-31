@@ -196,6 +196,14 @@
   "aaea1cb8a32fcf51": ["Still asking ", ["machines"], " about the threads there…"],
   "a46ab664f242f00d": [["title"], " stays, and still reports to ", ["parent"], "."],
   "0d2943de40d66046": "Threads that stay keep reporting to their lead.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " is not linked with ",
+    ["machine"],
+    ". Threads there that still belong here can report, but only while ",
+    ["from"],
+    " is on, and their lead cannot steer them."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " is not linked with ",

@@ -1111,15 +1111,17 @@ export function createFamilyMoves(
 
       const going = states.filter(({ goes }) => goes);
       const topStaying = states.filter(
-        ({ node, goes }) =>
-          !goes &&
-          node.elsewhere?.confirmed !== false &&
-          goingKeys.has(parentOf(node)?.key ?? "") &&
-          !losesParent(node),
+        ({ node, goes }) => !goes && goingKeys.has(parentOf(node)?.key ?? "") && !losesParent(node),
       );
-      const [only] = topStaying;
+      const stillReport = topStaying.filter(({ node }) => node.elsewhere?.confirmed !== false);
+      const [only] = stillReport;
       const unlinked =
         target === null ? [] : unlinkedMachines(get, target.environmentId, topStaying);
+      const unsureMachines = new Set(
+        topStaying.flatMap(({ node }) =>
+          node.elsewhere?.confirmed === false ? [node.machine] : [],
+        ),
+      );
       const waitsHere = get(input.outboxKeysAtom);
       const unsent = going.filter(({ node }) => waitsHere.has(node.key));
       const seenProjects = new Set<string>();
@@ -1196,16 +1198,17 @@ export function createFamilyMoves(
             : [
                 msg`Still asking ${{ machines: machineNames(get, stillAsked) }} about the threads there…`,
               ]),
-          ...(topStaying.length === 0
+          ...(stillReport.length === 0
             ? []
-            : topStaying.length === 1 && choice !== "own" && only!.node.title !== ""
+            : stillReport.length === 1 && choice !== "own" && only!.node.title !== ""
               ? [
                   msg`${{ title: only!.node.title }} stays, and still reports to ${{ parent: parentOf(only!.node)?.title ?? "" }}.`,
                 ]
               : [msg("Threads that stay keep reporting to their lead.")]),
-          ...unlinked.map(
-            (machine) =>
-              msg`${{ place }} is not linked with ${{ machine }}. Threads there can still report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`,
+          ...unlinked.map((machine) =>
+            unsureMachines.has(machine)
+              ? msg`${{ place }} is not linked with ${{ machine }}. Threads there that still belong here can report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`
+              : msg`${{ place }} is not linked with ${{ machine }}. Threads there can still report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`,
           ),
           ...(target === null ? [] : unseenNotes(get, nodes, quickAnswers, elsewhere)),
           msg(

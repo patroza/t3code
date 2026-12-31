@@ -214,6 +214,14 @@
   "aaea1cb8a32fcf51": ["Wciąż czekam na odpowiedź o wątkach na: ", ["machines"], "…"],
   "a46ab664f242f00d": [["title"], " zostaje i nadal raportuje do: ", ["parent"], "."],
   "0d2943de40d66046": "Wątki, które zostają, nadal raportują swojemu liderowi.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " nie jest połączony z ",
+    ["machine"],
+    ". Tamtejsze wątki, które nadal tu należą, mogą raportować, ale tylko gdy ",
+    ["from"],
+    " jest włączony, a ich lider nie może nimi kierować."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " nie jest połączony z ",

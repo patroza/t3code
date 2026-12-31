@@ -3,7 +3,7 @@ import {
   EventId,
   NodeId,
   ProviderSessionId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
   FamilyMoveChoice,
@@ -962,6 +962,16 @@ it.live(
               parent: at(c, middle),
               pointer: familyPointer(thread),
             },
+            // The destination may be too old or too slow to say anything of a thread there.
+            {
+              ...at(b, ThreadId.make("thread:there")),
+              ...stays,
+              title: "There",
+              machine: b.name,
+              parent: top,
+              pointer: "",
+              unconfirmed: true,
+            },
           ],
         };
         const check = (threads: FamilyMovePlan["threads"]) =>
@@ -969,7 +979,9 @@ it.live(
             moves.start({ plan: { ...plan, threads }, check: true }),
           );
         // Its machine agrees only while the list names it.
-        expect((yield* Effect.flip(check(plan.threads.slice(0, -1)))).reason).toBe("changed");
+        expect(
+          (yield* Effect.flip(check(plan.threads.filter(({ title }) => title !== "Low")))).reason,
+        ).toBe("changed");
         yield* check(plan.threads);
         yield* begin(a, plan);
         const job = yield* jobUntil(a, isOver);
@@ -981,6 +993,9 @@ it.live(
           `- "Middle" was last known ${stayedOn(c, middle)}, which did not confirm that it is still there under the same thread.`,
         );
         expect(lines).toContain(`- "Low", under "Middle", stayed ${stayedOn(d, low)}.`);
+        expect(lines).toContain(
+          `- "There" was last known ${stayedOn(b, ThreadId.make("thread:there"))}, which did not confirm that it is still there under the same thread.`,
+        );
         const { messages } = yield* b.projections.getThreadRecords(arrived, ["messages"]);
         expect(messages.map(({ text }) => text).join("\n")).toContain(
           "Only one that its machine did not confirm, and those under it, may belong to another thread by now.",

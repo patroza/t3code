@@ -668,7 +668,11 @@ it("keeps what is below a lead that its own machine did not confirm, unless the 
     "8 of 13 threads",
   ]);
   session.setChoice(registry, "everywhere");
-  expect(view("choose").notes.map(say).join(" ")).not.toMatch(/still reports to|keep reporting/);
+  const notes = view("choose").notes.map(say);
+  expect(notes.join(" ")).not.toMatch(/still reports to|keep reporting/);
+  expect(notes).toContain(
+    "Workshop is not linked with Attic. Threads there that still belong here can report, but only while Laptop is on, and their lead cannot steer them.",
+  );
 
   // Picked by the user it goes, and what is below it still waits to be picked.
   session.setChoice(registry, "own");
@@ -690,8 +694,11 @@ it("keeps what is below a lead that its own machine did not confirm, unless the 
   const sure = openWith([ATTIC]);
   sure.session.setChoice(sure.registry, "everywhere");
   expect(going(sure.goes())).toEqual(LOW);
-  expect(sure.view("choose").notes.map(say)).toContain(
-    "Threads that stay keep reporting to their lead.",
+  expect(sure.view("choose").notes.map(say)).toEqual(
+    expect.arrayContaining([
+      "Threads that stay keep reporting to their lead.",
+      "Workshop is not linked with Attic. Threads there can still report, but only while Laptop is on, and their lead cannot steer them.",
+    ]),
   );
 });
 

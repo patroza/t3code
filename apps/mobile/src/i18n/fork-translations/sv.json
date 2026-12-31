@@ -272,6 +272,14 @@
   "aaea1cb8a32fcf51": ["Frågar fortfarande ", ["machines"], " om trådarna där…"],
   "a46ab664f242f00d": [["title"], " stannar och rapporterar fortfarande till ", ["parent"], "."],
   "0d2943de40d66046": "Trådar som stannar rapporterar fortfarande till sin ledare.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " är inte länkad med ",
+    ["machine"],
+    ". Trådar där som fortfarande hör hit kan rapportera, men bara medan ",
+    ["from"],
+    " är på, och deras ledare kan inte styra dem."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " är inte länkad med ",
