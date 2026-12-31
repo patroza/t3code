@@ -4,6 +4,7 @@ import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildMark,
+  type LeadRowChild,
   type LeadBarPart,
   leadBarSummary,
   stopsWithLead,
@@ -23,7 +24,6 @@ import {
   EyeIcon,
   EyeOffIcon,
   SquareIcon,
-  WaypointsIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -53,78 +53,64 @@ const MARK_ICONS = {
 
 type OpenChild = (child: LeadChild) => void;
 
-/** A thread's row in a lead's list and in the overview. */
-export function LeadChildRow({
-  child,
-  details,
-  leading,
-  trailing,
-  children,
-  onOpen,
-}: {
-  /** Without a mark, nothing is known about what it does now. */
-  child: Pick<LeadChild, "title" | "receded"> & { readonly mark: LeadChildMark | null };
-  details: string;
-  leading?: ReactNode;
-  trailing?: ReactNode;
-  children?: ReactNode;
-  onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      data-receded={child.receded}
-      className={cn(
-        "flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        child.receded && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
-        child.receded && child.mark === "done" && "grayscale",
-      )}
-    >
-      <span className="flex h-4 shrink-0 items-center">
-        {child.mark === null ? (
-          <WaypointsIcon className="size-4 text-muted-foreground" />
-        ) : (
-          MARK_ICONS[child.mark]
-        )}
-      </span>
-      {leading}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm/4 font-medium" dir={textDirection(child.title)}>
-          {child.title}
-        </span>
-        {details ? (
-          <span className="mt-1 block truncate text-muted-foreground">{details}</span>
-        ) : null}
-        {children}
-      </span>
-      {trailing}
-    </button>
-  );
-}
-
-function ChildRows({
+export function ChildRows<Row extends LeadRowChild>({
   label,
   rows,
   onOpen,
+  overview,
 }: {
   label: string;
-  rows: ReadonlyArray<LeadChild>;
-  onOpen: OpenChild;
+  rows: ReadonlyArray<Row>;
+  onOpen: (child: Row) => void;
+  /** What a row has in the overview, where a greyed one stays readable. */
+  overview?: (child: Row) => { details: string; leading: ReactNode; trailing: ReactNode };
 }) {
   const m = useMessages();
   return (
     <ul aria-label={label}>
       {rows.map((child) => {
         const question = questionPreview(child.question?.questions[0]?.question ?? "");
-        const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+        const extra = overview?.(child);
+        const details =
+          extra?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+        const key = child.thread === null ? child.title : threadKey(child.thread);
         return (
-          <li key={threadKey(child.thread)}>
-            <LeadChildRow child={child} details={details} onOpen={() => onOpen(child)}>
-              {question ? (
-                <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
-              ) : null}
-            </LeadChildRow>
+          <li key={key} data-entry={key}>
+            <button
+              type="button"
+              disabled={child.thread === null}
+              onClick={() => onOpen(child)}
+              data-receded={child.receded}
+              className={cn(
+                "flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none enabled:cursor-pointer enabled:hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                child.receded &&
+                  (extra
+                    ? "text-muted-foreground"
+                    : "opacity-60 hover:opacity-100 focus-visible:opacity-100"),
+                extra && !details && "max-sm:py-3.5",
+                child.receded && child.mark === "done" && "grayscale",
+              )}
+            >
+              {child.mark === null ? null : (
+                <span className="flex h-4 shrink-0 items-center">{MARK_ICONS[child.mark]}</span>
+              )}
+              {extra?.leading}
+              <span className="min-w-0 flex-1">
+                <span
+                  className="block truncate text-sm/4 font-medium"
+                  dir={textDirection(child.title)}
+                >
+                  {child.title}
+                </span>
+                {details ? (
+                  <span className="mt-1 block truncate text-muted-foreground">{details}</span>
+                ) : null}
+                {question ? (
+                  <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
+                ) : null}
+              </span>
+              {extra?.trailing}
+            </button>
           </li>
         );
       })}

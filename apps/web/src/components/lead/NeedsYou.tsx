@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   type NeedsYouEntry,
   overviewLabel,
@@ -9,7 +9,6 @@ import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answ
 import { answerBoxOf } from "@t3tools/client-runtime/state/card-answer-box";
 import { cardRefusalAtom } from "@t3tools/client-runtime/state/card-answers";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { isOverviewEmpty } from "@t3tools/client-runtime/state/lead-row";
 import { entryPlace } from "@t3tools/client-runtime/state/question-place";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type HistoryState, useLocation, useRouter } from "@tanstack/react-router";
@@ -28,7 +27,7 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { rememberList } from "../../state/cardAnswerDraftsFork";
 import { cardAnswers } from "../../state/cardAnswersFork";
-import { leadThreads, overviewAtom } from "../../state/leadThreads";
+import { leadFamiliesAtom, leadThreads, overviewAtom } from "../../state/leadThreads";
 import { textDirection } from "../../textDirection";
 import { formatChatTimestampTooltip } from "../../timestampFormat";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -44,7 +43,7 @@ import { LateAnswers } from "./LateAnswers";
 import { GROUP_HEADING_CLASS_NAME } from "./LeadThreadPanel";
 import { QuestionCard, WaitCard } from "./LeadThreadQuestions";
 import { needsYouOpeningAtom, openNeedsYou } from "./needsYouOpening";
-import { OverviewGroups } from "./Overview";
+import { OverviewGroup } from "./Overview";
 import { ApprovalHeading, openAtQuestion } from "./QuestionPlace";
 import { SnoozedUntil } from "./SnoozeQuestion";
 
@@ -216,16 +215,18 @@ function Entries({
   onLeave: () => void;
 }) {
   const router = useRouter();
+  const m = useMessages();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
+  useAtomMount(leadFamiliesAtom);
   const overview = useAtomValue(overviewAtom);
   const nothingElse = useAtomValue(leadThreads.needsYouButtonAtom) === null;
   const restoreRef = useRef(left?.scroll ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to where it was left, once its cards are there
   useEffect(() => {
-    if (loading || restoreRef.current === null) return;
+    if (loading || overview.loading || restoreRef.current === null) return;
     viewportOf(listRef.current)?.scrollTo({ top: restoreRef.current });
     restoreRef.current = null;
-  }, [loading, listRef]);
+  }, [loading, overview.loading, listRef]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser's Back brings the list up over the thread that still answers
   useEffect(cardAnswers.leaveListed, []);
   const leave = (key: string, go: () => void) => {
@@ -292,25 +293,32 @@ function Entries({
             </h3>
             <ul className="flex flex-col gap-4 [&_kbd]:hidden">{entries.map(row)}</ul>
           </section>
-        ) : loading || (nothingElse && isOverviewEmpty(overview)) ? (
+        ) : loading || (nothingElse && overview.groups.length === 0) ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            {loading || overview.loading ? <T>Loading…</T> : <T>Nothing is going on right now.</T>}
+            {loading || overview.connecting ? (
+              <T>Loading…</T>
+            ) : (
+              <T>Nothing is going on right now.</T>
+            )}
           </p>
         ) : null}
         <Snoozed>{row}</Snoozed>
-        <OverviewGroups
-          overview={overview}
-          onOpen={(thread) =>
-            leave(
-              threadKey(thread),
-              () =>
-                void router.navigate({
-                  to: "/$environmentId/$threadId",
-                  params: buildThreadRouteParams(thread),
-                }),
-            )
-          }
-        />
+        {overview.groups.map((group) => (
+          <OverviewGroup
+            key={m(group.label)}
+            group={group}
+            onOpen={(thread) =>
+              leave(
+                threadKey(thread),
+                () =>
+                  void router.navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(thread),
+                  }),
+              )
+            }
+          />
+        ))}
       </div>
     </BackgroundThreadContext>
   );

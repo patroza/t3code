@@ -457,11 +457,12 @@
   "b263624cb94bf0f4": "Answers waiting to be sent",
   "d87f14c8d9a1e099": "Overview",
   "e95cd5ecc849799f": ["Waiting since ", ["time"]],
+  "fe50b273069d5d9e": ["Snoozed until ", ["time"]],
+  "5a9ab87ac2f84e6a": "Couldn't load its threads",
   "cdbbd782683c74e3": "Blocked",
   "7775d20679220be9": "Leads",
   "e880d677d084e7c1": "Finished in the last 24 hours",
   "daeb26c3751a3f38": "Machines that can't be reached",
-  "fe50b273069d5d9e": ["Snoozed until ", ["time"]],
   "62580a33fad60aa7": [["count"], " snoozed"],
   "6939b9c7ff78839a": "You postponed this question. The thread goes on without it.",
   "3231c95cc113eb0d": [

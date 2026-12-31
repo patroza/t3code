@@ -5,6 +5,7 @@ import {
   type LeadChild,
   type LeadCard,
   type LeadChildMark,
+  type LeadRowChild,
   leadBarSummary,
   type LeadBarPart,
 } from "@t3tools/client-runtime/state/lead-threads";
@@ -103,30 +104,31 @@ function useOpenChild(leadRef: ScopedThreadRef) {
   };
 }
 
-/** A thread's row in a lead's list and in the overview. */
-export function LeadChildRow(props: {
-  /** Without a mark, nothing is known about what it does now. */
-  readonly child: Pick<LeadChild, "title" | "receded"> & { readonly mark: LeadChildMark | null };
-  readonly details: string;
-  readonly leading?: ReactNode;
-  readonly trailing?: ReactNode;
-  readonly onPress: () => void;
+export function ChildRow<Row extends LeadRowChild>(props: {
+  readonly child: Row;
+  readonly onOpen: (child: Row) => void;
+  /** What the row has in the overview. */
+  readonly overview?: {
+    readonly details: string;
+    readonly leading: ReactNode;
+    readonly trailing: ReactNode;
+  };
 }) {
   const theme = useTheme();
-  const { child, details } = props;
-  const icon = child.mark === null ? null : MARK_ICONS[child.mark];
+  const m = useMessages();
+  const { child, overview } = props;
+  const icon = child.mark && MARK_ICONS[child.mark];
+  const details =
+    overview?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
   return (
     <Pressable
       accessibilityTitle={[child.title, details].filter(Boolean).join(", ")}
-      onPress={props.onPress}
+      disabled={child.thread === null}
+      onPress={() => props.onOpen(child)}
       layout={ROW_LAYOUT}
     >
-      <Icon
-        name={icon?.name ?? "point.3.connected.trianglepath.dotted"}
-        size={15}
-        color={icon?.color(theme) ?? theme.muted}
-      />
-      {props.leading}
+      {icon && <Icon name={icon.name} size={15} color={icon.color(theme)} />}
+      {overview?.leading}
       <View layout={{ flex: 1 }}>
         <Text
           fontSize={14}
@@ -141,26 +143,9 @@ export function LeadChildRow(props: {
           </Text>
         ) : null}
       </View>
-      {props.trailing}
-      <Icon name="chevron.right" size={11} color={theme.iconMuted} />
+      {overview?.trailing}
+      {child.thread && <Icon name="chevron.right" size={11} color={theme.iconMuted} />}
     </Pressable>
-  );
-}
-
-function ChildRow({
-  child,
-  onOpen,
-}: {
-  readonly child: LeadChild;
-  readonly onOpen: (child: LeadChild) => void;
-}) {
-  const m = useMessages();
-  return (
-    <LeadChildRow
-      child={child}
-      details={[child.reason?.(m), child.machine].filter(Boolean).join(" · ")}
-      onPress={() => onOpen(child)}
-    />
   );
 }
 

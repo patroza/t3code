@@ -5,6 +5,7 @@ import {
   type LeadCard,
   type LeadChild,
   type LeadChildMark,
+  type LeadRowChild,
   leadBarSummary,
   type LeadBarPart,
 } from "@t3tools/client-runtime/state/lead-threads";
@@ -43,42 +44,56 @@ const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> =
   done: { name: "checkmark.circle", tint: "accent-foreground-muted" },
 };
 
-/** A thread's row in a lead's list and in the overview. */
-export function LeadChildRow({
+export function ChildRow({
   child,
-  details,
-  leading,
-  trailing,
-  onPress,
+  leadRef,
+  overview,
 }: {
-  /** Without a mark, nothing is known about what it does now. */
-  readonly child: Pick<LeadChild, "title" | "receded"> & { readonly mark: LeadChildMark | null };
-  readonly details: string;
-  readonly leading?: ReactNode;
-  readonly trailing?: ReactNode;
-  readonly onPress: () => void;
+  readonly child: LeadRowChild;
+  readonly leadRef?: ScopedThreadRef;
+  /** What the row has in the overview, where a greyed one stays readable. */
+  readonly overview?: {
+    readonly details: string;
+    readonly leading: ReactNode;
+    readonly trailing: ReactNode;
+    readonly onOpen: (thread: ScopedThreadRef) => void;
+  };
 }) {
-  const icon =
-    child.mark === null
-      ? ({
-          name: "point.3.connected.trianglepath.dotted",
-          tint: "accent-foreground-muted",
-        } as const)
-      : MARK_ICONS[child.mark];
+  const openThread = useOpenLinkedThread();
+  const openRead = useOpenLinkedThreadRead();
+  const m = useMessages();
+  const { thread } = child;
+  const icon = child.mark && MARK_ICONS[child.mark];
+  const details =
+    overview?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[child.title, details].filter(Boolean).join(", ")}
       className={cn(
         "min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70",
-        child.receded && "opacity-55",
+        child.receded && !overview && "opacity-55",
       )}
-      onPress={onPress}
+      disabled={thread === null}
+      onPress={() => {
+        if (thread === null) return;
+        if (overview) return overview.onOpen(thread);
+        if (child.readOnly && child.machine !== null && leadRef) {
+          const linked = { viaEnvironmentId: leadRef.environmentId, label: child.machine };
+          openRead(thread, linked, child.title);
+          return;
+        }
+        openThread(thread);
+      }}
     >
-      <SymbolView name={icon.name} size={15} tintColorClassName={icon.tint} />
-      {leading}
+      {icon && <SymbolView name={icon.name} size={15} tintColorClassName={icon.tint} />}
+      {overview?.leading}
       <View className="min-w-0 flex-1">
-        <Text textRole="footnote" numberOfLines={1}>
+        <Text
+          textRole="footnote"
+          className={cn(child.receded && overview && "text-foreground-muted")}
+          numberOfLines={1}
+        >
           {child.title}
         </Text>
         {details ? (
@@ -87,35 +102,11 @@ export function LeadChildRow({
           </Text>
         ) : null}
       </View>
-      {trailing}
-      <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
+      {overview?.trailing}
+      {thread && (
+        <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
+      )}
     </Pressable>
-  );
-}
-
-function ChildRow({
-  child,
-  leadRef,
-}: {
-  readonly child: LeadChild;
-  readonly leadRef: ScopedThreadRef;
-}) {
-  const openThread = useOpenLinkedThread();
-  const openRead = useOpenLinkedThreadRead();
-  const m = useMessages();
-  return (
-    <LeadChildRow
-      child={child}
-      details={[child.reason?.(m), child.machine].filter(Boolean).join(" · ")}
-      onPress={() => {
-        if (child.readOnly && child.machine !== null) {
-          const linked = { viaEnvironmentId: leadRef.environmentId, label: child.machine };
-          openRead(child.thread, linked, child.title);
-          return;
-        }
-        openThread(child.thread);
-      }}
-    />
   );
 }
 

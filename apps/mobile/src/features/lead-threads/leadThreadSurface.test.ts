@@ -96,9 +96,9 @@ it.each([
   ["../project-shortcuts/ProjectShortcuts.tsx", "<NeedsYouChip"],
   ["./NeedsYouChip.tsx", 'testID="needs-you"'],
   // The overview below what needs the user, on every client.
-  ["./NeedsYouScreen.tsx", "<OverviewGroups"],
-  ["../../../../mobile-nitro/src/features/lead-threads/NeedsYouScreen.tsx", "<OverviewGroups"],
-  ["../../../../web/src/components/lead/NeedsYou.tsx", "<OverviewGroups"],
+  ["./NeedsYouScreen.tsx", "<OverviewGroup"],
+  ["../../../../mobile-nitro/src/features/lead-threads/NeedsYouScreen.tsx", "<OverviewGroup"],
+  ["../../../../web/src/components/lead/NeedsYou.tsx", "<OverviewGroup"],
   ["./LeadThreadDock.tsx", "<PlaceHeading"],
   ["./NeedsYouScreen.tsx", "onShowPlace={showPlace}"],
   ["../threads/ChildThreadApprovals.tsx", "heading={leadHeading(entry)}"],

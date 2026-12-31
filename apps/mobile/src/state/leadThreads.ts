@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createLeadProjectsAtom,
-  createOverviewAtom,
+  createOverviewAtoms,
   indexLeadProjects,
 } from "@t3tools/client-runtime/state/lead-row";
 import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
@@ -32,7 +32,12 @@ import {
 } from "./project-grouping.logic";
 import { environmentProjects } from "./projects";
 import { serverEnvironment } from "./server";
-import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+  threadFamilies,
+} from "./threads";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   serverConfigsAtom: environmentPresentations.serverConfigsAtom,
@@ -52,10 +57,10 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   scheduledTasksLive: serverEnvironment.scheduledTasksLive,
 });
 
-export const overviewAtom = createOverviewAtom({
+export const { overviewAtom, leadFamiliesAtom } = createOverviewAtoms({
   presentationsAtom: environmentPresentations.presentationsAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
-  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  threadShells: environmentThreadShells,
+  threadFamilies,
   leadThreads,
 });
 

@@ -1,18 +1,18 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
-import { isOverviewEmpty } from "@t3tools/client-runtime/state/lead-row";
 import { snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { msg } from "gt-i18n";
 import { useIsFocused } from "../../lib/screenState.ts";
-import { useEffect } from "react";
+import * as Atom from "effect/reactivity/Atom";
+import { useEffect, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { cardAnswers } from "../../state/cardAnswers.ts";
-import { leadThreads, overviewAtom } from "../../state/leadThreads.ts";
+import { leadFamiliesAtom, leadThreads, overviewAtom } from "../../state/leadThreads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -24,7 +24,7 @@ import { ApprovalHeading } from "./ApprovalHeading.tsx";
 import { answerManually, useOpenQuestion } from "./CardFold.tsx";
 import { LateAnswer } from "./LateAnswers.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
-import { OverviewGroups, OverviewHeading } from "./Overview.tsx";
+import { OverviewGroup, OverviewHeading } from "./Overview.tsx";
 import { SnoozedRow, SnoozedUntil } from "./SnoozeQuestion.tsx";
 
 /** How long ago, beside a row. */
@@ -110,19 +110,26 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
   );
 }
 
+const PAUSED = Atom.make(null);
+
 /** What waits for the user and what is going on, across all leads and machines. */
 export function NeedsYouScreen() {
   const theme = useTheme();
   const m = useMessages();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
-  const overview = useAtomValue(overviewAtom);
-  const nothingElse = useAtomValue(leadThreads.needsYouButtonAtom) === null;
+  const isFocused = useIsFocused();
+  useAtomMount(leadFamiliesAtom);
+  // Under a thread opened from here nothing is worked out, and what was shown keeps the place.
+  const live = useAtomValue(isFocused ? overviewAtom : PAUSED);
+  const [overview, setOverview] = useState(live);
+  if (live !== null && live !== overview) setOverview(live);
+  const nothingElse =
+    useAtomValue(leadThreads.needsYouButtonAtom) === null && !overview?.groups.length;
   const openThread = useOpenThread();
   const late = useAtomValue(cardAnswersAtom, lateOf);
   const snoozedCount = useAtomValue(leadThreads.snoozedCountAtom);
   const snoozed = useAtomValue(leadThreads.snoozedAtom);
   const [snoozedShown, setSnoozedShown] = useAtom(snoozedShownAtom);
-  const isFocused = useIsFocused();
   useEffect(() => {
     if (isFocused) cardAnswers.leaveListed();
   }, [isFocused]);
@@ -136,7 +143,7 @@ export function NeedsYouScreen() {
         ))}
         {entries.length > 0 ? (
           <OverviewHeading key="needs-you" label={m(msg("Needs you"))} />
-        ) : loading || (nothingElse && isOverviewEmpty(overview)) ? (
+        ) : loading || nothingElse ? (
           <Text
             key="empty"
             fontSize={14}
@@ -144,7 +151,7 @@ export function NeedsYouScreen() {
             textAlign="center"
             layout={{ paddingTop: 24 }}
           >
-            {loading || overview.loading
+            {loading || overview?.connecting
               ? m(msg("Loading…"))
               : m(msg("Nothing is going on right now."))}
           </Text>
@@ -161,7 +168,9 @@ export function NeedsYouScreen() {
           />
         )}
         {snoozedShown ? snoozed.map((entry) => <Entry key={entry.key} entry={entry} />) : null}
-        <OverviewGroups key="overview" overview={overview} onOpen={openThread} />
+        {overview?.groups.map((group) => (
+          <OverviewGroup key={String(group.label)} group={group} onOpen={openThread} />
+        ))}
       </ScrollPage>
     </View>
   );

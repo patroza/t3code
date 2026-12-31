@@ -86,9 +86,7 @@ vi.mock("../../state/cardAnswersFork", () => ({
 }));
 const overviewAtom = await vi.hoisted(async () => {
   const { keepAlive, make } = await import("effect/reactivity/Atom");
-  return keepAlive(
-    make<Overview>({ blocked: [], leads: [], finished: [], machines: [], loading: false }),
-  );
+  return keepAlive(make<Overview>({ groups: [], connecting: false, loading: false }));
 });
 vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
@@ -97,6 +95,7 @@ vi.mock("../../state/leadThreads", async (original) => ({
   useLeadProjects: () => [],
   useLeadProjectIndex: () => new Map(),
   overviewAtom,
+  leadFamiliesAtom: overviewAtom,
   leadThreads: {
     updatesAtom: () => state.updatesAtom,
     freshStartAtom: () => state.freshStartAtom,
@@ -152,10 +151,8 @@ import { NeedsYouButton, NeedsYouDialogHost } from "./NeedsYou";
 
 const environmentId = EnvironmentId.make("env");
 const NO_OVERVIEW: Overview = {
-  blocked: [],
-  leads: [],
-  finished: [],
-  machines: [],
+  groups: [],
+  connecting: false,
   loading: false,
 };
 state.cardsAtom = Atom.make([]);
@@ -496,6 +493,7 @@ it("always has the overview, which says so when empty and leads to each thread a
   state.needsYouButtonAtom = Atom.make(null);
   state.needsYouAtom = Atom.make({ entries: [], loading: false });
   const row = (id: string, over: Partial<OverviewRow>): OverviewRow => ({
+    id,
     thread: { environmentId, threadId: ThreadId.make(id) },
     title: `Thread ${id}`,
     mark: "done",
@@ -521,24 +519,43 @@ it("always has the overview, which says so when empty and leads to each thread a
 
   appAtomRegistry.set(overviewAtom, {
     ...NO_OVERVIEW,
-    blocked: [row("stuck", { mark: "failed", reason: () => "PR #12 has conflicts" })],
-    machines: [
+    groups: [
       {
-        environmentId: EnvironmentId.make("far"),
-        label: "far",
-        status: () => "Offline",
-        leads: [row("away", {})],
+        label: "Blocked",
+        count: 1,
+        rows: [row("stuck", { mark: "failed", reason: () => "PR #12 has conflicts" })],
+      },
+      {
+        label: "Machines that can't be reached",
+        count: 1,
+        rows: [
+          row("far", { thread: null, title: "far", mark: null, reason: () => "Offline" }),
+          row("away", { mark: null, receded: true }),
+        ],
+      },
+      {
+        label: "Finished in the last 24 hours",
+        count: 12,
+        rows: Array.from({ length: 12 }, (_, at) => row(`done-${at}`, {})),
       },
     ],
   });
   const machines = list.getByRole("region", { name: "Machines that can't be reached" });
   await expect.element(machines.getByText("Offline")).toBeVisible();
+  await expect.element(machines.getByRole("button", { name: /far/ })).toBeDisabled();
   await expect.element(list.getByRole("region", { name: "Leads" })).not.toBeInTheDocument();
   await list.getByRole("button", { name: /Thread stuck/ }).click();
   await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/stuck"));
   await expect.element(list).not.toBeInTheDocument();
   screen.router?.history.back();
   await expect.element(list.getByRole("button", { name: /Thread stuck/ })).toHaveFocus();
+
+  // What was shown in full still is on the way back.
+  await list.getByRole("button", { name: "Show all" }).click();
+  await list.getByRole("button", { name: "Thread done-11" }).click();
+  await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/done-11"));
+  screen.router?.history.back();
+  await expect.element(list.getByRole("button", { name: "Thread done-11" })).toHaveFocus();
   appAtomRegistry.set(overviewAtom, NO_OVERVIEW);
 });
 

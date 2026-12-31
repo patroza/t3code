@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import {
   createLeadProjectsAtom,
-  createOverviewAtom,
+  createOverviewAtoms,
   indexLeadProjects,
 } from "@t3tools/client-runtime/state/lead-row";
 import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
@@ -34,6 +34,7 @@ import {
   environmentThreadDetails,
   environmentThreadShells,
   threadEnvironment,
+  threadFamilies,
 } from "./threads.ts";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
@@ -54,10 +55,10 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   scheduledTasksLive: serverEnvironment.scheduledTasksLive,
 });
 
-export const overviewAtom = createOverviewAtom({
+export const { overviewAtom, leadFamiliesAtom } = createOverviewAtoms({
   presentationsAtom: environmentPresentations.presentationsAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
-  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  threadShells: environmentThreadShells,
+  threadFamilies,
   leadThreads,
 });
 

@@ -78,7 +78,7 @@ With several leads you do not have to open each one. The first button above the 
 It has these parts, and leaves out the empty ones:
 
 - **Needs you:** every open question and approval. See [below](#everything-that-waits-for-you).
-- **Blocked:** a thread that failed, or whose own pull request has conflicts, failed checks or requested changes, with the reason. A thread that is already working on it is not here.
+- **Blocked:** a thread that failed, or whose own pull request has conflicts, failed checks or requested changes, with the reason. It stays here after you have looked at it. A thread that is already working on it is not here.
 - **Leads:** one line for each lead: how many of its threads work, whether something is ready to merge, or until when you snoozed it. A settled lead shows only while its threads still work.
 - **Finished in the last 24 hours:** threads whose pull request was merged, and threads that were settled.
 - **Machines that can't be reached:** each with its open leads. What those leads do now is unknown, so it does not say.

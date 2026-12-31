@@ -1,5 +1,4 @@
 {
-  "4b4347a583a51a97": "Braucht dich",
   "da1ad3fb996c4c30": "Selbst antworten",
   "244d40554d372410": "Diese Frage ist geschlossen. Deine Antwort wurde nicht gesendet. ✕ macht daraus eine Nachricht.",
   "e43bcbd6c88b6a2a": ["Antwort auf: ", ["question"]],
@@ -34,6 +33,7 @@
   "b81daff902d87761": "Vorherige Frage",
   "8c11569d8dc73d24": [["index"], " von ", ["count"]],
   "5df4ae7aee07f400": "Nächste Frage",
+  "4b4347a583a51a97": "Braucht dich",
   "6643fa315f3a9bb4": "Gerade ist nichts los.",
   "57788d155c9aa913": "Neuer Lead-Thread",
   "82e7fb284046b02f": "Die Frage konnte nicht zurückgestellt werden",
@@ -536,11 +536,12 @@
   "6a8b89b94e69fc3b": "Kopieren",
   "b263624cb94bf0f4": "Antworten, die noch gesendet werden",
   "e95cd5ecc849799f": ["Wartet seit ", ["time"]],
+  "fe50b273069d5d9e": ["Zurückgestellt bis ", ["time"]],
+  "5a9ab87ac2f84e6a": "Die Threads wurden nicht geladen",
   "cdbbd782683c74e3": "Blockiert",
   "7775d20679220be9": "Leads",
   "e880d677d084e7c1": "In den letzten 24 Stunden abgeschlossen",
   "daeb26c3751a3f38": "Nicht erreichbare Rechner",
-  "fe50b273069d5d9e": ["Zurückgestellt bis ", ["time"]],
   "62580a33fad60aa7": [["count"], " zurückgestellt"],
   "6939b9c7ff78839a": "Du hast diese Frage zurückgestellt. Der Thread macht ohne sie weiter.",
   "3231c95cc113eb0d": [

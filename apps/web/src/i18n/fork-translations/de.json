@@ -478,11 +478,12 @@
   "b263624cb94bf0f4": "Antworten, die noch gesendet werden",
   "d87f14c8d9a1e099": "Übersicht",
   "e95cd5ecc849799f": ["Wartet seit ", ["time"]],
+  "fe50b273069d5d9e": ["Zurückgestellt bis ", ["time"]],
+  "5a9ab87ac2f84e6a": "Die Threads wurden nicht geladen",
   "cdbbd782683c74e3": "Blockiert",
   "7775d20679220be9": "Leads",
   "e880d677d084e7c1": "In den letzten 24 Stunden abgeschlossen",
   "daeb26c3751a3f38": "Nicht erreichbare Rechner",
-  "fe50b273069d5d9e": ["Zurückgestellt bis ", ["time"]],
   "62580a33fad60aa7": [["count"], " zurückgestellt"],
   "6939b9c7ff78839a": "Du hast diese Frage zurückgestellt. Der Thread macht ohne sie weiter.",
   "3231c95cc113eb0d": [

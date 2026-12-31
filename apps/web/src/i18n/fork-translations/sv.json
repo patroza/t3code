@@ -467,11 +467,12 @@
   "b263624cb94bf0f4": "Svar som väntar på att skickas",
   "d87f14c8d9a1e099": "Översikt",
   "e95cd5ecc849799f": ["Väntar sedan ", ["time"]],
+  "fe50b273069d5d9e": ["Snoozad till ", ["time"]],
+  "5a9ab87ac2f84e6a": "Det gick inte att läsa in dess trådar",
   "cdbbd782683c74e3": "Blockerade",
   "7775d20679220be9": "Ledartrådar",
   "e880d677d084e7c1": "Klara de senaste 24 timmarna",
   "daeb26c3751a3f38": "Datorer som inte kan nås",
-  "fe50b273069d5d9e": ["Snoozad till ", ["time"]],
   "62580a33fad60aa7": [["count"], " snoozade"],
   "6939b9c7ff78839a": "Du sköt upp den här frågan. Tråden fortsätter utan den.",
   "3231c95cc113eb0d": [

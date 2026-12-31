@@ -1,25 +1,27 @@
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadFamily,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import { isLeadThread, LEAD_THREAD_TAG } from "@t3tools/shared/leadThreads";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
-import { threadKey } from "./entities.ts";
+import { parseThreadKey, threadKey } from "./entities.ts";
 import { type LeadChildState, leadChildPresentation } from "./leadThreads.ts";
 import { presentThreadShell } from "./models.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { createOverviewAtom, isOverviewEmpty, type OverviewRow } from "./overview.ts";
+import { createOverviewAtoms } from "./overview.ts";
 
 type Shell = OrchestrationV2ThreadShell;
-type Input = Parameters<typeof createOverviewAtom>[0];
+type Input = Parameters<typeof createOverviewAtoms>[0];
 
 const NOW = Date.UTC(2026, 11, 25, 12);
 const HOUR = 60 * 60 * 1_000;
@@ -55,18 +57,77 @@ const pullRequest = (
   ],
 });
 
+/** The threads of each machine. Those under `leftOut` come only with their lead's family. */
 const open = (
   machines: Record<
     string,
-    { readonly phase?: EnvironmentConnectionPhase; readonly threads: ReadonlyArray<Shell> }
+    {
+      readonly phase?: EnvironmentConnectionPhase;
+      readonly threads: ReadonlyArray<Shell>;
+      readonly leftOut?: ReadonlyArray<Shell>;
+    }
   >,
-  asking: ReadonlyArray<string> = [],
+  { asking = [], underParent = [] }: Partial<Record<"asking" | "underParent", string[]>> = {},
 ) => {
   vi.useFakeTimers({ now: NOW });
   onTestFinished(() => void vi.useRealTimers());
-  const threadsOf = (id: EnvironmentId) => machines[id]?.threads ?? [];
   const registry = AtomRegistry.make();
-  const atom = createOverviewAtom({
+  const mounted = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
+  const familyRead = Atom.make<AsyncResult.AsyncResult<OrchestrationV2ThreadFamily, string>>(
+    AsyncResult.initial(true),
+  ).pipe(Atom.keepAlive);
+  const threadsAtom = Atom.make((get) =>
+    Object.entries(machines).flatMap(([id, { threads, leftOut = [] }]) => {
+      const shows = get(mounted).size > 0 && AsyncResult.isSuccess(get(familyRead));
+      return [...threads, ...(shows ? leftOut : [])].map((shell) =>
+        presentThreadShell(EnvironmentId.make(id), shell),
+      );
+    }),
+  );
+  const leadIds = (id: EnvironmentId) =>
+    new Set(machines[id]!.threads.filter(isLeadThread).map((shell) => shell.id));
+  const keys = (ids: ReadonlyArray<string>) =>
+    Atom.make(
+      new Set(
+        ids.map((id) => {
+          const [environmentId, threadId] = id.includes("/") ? id.split("/") : ["here", id];
+          return threadKey({
+            environmentId: EnvironmentId.make(environmentId!),
+            threadId: ThreadId.make(threadId!),
+          });
+        }),
+      ),
+    );
+  const countsAtom = Atom.family((key: string) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    return Atom.make((get) => {
+      const counts: Record<LeadChildState, number> = {
+        "needs-you": 0,
+        ready: 0,
+        working: 0,
+        open: 0,
+        settled: 0,
+      };
+      for (const { source } of get(threadsAtom)) {
+        if (source.lineage.parentThreadId !== threadId) continue;
+        counts[leadChildPresentation(environmentId, source).state] += 1;
+      }
+      return counts;
+    });
+  });
+  const mountAtom = Atom.family((threadId: ThreadId) =>
+    Atom.make((get) => {
+      const set = (change: (ids: Set<string>) => void) => {
+        const ids = new Set(get.registry.get(mounted));
+        change(ids);
+        get.registry.set(mounted, ids);
+      };
+      set((ids) => ids.add(threadId));
+      get.addFinalizer(() => set((ids) => ids.delete(threadId)));
+      return null;
+    }).pipe(Atom.setIdleTTL(0)),
+  );
+  const { overviewAtom, leadFamiliesAtom } = createOverviewAtoms({
     presentationsAtom: Atom.make(
       new Map(
         Object.entries(machines).map(([id, { phase = "connected" }]) => [
@@ -78,49 +139,46 @@ const open = (
         ]),
       ),
     ) as unknown as Input["presentationsAtom"],
-    snapshotAtom: (id) =>
-      Atom.make({ threads: threadsOf(id) } as unknown as OrchestrationV2ShellSnapshot),
-    threadShellAtom: ({ environmentId, threadId }) =>
-      Atom.make(
-        presentThreadShell(
-          environmentId,
-          threadsOf(environmentId).find(({ id }) => id === threadId)!,
-        ),
-      ),
+    threadShells: {
+      visibleThreadShellsAtom: threadsAtom,
+      delegatedUnderParentAtom: keys(underParent),
+    },
+    threadFamilies: {
+      familyAtom: () => familyRead,
+      mountAtom: (_environmentId, threadId) => mountAtom(threadId),
+    },
     leadThreads: {
-      enabledAtom: () => Atom.make(true),
-      countsAtom: ({ environmentId, threadId }) => {
-        const counts: Record<LeadChildState, number> = {
-          "needs-you": 0,
-          ready: 0,
-          working: 0,
-          open: 0,
-          settled: 0,
-        };
-        for (const shell of threadsOf(environmentId)) {
-          if (shell.lineage.parentThreadId !== threadId) continue;
-          counts[leadChildPresentation(environmentId, shell).state] += 1;
-        }
-        return Atom.make(counts);
-      },
-      askingThreadsAtom: Atom.make(
-        new Set(
-          asking.map((id) =>
-            threadKey({ environmentId: EnvironmentId.make("here"), threadId: ThreadId.make(id) }),
-          ),
-        ),
-      ),
+      leadIdsAtom: Atom.family((id: EnvironmentId) => Atom.make(leadIds(id))),
+      countsAtom: (ref) => countsAtom(threadKey(ref)),
+      askingThreadsAtom: keys(asking),
     },
   });
-  onTestFinished(registry.mount(atom));
-  const said = (rows: ReadonlyArray<OverviewRow>) =>
-    rows.map(({ title, reason, until }) => [title, reason?.(mSource) ?? until]);
+  onTestFinished(registry.mount(overviewAtom));
+  const release = registry.mount(leadFamiliesAtom);
+  const load = (result: "success" | "failure") =>
+    registry.set(
+      familyRead,
+      result === "success"
+        ? AsyncResult.success({ snapshotSequence: 1, threads: [] })
+        : AsyncResult.failure(Cause.fail("offline")),
+    );
+  load("success");
   return {
-    list: () => registry.get(atom),
-    groups: () => {
-      const { blocked, leads, finished } = registry.get(atom);
-      return { blocked: said(blocked), leads: said(leads), finished: said(finished) };
-    },
+    registry,
+    load,
+    release,
+    mounted: () => [...registry.get(mounted)],
+    waiting: () => registry.set(familyRead, AsyncResult.initial(true)),
+    list: () => registry.get(overviewAtom),
+    groups: () =>
+      Object.fromEntries(
+        registry
+          .get(overviewAtom)
+          .groups.map(({ label, rows }) => [
+            mSource(label).split(" ")[0],
+            rows.map(({ title, reason, until }) => [title, until ?? reason?.(mSource) ?? null]),
+          ]),
+      ),
   };
 };
 
@@ -141,6 +199,7 @@ it("shows each thread once, in its most urgent group", () => {
         threads: [
           lead("Asks", conflict),
           lead("Stuck", conflict),
+          thread("Child of Stuck", { ...under("Stuck"), ...working }),
           lead("Busy"),
           thread("Child", { ...under("Busy"), ...working }),
           thread("Child of a child", { ...under("Child"), ...settled(-1) }),
@@ -155,18 +214,18 @@ it("shows each thread once, in its most urgent group", () => {
         ],
       },
     },
-    ["Asks"],
+    { asking: ["Asks"] },
   );
   expect(app.groups()).toEqual({
-    blocked: [
-      ["Stuck", "PR #12 has conflicts"],
+    Blocked: [
+      ["Stuck", "PR #12 has conflicts · 1 thread working"],
       ["Red", "PR #12 checks failing"],
     ],
-    leads: [
+    Leads: [
       ["Busy", "1 thread working"],
       ["Quiet", "No threads working"],
     ],
-    finished: [["Merged", "PR #12 merged"]],
+    Finished: [["Merged", "PR #12 merged"]],
   });
 });
 
@@ -180,7 +239,7 @@ it("drops a finished thread after 24 hours without waiting for news", () => {
       ],
     },
   });
-  const titles = () => app.list().finished.map(({ title }) => title);
+  const titles = () => app.list().groups.flatMap(({ rows }) => rows.map(({ title }) => title));
   expect(titles()).toEqual(["Just now", "Soon gone"]);
   vi.advanceTimersByTime(HOUR);
   expect(titles()).toEqual(["Just now"]);
@@ -188,9 +247,9 @@ it("drops a finished thread after 24 hours without waiting for news", () => {
 
 it("says until when a lead is put away, and brings it back then", () => {
   const app = open({ here: { threads: [lead("Later", { ...working, snoozedUntil: at(3) })] } });
-  expect(app.groups().leads).toEqual([["Later", DateTime.formatIso(at(3))]]);
+  expect(app.groups().Leads).toEqual([["Later", DateTime.formatIso(at(3))]]);
   vi.advanceTimersByTime(3 * HOUR);
-  expect(app.groups().leads).toEqual([["Later", "Working"]]);
+  expect(app.groups().Leads).toEqual([["Later", "Working"]]);
 });
 
 it("names the leads on a machine it cannot reach, without their old state", () => {
@@ -199,18 +258,131 @@ it("names the leads on a machine it cannot reach, without their old state", () =
     lead("Done", settled(-1)),
     thread("Red", pullRequest({ checksState: "failing" })),
   ];
-  const { machines, ...rest } = open({
-    here: { threads: [] },
-    far: { phase: "offline", threads },
-  }).list();
-  expect(rest).toEqual({ blocked: [], leads: [], finished: [], loading: false });
-  expect(machines.map(({ label, status, leads }) => [label, status(mSource), leads])).toEqual([
-    ["far", "Offline", [{ thread: { environmentId: "far", threadId: "Far" }, title: "Far" }]],
-  ]);
+  const app = open({ here: { threads: [] }, far: { phase: "offline", threads } });
+  expect(app.groups()).toEqual({
+    Machines: [
+      ["far", "Offline"],
+      ["Far", null],
+    ],
+  });
+  expect(app.list().groups[0]).toMatchObject({
+    count: 1,
+    rows: [{ thread: null }, { mark: null }],
+  });
+  expect(app.mounted()).toEqual([]);
 });
 
 it("does not call it empty while a machine still connects", () => {
-  expect(open({ here: { threads: [] } }).list().loading).toBe(false);
+  expect(open({ here: { threads: [] } }).list()).toMatchObject({ groups: [], connecting: false });
   const starting = open({ here: { phase: "connecting", threads: [lead("Lead")] } }).list();
-  expect([isOverviewEmpty(starting), starting.loading]).toEqual([true, true]);
+  expect(starting).toMatchObject({ groups: [], connecting: true });
+});
+
+it("brings in the threads under open leads that the server leaves out, while it is open", () => {
+  const app = open({
+    here: {
+      threads: [lead("Lead"), lead("Put away", settled(-30))],
+      leftOut: [
+        thread("Failed", { ...under("Lead"), status: "failed" }),
+        thread("Conflict", { ...under("Lead"), ...pullRequest({ mergeability: "conflicting" }) }),
+        thread("Merged", {
+          ...under("Lead"),
+          ...settled(-1),
+          ...pullRequest({ state: "merged", mergedAt: DateTime.formatIso(at(-1)) }),
+        }),
+        thread("Ready", {
+          ...under("Lead"),
+          ...pullRequest({ mergeability: "mergeable", mergeAllowed: true }),
+        }),
+      ],
+    },
+  });
+  expect(app.mounted()).toEqual(["Lead"]);
+  expect(app.groups()).toEqual({
+    Blocked: [
+      ["Failed", "Failed"],
+      ["Conflict", "PR #12 has conflicts"],
+    ],
+    Leads: [["Lead", "Ready to merge"]],
+    Finished: [["Merged", "PR #12 merged"]],
+  });
+  app.release();
+  vi.advanceTimersByTime(1);
+  expect(app.mounted()).toEqual([]);
+});
+
+it("does not say that a lead is idle before its threads are read", () => {
+  const app = open({ here: { threads: [lead("Lead")] } });
+  expect(app.groups().Leads).toEqual([["Lead", "No threads working"]]);
+  app.waiting();
+  expect(app.groups().Leads).toEqual([["Lead", "Loading…"]]);
+  expect(app.list().loading).toBe(true);
+  app.load("failure");
+  expect(app.groups().Leads).toEqual([["Lead", "Couldn't load its threads"]]);
+  expect(app.list().loading).toBe(false);
+});
+
+it("keeps a failed thread blocked once the user has seen the failure", () => {
+  const seen: Partial<Shell> = {
+    status: "failed",
+    latestRunId: RunId.make("run"),
+    latestRunCompletedAt: at(-2),
+    lastVisitedAt: at(-1),
+  };
+  const app = open({ here: { threads: [thread("Broken", seen), lead("Broken lead", seen)] } });
+  expect(app.groups()).toEqual({
+    Blocked: [
+      ["Broken", "Failed"],
+      ["Broken lead", "Failed"],
+    ],
+  });
+});
+
+it("shows a thread that moved to another machine once, where it is now", () => {
+  const conflict = pullRequest({ mergeability: "conflicting" });
+  const from = (id: string): Partial<Shell> => ({
+    movedFrom: { environmentId: EnvironmentId.make("here"), threadId: ThreadId.make(id) },
+  });
+  const app = open({
+    here: { threads: [lead("Lead"), thread("Stuck", conflict)] },
+    there: {
+      threads: [
+        lead("Lead there", { ...from("Lead"), title: "Lead" }),
+        thread("Stuck there", { ...conflict, ...from("Stuck"), title: "Stuck" }),
+      ],
+    },
+  });
+  expect(app.groups()).toEqual({
+    Blocked: [["Stuck", "PR #12 has conflicts"]],
+    Leads: [["Lead", "No threads working"]],
+  });
+  expect(
+    app.list().groups.flatMap(({ rows }) => rows.map(({ thread }) => thread?.threadId)),
+  ).toEqual(["Stuck there", "Lead there"]);
+});
+
+it("shows a thread started from another machine only when a lead started it", () => {
+  const conflict = pullRequest({ mergeability: "conflicting" });
+  const startedBy = (id: string): Partial<Shell> => ({
+    delegatedFrom: {
+      environmentId: EnvironmentId.make("here"),
+      threadId: ThreadId.make(id),
+      title: id,
+    },
+  });
+  const app = open(
+    {
+      here: { threads: [lead("Lead"), thread("Agent", settled(-30))] },
+      there: {
+        threads: [
+          thread("For the lead", { ...conflict, ...startedBy("Lead") }),
+          thread("For the agent", { ...conflict, ...startedBy("Agent") }),
+        ],
+      },
+    },
+    { underParent: ["there/For the lead", "there/For the agent"] },
+  );
+  expect(app.groups().Blocked).toEqual([["For the lead", "PR #12 has conflicts"]]);
+  // The machine with most threads goes without saying.
+  expect(app.list().groups.map(({ rows }) => rows[0]?.machine)).toEqual(["there", null]);
 });

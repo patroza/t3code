@@ -164,6 +164,15 @@ export interface LeadChild {
   readonly linked: boolean;
 }
 
+/** What a row of a lead's list draws. The overview draws its rows the same way. */
+export type LeadRowChild = Pick<LeadChild, "title" | "reason" | "receded" | "machine"> &
+  Partial<Pick<LeadChild, "question" | "readOnly">> & {
+    /** Null when there is nothing to open. */
+    readonly thread: ScopedThreadRef | null;
+    /** Null when nothing is known about what it does now. */
+    readonly mark: LeadChildMark | null;
+  };
+
 /** A lead another thread can be put under. */
 export interface LeadThreadActions {
   readonly toggle: "make" | "stop" | null;
@@ -376,18 +385,23 @@ const STUCK_STEPS: ReadonlySet<OpenPullRequest["step"]> = new Set([
   "blocked",
 ]);
 
-/** Why a thread that ended its turn cannot get further by itself. Null when nothing holds it. */
+/**
+ * Why a thread that ended its turn cannot get further by itself. Null when nothing holds it. A
+ * failure holds it also once the user has seen it, unlike in the lists.
+ */
 export function leadChildBlock(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
 ): LeadChildReason | null {
   const { state, mark } = leadChildPresentation(environmentId, thread);
-  if (state !== "open") return null;
+  if (state !== "open" && state !== "ready") return null;
   const stuck = openPullRequests(thread).find(
     ({ link, step }) => STUCK_STEPS.has(step) && isAuthored(thread, link),
   );
   if (stuck !== undefined) return (resolve) => resolve(pullRequestReason(stuck));
-  return mark === "failed" ? (resolve) => resolve(msg({ context: "thread status" })`Failed`) : null;
+  return mark === "failed" || thread.status === "failed"
+    ? (resolve) => resolve(msg({ context: "thread status" })`Failed`)
+    : null;
 }
 
 /** The thread's last merge, once none of its own pull requests is open any more. */
@@ -1955,6 +1969,7 @@ export function createLeadThreadAtoms<R, E>(
     quickAdd,
     briefAtom,
     enabledAtom,
+    leadIdsAtom,
     setLead,
     setStartsFresh,
     setCheckIn: checkIns.setCheckIn,
