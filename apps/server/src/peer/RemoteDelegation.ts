@@ -26,11 +26,6 @@ import {
   type OrchestratorMcpThreadTimelineItem,
 } from "@t3tools/contracts/orchestratorMcp";
 import { type ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type { OrchestrationV2QuotaHold } from "@t3tools/contracts/quotaHoldFork";
-import {
-  clearRemoteQuotaHold,
-  syncRemoteQuotaHold,
-} from "../orchestration-v2/DelegateQuotaHoldFork.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -157,13 +152,6 @@ export class RemoteDelegation extends Context.Service<
       scope: ThreadScope,
       task: OrchestrationV2Subagent,
     ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null>;
-    readonly runState?: (
-      scope: ThreadScope,
-      task: OrchestrationV2Subagent,
-    ) => Effect.Effect<{
-      readonly status: OrchestratorMcpThreadRun["status"] | null;
-      readonly quotaHold?: OrchestrationV2QuotaHold;
-    }>;
     /**
      * Follows every open remote task until it ends, including after a
      * restart, and a finished one again when a Stop here owes it a stop there.
@@ -1076,11 +1064,10 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<void> =>
     Effect.suspend(() => {
       let defects = 0;
-      const quotaHoldKeys = new Set<string>();
       const noDefect = Effect.sync(() => {
         defects = 0;
       });
-      return followOnce(parentThreadId, taskId, questions, quotaHoldKeys).pipe(
+      return followOnce(parentThreadId, taskId, questions).pipe(
         Effect.tap(noDefect),
         // `false` means it is still running there: follow again straight away.
         Effect.repeat({ while: (done) => !done }),
@@ -1118,15 +1105,6 @@ const make = Effect.gen(function* () {
         ),
         Effect.andThen(() =>
           syncQuestions(parentThreadId, taskId, questions, []).pipe(
-            Effect.andThen(() =>
-              clearRemoteQuotaHold({
-                dispatch: threads.dispatch,
-                projections,
-                parentThreadId,
-                taskId,
-                runKeys: quotaHoldKeys,
-              }),
-            ),
             failOnDefect,
             Effect.retry(followRetry),
           ),
@@ -1145,7 +1123,6 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     taskId: NodeId,
     questions: Set<RuntimeRequestId>,
-    quotaHoldKeys: Set<string>,
   ) {
     const sequence = yield* threads.getThreadEventSequence(parentThreadId);
     const { thread, task } = yield* readTask(parentThreadId, taskId);
@@ -1227,19 +1204,6 @@ const make = Effect.gen(function* () {
       .pipe(Effect.raceFirst(endedHere));
     // The next look reads the result and stops it there.
     if ("endedHere" in waited) return false;
-    const quotaHoldRunKey = `${remote.threadId}:${remote.runId ?? waited.runId ?? taskId}`;
-    if (waited.status === "starting" && waited.quotaHold !== undefined) {
-      quotaHoldKeys.add(quotaHoldRunKey);
-    }
-    yield* syncRemoteQuotaHold({
-      dispatch: threads.dispatch,
-      projections,
-      parentThreadId,
-      taskId,
-      runKey: quotaHoldRunKey,
-      status: waited.status,
-      quotaHold: waited.quotaHold,
-    });
     // Questions that come with the result go to the completion instead of a notice of their own.
     const questionsOnly =
       waited.pendingQuestionRequestIds !== undefined && waited.resultRun === undefined;
@@ -1496,28 +1460,19 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const runState = Effect.fn("RemoteDelegation.runState")(
+  const runStatus = Effect.fn("RemoteDelegation.runStatus")(
     function* (scope: ThreadScope, task: OrchestrationV2Subagent) {
       const remote = task.remoteChild;
-      if (remote?.runId === undefined) return { status: null };
+      if (remote?.runId === undefined) return null;
       const read = yield* forwarding.readThread(
         followScope(scope.thread, remote),
         remote.environmentId,
         { threadId: remote.threadId, limit: 1, runLimit: 50 },
       );
-      const run = read.recentRuns.find((candidate) => candidate.runId === remote.runId);
-      return {
-        status: run?.status ?? null,
-        ...(run?.status === "starting" && run.quotaHold !== undefined
-          ? { quotaHold: run.quotaHold }
-          : {}),
-      };
+      return read.recentRuns.find((run) => run.runId === remote.runId)?.status ?? null;
     },
-    Effect.orElseSucceed(() => ({ status: null })),
+    Effect.orElseSucceed(() => null),
   );
-
-  const runStatus = (scope: ThreadScope, task: OrchestrationV2Subagent) =>
-    runState(scope, task).pipe(Effect.map((state) => state.status));
 
   const start: RemoteDelegation["Service"]["start"] = () =>
     forkParked(
@@ -1574,7 +1529,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, runState, start });
+  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, start });
 });
 
 const isOpenElsewhere = ({ remoteChild, result }: OrchestrationV2Subagent) =>

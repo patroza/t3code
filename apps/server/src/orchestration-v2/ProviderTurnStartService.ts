@@ -75,7 +75,6 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
-import { withQuotaHoldSlot } from "./DelegateQuotaHoldFork.ts";
 import * as EventSink from "./EventSink.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import {
@@ -4465,29 +4464,19 @@ export const layer: Layer.Layer<
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
-                withQuotaHoldSlot(
-                  {
-                    ...input.launchSlot,
-                    cwd: runtimePolicy
-                      .resolve({
-                        thread,
-                        modelSelection: run.modelSelection,
-                        includeWorkspace: false,
-                      })
-                      .pipe(
-                        Effect.map((policy) => policy.cwd),
-                        Effect.orElseSucceed(() => null),
-                      ),
-                  },
-                  {
-                    eventSink,
-                    projectionStore,
-                    idAllocator,
-                    threadId: input.threadId,
-                    runId: input.runId,
-                    attemptId: run.activeAttemptId,
-                  },
-                ),
+                {
+                  ...input.launchSlot,
+                  cwd: runtimePolicy
+                    .resolve({
+                      thread,
+                      modelSelection: run.modelSelection,
+                      includeWorkspace: false,
+                    })
+                    .pipe(
+                      Effect.map((policy) => policy.cwd),
+                      Effect.orElseSucceed(() => null),
+                    ),
+                },
                 run.modelSelection.model,
                 thread.worktreePath === null ? undefined : path.resolve(thread.worktreePath),
               );

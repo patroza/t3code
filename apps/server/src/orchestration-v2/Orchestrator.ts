@@ -10,7 +10,6 @@ import {
   deliveredChildResults,
   groupsReports,
   ignoringOpenCards,
-  isStaleQuotaHoldWake,
   joinRunEvents,
   leadReportRoute,
   leftItsRun,
@@ -9564,15 +9563,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
     }
-    if (
-      (yield* isStaleQuestionWake(projection, command.messageId, command.notification)) ||
-      (yield* isStaleQuotaHoldWake(
-        projectionStore,
-        projection.thread.id,
-        command.messageId,
-        command.notification,
-      ))
-    ) {
+    if (yield* isStaleQuestionWake(projection, command.messageId, command.notification)) {
       yield* emit(
         events,
         command,

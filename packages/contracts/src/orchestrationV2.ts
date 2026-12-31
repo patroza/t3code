@@ -7,7 +7,6 @@ import {
   ThreadLaunchSourceHintFields,
 } from "./identity.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
-import { QuotaHoldField } from "./quotaHoldFork.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
 import * as DateTime from "effect/DateTime";
@@ -1065,7 +1064,6 @@ export const OrchestrationV2Run = Schema.Struct({
   output: Schema.optional(OrchestrationV2RunOutput),
   /** The run ended on tool calls the provider blocked without asking the user. */
   permissionDenied: Schema.optional(Schema.Literal(true)),
-  ...QuotaHoldField,
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 

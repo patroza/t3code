@@ -209,7 +209,6 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { readSource, sourceRefForMcpCaller } from "../identity/stampSource.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import { quotaHoldField } from "../orchestration-v2/DelegateQuotaHoldFork.ts";
 import { openQuestionsText } from "../peer/remoteQuestion.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -1573,7 +1572,6 @@ function threadRun(
     requestedAt: DateTime.formatIso(run.requestedAt),
     startedAt: run.startedAt === null ? null : DateTime.formatIso(run.startedAt),
     completedAt: run.completedAt === null ? null : DateTime.formatIso(run.completedAt),
-    ...quotaHoldField(run),
   };
 }
 
@@ -2801,7 +2799,6 @@ const make = Effect.gen(function* () {
           ? null
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
-      ...quotaHoldField(executionRun),
     } satisfies OrchestratorMcpDelegateTaskResult;
     const response: OrchestratorMcpDelegateTaskResult =
       endsTaskWait(result) ||
@@ -2892,16 +2889,11 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     source: TaskRead | undefined,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
-    const remoteState =
-      task.result === null
-        ? remoteDelegation.runState
-          ? yield* remoteDelegation.runState(scope, task)
-          : { status: yield* remoteDelegation.runStatus(scope, task) }
-        : undefined;
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
         ? workingTaskStatus(
-            remoteState?.status ?? (task.status === "pending" ? "queued" : "running"),
+            (yield* remoteDelegation.runStatus(scope, task)) ??
+              (task.status === "pending" ? "queued" : "running"),
           )
         : task.status === "completed" ||
             task.status === "failed" ||
@@ -2910,7 +2902,6 @@ const make = Effect.gen(function* () {
           ? task.status
           : "completed";
     const terminal = isTerminalTaskStatus(status);
-    const remoteQuotaHold = status === "starting" ? remoteState?.quotaHold : undefined;
     if (
       source !== undefined &&
       terminal &&
@@ -2955,7 +2946,6 @@ const make = Effect.gen(function* () {
       hasPendingQuestion: false,
       pendingApproval: null,
       waitTimedOut,
-      ...(remoteQuotaHold === undefined ? {} : { quotaHold: remoteQuotaHold }),
       ...(next === "" ? {} : { next }),
     } satisfies OrchestratorMcpDelegateTaskResult;
   });
@@ -5012,7 +5002,6 @@ const make = Effect.gen(function* () {
               resultRun: { runId: result.resultRun.id, status: runOutcome(result.resultRun) },
             }),
         ...(result.run?.output === undefined ? {} : { output: result.run.output.value }),
-        ...quotaHoldField(result.run),
       } satisfies OrchestratorMcpThreadWaitResult;
     }),
     interruptThread: Effect.fn("OrchestratorMcpService.interruptThread")(function* (scope, input) {
