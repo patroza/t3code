@@ -238,6 +238,16 @@ jobs:
           VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB: Infinity
         run: vp run check:changed HEAD^1
 
+      # Upstream's ci.yml runs this in Lint. Here, because this job skips upstream syncs, whose
+      # commits are not ours to amend. Runs after a failure above, so one run reports both.
+      - name: Require GitHub to credit every co-author
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/co-author-credit.mjs
+
   test_packages:
     name: Test Packages
     needs: plan

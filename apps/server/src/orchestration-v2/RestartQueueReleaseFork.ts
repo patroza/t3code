@@ -103,6 +103,7 @@ export function withRestartHold(
 /** Centralizes hold flags for a newly queued run in `Orchestrator.message.dispatch`. */
 export function queuedHoldFlags(input: {
   readonly worktreeMissing: boolean;
+  readonly behindLimit?: boolean;
   readonly stoppedFollowUp: boolean;
   readonly cancelledSteerFollowUp: boolean;
   readonly inheritsHold: boolean;
@@ -110,7 +111,7 @@ export function queuedHoldFlags(input: {
     Pick<OrchestrationV2Run, "status" | "queueHeld" | "queueHeldByRestart">
   >;
 }): { readonly queueHeld?: true; readonly queueHeldByRestart?: true } {
-  if (input.worktreeMissing || input.stoppedFollowUp) {
+  if (input.worktreeMissing || input.behindLimit === true || input.stoppedFollowUp) {
     return { queueHeld: true };
   }
   if (input.cancelledSteerFollowUp) {
