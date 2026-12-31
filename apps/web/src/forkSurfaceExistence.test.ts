@@ -62,6 +62,18 @@ describe("moving a thread together with those under it", () => {
     ["../../mobile-nitro/src/features/thread/ThreadHandoffSheet.tsx", "<FamilyMovePage"],
     ["../../mobile-nitro/src/features/thread/ThreadHandoffCard.tsx", "<ShowFamilyMove threadRef="],
     ["../../mobile-nitro/src/features/thread/HandoffRequestCard.tsx", "<MoveWithThreads"],
+    // A lead at work can be moved from here too.
+    [
+      "components/CommandPaletteThreadActions.tsx",
+      "movesWhileWorking: openThreadMovesWhileWorking",
+    ],
+    ["components/sidebar/SidebarHostPressureWarning.tsx", "useFamilyCanMoveNow(thread)"],
+    ["../../mobile/src/features/home/HostPressurePill.tsx", "useFamilyCanMoveNow(thread)"],
+    ["../../mobile/src/features/threads/thread-list-items.tsx", "&& !movesWhileWorking"],
+    ["../../mobile/src/features/keyboard/CommandPalette.tsx", "movesWhileWorking ||"],
+    ["../../mobile-nitro/src/features/home/HostPressurePill.tsx", "useFamilyCanMoveNow(thread)"],
+    ["../../mobile-nitro/src/features/home/ThreadListRow.tsx", "&& !input.movesWhileWorking"],
+    ["../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "&& !movesWhileWorking"],
   ])("%s keeps %s", (file, hook) => {
     expect(readSrc(file)).toContain(hook);
   });

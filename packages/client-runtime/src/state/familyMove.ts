@@ -19,14 +19,16 @@ import {
   type FamilyMovePlanThread,
   type FamilyMoveThreadState,
 } from "@t3tools/contracts/familyMoveRpc";
-import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadHandoff,
+import {
+  linkOriginIsFenced,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadHandoff,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadHandoffOption } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ThreadMoveLeaves } from "@t3tools/contracts/threadMoveFork";
+import { isLeadThread } from "@t3tools/shared/leadThreads";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -47,8 +49,10 @@ import {
   familyRows,
   type FamilyRowState,
   familyTree,
+  isNamedAsParent,
 } from "./familyMoveTree.ts";
-import { defaultHandoffTarget, threadAwaitsAdoption } from "./peerLinks.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import { defaultHandoffTarget, threadAwaitsAdoption, threadCanStartHandoff } from "./peerLinks.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -734,21 +738,77 @@ export function createFamilyMoveServer<R, E>(
   };
 }
 
+/** Where the threads of all machines are read. */
+interface FamilyThreads {
+  readonly serverConfigsAtom: Atom.Atom<
+    ReadonlyMap<EnvironmentId, Pick<ServerConfig, "environment">>
+  >;
+  readonly snapshotAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+  readonly connectionPhaseAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
+  readonly subagentsAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> } | null>;
+}
+const createPlaces = (input: Omit<FamilyThreads, "subagentsAtom">) =>
+  Atom.make((get): ReadonlyArray<FamilyPlace> =>
+    [...get(input.serverConfigsAtom)].map(([environmentId, { environment }]) => ({
+      environmentId,
+      machine: environment.label,
+      connected: get(input.connectionPhaseAtom(environmentId)) === "connected",
+      able: environment.capabilities.familyMove === true,
+      threads: get(input.snapshotAtom(environmentId))?.threads ?? [],
+    })),
+  );
+
+/** Whether the family dialog has more to offer than the one for a single thread. */
+const isFamily = (tree: ReadonlyArray<FamilyNode>) => tree.length > 1 || tree[0]?.isLead === true;
+
+/**
+ * Whether a thread can be sent to another machine while it works. A family's move waits for the turn
+ * by itself, but the server refuses that of a single thread. False is safe: it can go once idle.
+ */
+export function createMovesWhileWorking(input: FamilyThreads) {
+  const placesAtom = createPlaces(input);
+  const familyOf = (isOpen: boolean) =>
+    Atom.family((key: string) => {
+      const ref = JSON.parse(key) as ScopedThreadRef;
+      return Atom.make((get): boolean => {
+        const places = get(placesAtom);
+        const place = places.find(({ environmentId }) => environmentId === ref.environmentId);
+        const shell = place?.threads.find(({ id }) => id === ref.threadId);
+        if (place?.able !== true || shell === undefined) return false;
+        if (isLeadThread(shell)) return true;
+        const recorded = isOpen ? (get(input.subagentsAtom(ref))?.subagents ?? []) : [];
+        // The whole tree is only built where there can be one, as a list asks for many threads.
+        return (
+          (recorded.length > 0 || isNamedAsParent(places, shell)) &&
+          isFamily(familyTree(places, ref, recorded))
+        );
+      });
+    });
+  return {
+    /** For a row of a list. It reads no thread's details, so it knows only of threads listed here. */
+    listedAtom: familyOf(false),
+    /** For the open thread, whose own record also names threads on machines not connected here. */
+    openAtom: familyOf(true),
+  };
+}
+
+/** What the server refuses for a family's move too. Everything else waits. */
+export const familyCanStartMove = (
+  thread: Pick<EnvironmentThreadShell, "handoff" | "source" | "archivedAt">,
+): boolean =>
+  thread.archivedAt === null &&
+  threadCanStartHandoff(thread.handoff) &&
+  (thread.source.linkOrigin === undefined || !linkOriginIsFenced(thread.source.linkOrigin));
+
 export function createFamilyMoves(
   server: FamilyMoveServer,
-  input: {
-    readonly serverConfigsAtom: Atom.Atom<
-      ReadonlyMap<EnvironmentId, Pick<ServerConfig, "environment">>
-    >;
-    readonly snapshotAtom: (
-      environmentId: EnvironmentId,
-    ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
-    readonly connectionPhaseAtom: (
-      environmentId: EnvironmentId,
-    ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
-    readonly subagentsAtom: (
-      ref: ScopedThreadRef,
-    ) => Atom.Atom<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> } | null>;
+  input: FamilyThreads & {
     /** Where today's dialog could move this one thread. */
     readonly optionsAtom: (target: {
       readonly environmentId: EnvironmentId;
@@ -775,15 +835,7 @@ export function createFamilyMoves(
 ) {
   const { inspectAtom, jobsAtom } = server;
 
-  const placesAtom = Atom.make((get): ReadonlyArray<FamilyPlace> =>
-    [...get(input.serverConfigsAtom)].map(([environmentId, { environment }]) => ({
-      environmentId,
-      machine: environment.label,
-      connected: get(input.connectionPhaseAtom(environmentId)) === "connected",
-      able: environment.capabilities.familyMove === true,
-      threads: get(input.snapshotAtom(environmentId))?.threads ?? [],
-    })),
-  );
+  const placesAtom = createPlaces(input);
   /** Machines that hear what is asked of them now. */
   const connectedAtom = Atom.make(
     (get): ReadonlySet<EnvironmentId> =>
@@ -1661,13 +1713,8 @@ export function createFamilyMoves(
           ({ environmentId }) => environmentId === ref.environmentId,
         );
         if (place?.able !== true) return false;
-        const tree = get(treeOf(ref));
         // Only a server may know of a lead's threads, and it is asked once the dialog is open.
-        return (
-          tree.length > 1 ||
-          tree[0]?.isLead === true ||
-          familyMoveOf(get(allJobsAtom), ref) !== null
-        );
+        return isFamily(get(treeOf(ref))) || familyMoveOf(get(allJobsAtom), ref) !== null;
       });
     }),
   };

@@ -151,6 +151,9 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 vi.mock("../../state/shell", () => ({ shellEnvironment: {} }));
+vi.mock("../../state/movesWhileWorkingFork", () => ({
+  useOpenThreadMovesWhileWorking: () => false,
+}));
 vi.mock("../../state/threadHandoff", () => ({ useCanMoveThreads: () => false }));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,

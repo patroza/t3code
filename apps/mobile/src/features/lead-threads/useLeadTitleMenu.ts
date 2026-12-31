@@ -27,6 +27,7 @@ import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { copyThreadReference } from "../../lib/copyThreadReference";
 import { uuidv4 } from "../../lib/uuid";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
+import { useOpenThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useCanMoveThreads } from "../../state/threadHandoff";
@@ -95,6 +96,7 @@ export function useLeadTitleMenu(
   );
   const canShareWithGuest = useCanShareWithGuest(environmentId);
   const canMoveThreads = useCanMoveThreads(environmentId);
+  const movesWhileWorking = useOpenThreadMovesWhileWorking(threadRef);
   const canMoveWorkspaceBase = useCanMoveThreadWorkspace(environmentId);
   const listedThreadGroups = useAtomValue(environmentThreadShells.listedThreadGroupsAtom);
   const listNow = useThreadListNow(thread ? [thread] : []);
@@ -121,6 +123,7 @@ export function useLeadTitleMenu(
       canMoveWorkspace:
         canMoveWorkspaceBase && threadCanChangeProject(thread) && thread.archivedAt === null,
       canContinueElsewhere: canMoveThreads && threadCanStartHandoff(thread.handoff),
+      movesWhileWorking,
       canTurnIntoProject: canTurnThreadIntoProject(thread),
       canGroupThreads: canOperate && serverConfig?.settings.threadGroupsEnabled === true,
       threadGroups: listedThreadGroups,

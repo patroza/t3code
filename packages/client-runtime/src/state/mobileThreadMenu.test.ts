@@ -82,6 +82,7 @@ function makeInput(overrides: Partial<MobileThreadMenuInput> = {}): MobileThread
     canShareWithGuest: true,
     canMoveWorkspace: true,
     canContinueElsewhere: true,
+    movesWhileWorking: false,
     canTurnIntoProject: true,
     canGroupThreads: true,
     threadGroups: groups,
@@ -240,9 +241,13 @@ describe("buildMobileThreadTitleMenu", () => {
     expect(ids.has("lead:toggle")).toBe(false);
   });
 
-  it("disables workspace-mutating and archive actions while the thread is running", () => {
+  it.each([
+    { thread: "a single thread", movesWhileWorking: false },
+    { thread: "a lead", movesWhileWorking: true },
+  ])("while $thread is running, only a move that waits is on offer", ({ movesWhileWorking }) => {
     const sections = buildMobileThreadTitleMenu(
       makeInput({
+        movesWhileWorking,
         thread: makeThread({ runtime: { status: "running", activeTurnId: "turn-1" } as never }),
       }),
       mSource,
@@ -263,6 +268,7 @@ describe("buildMobileThreadTitleMenu", () => {
     expect(byId.get("archive")?.disabled).toBe(true);
     expect(byId.get("move-workspace")?.disabled).toBe(true);
     expect(byId.get("turn-into-project")?.disabled).toBe(true);
-    expect(byId.get("continue-elsewhere")?.disabled).toBe(true);
+    expect(byId.get("continue-elsewhere")).toBeDefined();
+    expect(byId.get("continue-elsewhere")?.disabled).toBe(movesWhileWorking ? undefined : true);
   });
 });

@@ -1,5 +1,5 @@
 /** Fork: the threads under a thread, on every machine this app knows, and which of them can move. */
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   FamilyMoveChoice,
@@ -87,6 +87,24 @@ interface Unseen extends ScopedThreadRef {
 /** The lead's tag. What a thread was led by before says something only of a copy it left behind. */
 const leadTagOf = (shell: OrchestrationV2ThreadShell): string | null =>
   ledByTagOf(shell) ?? (shell.handoff?.state === "departed" ? formerLedByTagOf(shell) : null);
+
+/** Whether any thread names this one as what it is under. Quick, and `familyTree` has the last word. */
+export function isNamedAsParent(
+  places: ReadonlyArray<FamilyPlace>,
+  { id, movedFrom }: Pick<OrchestrationV2ThreadShell, "id" | "movedFrom">,
+): boolean {
+  const known: ReadonlyArray<ThreadId> = movedFrom === undefined ? [id] : [id, movedFrom.threadId];
+  const ids = new Set<ThreadId | undefined | null>(known);
+  const tags = new Set<string | null>(known.map((one) => ledByTag(one)));
+  return places.some(({ threads }) =>
+    threads.some(
+      (shell) =>
+        ids.has(shell.lineage.parentThreadId) ||
+        ids.has(shell.delegatedFrom?.threadId) ||
+        tags.has(leadTagOf(shell)),
+    ),
+  );
+}
 
 /** Below `root` in the order of a list: each thread before those under it. */
 export function familyTree(

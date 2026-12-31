@@ -42,6 +42,7 @@ import { openApp } from "../../../test/openApp";
 const server = vi.hoisted(() => ({
   leadThreads: true,
   messages: [] as ReadonlyArray<OrchestrationV2ConversationMessage>,
+  isWorking: false,
 }));
 
 // The fake socket, on a server with lead threads where "lead" and "lead-two" lead.
@@ -75,9 +76,11 @@ vi.mock(
             ...item,
             snapshot: {
               ...item.snapshot,
-              threads: item.snapshot.threads.map((thread) =>
-                thread.id.startsWith("lead") ? { ...thread, tags: [LEAD_THREAD_TAG] } : thread,
-              ),
+              threads: item.snapshot.threads.map((thread) => ({
+                ...thread,
+                ...(thread.id.startsWith("lead") ? { tags: [LEAD_THREAD_TAG] } : {}),
+                ...(server.isWorking ? { status: "running" as const } : {}),
+              })),
             },
           }
         : item;
@@ -403,6 +406,39 @@ it("shows and sends only the user's own queued messages in a lead", async () => 
   const ref = { environmentId: ENVIRONMENT_ID, threadId: lead.id };
   appAtomRegistry.set(leadThreads.workShownAtom(ref), true);
   await expect.element(page.getByText("Report from a child")).toBeVisible();
+});
+
+it("offers to move a lead while it works, from its row and its title, but no single thread", async () => {
+  server.leadThreads = true;
+  server.isWorking = true;
+  using _working = { [Symbol.dispose]: () => void (server.isWorking = false) };
+  using _options = answerRpc(WS_METHODS.threadHandoffOptions, () =>
+    Effect.succeed({ options: [] }),
+  );
+  using _jobs = answerRpc(FAMILY_MOVE_WS_METHODS.subscribe, () => Stream.make([]));
+  await using _app = await openLeadApp(["plain", "lead-two"], { path: "lead-two" });
+  const move = menuItem("Continue on another machine…");
+  const dialog = page.getByRole("dialog", { name: "Continue on another machine" });
+
+  await page.getByRole("button", { name: /^Working\s*2$/ }).click();
+  await openRowMenu("plain");
+  await expect.element(move).toHaveAttribute("aria-disabled", "true");
+  await userEvent.keyboard("{Escape}");
+
+  await openRowMenu("lead-two");
+  await expect.element(menuItem("Archive")).toHaveAttribute("aria-disabled", "true");
+  await move.click();
+  // Only the dialog of a family has this.
+  await expect.element(dialog.getByText("Just this lead")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: "Thread actions for Thread lead-two" }).click();
+  await move.click();
+  await expect.element(dialog.getByText("Just this lead")).toBeVisible();
+  // Which thread's dialog is open outlives the app here, and would cover the next test.
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
 });
 
 it("moves a family nowhere by itself when the machine its agent named is not linked", async () => {

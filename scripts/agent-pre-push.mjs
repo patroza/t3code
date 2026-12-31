@@ -60,7 +60,7 @@ export const TEST_STEPS = Object.freeze([
   [
     "test packages",
     [
-      ["vp", "run", "--parallel", "--concurrency-limit", "4", "--filter", "!t3"],
+      ["vp", "run", "--parallel", "--concurrency-limit", "2", "--filter", "!t3"],
       ["--filter", "!@t3tools/monorepo", "--filter", "!@t3tools/web"],
       ["--filter", "!@t3tools/mobile", "test"],
     ].flat(),
