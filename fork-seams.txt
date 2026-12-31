@@ -9,6 +9,7 @@
 .github/workflows/pr-size.yml  # tooling: deleted; upstream's PR size labeler (pull_request_target) is not wanted on fork PRs
 .github/workflows/pr-vouch.yml  # tooling: deleted; upstream's contributor vouch gate (pull_request_target) would act on fork PRs
 AGENTS.md  # tooling: one line importing AGENTS.fork.md
+apps/desktop/src/app/DesktopExitChildren.test.ts  # zygote-test-race: waits for an echo from each child instead of "spawn", which can fire before Linux shows the new command line, so the zygote was sometimes not recognized; the owner of the fork approved this exception to leaving upstream tests alone, drop once upstream repairs the test
 apps/desktop/src/ipc/DesktopIpcHandlers.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions; lead-notify: installSystemIdle exposes system-wide idle time for lead notification routing (ipc/methods/systemIdleFork.ts)
 apps/desktop/src/ipc/channels.ts  # github-pr-actions: expose local GitHub CLI credentials for device PR actions; lead-notify: GET_SYSTEM_IDLE_MS_CHANNEL for system-wide idle time
 apps/desktop/src/main.ts  # dir-install-updates: provides updates/DesktopDirInstallUpdates.ts's updater to DesktopUpdates
