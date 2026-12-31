@@ -225,7 +225,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
   shelfGap: null;
-  chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
+  chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton>; readonly version: string };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
   thread: ThreadRowData;
   threadGroup: ThreadRowData;
@@ -405,7 +405,7 @@ function threadRowCellType(
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
-  chips: (left, right) => left.key === right.key,
+  chips: (left, right) => left.data.version === right.data.version,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
@@ -1545,8 +1545,8 @@ function ChatsContent() {
         ? [
             {
               type: "chips" as const,
-              key: `chips:${rowChipsKey}`,
-              data: { groups: shownChips },
+              key: "chips",
+              data: { groups: shownChips, version: rowChipsKey },
             },
           ]
         : [];
