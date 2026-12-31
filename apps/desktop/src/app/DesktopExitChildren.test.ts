@@ -17,7 +17,8 @@ const isRunning = (pid: number) => {
 describe.runIf(NodeFS.existsSync("/proc/self/task"))("stopChildProcessesBeforeExit", () => {
   it("kills zygote children before returning and leaves other helpers running", async () => {
     const spawnTitled = async (title: string) => {
-      const child = NodeChildProcess.spawn("cat", { argv0: title, stdio: "pipe" });
+      const echo = ["-e", "process.stdin.pipe(process.stdout)"];
+      const child = NodeChildProcess.spawn(process.execPath, echo, { argv0: title, stdio: "pipe" });
       // "spawn" can fire before Linux shows the new command line; an echo proves it runs.
       child.stdin.write("ready");
       await new Promise((resolve) => child.stdout.once("data", resolve));
