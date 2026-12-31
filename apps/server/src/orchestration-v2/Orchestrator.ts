@@ -13006,7 +13006,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     // A wake continues the follow-up whose run started the held work, else the latest, while it
     // is open, as it continues the original task.
-    let latestFollowupId = answeredTaskId;
+    let latestFollowupId: typeof answeredTaskId | null = answeredTaskId;
     if (isNamed && command.usageLimitContinuationOfRunId !== undefined)
       latestFollowupId = yield* taskOfTurn(
         projectionStore,
@@ -13054,6 +13054,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
+    // Fork: until the first task has its result, only the parent begins another one.
+    if (isNamed && command.senderThreadId !== parentThreadId) return;
     if (yield* startsNoTaskOf(projectionStore, thread, command, answeredRunId)) return;
     const owner = followUpOwnerRun(parent.runs);
     // Fork: a moved thread may have had no turn here yet (FamilyLinksFork.ts tells it the result).

@@ -472,7 +472,7 @@ it.live.each(
 );
 
 it.live.each([{ kind: "lead" }, { kind: "subagent" }] as const)(
-  "after a $kind came with a task, a wake of its work and a new request each report right",
+  "after a $kind came with a task, its wake and new requests each report right, the user's do not",
   ({ kind }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -493,7 +493,25 @@ it.live.each([{ kind: "lead" }, { kind: "subagent" }] as const)(
         yield* running(a, id);
         const asked = yield* turnOf(a, id, "Later");
         yield* wakeFor(a, id, "The build is done.", { runIds: [asked.id] });
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:between-us"),
+          threadId: id,
+          messageId: MessageId.make("message:between-us"),
+          text: "Between us",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        const mine = yield* turnOf(a, id, "Between us");
+        const wakeOfMine = yield* wakeFor(a, id, "My build is done.", { runIds: [mine.id] });
+        expect([mine, wakeOfMine].map(({ delegatedTaskId }) => delegatedTaskId)).toEqual([
+          undefined,
+          undefined,
+        ]);
         yield* ask(a, id, "Once more", lead, "queue_after_active");
+        yield* ask(a, id, "And again", lead, "queue_after_active");
         yield* release;
         yield* finished(a, id);
         yield* until(a, lead, ({ subagents }) => subagents.every(({ result }) => result !== null));
@@ -505,9 +523,12 @@ it.live.each([{ kind: "lead" }, { kind: "subagent" }] as const)(
         );
         const wake = yield* turnOf(a, id, "The build is done.");
         const next = yield* turnOf(a, id, "Once more");
-        expect(from).toEqual([wake.id, next.id]);
+        const last = yield* turnOf(a, id, "And again");
+        expect(from.toSorted()).toEqual([wake.id, next.id, last.id].toSorted());
         expect(wake.delegatedTaskId).toBe(asked.delegatedTaskId);
-        expect(next.delegatedTaskId).not.toBe(asked.delegatedTaskId);
+        expect(
+          new Set([asked, next, last].map(({ delegatedTaskId }) => delegatedTaskId)).size,
+        ).toBe(3);
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );

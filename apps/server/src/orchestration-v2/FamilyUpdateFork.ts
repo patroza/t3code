@@ -316,7 +316,7 @@ export const asksForTask = Effect.fn("FamilyUpdate.asksForTask")(function* (
 
 /**
  * The parent's task a wake goes on with: that of the turns which began the work it reports. None if
- * those are not known, or not all of one task.
+ * those are not known, or not all of one task. Null if they are known and have none.
  */
 export const taskOfWake = Effect.fn("FamilyUpdate.taskOfWake")(function* (
   projections: Records,
@@ -351,7 +351,8 @@ export const taskOfWake = Effect.fn("FamilyUpdate.taskOfWake")(function* (
   const tasks = new Set<TaskId | undefined>();
   for (const turn of turns)
     tasks.add(turn == null ? undefined : yield* taskOfTurn(projections, threadId, turn));
-  return tasks.size === 1 ? [...tasks][0] : undefined;
+  if (tasks.size !== 1) return undefined;
+  return [...tasks][0] ?? (turns.every((turn) => turn != null) ? null : undefined);
 });
 
 /**
