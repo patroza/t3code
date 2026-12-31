@@ -27,7 +27,6 @@ import type {
 import type { ThreadHandoffOption } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ThreadMoveLeaves } from "@t3tools/contracts/threadMoveFork";
-import { familyPointer } from "@t3tools/shared/leadThreads";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -724,19 +723,6 @@ export function createFamilyMoves(
           .map(({ environmentId }) => environmentId),
       ),
   );
-  /** By a server's answer, what the threads it names said of their parents when it came. */
-  const pointersAt = new WeakMap<FamilyMoveElsewhere, ReadonlyMap<string, string>>();
-  const keepPointers = (answer: FamilyMoveElsewhere, places: ReadonlyArray<FamilyPlace>) => {
-    if (pointersAt.has(answer)) return;
-    const named = new Set(answer.threads.map(threadKey));
-    const pointers = new Map<string, string>();
-    for (const { environmentId, threads } of places)
-      for (const shell of threads) {
-        const key = threadKey({ environmentId, threadId: shell.id });
-        if (named.has(key)) pointers.set(key, familyPointer(shell));
-      }
-    pointersAt.set(answer, pointers);
-  };
   const treeAtom = Atom.family((key: string) => {
     const root = JSON.parse(key) as ScopedThreadRef;
     return Atom.make((get) =>
@@ -899,15 +885,12 @@ export function createFamilyMoves(
         for (const { environmentId, quick } of more)
           for (const answer of AsyncResult.getOrElse(get(quick), () => []))
             if (answer.elsewhere !== undefined) {
-              keepPointers(answer.elsewhere, places);
               elsewhere.set(
                 threadKey({ environmentId, threadId: answer.threadId }),
                 answer.elsewhere,
               );
             }
-        nodes = familyTree(places, root, recorded, elsewhere, (asked, key) =>
-          pointersAt.get(elsewhere.get(asked)!)?.get(key),
-        );
+        nodes = familyTree(places, root, recorded, elsewhere);
       }
       return { nodes, asks, elsewhere };
     });

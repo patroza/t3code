@@ -492,37 +492,71 @@ it("calls no thread new that is only an old record, nor what is below it", async
 
 it("finds the parent of a thread that still names the place its parent left", () => {
   const OLD = "Old laptop";
-  const nodesOf = (
-    top: OrchestrationV2ThreadShell,
-    answered: ReadonlyArray<string> = [],
-    child = shell("Child", sentBy(OLD, "before")),
+  const titlesOf = (child: OrchestrationV2ThreadShell) =>
+    familyTree(
+      placesOf({
+        [LAPTOP]: [lead("Release 4.2", { movedFrom: ref(OLD, "before") })],
+        [MINI]: [child],
+      }),
+      root,
+      [],
+      new Map([
+        [
+          threadKey(root),
+          { threads: [unseen(MINI, "Child", root)], answered: [EnvironmentId.make(MINI)] },
+        ],
+      ]),
+    ).map(({ title }) => title);
+  const both = ["Release 4.2", "Child"];
+  expect(titlesOf(shell("Child", sentBy(OLD, "before")))).toEqual(both);
+  expect(titlesOf(shell("Child", { tags: [ledByTag("before")] }))).toEqual(both);
+  // One that names no parent has none, whatever a server remembers.
+  expect(titlesOf(shell("Child"))).toEqual(both.slice(0, 1));
+});
+
+it("places a lead under one this app does not see, which it names by its tag alone", () => {
+  const CHAIN = [
+    unseen(ATTIC, "Middle", root),
+    unseen(MINI, "Low", ref(ATTIC, "Middle")),
+    unseen(CELLAR, "Lower", ref(MINI, "Low")),
+    unseen(WORKSHOP, "Lowest", ref(CELLAR, "Lower")),
+  ];
+  const titlesOf = (
+    threads: ReadonlyArray<FamilyMoveElsewhere["threads"][number]>,
+    tag = ledByTag("Middle"),
   ) =>
     familyTree(
-      placesOf({ [LAPTOP]: [top], [MINI]: [child] }),
+      placesOf({
+        [LAPTOP]: [lead("Release 4.2")],
+        [WORKSHOP]: [lead("Lowest", { tags: [ledByTag("Lower")] })],
+        [MINI]: [lead("Low", { tags: [tag] })],
+      }),
       root,
       [],
       new Map([
         [
           threadKey(root),
           {
-            threads: [unseen(MINI, "Child", root)],
-            answered: answered.map((id) => EnvironmentId.make(id)),
+            threads,
+            answered: [ATTIC, MINI, CELLAR, WORKSHOP].map((id) => EnvironmentId.make(id)),
           },
         ],
       ]),
-    ).map(({ title, place }) => [title, place]);
-  const both = [
-    ["Release 4.2", "ready"],
-    ["Child", "ready"],
+    ).map(({ title, depth }) => [depth, title]);
+  const all = [
+    [0, "Release 4.2"],
+    [1, "Middle"],
+    [2, "Low"],
+    [3, "Lower"],
+    [4, "Lowest"],
   ];
-  const moved = lead("Release 4.2", { movedFrom: ref(OLD, "before") });
-  expect(nodesOf(moved)).toEqual(both);
-  expect(nodesOf(moved, [], shell("Child", { tags: [ledByTag("before")] }))).toEqual(both);
-  // It moved more than once, so only a server knows. That has to be the child's own word.
-  expect(nodesOf(lead("Release 4.2"), [MINI])).toEqual(both);
-  expect(nodesOf(lead("Release 4.2"))).toEqual(both.slice(0, 1));
-  // One that names no parent has none, whatever a server remembers.
-  expect(nodesOf(moved, [MINI], shell("Child"))).toEqual(both.slice(0, 1));
+  expect(titlesOf(CHAIN)).toEqual(all);
+  expect(titlesOf(CHAIN.toReversed())).toEqual(all);
+  // The lead it had before is not its lead.
+  expect(titlesOf(CHAIN, wasLedByTag(ledByTag("Middle")))).toEqual(all.slice(0, 2));
+  // The tag names no machine, so of two leads with that id it is under neither.
+  const twice = titlesOf([...CHAIN, unseen(CELLAR, "Middle", root)]);
+  expect(twice).toEqual([...all.slice(0, 2), all[1]]);
 });
 
 it("leaves a thread with its lead, whatever lead it had before", () => {
@@ -537,26 +571,41 @@ it("leaves a thread with its lead, whatever lead it had before", () => {
   expect(titles("Other")).toEqual(["Other", "Child"]);
 });
 
-it("leaves a thread out that got another lead after the server had named it", () => {
-  const { registry, view, machinesAtom } = openDialog(
-    {},
-    {},
-    WORKSHOP,
-    allSay({
-      "Release 4.2": {
-        threads: [unseen(MINI, "Child", root)],
-        answered: [EnvironmentId.make(MINI)],
-      },
-    }),
-    { ...family(), [MINI]: [...family()[MINI], shell("Child", sentBy("Old laptop", "before"))] },
-  );
-  const titles = () => view("choose").rows.map(({ title }) => title);
-  expect(titles()).toContain("Child");
-  registry.set(machinesAtom, {
+it("leaves a thread out that got another lead, whatever a server said before", () => {
+  const withChild = (over: Partial<OrchestrationV2ThreadShell>): Machines => ({
     ...family(),
-    [MINI]: [...family()[MINI], shell("Child", sentBy(ATTIC, "Other lead"))],
+    [MINI]: [...family()[MINI], lead("Child", over)],
   });
+  const under = (id: string) => withChild({ tags: [ledByTag(id)] });
+  const open = (machines: Machines) => {
+    const { registry, view, machinesAtom } = openDialog(
+      {},
+      {},
+      WORKSHOP,
+      allSay({
+        "Release 4.2": {
+          threads: [unseen(ATTIC, "Middle", root), unseen(MINI, "Child", ref(ATTIC, "Middle"))],
+          answered: [EnvironmentId.make(ATTIC), EnvironmentId.make(MINI)],
+        },
+      }),
+      machines,
+    );
+    return {
+      titles: () => view("choose").rows.map(({ title }) => title),
+      show: (next: Machines) => registry.set(machinesAtom, next),
+    };
+  };
+  const { titles, show } = open(under("Middle"));
+  expect(titles()).toContain("Child");
+  show(under("Other lead"));
   expect(titles()).not.toContain("Child");
+  // Also when it did so before the answer came, or before this app saw it.
+  for (const other of [under("Other lead"), withChild(sentBy(ATTIC, "Other lead"))]) {
+    expect(open(other).titles()).not.toContain("Child");
+    const late = open(family());
+    late.show(other);
+    expect(late.titles()).not.toContain("Child");
+  }
 });
 
 it("asks only the parent's machine whether it can tell a thread that its parent moved", () => {

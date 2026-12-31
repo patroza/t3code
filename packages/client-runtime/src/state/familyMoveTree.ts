@@ -90,8 +90,6 @@ export function familyTree(
   recorded: ReadonlyArray<OrchestrationV2Subagent> = [],
   /** What the servers know of other machines, by the thread that was asked about. */
   elsewhere: ReadonlyMap<string, Pick<FamilyMoveElsewhere, "threads" | "answered">> = new Map(),
-  /** What a thread said of its parent when that answer came, if this app saw it then. */
-  pointerThen: (asked: string, key: string) => string | undefined = () => undefined,
 ): ReadonlyArray<FamilyNode> {
   const copies = new Map<string, Copy>();
   const byTag = new Map<string, Array<Copy>>();
@@ -146,8 +144,8 @@ export function familyTree(
     if (beside === undefined) children.set(parent, [copy]);
     else beside.push(copy);
   };
-  /** Those that name a parent this app does not see. */
-  const lost = new Map<string, Copy>();
+  /** By the tag of a lead this app does not see, those that name it by that alone. */
+  const tagged = new Map<string, Array<Copy>>();
   for (const copy of copies.values()) {
     const { shell } = copy;
     if (
@@ -159,9 +157,9 @@ export function familyTree(
     )
       continue;
     const parent = parentOf(copy);
+    const tag = ledByTagOf(shell);
     if (parent !== null) addChild(parent, copy);
-    const namesOne = parent !== null || leadTagOf(shell) !== null;
-    if (namesOne && (parent === null || !copies.has(parent))) lost.set(threadKey(copy), copy);
+    else if (tag !== null && !byTag.has(tag)) tagged.set(tag, [...(tagged.get(tag) ?? []), copy]);
   }
 
   const first = copies.get(latest(root));
@@ -221,19 +219,22 @@ export function familyTree(
       const isItsMachine = copies.get(above)?.environmentId === copies.get(asked)?.environmentId;
       addUnseen(above, { ...thread, ...(isItsMachine && linked !== undefined ? { linked } : {}) });
     }
-  // This app sees these, but only a server knows who their parent is now.
-  for (const [asked, { threads, answered }] of elsewhere)
-    for (const { parent, ...thread } of threads) {
-      const key = latest(thread);
-      const copy = lost.get(key);
-      if (copy === undefined || !answered.includes(copy.environmentId)) continue;
-      const pointer = familyPointer(copy.shell);
-      if ((pointerThen(asked, key) ?? pointer) !== pointer) continue;
-      const named = parentOf(copy);
-      if (named !== null && parentOfUnseen.has(named)) continue;
-      lost.delete(key);
-      addChild(latest(parent), copy);
+  const unseenByTag = new Map<string, Array<Unseen & { readonly key: string }>>();
+  for (const beside of unseen.values())
+    for (const [key, one] of beside) {
+      const tag = ledByTag(one.threadId);
+      unseenByTag.set(tag, [...(unseenByTag.get(tag) ?? []), { ...one, key }]);
     }
+  // A tag names no machine. If it fits leads on several, only one on the thread's own counts.
+  for (const [tag, those] of tagged) {
+    const named = unseenByTag.get(tag) ?? [];
+    for (const copy of those) {
+      const lead =
+        named.find(({ environmentId }) => environmentId === copy.environmentId) ??
+        (named.length === 1 ? named[0] : undefined);
+      if (lead !== undefined) addChild(lead.key, copy);
+    }
+  }
 
   const nodes: Array<FamilyNode> = [];
   const seen = new Set<string>();
