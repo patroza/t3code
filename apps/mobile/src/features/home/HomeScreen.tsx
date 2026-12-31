@@ -999,6 +999,16 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
+  const projectShortcuts = (
+    <ProjectShortcuts
+      gutter={sidebarSurface ? 8 : 0}
+      scopes={projectScopes}
+      threads={props.threads}
+      selectedKey={props.selectedProjectKey}
+      onSelect={props.onProjectChange}
+    />
+  );
+
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
@@ -1043,6 +1053,18 @@ export function HomeScreen(props: HomeScreenProps) {
                 ) : null}
               </View>
             </View>
+            <View
+              className="absolute inset-x-0"
+              style={{
+                top: Platform.OS === "ios" ? contentTopInset : ANDROID_LIST_TOP_SPACER_HEIGHT,
+                paddingLeft:
+                  (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+                paddingRight:
+                  (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+              }}
+            >
+              {projectShortcuts}
+            </View>
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
@@ -1056,13 +1078,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
-      <ProjectShortcuts
-        gutter={sidebarSurface ? 8 : 0}
-        scopes={projectScopes}
-        threads={props.threads}
-        selectedKey={props.selectedProjectKey}
-        onSelect={props.onProjectChange}
-      />
+      {projectShortcuts}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
