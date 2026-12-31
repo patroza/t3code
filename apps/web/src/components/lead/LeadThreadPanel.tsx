@@ -112,6 +112,11 @@ export function ChildRows<Row extends LeadRowChild & { readonly id?: string }>({
                     {details}
                   </span>
                 ) : null}
+                {extra || !child.needs ? null : (
+                  <span className="mt-1 block wrap-anywhere text-muted-foreground">
+                    {child.needs(m)}
+                  </span>
+                )}
                 {question ? (
                   <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
                 ) : null}

@@ -152,6 +152,8 @@ export interface LeadChild {
   readonly mark: LeadChildMark;
   /** What a waiting child waits for, or why an open one is not settled. Null when nothing says. */
   readonly reason: LeadChildReason | null;
+  /** Which machines must stay on for its answer. On a line of its own, apart from `machine`. */
+  readonly needs: LeadChildReason | null;
   /** Greyed out as in the sidebar: busy, settled, or read with nothing new. */
   readonly receded: boolean;
   /** The question the child asks, once its detail has loaded. */
@@ -166,7 +168,7 @@ export interface LeadChild {
 
 /** What a row of a lead's list draws. The overview draws its rows the same way. */
 export type LeadRowChild = Pick<LeadChild, "title" | "reason" | "receded" | "machine"> &
-  Partial<Pick<LeadChild, "question" | "readOnly">> & {
+  Partial<Pick<LeadChild, "needs" | "question" | "readOnly">> & {
     /** Null when there is nothing to open. */
     readonly thread: ScopedThreadRef | null;
     /** Null when nothing is known about what it does now. */
@@ -605,7 +607,7 @@ export function leadActivityLabel(
   );
 }
 
-const reasonText = (child: LeadChild) => child.reason?.(mSource);
+const reasonText = ({ reason, needs }: LeadChild) => `${reason?.(mSource)}\n${needs?.(mSource)}`;
 
 const sameChild = (left: LeadChild, right: LeadChild | undefined) =>
   right !== undefined &&
@@ -1354,7 +1356,8 @@ export function createLeadThreadAtoms<R, E>(
             reason:
               waitsFor !== null
                 ? linkWaitLabel({ reason: "offline", machine: waitsFor })
-                : (relayOf(thread) ?? leadChildReason(shell, presentation)),
+                : leadChildReason(shell, presentation),
+            needs: waitsFor === null ? relayOf(thread) : null,
             question,
             machine,
             readOnly: false,
@@ -1398,7 +1401,8 @@ export function createLeadThreadAtoms<R, E>(
                 : task.status === "failed"
                   ? FAILED_TASK
                   : SETTLED),
-            reason: linkWaitLabel(task.remoteChild.waits) ?? relayOf(thread),
+            reason: linkWaitLabel(task.remoteChild.waits),
+            needs: linkWaitLabel(task.remoteChild.waits) === null ? relayOf(thread) : null,
             question,
             machine: label,
             readOnly,

@@ -169,7 +169,7 @@ import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups
 import { threadCanArchive } from "../home/threadArchive";
 import { useListedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
 import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
-import { movedRowStatus } from "./movedRowStatusFork";
+import { isMachineName, movedRowStatus, MovedLine, namesMachine } from "./movedRowStatusFork";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -1642,8 +1642,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ids.has(thread.environmentId),
   );
   const syncing = !props.preview && liveSyncing;
+  const moved = movedRowStatus(thread, status);
   const statusEntry =
-    movedRowStatus(thread, status) ??
+    moved ??
     threadRowStatusLabel(status, {
       goalActive: thread.goal?.status === "active",
       // A completion read from rows that are still checking in can be old news.
@@ -2421,6 +2422,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       !props.preview && !selectionMode && prBadgeLabel
         ? { label: prBadgeLabel, onPress: handleOpenPullRequests }
         : null,
+    movedTo: moved?.label ?? null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
     agents: providerInstance
@@ -2449,7 +2451,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
   };
   const showsError =
-    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
+    moved === null &&
+    (rawStatus === "failed" || rawStatus === "limited") &&
+    Boolean(thread.runtime?.lastError);
   const hasTopTrailing =
     Boolean(props.hasQueuedMessages || pinnedRow || hostPressure) ||
     threadShellHasIdentityMark(thread);
@@ -3002,6 +3006,7 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadPrPresentation | null;
   /** Makes the pull request badge a button; the settings preview leaves it inert. */
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
+  readonly movedTo?: string | Msg | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
   readonly agents: {
@@ -3281,7 +3286,8 @@ export function ThreadRowLines(props: {
   const { content } = props;
   const layout = useLeadRowLayout(props.leadThread, props.layout);
   const { metrics } = content;
-  const status = props.status ?? null;
+  const movedTo = content.movedTo && namesMachine(layout) ? content.movedTo : null;
+  const status = movedTo === null ? (props.status ?? null) : null;
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -3289,13 +3295,17 @@ export function ThreadRowLines(props: {
   const itemNode = (token: SidebarRowToken) => {
     if (nodes.has(token)) return nodes.get(token);
     const node =
-      token.id === "time" && status !== null
-        ? status
-        : token.id === "projectIcon" &&
-            props.projectIconReplacement !== undefined &&
-            content.project
-          ? props.projectIconReplacement
-          : (leadRowItem(token, props.leadThread, content) ?? threadRowItemNode(token, content, m));
+      token.id === "time" && status !== null ? (
+        status
+      ) : token.id === "projectIcon" &&
+        props.projectIconReplacement !== undefined &&
+        content.project ? (
+        props.projectIconReplacement
+      ) : movedTo !== null && isMachineName(token) ? (
+        <MovedLine label={movedTo} metrics={metrics} tone={content.tone} />
+      ) : (
+        (leadRowItem(token, props.leadThread, content) ?? threadRowItemNode(token, content, m))
+      );
     nodes.set(token, node);
     return node;
   };

@@ -120,9 +120,10 @@ export function ChildRow<Row extends LeadRowChild>(props: {
   const icon = child.mark && MARK_ICONS[child.mark];
   const details =
     overview?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+  const needs = overview ? undefined : child.needs?.(m);
   return (
     <Pressable
-      accessibilityTitle={[child.title, details].filter(Boolean).join(", ")}
+      accessibilityTitle={[child.title, details, needs].filter(Boolean).join(", ")}
       disabled={child.thread === null}
       onPress={() => props.onOpen(child)}
       layout={ROW_LAYOUT}
@@ -140,6 +141,11 @@ export function ChildRow<Row extends LeadRowChild>(props: {
         {details ? (
           <Text fontSize={12} color={theme.muted} numberOfLines={overview ? 1 : undefined}>
             {details}
+          </Text>
+        ) : null}
+        {needs ? (
+          <Text fontSize={12} color={theme.muted}>
+            {needs}
           </Text>
         ) : null}
       </View>

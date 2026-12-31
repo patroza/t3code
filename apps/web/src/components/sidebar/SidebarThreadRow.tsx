@@ -168,7 +168,14 @@ import {
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { SidebarThreadIdentityMark } from "../identity/ParticipantStack";
 import { leadRowItem, useLeadRowProps } from "../lead/LeadRow";
-import { MovedIcon, movedStatus } from "./movedStatusFork";
+import {
+  isMachineName,
+  MovedIcon,
+  movedLine,
+  MovedLine,
+  movedStatus,
+  MovedTooltipLine,
+} from "./movedStatusFork";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
@@ -410,6 +417,7 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
+        <MovedTooltipLine thread={thread} />
         {thread.branch ? (
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
@@ -1174,6 +1182,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     isSelected,
   });
   const isWokeStatus = topStatus?.icon === "woke";
+  const movedTo = props.variant === "slim" ? null : movedLine(topStatus, props.layout);
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1715,7 +1724,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
-  ) : topStatus ? (
+  ) : topStatus && movedTo === null ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
@@ -1815,7 +1824,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   const builtNodes = new Map<string, ReactNode>();
   const nodeFor = (token: SidebarRowToken) => {
     if (!builtNodes.has(token.key))
-      builtNodes.set(token.key, leadRowItem(token, thread) ?? itemNode(token));
+      builtNodes.set(
+        token.key,
+        movedTo !== null && isMachineName(token) ? (
+          <MovedLine label={movedTo} />
+        ) : (
+          (leadRowItem(token, thread) ?? itemNode(token))
+        ),
+      );
     return builtNodes.get(token.key) ?? null;
   };
   const renderLine = (
@@ -2123,7 +2139,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : (inFolder || isWokeStatus) && topStatus && movedTo === null ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span

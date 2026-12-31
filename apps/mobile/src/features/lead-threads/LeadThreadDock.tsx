@@ -66,10 +66,11 @@ export function ChildRow({
   const icon = child.mark && MARK_ICONS[child.mark];
   const details =
     overview?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+  const needs = overview ? undefined : child.needs?.(m);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[child.title, details].filter(Boolean).join(", ")}
+      accessibilityLabel={[child.title, details, needs].filter(Boolean).join(", ")}
       className={cn(
         "min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70",
         overview && "min-h-[48px]",
@@ -102,6 +103,7 @@ export function ChildRow({
             {details}
           </Text>
         ) : null}
+        {needs ? <Text className="text-xs text-foreground-muted">{needs}</Text> : null}
       </View>
       {overview?.trailing}
       {thread && (

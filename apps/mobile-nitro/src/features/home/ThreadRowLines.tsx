@@ -13,7 +13,7 @@ import {
   splitSearchText,
   type SearchTextPart,
 } from "@t3tools/shared/paletteSearch";
-import { msg } from "gt-i18n";
+import { msg, type Msg } from "gt-i18n";
 import type { ReactNode } from "react";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
@@ -25,6 +25,8 @@ import { ProjectFavicon, type ProjectFaviconSource } from "../../ui/ProjectFavic
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { leadRowItem, type LeadRowThread, useLeadRowLayout } from "../lead-threads/LeadRow.tsx";
 import { ProviderIcon, ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
+
+import { isMachineName, MovedLine, namesMachine } from "./MovedLineFork.tsx";
 
 const TITLE_LINE_HEIGHT = 23;
 const METADATA_LINE_HEIGHT = 17;
@@ -192,6 +194,7 @@ export interface ThreadRowItemContent {
   /** Makes the linked issue badge a button; the settings preview leaves it inert. */
   readonly issueAction?: (() => void) | undefined;
   readonly pr: ThreadRowPrDisplay | null;
+  readonly movedTo?: string | Msg | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
   readonly agents: {
@@ -481,7 +484,8 @@ export function ThreadRowLines(props: {
   const m = useMessages();
   const { content } = props;
   const layout = useLeadRowLayout(props.leadThread, props.layout);
-  const status = props.status ?? null;
+  const movedTo = content.movedTo && namesMachine(layout) ? content.movedTo : null;
+  const status = movedTo === null ? (props.status ?? null) : null;
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -489,16 +493,20 @@ export function ThreadRowLines(props: {
   const itemNode = (token: SidebarRowToken) => {
     if (nodes.has(token)) return nodes.get(token);
     const node =
-      token.id === "time" && status !== null
-        ? status
-        : token.id === "projectIcon" &&
-            props.projectIconReplacement !== undefined &&
-            content.project !== null
-          ? props.projectIconReplacement
-          : (leadRowItem(token, props.leadThread, {
-              color: content.tone?.tertiary ?? theme.tertiary,
-              opacity: content.fade ? FADE_OPACITY : 1,
-            }) ?? renderThreadRowToken(token, content, theme, m));
+      token.id === "time" && status !== null ? (
+        status
+      ) : token.id === "projectIcon" &&
+        props.projectIconReplacement !== undefined &&
+        content.project !== null ? (
+        props.projectIconReplacement
+      ) : movedTo !== null && isMachineName(token) ? (
+        <MovedLine label={movedTo} color={content.tone?.tertiary ?? theme.tertiary} />
+      ) : (
+        (leadRowItem(token, props.leadThread, {
+          color: content.tone?.tertiary ?? theme.tertiary,
+          opacity: content.fade ? FADE_OPACITY : 1,
+        }) ?? renderThreadRowToken(token, content, theme, m))
+      );
     nodes.set(token, node);
     return node;
   };

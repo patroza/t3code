@@ -53,6 +53,7 @@ import {
   ThreadTopStatusLabel,
   type SidebarProviderEntry,
 } from "../sidebar/SidebarThreadRow";
+import { movedLine, MovedLine } from "../sidebar/movedStatusFork";
 import { CommandFooter, CommandListHeading, CommandOverlayPopup } from "../ui/command";
 import { Kbd, KbdGroup } from "../ui/kbd";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -423,6 +424,7 @@ function RecentThreadRow(props: {
       threadWokeAt(thread, { now: view.now }),
       gt,
     );
+  const movedTo = movedLine(threadStatus?.topStatus);
   const spoken = [
     title,
     project?.title,
@@ -462,7 +464,7 @@ function RecentThreadRow(props: {
             {title}
           </span>
           <span className="flex shrink-0 items-center text-muted-foreground text-xs tabular-nums">
-            {thread && threadStatus?.topStatus ? (
+            {thread && threadStatus?.topStatus && movedTo === null ? (
               <ThreadTopStatusLabel
                 {...threadStatus}
                 topStatus={threadStatus.topStatus}
@@ -483,7 +485,12 @@ function RecentThreadRow(props: {
               {project.title}
             </span>
           ) : null}
-          {environmentLabel !== null ? (
+          {movedTo !== null ? (
+            <>
+              <MovedLine label={movedTo} />
+              <span className="flex-1" />
+            </>
+          ) : environmentLabel !== null ? (
             <>
               {project ? <span className="shrink-0 text-muted-foreground/70">·</span> : null}
               <EnvironmentMachineIcon
