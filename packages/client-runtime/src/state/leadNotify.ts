@@ -24,8 +24,6 @@ export type LeadNotice = Extract<LeadNotifyEvent, { type: "show" }>;
 export interface LeadNotifyScreen {
   /** Since the last real input, on this computer or in any of its windows. */
   readonly idleMs: () => number | Promise<number>;
-  /** Since the last click, key, touch or scroll in one of T3's own windows. */
-  readonly appIdleMs: () => number;
   /** Whether the user has the lead in front of them, so that its card is enough. */
   readonly isLookingAt: (lead: NonNullable<LeadNotice["lead"]>) => boolean;
   /** Whether the system displayed it. When in doubt false, and the phone gets it. */
@@ -55,12 +53,7 @@ export async function answerLeadNotify(
       shown = true;
     } else shown = await screen.show(event, from).catch(() => false);
   }
-  return {
-    id: event.id,
-    idleMs: Math.max(0, Math.round(await screen.idleMs())),
-    appIdleMs: Math.max(0, Math.round(screen.appIdleMs())),
-    shown,
-  };
+  return { id: event.id, idleMs: Math.max(0, Math.round(await screen.idleMs())), shown };
 }
 
 export function createLeadNotify<R, E>(
