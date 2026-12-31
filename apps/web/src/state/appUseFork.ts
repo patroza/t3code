@@ -1,4 +1,16 @@
-/** Fork: when the user last used T3 on this computer, as its own windows see it. */
+/** Fork: when the user last used T3 on this computer, and the computer itself. */
+import * as Atom from "effect/reactivity/Atom";
+
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readLocal, writeLocal } from "./localMemoryFork";
+
+const ONLY_APP_USE_KEY = "t3code.lead-notify.only-app-use";
+/** For a shared computer: what happens on it outside T3 is no use of it. */
+export const onlyAppUseAtom = Atom.make(readLocal(ONLY_APP_USE_KEY) === "on").pipe(Atom.keepAlive);
+export const setOnlyAppUse = (on: boolean) => {
+  writeLocal(ONLY_APP_USE_KEY, on ? "on" : "off");
+  appAtomRegistry.set(onlyAppUseAtom, on);
+};
 
 // Wall-clock time, because the page's own clock may stand still while the computer sleeps.
 let usedAt = Date.now();
@@ -9,9 +21,17 @@ export const noteAppUse = () => {
   usedAt = Date.now();
   appUsedAt = usedAt;
 };
-/** Since any input in the page, also a mouse that only moves. */
-export const pageIdleMs = () => Date.now() - usedAt;
 export const appIdleMs = () => Date.now() - appUsedAt;
+/** Since the last use of the computer, as far as it counts. A browser knows only its own page. */
+export const computerIdleMs = async (): Promise<number> => {
+  const systemIdleMs = await window.desktopBridge?.getSystemIdleMs?.().catch(() => null);
+  const idleMs =
+    typeof systemIdleMs === "number" && Number.isFinite(systemIdleMs)
+      ? systemIdleMs
+      : Date.now() - usedAt;
+  // The longer one, because a computer that was just locked says so with a long idle time.
+  return appAtomRegistry.get(onlyAppUseAtom) ? Math.max(idleMs, appIdleMs()) : idleMs;
+};
 
 /** The page also sends some itself, such as for each press in the built-in browser, even an agent's. */
 const noteInput = ({ isTrusted }: Event) => {

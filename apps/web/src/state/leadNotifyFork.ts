@@ -26,8 +26,9 @@ import {
   useThreadPopoutStore,
 } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
-import { appIdleMs, followInput, noteAppUse, pageIdleMs } from "./appUseFork";
+import { computerIdleMs, followInput, noteAppUse } from "./appUseFork";
 import { leadThreads } from "./leadThreads";
+import { readLocal, writeLocal } from "./localMemoryFork";
 import { environmentPresentations } from "./presentation";
 
 const SETTING_KEY = "t3code.lead-notify.v1";
@@ -37,25 +38,10 @@ const MAX_SEEN = 50;
 /** Shorter than the server waits for the answer. */
 const SHOWS_WITHIN_MS = 3_000;
 
-const read = (key: string): string | null => {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-const write = (key: string, value: string) => {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // A browser that blocks storage forgets it with the page.
-  }
-};
-
 let deviceId: string | null = null;
 const readDeviceId = (): string => {
-  deviceId ??= read(DEVICE_KEY) ?? randomUUID();
-  write(DEVICE_KEY, deviceId);
+  deviceId ??= readLocal(DEVICE_KEY) ?? randomUUID();
+  writeLocal(DEVICE_KEY, deviceId);
   return deviceId;
 };
 
@@ -65,7 +51,7 @@ const permissionAtom = Atom.make(readPermission()).pipe(Atom.keepAlive);
 
 /** The desktop app needs no permission from the user first, so there it starts switched on. */
 export const leadNotifyOnAtom = Atom.make(
-  read(SETTING_KEY) === null ? isElectron : read(SETTING_KEY) === "on",
+  readLocal(SETTING_KEY) === null ? isElectron : readLocal(SETTING_KEY) === "on",
 ).pipe(Atom.keepAlive);
 const enabledAtom = Atom.make((get) => get(leadNotifyOnAtom) && get(permissionAtom) === "granted");
 
@@ -79,7 +65,7 @@ export async function setLeadNotifyOn(on: boolean): Promise<boolean> {
     appAtomRegistry.set(permissionAtom, permission);
     if (permission !== "granted") return false;
   }
-  write(SETTING_KEY, on ? "on" : "off");
+  writeLocal(SETTING_KEY, on ? "on" : "off");
   appAtomRegistry.set(leadNotifyOnAtom, on);
   return on;
 }
@@ -101,10 +87,10 @@ const forget = (id: string) => {
 const SeenIds = Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, EnvironmentId])));
 const decodeSeen = Schema.decodeUnknownOption(SeenIds);
 const encodeSeen = Schema.encodeSync(SeenIds);
-const readSeen = () => Option.getOrElse(decodeSeen(read(SEEN_KEY)), () => []);
+const readSeen = () => Option.getOrElse(decodeSeen(readLocal(SEEN_KEY)), () => []);
 const noteSeen = (id: string, from: EnvironmentId) => {
   const others = readSeen().filter(([one]) => one !== id);
-  write(SEEN_KEY, encodeSeen([...others, [id, from] as const].slice(-MAX_SEEN)));
+  writeLocal(SEEN_KEY, encodeSeen([...others, [id, from] as const].slice(-MAX_SEEN)));
 };
 let shownCount = 0;
 
@@ -174,13 +160,7 @@ function display(input: {
 }
 
 const screen: LeadNotifyScreen = {
-  idleMs: async () => {
-    const systemIdleMs = await window.desktopBridge?.getSystemIdleMs?.().catch(() => null);
-    return typeof systemIdleMs === "number" && Number.isFinite(systemIdleMs)
-      ? systemIdleMs
-      : pageIdleMs();
-  },
-  appIdleMs,
+  idleMs: computerIdleMs,
   isLookingAt: (lead) => {
     if (isThreadPopoutFocused(lead)) return true;
     const params: { readonly environmentId?: string; readonly threadId?: string } =

@@ -22,8 +22,6 @@ interface Connection {
 export interface AnsweringDevice {
   readonly deviceId: string;
   readonly idleMs: number;
-  /** Undefined from an older app, which knows only the whole computer. */
-  readonly appIdleMs: number | undefined;
   readonly connection: Connection;
 }
 
@@ -96,14 +94,7 @@ export const make = Effect.gen(function* () {
             const reply = yield* ask(connection, id, { type: "ask", id }, ANSWER_WITHIN);
             return reply === null
               ? []
-              : [
-                  {
-                    deviceId: connection.deviceId,
-                    idleMs: reply.idleMs,
-                    appIdleMs: reply.appIdleMs,
-                    connection,
-                  },
-                ];
+              : [{ deviceId: connection.deviceId, idleMs: reply.idleMs, connection }];
           }),
         { concurrency: "unbounded" },
       ),

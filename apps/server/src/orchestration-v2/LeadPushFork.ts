@@ -92,8 +92,6 @@ const GONE_MS = 60_000;
 const CHECK_EVERY = "15 seconds";
 /** A phone app on screen says so only every 75 seconds, so it counts as used this recently. */
 const PHONE_USED_MS = 30_000;
-/** After T3 was used on the phone, only use of T3 itself takes notifications to a computer. */
-const PHONE_FIRST_MS = 30 * 60_000;
 const MAX_SENT_KEYS = 500;
 const MAX_ON_PHONES = 200;
 const MAX_ASKED = 200;
@@ -269,8 +267,7 @@ const phoneUsedAt = (
 
 /**
  * The one place that decides where a notification goes: to the computers it returns, in that order,
- * and to the phone when none of them can show it. Null while computers may still reconnect. The
- * rule is for the log.
+ * and to the phone when none of them can show it. "later" while computers may still reconnect.
  */
 function whereTo(input: {
   readonly devices: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>;
@@ -278,10 +275,7 @@ function whereTo(input: {
   readonly phoneUsedAt: number;
   readonly now: number;
   readonly startedAt: number;
-}): {
-  readonly rule: string;
-  readonly targets: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>;
-} | null {
+}): ReadonlyArray<LeadNotifyDevices.AnsweringDevice> | "later" {
   const { devices, hasPhone, now } = input;
   const inUse = devices.filter(({ idleMs }) => idleMs <= IDLE_MS);
   if (
@@ -289,40 +283,11 @@ function whereTo(input: {
     now - input.startedAt < GONE_MS &&
     input.phoneUsedAt === Number.NEGATIVE_INFINITY
   ) {
-    return null;
+    return "later";
   }
   // Without a phone, a computer nobody uses is better than nothing.
-  if (!hasPhone) return { rule: "no phone", targets: devices };
-  const { phoneUsedAt } = input;
-  const sincePhone = inUse.filter(({ idleMs }) => now - idleMs >= phoneUsedAt);
-  if (now - phoneUsedAt >= PHONE_FIRST_MS) {
-    return {
-      rule: sincePhone.length > 0 ? "computer in use" : "no computer in use",
-      targets: sincePhone,
-    };
-  }
-  // An older app cannot tell T3 from a game, so there any input counts.
-  const usedT3 = ({ appIdleMs, idleMs }: LeadNotifyDevices.AnsweringDevice) =>
-    now - (appIdleMs ?? idleMs) >= phoneUsedAt;
-  if (!devices.some(usedT3)) return { rule: "T3 used last on the phone", targets: [] };
-  return {
-    rule: "T3 used on a computer since the phone",
-    targets: sincePhone.toSorted((left, right) => Number(usedT3(right)) - Number(usedT3(left))),
-  };
+  return hasPhone ? inUse.filter(({ idleMs }) => now - idleMs >= input.phoneUsedAt) : devices;
 }
-
-/** For the log. Of several tabs in one browser, the one used last decides. */
-const leastByDevice = (
-  devices: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>,
-  idleOf: (device: LeadNotifyDevices.AnsweringDevice) => number | undefined,
-) => {
-  const least: Record<string, number> = {};
-  for (const device of devices) {
-    const idle = idleOf(device);
-    if (idle !== undefined) least[device.deviceId] = Math.min(idle, least[device.deviceId] ?? idle);
-  }
-  return least;
-};
 
 /** The one thing it is about. Several have no room, and get the wording for no text. */
 function onlyAsk(asks: ReadonlyArray<WaitingAsk>) {
@@ -1044,14 +1009,14 @@ export const make = Effect.gen(function* () {
     if (moving.length > 0) {
       const asks = moving.map(({ ask }) => ask);
       const phoneAt = phoneUsedAt((yield* background.snapshot).leases, yield* phoneUse.lastAt, now);
-      const where = whereTo({
+      const targets = whereTo({
         devices: answering,
         hasPhone,
         phoneUsedAt: phoneAt,
         now,
         startedAt,
       });
-      if (where === null) {
+      if (targets === "later") {
         kept.push(...moving.map(({ entry }) => entry));
       } else {
         changed = true;
@@ -1061,7 +1026,7 @@ export const make = Effect.gen(function* () {
           readonly deviceId: string;
           readonly leads: number;
         } | null = null;
-        for (const device of where.targets) {
+        for (const device of targets) {
           const id = yield* random.uuidV4();
           if (yield* devices.show(device, id, shownLead(environmentId, asks))) {
             shown = { id, deviceId: device.deviceId, leads };
@@ -1070,10 +1035,10 @@ export const make = Effect.gen(function* () {
         }
         yield* Effect.logInfo("a lead notification goes out", {
           to: shown?.deviceId ?? (hasPhone ? "phone" : "nobody"),
-          rule: where.rule,
-          computersIdleMs: leastByDevice(answering, ({ idleMs }) => idleMs),
-          // An older app has none, and its first number decides.
-          t3IdleMs: leastByDevice(answering, ({ appIdleMs }) => appIdleMs),
+          // Of several tabs in one browser the one used last decides, and it comes first.
+          computersIdleMs: Object.fromEntries(
+            answering.toReversed().map(({ deviceId, idleMs }) => [deviceId, idleMs]),
+          ),
           phoneUsedMsAgo: Number.isFinite(phoneAt) ? now - phoneAt : null,
         });
         if (shown !== null) {
