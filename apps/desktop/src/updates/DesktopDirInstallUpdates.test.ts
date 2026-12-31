@@ -210,7 +210,7 @@ const makeRelaunchHarness = (options: {
     desktopWindowLayer,
     electronThemeLayer,
     DesktopShutdown.layer,
-    DesktopLifecycle.layer,
+    DesktopLifecycle.layer(() => {}),
     Layer.succeed(DesktopDirInstallUpdates.EmitBeforeQuitForUpdate, emitBeforeQuitForUpdate),
   );
 
