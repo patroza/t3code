@@ -1658,7 +1658,8 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       const item = harness.turnItems().findLast((i) => i.type === "command_execution");
       assert.equal(item?.status, "interrupted");
       assert.equal(
-        harness.eventsOf("node.updated").findLast((e) => e.node.id === item?.nodeId)?.node.status,
+        harness.eventsOf("turn_item.updated").findLast((e) => e.turnItem.id === item?.id)?.toolNode
+          ?.status,
         "interrupted",
       );
     }),
