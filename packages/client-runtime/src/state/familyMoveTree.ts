@@ -78,6 +78,10 @@ interface Unseen extends ScopedThreadRef {
   readonly linked?: boolean;
 }
 
+/** The lead's tag. What a thread was led by before says something only of a copy it left behind. */
+const leadTagOf = (shell: OrchestrationV2ThreadShell): string | null =>
+  ledByTagOf(shell) ?? (shell.handoff?.state === "departed" ? formerLedByTagOf(shell) : null);
+
 /** Below `root` in the order of a list: each thread before those under it. */
 export function familyTree(
   places: ReadonlyArray<FamilyPlace>,
@@ -86,6 +90,8 @@ export function familyTree(
   recorded: ReadonlyArray<OrchestrationV2Subagent> = [],
   /** What the servers know of other machines, by the thread that was asked about. */
   elsewhere: ReadonlyMap<string, Pick<FamilyMoveElsewhere, "threads" | "answered">> = new Map(),
+  /** What a thread said of its parent when that answer came, if this app saw it then. */
+  pointerThen: (asked: string, key: string) => string | undefined = () => undefined,
 ): ReadonlyArray<FamilyNode> {
   const copies = new Map<string, Copy>();
   const byTag = new Map<string, Array<Copy>>();
@@ -119,7 +125,7 @@ export function familyTree(
     return at;
   };
   const parentOf = ({ environmentId, shell }: Copy): string | null => {
-    const tag = ledByTagOf(shell) ?? formerLedByTagOf(shell);
+    const tag = leadTagOf(shell);
     const from = shell.delegatedFrom ?? null;
     if (tag !== null) {
       const named = byTag.get(tag) ?? [];
@@ -154,7 +160,7 @@ export function familyTree(
       continue;
     const parent = parentOf(copy);
     if (parent !== null) addChild(parent, copy);
-    const namesOne = parent !== null || (ledByTagOf(shell) ?? formerLedByTagOf(shell)) !== null;
+    const namesOne = parent !== null || leadTagOf(shell) !== null;
     if (namesOne && (parent === null || !copies.has(parent))) lost.set(threadKey(copy), copy);
   }
 
@@ -216,11 +222,13 @@ export function familyTree(
       addUnseen(above, { ...thread, ...(isItsMachine && linked !== undefined ? { linked } : {}) });
     }
   // This app sees these, but only a server knows who their parent is now.
-  for (const { threads, answered } of elsewhere.values())
+  for (const [asked, { threads, answered }] of elsewhere)
     for (const { parent, ...thread } of threads) {
       const key = latest(thread);
       const copy = lost.get(key);
       if (copy === undefined || !answered.includes(copy.environmentId)) continue;
+      const pointer = familyPointer(copy.shell);
+      if ((pointerThen(asked, key) ?? pointer) !== pointer) continue;
       const named = parentOf(copy);
       if (named !== null && parentOfUnseen.has(named)) continue;
       lost.delete(key);

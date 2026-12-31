@@ -10,7 +10,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import { LEAD_THREAD_TAG, ledByTag, wasLedByTag } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -157,6 +157,7 @@ const openDialog = (
   leaves: Record<string, FamilyMoveInspected["leaves"]> = {},
   suggested = WORKSHOP,
   elsewhere: Record<string, FamilyMoveElsewhere> = {},
+  machines: Machines = family(),
 ) => {
   let ids = 0;
   const tasks: Array<() => void> = [];
@@ -170,7 +171,7 @@ const openDialog = (
   const later = () => {
     for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
   };
-  const machinesAtom = Atom.make<Machines>(family());
+  const machinesAtom = Atom.make<Machines>(machines);
   /** Null is a machine that has not said yet. */
   const jobsAtom = Atom.make<Record<string, ReadonlyArray<FamilyMoveJob> | null>>({});
   const offAtom = Atom.make("");
@@ -522,6 +523,40 @@ it("finds the parent of a thread that still names the place its parent left", ()
   expect(nodesOf(lead("Release 4.2"))).toEqual(both.slice(0, 1));
   // One that names no parent has none, whatever a server remembers.
   expect(nodesOf(moved, [MINI], shell("Child"))).toEqual(both.slice(0, 1));
+});
+
+it("leaves a thread with its lead, whatever lead it had before", () => {
+  const threads = [
+    lead("Release 4.2"),
+    lead("Other"),
+    shell("Child", { ...sentBy(LAPTOP, "Other"), tags: [wasLedByTag(ledByTag("Release 4.2"))] }),
+  ];
+  const titles = (id: string) =>
+    familyTree(placesOf({ [LAPTOP]: threads }), ref(LAPTOP, id)).map(({ title }) => title);
+  expect(titles("Release 4.2")).toEqual(["Release 4.2"]);
+  expect(titles("Other")).toEqual(["Other", "Child"]);
+});
+
+it("leaves a thread out that got another lead after the server had named it", () => {
+  const { registry, view, machinesAtom } = openDialog(
+    {},
+    {},
+    WORKSHOP,
+    allSay({
+      "Release 4.2": {
+        threads: [unseen(MINI, "Child", root)],
+        answered: [EnvironmentId.make(MINI)],
+      },
+    }),
+    { ...family(), [MINI]: [...family()[MINI], shell("Child", sentBy("Old laptop", "before"))] },
+  );
+  const titles = () => view("choose").rows.map(({ title }) => title);
+  expect(titles()).toContain("Child");
+  registry.set(machinesAtom, {
+    ...family(),
+    [MINI]: [...family()[MINI], shell("Child", sentBy(ATTIC, "Other lead"))],
+  });
+  expect(titles()).not.toContain("Child");
 });
 
 it("asks only the parent's machine whether it can tell a thread that its parent moved", () => {
