@@ -53,6 +53,14 @@
   "0018cccbb2cfc7f4": ["Stannar på ", ["machine"], ": bilder och filer i meddelanden."],
   "70dc4d4c22904743": "Tråd utan känd titel",
   "ed39677ee9239b06": "Stannar på en annan dator",
+  "47c47916c46c9322": "Dess dator har inte bekräftat att den fortfarande hör hit.",
+  "72ef5cba32924076": [["machine"], " har inte bekräftat att den fortfarande hör hit."],
+  "8e27feb13afa18d9": [
+    "Datorn för ",
+    ["title"],
+    " har inte bekräftat att den tråden fortfarande hör hit."
+  ],
+  "94d36bbb141b8d89": [["machine"], " har inte bekräftat att ", ["title"], " fortfarande hör hit."],
   "987ffa3c28ace030": [["machine"], " till ", ["place"]],
   "69c66d062b9f0648": ["Stannar på ", ["machine"]],
   "dfc7a40462acfd5d": ["Flyttar ", ["title"], " till ", ["place"]],
@@ -164,6 +172,7 @@
   "de0dadded2d808b3": "Ny sedan du öppnade det här.",
   "ebd78056abdc17e4": "Arbetar. Flyttas när omgången är klar.",
   "68509e8168607094": "Väntar på ditt svar. Flyttas när omgången är klar.",
+  "c0c5c8673e99f12f": "Därför stannar den, om du inte väljer den.",
   "73e459cdb8fd2e4a": [
     "Dess koppling till ",
     ["parent"],

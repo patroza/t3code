@@ -53,6 +53,19 @@
   "0018cccbb2cfc7f4": ["Bleibt auf ", ["machine"], ": Bilder und Dateien in Nachrichten."],
   "70dc4d4c22904743": "Thread ohne bekannten Titel",
   "ed39677ee9239b06": "Bleibt auf einem anderen Rechner",
+  "47c47916c46c9322": "Sein Rechner hat nicht bestätigt, dass er noch hierher gehört.",
+  "72ef5cba32924076": [["machine"], " hat nicht bestätigt, dass er noch hierher gehört."],
+  "8e27feb13afa18d9": [
+    "Der Rechner von ",
+    ["title"],
+    " hat nicht bestätigt, dass dieser Thread noch hierher gehört."
+  ],
+  "94d36bbb141b8d89": [
+    ["machine"],
+    " hat nicht bestätigt, dass ",
+    ["title"],
+    " noch hierher gehört."
+  ],
   "987ffa3c28ace030": [["machine"], " nach ", ["place"]],
   "69c66d062b9f0648": ["Bleibt auf ", ["machine"]],
   "dfc7a40462acfd5d": [["title"], " wird nach ", ["place"], " verschoben"],
@@ -164,6 +177,7 @@
   "de0dadded2d808b3": "Neu, seit du das hier geöffnet hast.",
   "ebd78056abdc17e4": "Arbeitet. Zieht um, wenn sein Durchgang endet.",
   "68509e8168607094": "Wartet auf deine Antwort. Zieht um, wenn sein Durchgang endet.",
+  "c0c5c8673e99f12f": "Darum bleibt er, außer du wählst ihn aus.",
   "73e459cdb8fd2e4a": [
     "Seine Verknüpfung zu ",
     ["parent"],

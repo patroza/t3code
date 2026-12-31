@@ -57,6 +57,14 @@
   "0018cccbb2cfc7f4": ["Zostaje na ", ["machine"], ": obrazy i pliki w wiadomościach."],
   "70dc4d4c22904743": "Wątek bez znanego tytułu",
   "ed39677ee9239b06": "Zostaje na innym komputerze",
+  "47c47916c46c9322": "Jego komputer nie potwierdził, że nadal tu należy.",
+  "72ef5cba32924076": [["machine"], " – brak potwierdzenia, że nadal tu należy."],
+  "8e27feb13afa18d9": [
+    "Komputer wątku ",
+    ["title"],
+    " nie potwierdził, że ten wątek nadal tu należy."
+  ],
+  "94d36bbb141b8d89": [["machine"], " – brak potwierdzenia, że ", ["title"], " nadal tu należy."],
   "987ffa3c28ace030": ["Z ", ["machine"], " na ", ["place"]],
   "69c66d062b9f0648": ["Zostaje na ", ["machine"]],
   "dfc7a40462acfd5d": ["Przenoszenie ", ["title"], " na ", ["place"]],
@@ -176,6 +184,7 @@
   "de0dadded2d808b3": "Nowy od otwarcia tego okna.",
   "ebd78056abdc17e4": "Pracuje. Przeniesie się po zakończeniu tury.",
   "68509e8168607094": "Czeka na twoją odpowiedź. Przeniesie się po zakończeniu tury.",
+  "c0c5c8673e99f12f": "Dlatego zostaje, chyba że go wybierzesz.",
   "73e459cdb8fd2e4a": [
     "Jego powiązanie z ",
     ["parent"],

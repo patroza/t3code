@@ -382,9 +382,13 @@ it("shows the threads on machines it never saw, which stay, and says why", async
           unseen(ATTIC, "Store texts", root),
           unseen(CELLAR, "nameless", root, { title: "", machine: "", linked: false }),
         ],
+        answered: [EnvironmentId.make(ATTIC)],
         unasked: [{ environmentId: EnvironmentId.make(CELLAR), machine: CELLAR }],
       },
-      "iOS build": { threads: [unseen(ATTIC, "Screenshots", ref(MINI, "iOS build"))] },
+      "iOS build": {
+        threads: [unseen(ATTIC, "Screenshots", ref(MINI, "iOS build"))],
+        answered: [EnvironmentId.make(ATTIC)],
+      },
     }),
   );
   const rowOf = (title: string) => {
@@ -401,6 +405,7 @@ it("shows the threads on machines it never saw, which stay, and says why", async
   expect(rowOf("Thread without a known title")).toMatchObject({
     lines: [
       "Can’t move. This app is not connected to its machine.",
+      "Its machine has not confirmed that it still belongs here.",
       "Its link to Release 4.2 may not be updated, because Laptop can’t change anything on its machine.",
     ],
     label: expect.stringContaining("Stays on another machine"),
@@ -608,6 +613,88 @@ it("leaves a thread out that got another lead, whatever a server said before", (
   }
 });
 
+it("keeps what is below a lead that its own machine did not confirm, unless the user picks it", async () => {
+  const machines = {
+    ...family(),
+    // On the lead's own machine, where the first choice would take it, and one below that.
+    [LAPTOP]: [
+      ...family()[LAPTOP],
+      lead("Low", { tags: [ledByTag("Middle")] }),
+      shell("Lower", below("Low")),
+    ],
+    [MINI]: [...family()[MINI], shell("Far low", sentBy(ATTIC, "Middle"))],
+  };
+  const openWith = (answered: ReadonlyArray<string>) =>
+    openDialog(
+      {},
+      {},
+      WORKSHOP,
+      allSay({
+        "Release 4.2": {
+          threads: [
+            unseen(ATTIC, "Middle", root, { isLead: true }),
+            unseen(ATTIC, "Lowest", ref(LAPTOP, "Low")),
+          ],
+          answered: answered.map((id) => EnvironmentId.make(id)),
+        },
+      }),
+      machines,
+    );
+  const { registry, session, view, goes, started } = openWith([]);
+  const LOW = ["Low", "Lower", "Far low"];
+  const going = (all: ReadonlyArray<string>) =>
+    LOW.filter((title) => all.some((one) => one.startsWith(`${title}: `)));
+  const countOf = (id: string) => say(view("choose").choices.find((one) => one.id === id)!.count!);
+  const linesOf = (title: string) =>
+    view("choose")
+      .rows.find((row) => row.title === title)!
+      .lines.map(say);
+  const why = [
+    "Attic has not confirmed that Middle still belongs here.",
+    "So it stays unless you choose it.",
+  ];
+  for (const choice of ["machine", "everywhere", "own"] as const) {
+    session.setChoice(registry, choice);
+    expect(going(goes())).toEqual([]);
+    expect(linesOf("Low")).toEqual(why);
+    expect(linesOf("Lower")).toEqual(why);
+  }
+  expect(linesOf("Middle")).toEqual([
+    "Can’t move. This app is not connected to Attic.",
+    "Attic has not confirmed that it still belongs here.",
+  ]);
+  expect([countOf("machine"), countOf("everywhere")]).toEqual([
+    "5 of 7 threads",
+    "8 of 13 threads",
+  ]);
+  session.setChoice(registry, "everywhere");
+  expect(view("choose").notes.map(say).join(" ")).not.toMatch(/still reports to|keep reporting/);
+
+  // Picked by the user it goes, and what is below it still waits to be picked.
+  session.setChoice(registry, "own");
+  session.toggle(registry, threadKey(ref(LAPTOP, "Low")));
+  expect(going(goes())).toEqual(["Low"]);
+  expect(linesOf("Low")).toEqual(why.slice(0, 1));
+  expect(view("choose").notes.map(say).join(" ")).not.toContain("Lowest");
+  await session.start(registry);
+  const { threads } = started[0]!.input.plan;
+  const planned = (title: string) => threads.find((one) => one.title === title);
+  expect(planned("Low")).toMatchObject({ moves: true });
+  expect(planned("Lower")).toMatchObject({ moves: false });
+  expect(threads.filter(({ unconfirmed }) => unconfirmed).map(({ title }) => title)).toEqual([
+    "Middle",
+    "Lowest",
+  ]);
+
+  // Once its machine says that it is still there, they go as before.
+  const sure = openWith([ATTIC]);
+  sure.session.setChoice(sure.registry, "everywhere");
+  expect(going(sure.goes())).toEqual(LOW);
+  expect(sure.view("choose").notes.map(say)).toContain(
+    "Threads that stay keep reporting to their lead.",
+  );
+});
+
 it("asks only the parent's machine whether it can tell a thread that its parent moved", () => {
   const child = (linked: boolean) => ({
     threads: [unseen(ATTIC, "Store texts", root, { linked })],
@@ -622,11 +709,11 @@ it("asks only the parent's machine whether it can tell a thread that its parent 
       (all) =>
         familyTree(placesOf(family()), root, [], new Map(all)).find(
           ({ title }) => title === "Store texts",
-        )!.elsewhere,
+        )!.elsewhere!.linked,
     );
   };
-  expect(linkedOf(true)).toEqual([{ linked: true }, { linked: true }]);
-  expect(linkedOf(false)).toEqual([{ linked: false }, { linked: false }]);
+  expect(linkedOf(true)).toEqual([true, true]);
+  expect(linkedOf(false)).toEqual([false, false]);
 });
 
 it("opens for every lead, as only a server may know of its threads", () => {

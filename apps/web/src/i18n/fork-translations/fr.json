@@ -53,6 +53,14 @@
   "0018cccbb2cfc7f4": ["Reste sur ", ["machine"], " : les images et fichiers des messages."],
   "70dc4d4c22904743": "Fil sans titre connu",
   "ed39677ee9239b06": "Reste sur une autre machine",
+  "47c47916c46c9322": "Sa machine n’a pas confirmé qu’il a encore sa place ici.",
+  "72ef5cba32924076": [["machine"], " n’a pas confirmé qu’il a encore sa place ici."],
+  "8e27feb13afa18d9": [
+    "La machine de ",
+    ["title"],
+    " n’a pas confirmé que ce fil a encore sa place ici."
+  ],
+  "94d36bbb141b8d89": [["machine"], " n’a pas confirmé que ", ["title"], " a encore sa place ici."],
   "987ffa3c28ace030": ["De ", ["machine"], " à ", ["place"]],
   "69c66d062b9f0648": ["Reste sur ", ["machine"]],
   "dfc7a40462acfd5d": ["Déplacement de ", ["title"], " vers ", ["place"]],
@@ -164,6 +172,7 @@
   "de0dadded2d808b3": "Nouveau depuis l’ouverture.",
   "ebd78056abdc17e4": "Travaille. Part à la fin de son tour.",
   "68509e8168607094": "Attend votre réponse. Part à la fin de son tour.",
+  "c0c5c8673e99f12f": "Il reste donc, sauf si vous le choisissez.",
   "73e459cdb8fd2e4a": [
     "Son lien avec ",
     ["parent"],

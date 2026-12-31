@@ -126,6 +126,19 @@
   "0018cccbb2cfc7f4": ["Se queda en ", ["machine"], ": imágenes y archivos de los mensajes."],
   "70dc4d4c22904743": "Hilo sin título conocido",
   "ed39677ee9239b06": "Se queda en otro equipo",
+  "47c47916c46c9322": "Su equipo no ha confirmado que siga perteneciendo aquí.",
+  "72ef5cba32924076": [["machine"], " no ha confirmado que siga perteneciendo aquí."],
+  "8e27feb13afa18d9": [
+    "El equipo de ",
+    ["title"],
+    " no ha confirmado que ese hilo siga perteneciendo aquí."
+  ],
+  "94d36bbb141b8d89": [
+    ["machine"],
+    " no ha confirmado que ",
+    ["title"],
+    " siga perteneciendo aquí."
+  ],
   "987ffa3c28ace030": ["De ", ["machine"], " a ", ["place"]],
   "dfc7a40462acfd5d": ["Moviendo ", ["title"], " a ", ["place"]],
   "ad57a44ed43a271a": ["Movido a ", ["place"]],
@@ -236,6 +249,7 @@
   "de0dadded2d808b3": "Nuevo desde que abriste esto.",
   "ebd78056abdc17e4": "Trabajando. Se mueve cuando termine su turno.",
   "68509e8168607094": "Espera tu respuesta. Se mueve cuando termine su turno.",
+  "c0c5c8673e99f12f": "Por eso se queda, a menos que lo elijas.",
   "73e459cdb8fd2e4a": [
     "Puede que su enlace con ",
     ["parent"],

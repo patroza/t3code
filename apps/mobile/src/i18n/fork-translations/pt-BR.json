@@ -126,6 +126,19 @@
   "0018cccbb2cfc7f4": ["Fica em ", ["machine"], ": imagens e arquivos das mensagens."],
   "70dc4d4c22904743": "Thread sem título conhecido",
   "ed39677ee9239b06": "Fica em outra máquina",
+  "47c47916c46c9322": "A máquina dele não confirmou que ele ainda pertence a este lugar.",
+  "72ef5cba32924076": [["machine"], " não confirmou que ele ainda pertence a este lugar."],
+  "8e27feb13afa18d9": [
+    "A máquina de ",
+    ["title"],
+    " não confirmou que esse thread ainda pertence a este lugar."
+  ],
+  "94d36bbb141b8d89": [
+    ["machine"],
+    " não confirmou que ",
+    ["title"],
+    " ainda pertence a este lugar."
+  ],
   "987ffa3c28ace030": ["De ", ["machine"], " para ", ["place"]],
   "dfc7a40462acfd5d": ["Movendo ", ["title"], " para ", ["place"]],
   "ad57a44ed43a271a": ["Movido para ", ["place"]],
@@ -236,6 +249,7 @@
   "de0dadded2d808b3": "Novo desde que você abriu isto.",
   "ebd78056abdc17e4": "Trabalhando. Vai quando seu turno terminar.",
   "68509e8168607094": "Espera sua resposta. Vai quando seu turno terminar.",
+  "c0c5c8673e99f12f": "Por isso ele fica, a menos que você o escolha.",
   "73e459cdb8fd2e4a": [
     "O vínculo dela com ",
     ["parent"],

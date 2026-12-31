@@ -50,6 +50,8 @@ const whereIs = (
   const stayed = `on ${thread.machine} (${placeOf(thread)})`;
   if (thread.environmentId === destination.environmentId)
     return `was on ${destination.label} already (thread ${thread.threadId})`;
+  if (thread.unconfirmed === true)
+    return `was last known on ${thread.machine || "another machine"} (${placeOf(thread)}), which did not confirm that it is still there under the same thread`;
   if (!thread.moves) return `stayed ${stayed}`;
   if (thread.environmentId !== here || row === undefined)
     return `was to go to ${destination.label} by itself, from ${thread.machine} (there ${placeOf(thread)})`;
@@ -101,7 +103,11 @@ export const familyNote = (input: {
       ...lines.slice(0, MAX_LISTED),
       ...(more > 0 ? [`- ${more} more, which t3_thread_list can show.`] : []),
     ].join("\n"),
-    "They still belong to this thread, wherever they are. The result of work you delegated still comes here by itself. A thread under another one reports to that one instead. To write to one on another machine, pass its environment id too; that needs a link from here to that machine. One that moves later gets a new id there.",
+    `They still belong to this thread, wherever they are${
+      threads.some(({ unconfirmed }) => unconfirmed === true)
+        ? ". Only one that its machine did not confirm, and those under it, may belong to another thread by now"
+        : ""
+    }. The result of work you delegated still comes here by itself. A thread under another one reports to that one instead. To write to one on another machine, pass its environment id too; that needs a link from here to that machine. One that moves later gets a new id there.`,
   ].join("\n\n");
 };
 

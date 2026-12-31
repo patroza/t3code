@@ -126,6 +126,14 @@
   "0018cccbb2cfc7f4": ["Left on ", ["machine"], ": pictures and files in messages."],
   "70dc4d4c22904743": "Thread without a known title",
   "ed39677ee9239b06": "Stays on another machine",
+  "47c47916c46c9322": "Its machine has not confirmed that it still belongs here.",
+  "72ef5cba32924076": [["machine"], " has not confirmed that it still belongs here."],
+  "8e27feb13afa18d9": [
+    "The machine of ",
+    ["title"],
+    " has not confirmed that it still belongs here."
+  ],
+  "94d36bbb141b8d89": [["machine"], " has not confirmed that ", ["title"], " still belongs here."],
   "987ffa3c28ace030": [["machine"], " to ", ["place"]],
   "dfc7a40462acfd5d": ["Moving ", ["title"], " to ", ["place"]],
   "ad57a44ed43a271a": ["Moved to ", ["place"]],
@@ -232,6 +240,7 @@
   "de0dadded2d808b3": "New since you opened this.",
   "ebd78056abdc17e4": "Working. Moves when its turn ends.",
   "68509e8168607094": "Waits for your answer. Moves when its turn ends.",
+  "c0c5c8673e99f12f": "So it stays unless you choose it.",
   "73e459cdb8fd2e4a": [
     "Its link to ",
     ["parent"],

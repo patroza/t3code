@@ -86,6 +86,8 @@ export const FamilyMovePlanThread = Schema.Struct({
   pointer: Schema.String,
   isLead: Schema.Boolean,
   moves: Schema.Boolean,
+  /** Only an old record says that it is under its parent. Its own machine did not answer. */
+  unconfirmed: Schema.optionalKey(Schema.Boolean),
   projectId: Schema.optionalKey(ProjectId),
   /** The agent's request this move answers. */
   turnItemId: Schema.optionalKey(TurnItemId),

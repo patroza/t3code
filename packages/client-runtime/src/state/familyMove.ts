@@ -187,6 +187,21 @@ const titleText = (title: string): FamilyText => title || msg("Thread without a 
 const staysSomewhere = (machine: string): FamilyText | null =>
   machine === "" ? msg("Stays on another machine") : null;
 
+/** Why it is not certain that a thread belongs to this family. */
+const unsureLine =
+  (node: FamilyNode, unconfirmed: FamilyNode): FamilyText =>
+  (m) => {
+    const { machine } = unconfirmed;
+    if (node === unconfirmed)
+      return machine === ""
+        ? m(msg("Its machine has not confirmed that it still belongs here."))
+        : m(msg`${{ machine }} has not confirmed that it still belongs here.`);
+    const title = familyText(titleText(unconfirmed.title), m);
+    return machine === ""
+      ? m(msg`The machine of ${{ title }} has not confirmed that it still belongs here.`)
+      : m(msg`${{ machine }} has not confirmed that ${{ title }} still belongs here.`);
+  };
+
 const labelOf =
   (
     { title, machine, to, status, lines }: Omit<FamilyMoveRow, "label">,
@@ -599,6 +614,12 @@ const isUnfinished = (move: Move) =>
 const hasFailed = (move: Move) =>
   [...move.parts.values()].some(({ job }) => job.threads.some(({ state }) => state === "failed"));
 
+interface Picked {
+  readonly keys: ReadonlySet<string>;
+  /** Those of them that the user picked, rather than the dialog. */
+  readonly byUser: ReadonlySet<string>;
+}
+
 interface Suggested {
   readonly destination?: EnvironmentId | undefined;
   readonly choice?: FamilyMoveChoice | undefined;
@@ -813,7 +834,7 @@ export function createFamilyMoves(
     const rootTree = treeOf(root);
     const destinationAtom = Atom.make<EnvironmentId | null>(suggested.destination ?? null);
     const choiceAtom = Atom.make<FamilyMoveChoice>(suggested.choice ?? "machine");
-    const pickedAtom = Atom.make<ReadonlySet<string> | null>(null);
+    const pickedAtom = Atom.make<Picked | null>(null);
     const projectsAtom = Atom.make<ReadonlyMap<string, ProjectId>>(new Map());
     const errorAtom = Atom.make<FamilyText | null>(null);
     const startingAtom = Atom.make(false);
@@ -937,7 +958,7 @@ export function createFamilyMoves(
         failed,
         projects: get(projectsAtom),
         choice: get(choiceAtom),
-        picked: get(pickedAtom) ?? sameMachine(nodes),
+        picked: picksIn(nodes, get(pickedAtom)),
       });
     });
     const sameMachine = (nodes: ReadonlyArray<FamilyNode>): ReadonlySet<string> =>
@@ -946,6 +967,17 @@ export function createFamilyMoves(
           .filter(({ ref }) => ref.environmentId === nodes[0]?.ref.environmentId)
           .map(({ key }) => key),
       );
+    const picksIn = (
+      nodes: ReadonlyArray<FamilyNode>,
+      picked: Picked | null,
+    ): ReadonlySet<string> => {
+      const { keys, byUser } = picked ?? { keys: sameMachine(nodes), byUser: new Set<string>() };
+      return new Set(
+        nodes
+          .filter(({ key, unsure }) => (unsure === undefined ? keys : byUser).has(key))
+          .map(({ key }) => key),
+      );
+    };
 
     /** While this dialog is open, a machine that is away or not heard yet stays as last seen. */
     const seenJobsAtom = Atom.make(
@@ -1013,14 +1045,19 @@ export function createFamilyMoves(
       const rows = states.map((state): FamilyMoveRow => {
         const { node, goes, obstacle } = state;
         const { ref, key, depth, title, isLead, machine, status } = node;
-        const isWanted =
-          obstacle !== null &&
-          (node.elsewhere !== undefined ||
-            choice === "own" ||
-            choice === "everywhere" ||
-            (choice === "machine" && ref.environmentId === first.ref.environmentId) ||
-            (choice === "thread" && node === first));
-        const why = isWanted ? familyObstacleLabel(state, place) : null;
+        const isInChoice =
+          node.elsewhere !== undefined ||
+          choice === "own" ||
+          choice === "everywhere" ||
+          (choice === "machine" && ref.environmentId === first.ref.environmentId) ||
+          (choice === "thread" && node === first);
+        const unconfirmed =
+          node.unsure !== undefined && isInChoice ? byKey.get(node.unsure) : undefined;
+        const couldPick =
+          unconfirmed !== undefined &&
+          (obstacle === null ||
+            (choice !== "own" && (obstacle === "checking" || obstacle === "project")));
+        const why = isInChoice && !couldPick ? familyObstacleLabel(state, place) : null;
         return withLabel({
           key,
           environmentId: ref.environmentId,
@@ -1039,6 +1076,8 @@ export function createFamilyMoves(
               : []),
             ...(goes ? leavesLines(answers.get(key)?.leaves, machine) : []),
             ...(why === null ? [] : [why]),
+            ...(unconfirmed === undefined ? [] : [unsureLine(node, unconfirmed)]),
+            ...(couldPick && !goes ? [msg("So it stays unless you choose it.")] : []),
             ...(losesParent(node)
               ? [
                   msg`Its link to ${{ parent: parentOf(node)!.title }} may not be updated, because ${{ from: parentOf(node)!.machine }} can’t change anything on its machine.`,
@@ -1059,7 +1098,7 @@ export function createFamilyMoves(
           failed: get(inspectionAtom).failed,
           projects: get(projectsAtom),
           choice: id,
-          picked: get(pickedAtom) ?? sameMachine(nodes),
+          picked: picksIn(nodes, get(pickedAtom)),
         }).filter(({ goes }) => goes).length;
       const onMachine = sameMachine(nodes).size;
       const totals = { thread: 1, machine: onMachine, everywhere: nodes.length, own: nodes.length };
@@ -1072,7 +1111,11 @@ export function createFamilyMoves(
 
       const going = states.filter(({ goes }) => goes);
       const topStaying = states.filter(
-        ({ node, goes }) => !goes && goingKeys.has(parentOf(node)?.key ?? "") && !losesParent(node),
+        ({ node, goes }) =>
+          !goes &&
+          node.elsewhere?.confirmed !== false &&
+          goingKeys.has(parentOf(node)?.key ?? "") &&
+          !losesParent(node),
       );
       const [only] = topStaying;
       const unlinked =
@@ -1086,9 +1129,9 @@ export function createFamilyMoves(
           return [];
         const key = familyProjectKey(node.ref.environmentId, answer.projectId);
         const isUsed =
-          choice === "everywhere" ||
           choice === "own" ||
-          node.ref.environmentId === first.ref.environmentId;
+          (node.unsure === undefined &&
+            (choice === "everywhere" || node.ref.environmentId === first.ref.environmentId));
         if (seenProjects.has(key) || !isUsed) return [];
         seenProjects.add(key);
         return [{ key, threadRef: node.ref, machine: node.machine, projectId }];
@@ -1366,11 +1409,16 @@ export function createFamilyMoves(
         registry.set(choiceAtom, choice);
       },
       toggle: (registry: AtomRegistry.AtomRegistry, key: string) => {
-        const picked = new Set(
-          registry.get(pickedAtom) ?? sameMachine(registry.get(askedAtom).nodes),
-        );
-        if (!picked.delete(key)) picked.add(key);
-        registry.set(pickedAtom, picked);
+        const { nodes } = registry.get(askedAtom);
+        const before = registry.get(pickedAtom);
+        const keys = new Set(before?.keys ?? sameMachine(nodes));
+        const byUser = new Set(before?.byUser);
+        const isPicked = picksIn(nodes, before).has(key);
+        for (const all of [keys, byUser]) {
+          if (isPicked) all.delete(key);
+          else all.add(key);
+        }
+        registry.set(pickedAtom, { keys, byUser });
       },
       setProject: (registry: AtomRegistry.AtomRegistry, key: string, projectId: ProjectId) =>
         registry.set(projectsAtom, new Map([...registry.get(projectsAtom), [key, projectId]])),
@@ -1393,6 +1441,7 @@ export function createFamilyMoves(
               pointer: node.pointer,
               isLead: node.isLead,
               moves: goes,
+              ...(node.elsewhere?.confirmed === false ? { unconfirmed: true } : {}),
               ...(projectId === undefined ? {} : { projectId }),
               ...(suggested.turnItemId === undefined || node !== first.node
                 ? {}
@@ -1456,14 +1505,12 @@ export function createFamilyMoves(
         ) {
           // Once the lead is on another machine, the choices by machine mean something else.
           registry.set(choiceAtom, "own");
-          registry.set(
-            pickedAtom,
-            new Set(
-              plan.threads
-                .filter((thread) => thread.moves && stateIn(move, thread)?.state !== "moved")
-                .map(threadKey),
-            ),
+          const keys = new Set(
+            plan.threads
+              .filter((thread) => thread.moves && stateIn(move, thread)?.state !== "moved")
+              .map(threadKey),
           );
+          registry.set(pickedAtom, { keys, byUser: keys });
         }
         // The user may have repaired what kept a thread here. Before the choices show, which ask too.
         const ready = registry.get(rootTree).filter(isReady);

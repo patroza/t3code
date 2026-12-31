@@ -49,8 +49,13 @@ export interface FamilyNode {
   readonly status: "idle" | "working" | "asking";
   readonly workingSince: number | null;
   readonly place: "ready" | "unreachable" | "old";
-  /** Only others know of it. False `linked`: its parent's machine cannot change anything there. */
-  readonly elsewhere?: { readonly linked: boolean | undefined };
+  /**
+   * On a machine this app does not see. False `linked`: its parent's machine cannot change anything
+   * there. False `confirmed`: its own machine did not say that it is still under its parent.
+   */
+  readonly elsewhere?: { readonly linked: boolean | undefined; readonly confirmed: boolean };
+  /** The topmost thread that is not confirmed, this one or one above it. */
+  readonly unsure?: string | undefined;
 }
 
 const refOf = ({ environmentId, threadId }: ScopedThreadRef): ScopedThreadRef => ({
@@ -76,6 +81,7 @@ interface Unseen extends ScopedThreadRef {
   readonly machine: string;
   readonly isLead: boolean;
   readonly linked?: boolean;
+  readonly confirmed?: boolean;
 }
 
 /** The lead's tag. What a thread was led by before says something only of a copy it left behind. */
@@ -212,13 +218,20 @@ export function familyTree(
         isLead: isLeadThread(copy.shell),
       });
   }
-  for (const [asked, { threads }] of elsewhere)
-    for (const { parent, linked, ...thread } of threads) {
-      const above = latest(parent);
-      // Only the parent's own machine tells its child of a move, so only its link counts.
-      const isItsMachine = copies.get(above)?.environmentId === copies.get(asked)?.environmentId;
-      addUnseen(above, { ...thread, ...(isItsMachine && linked !== undefined ? { linked } : {}) });
-    }
+  // What a thread's own machine said comes last, so it stands.
+  for (const confirmed of [false, true])
+    for (const [asked, { threads, answered }] of elsewhere)
+      for (const { parent, linked, ...thread } of threads) {
+        if (answered.includes(thread.environmentId) !== confirmed) continue;
+        const above = latest(parent);
+        // Only the parent's own machine tells its child of a move, so only its link counts.
+        const isItsMachine = copies.get(above)?.environmentId === copies.get(asked)?.environmentId;
+        addUnseen(above, {
+          ...thread,
+          confirmed,
+          ...(isItsMachine && linked !== undefined ? { linked } : {}),
+        });
+      }
   const unseenByTag = new Map<string, Array<Unseen & { readonly key: string }>>();
   for (const beside of unseen.values())
     for (const [key, one] of beside) {
@@ -238,16 +251,18 @@ export function familyTree(
 
   const nodes: Array<FamilyNode> = [];
   const seen = new Set<string>();
-  const addBelow = (key: string, ref: ScopedThreadRef, depth: number) => {
+  const addBelow = (key: string, ref: ScopedThreadRef, depth: number, unsure?: string) => {
     const below = [...(children.get(key) ?? [])].sort(
       (left, right) =>
         DateTime.toEpochMillis(left.shell.createdAt) -
         DateTime.toEpochMillis(right.shell.createdAt),
     );
-    for (const child of below) add(child, ref, depth);
+    for (const child of below) add(child, ref, depth, unsure);
     for (const [childKey, child] of unseen.get(key) ?? []) {
       if (seen.has(childKey) || depth > MAX_DEPTH) continue;
       seen.add(childKey);
+      const confirmed = child.confirmed === true;
+      const isUnsure = unsure ?? (confirmed ? undefined : childKey);
       nodes.push({
         key: childKey,
         ref: refOf(child),
@@ -260,12 +275,13 @@ export function familyTree(
         status: "idle",
         workingSince: null,
         place: "unreachable",
-        elsewhere: { linked: child.linked },
+        elsewhere: { linked: child.linked, confirmed },
+        unsure: isUnsure,
       });
-      addBelow(childKey, refOf(child), depth + 1);
+      addBelow(childKey, refOf(child), depth + 1, isUnsure);
     }
   };
-  const add = (copy: Copy, parent: ScopedThreadRef | null, depth: number) => {
+  const add = (copy: Copy, parent: ScopedThreadRef | null, depth: number, unsure?: string) => {
     const key = threadKey(copy);
     if (seen.has(key) || depth > MAX_DEPTH) return;
     seen.add(key);
@@ -286,8 +302,9 @@ export function familyTree(
           ? DateTime.toEpochMillis(shell.latestRunStartedAt)
           : null,
       place: !place.connected ? "unreachable" : place.able ? "ready" : "old",
+      unsure,
     });
-    addBelow(key, refOf(copy), depth + 1);
+    addBelow(key, refOf(copy), depth + 1, unsure);
   };
   add(first, null, 0);
   return nodes;
@@ -347,11 +364,14 @@ export function familyRows(input: {
                 : answer.needsProject === true && projectId === undefined
                   ? "project"
                   : null;
+    // One that may have another lead by now goes only when the user picks it.
     const isWanted =
-      choice === "everywhere" ||
-      (choice === "own" && picked.has(node.key)) ||
-      (choice === "machine" && environmentId === root?.ref.environmentId) ||
-      (choice === "thread" && node === root);
+      choice === "own"
+        ? picked.has(node.key)
+        : node.unsure === undefined &&
+          (choice === "everywhere" ||
+            (choice === "machine" && environmentId === root?.ref.environmentId) ||
+            (choice === "thread" && node === root));
     return {
       node,
       obstacle,
