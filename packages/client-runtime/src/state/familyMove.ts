@@ -53,6 +53,7 @@ import {
 } from "./familyMoveTree.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { defaultHandoffTarget, threadAwaitsAdoption, threadCanStartHandoff } from "./peerLinks.ts";
+import type { ThreadListStatus } from "./threadStatus.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -804,6 +805,17 @@ export function createMovesWhileWorking(input: FamilyThreads) {
 export const familyIsMoving = (handoff: EnvironmentThreadShell["handoff"] | undefined): boolean =>
   (handoff?.state === "pending" || handoff?.state === "departing") && handoff.family !== undefined;
 
+/** What a row says of the copy a move left behind, if nothing in it still asks or runs. */
+export const MOVED_STATUS = msg({
+  context: "thread status, the thread goes on on another machine",
+})`Moved`;
+export const showsAsMoved = (
+  { handoff }: { readonly handoff?: EnvironmentThreadShell["handoff"] | undefined },
+  status: ThreadListStatus,
+): boolean =>
+  handoff?.state === "departed" &&
+  (status === "ready" || status === "failed" || status === "limited");
+
 /** What the server refuses for a family's move too. Everything else waits. */
 export const familyCanStartMove = (
   thread: Pick<EnvironmentThreadShell, "handoff" | "source" | "archivedAt">,
@@ -1340,6 +1352,11 @@ export function createFamilyMoves(
               ? msg`${{ place }} is not linked with ${{ machine }}. Threads there that still belong here can report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`
               : msg`${{ place }} is not linked with ${{ machine }}. Threads there can still report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`,
           ),
+          ...(first.lost === undefined
+            ? []
+            : [
+                msg`Not shown: ${{ titles: first.lost.join(", ") }}. The link to the parent thread is outdated there, or names a machine this app can’t see.`,
+              ]),
           ...(target === null ? [] : unseenNotes(get, nodes, quickAnswers, elsewhere)),
           going.length === 1
             ? msg(

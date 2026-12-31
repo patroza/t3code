@@ -17,6 +17,7 @@ import {
   reportsJoining,
   steersLeadReport,
   waitsForMoreReports,
+  waitsForRestart,
 } from "./LeadReportsFork.ts";
 import { withLeadParent } from "./LeadThreadParentFork.ts";
 import {
@@ -3490,6 +3491,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (storedQueuedRun === undefined) {
         return;
       }
+      // Fork: a lead's turn that a restart cut off goes on before the reports behind it.
+      if (
+        options?.queuedRunId === undefined &&
+        options?.userStarted !== true &&
+        (yield* waitsForRestart(projection, storedQueuedRun, awaitsRestartContinuation))
+      )
+        return;
       if (
         (options?.latestRunEnded === true || options?.endedRunId !== undefined) &&
         waitsForMoreReports(
@@ -13069,16 +13077,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const isNamed =
       original.result === null &&
       (yield* hasTurnOf(projectionStore, thread, original.id).pipe(mapDispatchError(command)));
-    if (
-      original.result === null &&
-      !isNamed &&
-      !(isFollowedElsewhere(original, child) && command.senderThreadId === parentThreadId)
-    )
-      return;
+    // Or its old copy follows the first task, whose turn then names none.
+    const isElsewhere = original.result === null && isFollowedElsewhere(original, child);
+    const isApart = isNamed || isElsewhere;
+    if (original.result === null && !isApart) return;
+    const limitedRunId = isApart ? command.usageLimitContinuationOfRunId : undefined;
     // A follow-up that a child run names always ends with a result, so one still missing its
     // result has an open status and this filter skips nothing a wake can join.
     const { subagents: followupTasks } =
-      command.notification === undefined || answeredRunId !== undefined
+      (command.notification === undefined && limitedRunId === undefined) ||
+      answeredRunId !== undefined
         ? parent
         : yield* projectionStore
             .getThreadRecords(parentThreadId, ["subagents"], {
@@ -13096,14 +13104,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A wake continues the follow-up whose run started the held work, else the latest, while it
     // is open, as it continues the original task.
     let latestFollowupId: typeof answeredTaskId | null = answeredTaskId;
-    if (isNamed && command.usageLimitContinuationOfRunId !== undefined)
-      latestFollowupId = yield* taskOfTurn(
-        projectionStore,
-        thread.id,
-        command.usageLimitContinuationOfRunId,
-      ).pipe(mapDispatchError(command));
+    if (limitedRunId !== undefined)
+      latestFollowupId = yield* taskOfTurn(projectionStore, thread.id, limitedRunId).pipe(
+        mapDispatchError(command),
+      );
     const isWake = command.notification !== undefined && answeredRunId === undefined;
-    if (isWake && (isNamed || namesTaskParent(thread)))
+    if (isWake && (isApart || namesTaskParent(thread)))
       latestFollowupId = yield* taskOfWake(projectionStore, thread.id, command).pipe(
         mapDispatchError(command),
       );
@@ -13111,6 +13117,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       isWake &&
       latestFollowupId === undefined &&
       !namesTaskParent(thread) &&
+      !isElsewhere &&
       openFollowups.length > 0
     ) {
       const records = yield* projectionStore
@@ -13143,8 +13150,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    // Fork: until the first task has its result, only the parent begins another one.
-    if (isNamed && command.senderThreadId !== parentThreadId) return;
+    // Fork: until the first task has its result, only the parent begins another one, or a turn
+    // that goes on with one of those after a limit.
+    const goesOn =
+      limitedRunId !== undefined &&
+      latestFollowupId !== undefined &&
+      latestFollowupId !== original.id;
+    if (isApart && !goesOn && command.senderThreadId !== parentThreadId) return;
     if (yield* startsNoTaskOf(projectionStore, thread, command, answeredRunId)) return;
     const owner = followUpOwnerRun(parent.runs);
     // Fork: a moved thread may have had no turn here yet (FamilyLinksFork.ts tells it the result).

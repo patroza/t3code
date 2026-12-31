@@ -562,6 +562,12 @@ const linkWaitLabel = (
   }
 };
 
+/** A moved lead hears of what it asked before only through the copy it left behind. */
+const relayLabel = (machine: string | undefined): LeadChildReason =>
+  machine === undefined
+    ? (m) => m(msg("The machine this lead came from must stay on until this is done"))
+    : (m) => m(msg`${{ machine }} must stay on until this is done`);
+
 /** One task per linked-machine thread: follow-ups share a thread, and the live one speaks for it. */
 function leadRemoteTasks(
   subagents: ReadonlyArray<OrchestrationV2Subagent>,
@@ -1290,6 +1296,16 @@ export function createLeadThreadAtoms<R, E>(
       const { listed, seen } = listedThreads(get, lead);
       const asks = get(input.leadAsksAtom(lead));
       const rows: Array<{ readonly at: number; readonly child: LeadChild }> = [];
+      const subagents = get(input.subagentsAtom(lead))?.subagents ?? [];
+      const relayed = new Set(
+        subagents.flatMap(({ remoteChild, result }) =>
+          remoteChild?.relayed === true && result === null ? [threadKey(remoteChild)] : [],
+        ),
+      );
+      const from = relayed.size === 0 ? undefined : get(input.threadShellAtom(lead))?.movedFrom;
+      const relay = relayLabel(
+        from && get(input.serverConfigsAtom).get(from.environmentId)?.environment.label,
+      );
       for (const { thread, machine, shell, linked, presentation, waitsFor } of listed) {
         // Only a thread that asks something needs a detail subscription.
         const ask = asks.find(({ via, kind }) => via === threadKey(thread) && kind === "question");
@@ -1302,9 +1318,11 @@ export function createLeadThreadAtoms<R, E>(
             title: shell.title,
             ...presentation,
             reason:
-              waitsFor === null
-                ? leadChildReason(shell, presentation)
-                : linkWaitLabel({ reason: "offline", machine: waitsFor }),
+              waitsFor !== null
+                ? linkWaitLabel({ reason: "offline", machine: waitsFor })
+                : relayed.has(threadKey(thread))
+                  ? relay
+                  : leadChildReason(shell, presentation),
             question,
             machine,
             readOnly: false,
@@ -1313,7 +1331,7 @@ export function createLeadThreadAtoms<R, E>(
         });
       }
       // The lead's own record of the tasks it sent away covers machines this app is not connected to.
-      for (const task of leadRemoteTasks(get(input.subagentsAtom(lead))?.subagents ?? [])) {
+      for (const task of leadRemoteTasks(subagents)) {
         const { environmentId, threadId, label, title } = task.remoteChild;
         const thread = { environmentId, threadId };
         if (seen.has(threadKey(thread))) continue;
@@ -1348,7 +1366,9 @@ export function createLeadThreadAtoms<R, E>(
                 : task.status === "failed"
                   ? FAILED_TASK
                   : SETTLED),
-            reason: linkWaitLabel(task.remoteChild.waits),
+            reason:
+              linkWaitLabel(task.remoteChild.waits) ??
+              (relayed.has(threadKey(thread)) ? relay : null),
             question,
             machine: label,
             readOnly,

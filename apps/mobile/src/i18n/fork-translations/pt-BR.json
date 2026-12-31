@@ -276,6 +276,7 @@
   "2a0f3a6da283f667": "Continuar esperando",
   "04a9d614c5f42031": "Parar e mover",
   "46d2df0534a0508e": "Escolher de novo",
+  "461a30821b40b9da": "Movida",
   "aa28d99a6f49bd39": "Os threads acabaram de mudar, então nada foi iniciado. Confira a lista e tente novamente.",
   "355c8660a703d88f": "Não foi possível mover os threads.",
   "de0dadded2d808b3": "Novo desde que você abriu isto.",
@@ -326,6 +327,11 @@
     ". Os threads de lá ainda podem responder, mas só enquanto ",
     ["from"],
     " estiver ligada, e o líder não pode dirigi-los."
+  ],
+  "2e446a706d876978": [
+    "Não exibida: ",
+    ["titles"],
+    ". Lá, o vínculo com a conversa principal está desatualizado ou indica uma máquina que este app não consegue ver."
   ],
   "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
   "602d4a9fcb8d72e0": "As conversas movidas recebem novos IDs. Permissões que outras ferramentas deram aos IDs antigos não são transferidas.",
@@ -464,6 +470,8 @@
   "a18593e05f80b743": ["Sem vínculo com ", ["machine"]],
   "13392ea7d64b130b": ["Atualize o T3 Code em ", ["machine"]],
   "aed395b885491bcc": [["machine"], " não permite a alteração"],
+  "556fc2477dafd8c3": "A máquina de onde este líder veio precisa ficar ligada até isto terminar",
+  "39828dfc6b4695f9": [["machine"], " precisa ficar ligada até isto terminar"],
   "bc4a8040fe52e7c0": "Nenhum thread trabalhando",
   "d15a75b3e4f823e1": "1 thread precisa de você",
   "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],

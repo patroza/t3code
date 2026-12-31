@@ -9,23 +9,27 @@ import {
   type ReactNode,
   type Ref,
   useImperativeHandle,
+  useLayoutEffect,
   useState,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   viewAtom: null as unknown,
   families: new Set<string>(),
   lists: 0,
+  lays: true,
   toTop: vi.fn(),
 }));
 
 type BoxProps = { children?: ReactNode };
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
-  View: ({ children }: BoxProps) => <div>{children}</div>,
+  View: ({ children, onLayout }: BoxProps & { onLayout?: () => void }) => {
+    useLayoutEffect(() => (state.lays ? onLayout?.() : undefined), []);
+    return <div>{children}</div>;
+  },
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@legendapp/list/react-native", () => ({
@@ -108,14 +112,20 @@ const row = (tone: string, check: unknown = null) => ({
   canRetry: false,
 });
 const text = () => "text";
-function render(view: object) {
+async function render(view: object) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.viewAtom = Atom.make({ error: null, ...view });
-  const html = renderToStaticMarkup(<FamilyMoveSheet threadRef={ref("a")} onClose={() => {}} />);
+  const element = document.createElement("div");
+  const root = createRoot(element);
+  await act(async () => root.render(<FamilyMoveSheet threadRef={ref("a")} onClose={() => {}} />));
+  const html = element.innerHTML;
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
   return { html, icons: [...html.matchAll(/<i>(.*?)<\/i>/g)].map(([, icon]) => icon) };
 }
 
-it("gives each mark its own colour, and keeps the top of the list below the sheet's bar", () => {
-  const { html, icons } = render({
+it("gives each mark its own colour, and keeps the top of the list below the sheet's bar", async () => {
+  const { html, icons } = await render({
     kind: "progress",
     title: text,
     alert: null,
@@ -182,8 +192,15 @@ it("keeps Android's list through every page, as the sheet cannot be dragged with
   vi.unstubAllGlobals();
 });
 
-it("asks in place of the list before it ends running turns", () => {
-  const { html } = render({
+it("shows no row until the choices above it have their height", async () => {
+  state.lays = false;
+  expect((await render(progress)).icons).toEqual([]);
+  state.lays = true;
+  expect((await render(progress)).icons).toHaveLength(1);
+});
+
+it("asks in place of the list before it ends running turns", async () => {
+  const { html } = await render({
     kind: "progress",
     rows: [row("done")],
     confirm: { title: () => "Stop 2?", text: () => "Lost.", keep: text, cut: () => "Stop them" },
@@ -193,8 +210,8 @@ it("asks in place of the list before it ends running turns", () => {
   expect(html).not.toContain("checkmark.circle");
 });
 
-it("draws a box that cannot be ticked paler than one that can", () => {
-  const { icons } = render({
+it("draws a box that cannot be ticked paler than one that can", async () => {
+  const { icons } = await render({
     kind: "choose",
     destinations: [],
     destination: null,

@@ -198,6 +198,7 @@
   "2a0f3a6da283f667": "Fortsätt vänta",
   "04a9d614c5f42031": "Stoppa och flytta",
   "46d2df0534a0508e": "Välj igen",
+  "461a30821b40b9da": "Flyttad",
   "aa28d99a6f49bd39": "Trådarna ändrades just, så inget har startat. Kontrollera listan och försök igen.",
   "355c8660a703d88f": "Trådarna kunde inte flyttas.",
   "de0dadded2d808b3": "Ny sedan du öppnade det här.",
@@ -248,6 +249,11 @@
     ". Trådar där kan fortfarande rapportera, men bara medan ",
     ["from"],
     " är på, och deras ledare kan inte styra dem."
+  ],
+  "2e446a706d876978": [
+    "Visas inte: ",
+    ["titles"],
+    ". Länken till den överordnade tråden är inaktuell där, eller anger en dator som den här appen inte kan se."
   ],
   "655417a81dda68e3": "Den flyttade tråden får ett nytt tråd-ID. Rättigheter som andra verktyg gett det gamla ID:t följer inte med.",
   "602d4a9fcb8d72e0": "De flyttade trådarna får nya tråd-ID:n. Rättigheter som andra verktyg gett de gamla ID:na följer inte med.",
@@ -383,6 +389,8 @@
   "a18593e05f80b743": ["Inte länkad med ", ["machine"]],
   "13392ea7d64b130b": ["Uppdatera T3 Code på ", ["machine"]],
   "aed395b885491bcc": [["machine"], " tillåter inte ändringen"],
+  "556fc2477dafd8c3": "Datorn som den här ledaren kom från måste vara på tills det här är klart",
+  "39828dfc6b4695f9": [["machine"], " måste vara på tills det här är klart"],
   "bc4a8040fe52e7c0": "Inga trådar arbetar",
   "d15a75b3e4f823e1": "1 tråd behöver dig",
   "0a2d2c2ed88f3a05": [["count"], " trådar behöver dig"],

@@ -1,12 +1,15 @@
 /** Fork: what a thread's move to another machine does to the copy here. */
 import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadHandoff,
-  OrchestrationV2ThreadProjection,
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadHandoff,
+  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -15,6 +18,11 @@ import { isActiveRun } from "./CommandPolicy.ts";
 import { reportingHere } from "./FamilyUpdateFork.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+
+type ReadRecords<E> = (
+  threadId: ThreadId,
+  collections: readonly ["subagents"],
+) => Effect.Effect<{ readonly subagents: ReadonlyArray<OrchestrationV2Subagent> }, E>;
 
 /** Why the history of a thread that moves, or has moved, may not change here. Null when it may. */
 export const historyMoveBlocks = (
@@ -106,6 +114,37 @@ export const cutOf = (
   if (press === undefined || (work !== "turn" && work !== "subagents")) return undefined;
   return { runId: runId.join(":") as RunId, work };
 };
+/**
+ * Which words that something was cut off are not true, as a stop that is refused, or comes too late,
+ * ends nothing: the turn came to its end by itself, and so did every subagent since that word.
+ * `ended`: the turns that the words name.
+ */
+export const untrueCuts = Effect.fn("ThreadMoveGuard.untrueCuts")(function* <E>(
+  { getThreadRecords }: { readonly getThreadRecords: ReadRecords<E> },
+  threadId: ThreadId,
+  ended: ReadonlyArray<OrchestrationV2Run>,
+) {
+  const completed = new Set(
+    ended.flatMap(({ id, status }) => (status === "completed" ? [id] : [])),
+  );
+  const subagents =
+    completed.size === 0 ? [] : (yield* getThreadRecords(threadId, ["subagents"])).subagents;
+  return (note: OrchestrationV2Run | undefined): boolean => {
+    const cut = note && cutOf(note.userMessageId);
+    if (!note || !cut || !completed.has(cut.runId)) return false;
+    return (
+      cut.work === "turn" ||
+      !subagents.some(
+        ({ origin, status, completedAt }) =>
+          origin === "provider_native" &&
+          status !== "completed" &&
+          (isOrchestrationV2WorkActive(status) ||
+            completedAt === null ||
+            DateTime.isGreaterThanOrEqualTo(completedAt, note.requestedAt)),
+      )
+    );
+  };
+});
 /**
  * A dropped word that a turn was cut off is no part of the task any more. Else its parent would take
  * it for the end of the task, rather than the answer of the turn that ended by itself.

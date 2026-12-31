@@ -25,7 +25,7 @@ import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import { threadKey } from "./entities.ts";
 import { createLeadAsks } from "./leadAsks.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
-import { presentThreadShell, type ThreadStructure } from "./models.ts";
+import { type EnvironmentThreadShell, presentThreadShell, type ThreadStructure } from "./models.ts";
 import { deriveLatestThreadRun, deriveThreadRuntime } from "./threadExecution.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 
@@ -467,6 +467,11 @@ it("lists threads on linked machines, and answers only where this app is connect
     ...moved,
     remoteChild: { ...moved.remoteChild!, waits: { reason: "offline" as const, machine: "vps" } },
   });
+  const relayed = (open: OrchestrationV2Subagent) => ({
+    ...open,
+    result: null,
+    remoteChild: { ...open.remoteChild!, relayed: true },
+  });
   const threads: Record<string, ReadonlyArray<OrchestrationV2ThreadShell>> = {
     here: [{ ...v2ThreadShell, tags: [LEAD_THREAD_TAG] }],
     laptop: [delegated("answerable", v2ThreadId), delegated("other lead's", ThreadId.make("x"))],
@@ -501,7 +506,10 @@ it("lists threads on linked machines, and answers only where this app is connect
       snapshotAtom: (id) =>
         Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
       descendantSubagentsAtom: () => Atom.make([]),
-      threadShellAtom: () => Atom.make(null),
+      threadShellAtom: () =>
+        Atom.make({
+          movedFrom: { environmentId: laptop, threadId: ThreadId.make("before") },
+        } as EnvironmentThreadShell),
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
       visibleTurnItemsAtom: () => Atom.make([]),
@@ -517,7 +525,7 @@ it("lists threads on linked machines, and answers only where this app is connect
             task(laptop, "answerable", "running"),
             withWait(task(vps, "finished", "completed")),
             task(vps, "readable", "completed"),
-            task(vps, "readable", "running"),
+            relayed(task(vps, "readable", "running")),
           ],
         }),
       linkedThreadViewAtom: ({ input }) => {
@@ -539,6 +547,8 @@ it("lists threads on linked machines, and answers only where this app is connect
   const children = registry.get(atoms.childrenAtom(lead));
   // It does not know yet where its lead moved, and the list says which machine is waited for.
   expect(children[1]?.reason?.(mSource)).toBe("Waiting for vps");
+  // The copy this lead left on the laptop passes that answer on.
+  expect(children[2]?.reason?.(mSource)).toBe("laptop must stay on until this is done");
   expect(
     children.map(({ title, state, machine, readOnly }) => [title, state, machine, readOnly]),
   ).toEqual([

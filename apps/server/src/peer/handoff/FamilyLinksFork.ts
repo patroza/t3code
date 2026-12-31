@@ -60,7 +60,11 @@ import {
   keepsParent,
 } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
-import { CUT_MESSAGE_PREFIX, cutOf } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
+import {
+  CUT_MESSAGE_PREFIX,
+  cutOf,
+  untrueCuts,
+} from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import { REMOTE_DELEGATED_TASK_CONDITION } from "../../orchestration-v2/remoteDelegatedTask.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -160,18 +164,19 @@ export class FamilyLinks extends Context.Service<
     ) => Effect.Effect<boolean>;
     /**
      * Whether a child elsewhere had one of these turns stopped for a move, and goes on with it in
-     * another. The task then names that one, which waits there or goes along.
+     * another. The task then names that one, which waits there or goes along. Fails while nobody
+     * can say, or the task would end with the stopped turn.
      */
     readonly childGoesOn: (
       parentThreadId: ThreadId,
       task: OrchestrationV2Subagent,
       ended: ReadonlyArray<RunId | null | undefined>,
-    ) => Effect.Effect<boolean>;
-    /** Whether the thread of this task moved. If so, the task names its new place now. */
+    ) => Effect.Effect<boolean, OrchestratorMcpFailure>;
+    /** Whether the thread of this task moved. If so, the task names its new place now. Fails like it. */
     readonly childMoved: (
       parentThreadId: ThreadId,
       task: OrchestrationV2Subagent,
-    ) => Effect.Effect<boolean>;
+    ) => Effect.Effect<boolean, OrchestratorMcpFailure>;
     /** One look at everything that waits. */
     readonly look: Effect.Effect<void>;
     /** Asks the linked machines whether a relative moved. */
@@ -308,12 +313,12 @@ const make = Effect.gen(function* () {
     });
     if (cuts.length === 0) return [];
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
-      runIds: cuts.map(({ runId }) => runId),
+      runIds: cuts.flatMap(({ runId, to }) => [runId, to]),
     });
-    return cuts.flatMap(({ runId, work, to }): ReadonlyArray<CarriedRun> => {
-      const endedByItself = runs.find(({ id }) => id === runId)?.status === "completed";
-      return work === "turn" && endedByItself ? [] : [{ from: runId, to }];
-    });
+    const isUntrue = yield* untrueCuts(threads, threadId, runs);
+    return cuts.flatMap(({ runId, to }): ReadonlyArray<CarriedRun> =>
+      isUntrue(runs.find(({ id }) => id === to)) ? [] : [{ from: runId, to }],
+    );
   });
   /** What waited in a thread that came here, by the run it had and the one it became. */
   const carriedTo = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -1443,15 +1448,25 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
+  /** What the machine of a child says of it; null for one that never will. One that is off may. */
+  const traceOfChild = Effect.fnUntraced(function* (as: ThreadId, child: FamilyThread) {
+    const trace = yield* traceOf(as, child);
+    if (trace === null || !("reason" in trace)) return trace;
+    if (trace.reason !== "offline") return null;
+    return yield* new OrchestratorMcpFailure({
+      code: "orchestration_error",
+      message: `${trace.machine} cannot be asked now whether the thread moved.`,
+    });
+  });
+
   const childGoesOn: FamilyLinks["Service"]["childGoesOn"] = Effect.fn("FamilyLinks.childGoesOn")(
     function* (parentThreadId, task, ended) {
       const child = childOf(task, here);
       if (child === null || child.environmentId === here) return false;
       // Its place is only a claim until the machine it was on can be asked.
       if (task.remoteChild?.claimedFrom !== undefined) return false;
-      const trace = yield* traceOf(parentThreadId, child);
-      if (trace === null || "reason" in trace) return false;
-      const next = trace.cut?.find(({ from }) => ended.includes(from));
+      const trace = yield* traceOfChild(parentThreadId, child);
+      const next = trace?.cut?.find(({ from }) => ended.includes(from));
       if (next === undefined) return false;
       const label = task.remoteChild?.label ?? "";
       yield* update(parentThreadId, {
@@ -1468,15 +1483,15 @@ const make = Effect.gen(function* () {
       });
       return true;
     },
-    Effect.orElseSucceed(() => false),
+    Effect.mapError(unstored),
   );
 
   const childMoved: FamilyLinks["Service"]["childMoved"] = Effect.fn("FamilyLinks.childMoved")(
     function* (parentThreadId, task) {
       const child = childOf(task, here);
       if (child === null || child.environmentId === here) return false;
-      const trace = yield* traceOf(parentThreadId, child);
-      if (trace === null || "reason" in trace || trace.to === undefined) return false;
+      const trace = yield* traceOfChild(parentThreadId, child);
+      if (trace?.to === undefined) return false;
       const parent = { environmentId: here, threadId: parentThreadId };
       const change = { type: "child" as const, from: child, to: trace.to };
       const reply = yield* deliver(parentThreadId, parent, change);
@@ -1485,7 +1500,7 @@ const make = Effect.gen(function* () {
       yield* Effect.sleep(LOOK_EVERY);
       return true;
     },
-    Effect.orElseSucceed(() => false),
+    Effect.mapError(unstored),
   );
 
   yield* forkParked(

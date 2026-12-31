@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, describe, it } from "@effect/vitest";
-import { CommandId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { assert, describe, expect, it } from "@effect/vitest";
+import { CommandId, EventId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -12,8 +12,11 @@ import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { createLead, finished, makeNetwork, say } from "../peer/handoff/FamilyLinksFork.testkit.ts";
+import { layerTestHost, until } from "../peer/handoff/WholeThreadMoveFork.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as LeadReportsWorkerFork from "./LeadReportsWorkerFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as RestartQueueReleaseWorkerFork from "./RestartQueueReleaseWorkerFork.ts";
@@ -379,3 +382,100 @@ describe("RestartQueueReleaseFork worker", () => {
     );
   });
 });
+
+it.live.each([{ goesOn: true }, { goesOn: false }])(
+  "a lead's reports start after the turn a restart cut off, whether that goes on: $goesOn",
+  ({ goesOn }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const lead = yield* createLead(a, "thread:lead");
+        yield* say(a, lead, "From the user");
+        const cut = (yield* finished(a, lead)).runs[0]!;
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "mcp",
+          commandId: CommandId.make("command:report"),
+          threadId: lead,
+          messageId: MessageId.make("message:report"),
+          text: "A report",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        // It has waited long enough, and the server has just started again.
+        yield* a.sql`
+          UPDATE orchestration_v2_projection_runs
+          SET payload_json = json_set(payload_json, '$.requestedAt', '2026-01-01T00:00:00.000Z')
+          WHERE thread_id = ${lead} AND status = 'queued'`;
+        const effect = `effect:restart-continuation:${cut.id}`;
+        yield* a.sql`
+          INSERT INTO orchestration_v2_effect_outbox
+            (effect_id, command_id, thread_id, effect_type, payload_json, status, attempt_count,
+             available_at, created_at, updated_at)
+          VALUES (${effect}, 'command:reconcile', ${lead}, 'provider-runtime.continue',
+            ${`{"type":"provider-runtime.continue","sourceRunId":"${cut.id}","processLossCount":1}`},
+            'pending', 0, '2999-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z',
+            '2026-01-01T00:00:00.000Z')`;
+        const { providerTurns } = yield* a.projections.getThreadRecords(lead, ["providerTurns"]);
+        const turn = providerTurns[0]!;
+        const cutAt = { threadId: lead, runId: cut.id, occurredAt: cut.completedAt! };
+        yield* a.sink.write({
+          events: [
+            // One whose answer was complete has nothing to go on with.
+            ...(goesOn
+              ? [
+                  {
+                    ...cutAt,
+                    id: EventId.make("seed:cut-turn"),
+                    type: "provider-turn.updated" as const,
+                    payload: { ...turn, status: "cancelled" as const },
+                  },
+                ]
+              : []),
+            {
+              ...cutAt,
+              id: EventId.make("seed:cut"),
+              type: "run.updated",
+              payload: { ...cut, status: "cancelled" },
+            },
+          ],
+        });
+        const asked = Effect.map(
+          a.projections.getThreadRecords(lead, ["runs", "messages"]),
+          ({ runs, messages }) =>
+            runs
+              .filter(({ status }) => status !== "queued")
+              .toSorted((x, y) => x.startedAt!.epochMilliseconds - y.startedAt!.epochMilliseconds)
+              .map((run) => messages.find(({ id }) => id === run.userMessageId)?.text),
+        );
+        yield* a.orchestrator.startQueuedRuns(lead);
+        expect(yield* asked).toEqual(["From the user"]);
+
+        const worker = yield* LeadReportsWorkerFork.make.pipe(
+          Effect.provideService(Orchestrator.OrchestratorV2, a.orchestrator),
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, a.projections),
+        );
+        const looks = yield* Effect.forkScoped(worker.step(lead));
+        yield* a.sql`
+          UPDATE orchestration_v2_effect_outbox SET available_at = '2026-01-01T00:00:00.000Z'
+          WHERE effect_id = ${effect}`;
+        // Any other work wakes who carries it out.
+        yield* say(a, yield* createLead(a, "thread:other"), "Begin");
+        yield* Fiber.join(looks);
+        yield* worker.step(lead);
+        yield* until(
+          a,
+          lead,
+          ({ runs }) =>
+            runs.filter(({ status }) => status === "completed").length === (goesOn ? 2 : 1),
+        );
+        expect(yield* asked).toEqual(
+          goesOn
+            ? ["From the user", expect.stringContaining("Continue where you left off"), "A report"]
+            : ["From the user", "A report"],
+        );
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);

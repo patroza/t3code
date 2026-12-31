@@ -83,8 +83,8 @@ export interface Stop {
   readonly when: "before" | "after";
   /** Only for this kind of family change, or this part of a thread that moves. */
   readonly change?: string;
-  /** Goes on after this instead of hanging. */
-  readonly run?: Effect.Effect<unknown>;
+  /** Goes on after this instead of hanging, or fails with it. */
+  readonly run?: Effect.Effect<unknown, OrchestratorMcpFailure>;
 }
 
 export const makeNetwork = Effect.fn("makeNetwork")(function* () {

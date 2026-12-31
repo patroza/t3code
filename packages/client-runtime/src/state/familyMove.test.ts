@@ -29,6 +29,7 @@ import {
   familyProgress,
   familyText,
   moveFailure,
+  showsAsMoved,
 } from "./familyMove.ts";
 import { familyObstacleLabel, type FamilyPlace, familyTree } from "./familyMoveTree.ts";
 import { v2Now, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
@@ -659,6 +660,42 @@ it("finds the parent of a thread that still names the place its parent left", ()
   expect(titlesOf(shell("Child", { tags: [ledByTag("before")] }))).toEqual(both);
   // One that names no parent has none, whatever a server remembers.
   expect(titlesOf(shell("Child"))).toEqual(both.slice(0, 1));
+});
+
+it("says which thread is missing because it names a place that nobody sees", () => {
+  const lostWith = (over: Partial<OrchestrationV2ThreadShell>) => {
+    const { view } = openDialog(
+      {},
+      {},
+      WORKSHOP,
+      allSay({ "Release 4.2": { threads: [unseen(MINI, "Child", root)] } }),
+      {
+        ...family(),
+        [LAPTOP]: [...family()[LAPTOP], lead("Other")],
+        [MINI]: [...family()[MINI], shell("Child", over)],
+      },
+    );
+    const { rows, notes } = view("choose");
+    expect(rows.map(({ title }) => say(title))).not.toContain("Child");
+    return notes.map(say).filter((note) => note.startsWith("Not shown"));
+  };
+  const note =
+    "Not shown: Child. The link to the parent thread is outdated there, or names a machine this app can’t see.";
+  // Its parent moved twice, and this app sees only where it is now.
+  expect(lostWith(sentBy("Old laptop", "before"))).toEqual([note]);
+  expect(lostWith({ tags: [ledByTag("before")] })).toEqual([note]);
+  // The user gave it another parent, or none.
+  expect(lostWith(sentBy(LAPTOP, "Other"))).toEqual([]);
+  expect(lostWith({})).toEqual([]);
+});
+
+it("calls a copy moved once nothing in it asks or runs", () => {
+  const handoff = { state: "departed", handoffId: "h", label: ATTIC, ...ref(ATTIC, "x") } as const;
+  expect(showsAsMoved({ handoff }, "ready")).toBe(true);
+  expect(showsAsMoved({ handoff }, "failed")).toBe(true);
+  expect(showsAsMoved({ handoff }, "input")).toBe(false);
+  expect(showsAsMoved({ handoff }, "working")).toBe(false);
+  expect(showsAsMoved({ handoff: null }, "ready")).toBe(false);
 });
 
 it("places a lead under one this app does not see, which it names by its tag alone", () => {
