@@ -177,9 +177,8 @@ export function beginQueuedRunEdit(
   if (isQueuedRunEditSaving(threadKey)) return;
   leaveCardAnswerBox(parseScopedThreadKey(threadKey)!, { stay: true });
   const previous = getQueuedRunEdit(threadKey);
-  if (previous !== null && previous.runId !== edit.runId) {
-    clearComposerDraft(queuedEditDraftKey(threadKey, previous.runId));
-  }
+  // Only Save or Cancel ends an edit; opening another would drop what was typed.
+  if (previous !== null && previous.runId !== edit.runId) return;
   // The composer moves off the thread draft, so a paste or pick still running for it is dropped.
   abortComposerDraftOperations(threadKey);
   const draftKey = queuedEditDraftKey(threadKey, edit.runId);
