@@ -61,6 +61,11 @@ export const make = Effect.gen(function* () {
       SHOW_WITHIN,
     ).pipe(Effect.map((reply) => reply?.shown === true));
 
+  const close = (id: string) =>
+    Effect.forEach(connections, ({ events }) => Queue.offer(events, { type: "close", id }), {
+      discard: true,
+    });
+
   return {
     connect: (
       deviceId: string,
@@ -82,7 +87,9 @@ export const make = Effect.gen(function* () {
     reply: (reply: LeadNotifyReply) =>
       Effect.suspend(() => {
         const answer = waiting.get(reply.id);
-        return answer === undefined ? Effect.void : Deferred.succeed(answer, reply);
+        if (answer !== undefined) return Deferred.succeed(answer, reply);
+        // It went to another device meanwhile, and this one may show it after it was to close it.
+        return reply.shown ? close(reply.id) : Effect.void;
       }),
     /** Every app that answers, the one used last first. */
     answering: Effect.suspend(() =>
@@ -117,10 +124,7 @@ export const make = Effect.gen(function* () {
     /** One browser may have the app open more than once, and each page knows only its own. */
     isOpenTwice: (deviceId: string) =>
       [...connections].filter((one) => one.deviceId === deviceId).length > 1,
-    areSeveral: () => new Set([...connections].map(({ deviceId }) => deviceId)).size > 1,
-    close: (id: string) =>
-      Effect.forEach(connections, ({ events }) => Queue.offer(events, { type: "close", id }), {
-        discard: true,
-      }),
+    hasOther: (deviceId: string) => [...connections].some((one) => one.deviceId !== deviceId),
+    close,
   };
 });

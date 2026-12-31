@@ -87,8 +87,8 @@ const LONGEST_WAIT_MS = 30_000;
 /** Without input for this long, the user is no longer at that computer. */
 const IDLE_MS = 3 * 60_000;
 /**
- * Another device was used since, and nothing happened here for this long: the user went over there.
- * A glance at the phone is shorter.
+ * Another device was used since, and for this long nobody came back here: the user went over there.
+ * A glance is shorter.
  */
 const WENT_OVER_MS = 15_000;
 /** A closed app, a sleeping laptop or a lost connection may be back within this time. */
@@ -1005,9 +1005,18 @@ export const make = Effect.gen(function* () {
   const startedAt = yield* Clock.currentTimeMillis;
   /** When each computer last said that the user is there. */
   const usedAt = new Map<string, number>();
+  /** Where the user seems to have gone from what a computer shows, by its id, and since when. */
+  let wentOver: ReadonlyMap<string, { readonly to: string; readonly since: number }> = new Map();
+  /** The computers that could not show one, and when. */
+  const couldNotShow = new Map<string, number>();
+
+  /** Without a phone: it is nowhere yet, or another computer is there to move on to. */
+  const mayMove = ({ shown }: NonNullable<PushState["waiting"]>[number]) =>
+    shown === null || devices.hasOther(shown.deviceId);
 
   /** Takes the next step for everything that waits, and returns whether to look again soon. */
   const settle = Effect.fn("LeadPush.settle")(function* () {
+    const checkedAt = yield* Clock.currentTimeMillis;
     const phoneChains = yield* settlePhones();
     const state = yield* readState;
     const before = state.waiting ?? [];
@@ -1031,8 +1040,7 @@ export const make = Effect.gen(function* () {
     const phones = open.length === 0 ? [] : yield* allowedPhones(state);
     const hasPhone = phones.length > 0;
     const answering =
-      open.length > 0 &&
-      (hasPhone || devices.areSeveral() || open.some(({ entry }) => entry.shown === null))
+      open.length > 0 && (hasPhone || open.some(({ entry }) => mayMove(entry)))
         ? yield* devices.answering
         : [];
     const now = yield* Clock.currentTimeMillis;
@@ -1047,22 +1055,36 @@ export const make = Effect.gen(function* () {
     };
     const mayPhone = ({ entry }: (typeof open)[number]) => hasPhone && entry.noPhone !== true;
     const openedAt = yield* phoneUse.openedAt;
-    const next = (one: (typeof open)[number]) =>
-      one.entry.shown === null
-        ? null
-        : usedSince({
-            shown: one.entry.shown,
-            answering,
-            isGone: !isStillThere(one.entry.shown.deviceId),
-            hasPhone: mayPhone(one),
-            // Right after a start, an app that was open all along looks as if it was just opened.
-            phoneOpenedAt: openedAt - startedAt > GONE_MS ? openedAt : Number.NEGATIVE_INFINITY,
-            now,
-          });
     const stays = (one: (typeof open)[number]) =>
       one.entry.shown !== null && (!mayPhone(one) || isStillThere(one.entry.shown.deviceId));
+    const wentOverBefore = wentOver;
+    const wentOverNow = new Map<string, { readonly to: string; readonly since: number }>();
+    const next = new Map<(typeof open)[number], Move>();
+    for (const one of open) {
+      const { shown } = one.entry;
+      if (shown === null) continue;
+      const move = usedSince({
+        shown,
+        answering,
+        isGone: !isStillThere(shown.deviceId),
+        hasPhone: mayPhone(one),
+        // Right after a start, an app that was open all along looks as if it was just opened.
+        phoneOpenedAt: openedAt - startedAt > GONE_MS ? openedAt : Number.NEGATIVE_INFINITY,
+        now,
+      });
+      if (move === null) continue;
+      const to = move.targets[0]?.deviceId ?? "phone";
+      const known = wentOverBefore.get(shown.id);
+      const since = known?.to === to ? known.since : checkedAt;
+      wentOverNow.set(shown.id, { to, since });
+      // Nobody comes back to one that is gone, or left for so long.
+      const mayComeBack = answering.some(({ deviceId }) => deviceId === shown.deviceId);
+      const isGlance = mayComeBack && stays(one) && checkedAt - since < WENT_OVER_MS;
+      if (!isGlance) next.set(one, move);
+    }
+    wentOver = wentOverNow;
     const kept: Array<(typeof before)[number]> = [];
-    const staying = open.filter((one) => next(one) === null && stays(one));
+    const staying = open.filter((one) => !next.has(one) && stays(one));
     for (const [id, group] of Map.groupBy(staying, ({ entry }) => entry.shown?.id)) {
       const shown = group[0]?.entry.shown;
       const asks = group.map(({ ask }) => ask);
@@ -1078,28 +1100,36 @@ export const make = Effect.gen(function* () {
     }
     const phoneAt = phoneUsedAt((yield* background.snapshot).leases, yield* phoneUse.lastAt, now);
     const moves: Array<Move & { readonly group: typeof open }> = [];
-    const left = open.filter((one) => next(one) === null && !stays(one));
+    const left = open.filter((one) => !next.has(one) && !stays(one));
     for (const [canPhone, group] of Map.groupBy(left, mayPhone)) {
-      const targets = whereTo({
+      // What the push service refused has only the computers.
+      const isRefused = !canPhone && hasPhone;
+      const found = whereTo({
         devices: answering,
         hasPhone: canPhone,
         phoneUsedAt: phoneAt,
         now,
         startedAt,
       });
-      // What the push service refused waits for a computer to connect.
-      const mustWait = targets !== "later" && targets.length === 0 && !canPhone && hasPhone;
-      if (targets === "later" || mustWait) kept.push(...group.map(({ entry }) => entry));
+      const targets =
+        found === "later" || !isRefused
+          ? found
+          : found.filter(
+              ({ deviceId }) =>
+                now - (couldNotShow.get(deviceId) ?? Number.NEGATIVE_INFINITY) >= IDLE_MS,
+            );
+      if (targets === "later" || (isRefused && targets.length === 0))
+        kept.push(...group.map(({ entry }) => entry));
       else moves.push({ group, targets, toPhone: canPhone });
     }
     // What one computer shows moves on together.
-    const usedElsewhere = open.filter((one) => next(one) !== null);
+    const usedElsewhere = open.filter((one) => next.has(one));
     for (const group of Map.groupBy(usedElsewhere, (one) => {
-      const move = next(one);
+      const move = next.get(one);
       return [move?.toPhone, ...(move?.targets ?? []).map(({ deviceId }) => deviceId)].join();
     }).values()) {
-      const move = next(group[0]!);
-      if (move !== null) moves.push({ group, ...move });
+      const move = next.get(group[0]!);
+      if (move !== undefined) moves.push({ group, ...move });
     }
 
     for (const [index, { group, targets, toPhone }] of moves.entries()) {
@@ -1111,10 +1141,14 @@ export const make = Effect.gen(function* () {
         const id = yield* random.uuidV4();
         if (yield* devices.show(device, id, shownLead(environmentId, asks))) {
           shown = { id, deviceId: device.deviceId, leads };
+          couldNotShow.delete(device.deviceId);
           break;
         }
+        couldNotShow.set(device.deviceId, now);
+        // It may be there all the same, when only the answer is late or lost.
+        yield* devices.close(id);
       }
-      const isUsedElsewhere = group.some((one) => next(one) !== null);
+      const isUsedElsewhere = group.some((one) => next.has(one));
       yield* Effect.logInfo("a lead notification goes out", {
         to: shown?.deviceId ?? (toPhone ? "phone" : isUsedElsewhere ? "stays" : "nobody"),
         from: [...new Set(group.flatMap(({ entry }) => entry.shown?.deviceId ?? []))],
@@ -1149,9 +1183,10 @@ export const make = Effect.gen(function* () {
         yield* deliver(id, messages).pipe(Effect.forkIn(scope));
       } else {
         for (const { entry } of group) {
-          if (!isUsedElsewhere || entry.shown === null) continue;
           // It could not show it there, and is not asked again every few seconds.
-          kept.push({ ...entry, shown: { ...entry.shown, handedOnAt: now } });
+          if (isUsedElsewhere && entry.shown !== null) {
+            kept.push({ ...entry, shown: { ...entry.shown, handedOnAt: now } });
+          } else if (entry.noPhone === true && hasPhone) kept.push({ ...entry, shown: null });
         }
       }
     }
@@ -1162,10 +1197,7 @@ export const make = Effect.gen(function* () {
       for (const id of ended) if (!showing.has(id)) yield* devices.close(id);
     }
     // With no other device to move on to, an event says when it is over.
-    return (
-      kept.some(({ shown }) => shown === null) ||
-      (kept.length > 0 && (hasPhone || devices.areSeveral()))
-    );
+    return kept.some(mayMove) || (kept.length > 0 && hasPhone);
   });
 
   /** An app is back. It may have missed what ended meanwhile, or lost what it showed. */

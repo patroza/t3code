@@ -441,16 +441,24 @@ type Server = Effect.Success<ReturnType<typeof makeServer>>;
 /** A computer with the app open, connected to any number of servers. */
 const makeComputer = Effect.fnUntraced(function* (
   deviceId: string,
-  options: { readonly canShow?: boolean } = {},
+  options: {
+    readonly canShow?: boolean;
+    /** It shows them, but the server does not hear of it. */
+    readonly isMute?: boolean;
+    /** Its system takes longer than the server waits. */
+    readonly isSlow?: boolean;
+  } = {},
 ) {
-  const { canShow = true } = options;
+  const { canShow = true, isMute = false, isSlow = false } = options;
   const state = { usedAt: yield* Clock.currentTimeMillis, awake: true };
   const shown: Array<LeadNotifyEvent & { readonly type: "show" }> = [];
   const closed: Array<string> = [];
+  const onScreen = new Set<string>();
   let asked = 0;
   return {
     shown,
     closed,
+    onScreen,
     /** How often it was to show one, also in vain. */
     get asked() {
       return asked;
@@ -463,14 +471,26 @@ const makeComputer = Effect.fnUntraced(function* (
         Stream.runForEach((event) =>
           Effect.gen(function* () {
             if (!state.awake) return;
-            if (event.type === "close") return void closed.push(event.id);
-            if (event.type === "show") asked += 1;
-            if (event.type === "show" && canShow) shown.push(event);
+            if (event.type === "close") {
+              onScreen.delete(event.id);
+              return void closed.push(event.id);
+            }
+            if (event.type === "show") {
+              asked += 1;
+              if (isSlow) yield* Effect.sleep("8 seconds");
+              if (canShow) {
+                shown.push(event);
+                onScreen.add(event.id);
+              }
+              if (isMute) return;
+            }
             const idleMs = (yield* Clock.currentTimeMillis) - state.usedAt;
             const isShown = event.type === "show" && canShow;
             yield* server.push.devices!.reply({ id: event.id, idleMs, shown: isShown });
-          }),
+            // Like the app, it takes the next one while its system is still busy with this.
+          }).pipe(Effect.forkScoped({ startImmediately: true })),
         ),
+        Effect.scoped,
         Effect.forkScoped({ startImmediately: true }),
       ),
   };
@@ -656,7 +676,17 @@ it.effect("what a computer shows follows the user to another one, once, and to t
         yield* TestClock.adjust("10 seconds");
         assert.deepEqual([desktop.shown.length, laptop.shown.length], [1, 0]);
 
-        // At both by turns for two minutes.
+        // A touch of the other one, often enough for the server to look during one.
+        for (let glance = 0; glance < 5; glance += 1) {
+          yield* TestClock.adjust("20 seconds");
+          yield* laptop.use;
+          yield* TestClock.adjust("4 seconds");
+          yield* desktop.use;
+          yield* TestClock.adjust("10 seconds");
+        }
+        assert.deepEqual([desktop.shown.length, laptop.shown.length], [1, 0]);
+
+        // At both by turns for three minutes.
         for (let turn = 0; turn < 3; turn += 1) {
           yield* laptop.use;
           yield* TestClock.adjust("20 seconds");
@@ -703,13 +733,17 @@ it.effect(
         yield* server.phoneGone;
         yield* server.phone(true);
         yield* TestClock.adjust("20 seconds");
-        // Often enough for the server to look during one.
-        for (let glance = 0; glance < 5; glance += 1) {
-          yield* desktop.use;
-          yield* TestClock.adjust("1 second");
-          yield* server.phone(false);
-          yield* server.phone(true);
-          yield* TestClock.adjust("10 seconds");
+        // Often enough for the server to look during one, also after reading at the computer.
+        for (const before of ["1 second", "20 seconds"] as const) {
+          for (let glance = 0; glance < 5; glance += 1) {
+            yield* desktop.use;
+            yield* TestClock.adjust(before);
+            yield* server.phone(false);
+            yield* server.phone(true);
+            yield* TestClock.adjust("4 seconds");
+            yield* desktop.use;
+            yield* TestClock.adjust("6 seconds");
+          }
         }
         yield* desktop.use;
         yield* TestClock.adjust("1 minute");
@@ -738,7 +772,7 @@ it.effect("what the push service refuses comes back to the computer and stays th
         yield* server.ask(childAsks("a"));
         yield* TestClock.adjust("10 seconds");
         yield* server.phone(true);
-        yield* TestClock.adjust("20 seconds");
+        yield* TestClock.adjust("30 seconds");
         assert.deepEqual(desktop.closed, [desktop.shown[0]!.id]);
         for (let step = 0; step < 30; step += 1) yield* TestClock.adjust("10 seconds");
         assert.lengthOf(desktop.shown, 2);
@@ -756,11 +790,63 @@ it.effect("what the push service refuses waits for a computer when none is there
       yield* server.ask(childAsks("a"));
       for (let step = 0; step < 12; step += 1) yield* TestClock.adjust("10 seconds");
       assert.lengthOf(server.sent, 1);
+      // One that cannot show it is no reason to lose it, nor to ask that one all the time.
+      const blocked = yield* makeComputer("blocked", { canShow: false });
+      yield* blocked.connect(server);
+      for (let step = 0; step < 16; step += 1) {
+        yield* blocked.use;
+        yield* TestClock.adjust("10 seconds");
+      }
+      assert.strictEqual(blocked.asked, 1);
       const desktop = yield* makeComputer("desktop");
       yield* desktop.connect(server);
       yield* TestClock.adjust("20 seconds");
       assert.lengthOf(desktop.shown, 1);
       assert.lengthOf(server.sent, 1);
+    }),
+  ),
+);
+
+it.effect("it is on one computer only, also when the other one's answer is late or lost", () =>
+  run(
+    Effect.gen(function* () {
+      for (const options of [{ isMute: true }, { isSlow: true }]) {
+        const server = yield* makeServer();
+        const desktop = yield* makeComputer("desktop");
+        yield* desktop.connect(server);
+        const other = yield* makeComputer("other", options);
+        yield* other.connect(server);
+        yield* TestClock.adjust("20 seconds");
+        yield* desktop.use;
+        yield* server.ask(childAsks("a"));
+        yield* TestClock.adjust("20 seconds");
+        yield* other.use;
+        yield* TestClock.adjust("1 minute");
+        assert.lengthOf(other.shown, 1);
+        assert.deepEqual([desktop.onScreen.size, other.onScreen.size], [1, 0]);
+      }
+    }),
+  ),
+);
+
+it.effect("without a phone it moves on from a computer that was closed, to the only one left", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const desktop = yield* makeComputer("desktop");
+      const connection = yield* desktop.connect(server);
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* TestClock.adjust("20 seconds");
+      yield* desktop.use;
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(desktop.shown, 1);
+      yield* Fiber.interrupt(connection);
+      yield* TestClock.adjust("30 seconds");
+      yield* laptop.use;
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(laptop.shown, 1);
     }),
   ),
 );
