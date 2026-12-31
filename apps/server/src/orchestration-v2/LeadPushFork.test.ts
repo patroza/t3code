@@ -703,10 +703,14 @@ it.effect(
         yield* server.phoneGone;
         yield* server.phone(true);
         yield* TestClock.adjust("20 seconds");
-        yield* desktop.use;
-        yield* server.phone(false);
-        yield* server.phone(true);
-        yield* TestClock.adjust("10 seconds");
+        // Often enough for the server to look during one.
+        for (let glance = 0; glance < 5; glance += 1) {
+          yield* desktop.use;
+          yield* TestClock.adjust("1 second");
+          yield* server.phone(false);
+          yield* server.phone(true);
+          yield* TestClock.adjust("10 seconds");
+        }
         yield* desktop.use;
         yield* TestClock.adjust("1 minute");
         assert.lengthOf(server.sent, 0);
@@ -740,6 +744,23 @@ it.effect("what the push service refuses comes back to the computer and stays th
         assert.lengthOf(desktop.shown, 2);
         assert.lengthOf(desktop.closed, 1);
       }
+    }),
+  ),
+);
+
+it.effect("what the push service refuses waits for a computer when none is there", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer({ error: "InvalidCredentials" });
+      yield* server.turnOn();
+      yield* server.ask(childAsks("a"));
+      for (let step = 0; step < 12; step += 1) yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      const desktop = yield* makeComputer("desktop");
+      yield* desktop.connect(server);
+      yield* TestClock.adjust("20 seconds");
+      assert.lengthOf(desktop.shown, 1);
+      assert.lengthOf(server.sent, 1);
     }),
   ),
 );

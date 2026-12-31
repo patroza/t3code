@@ -1087,7 +1087,9 @@ export const make = Effect.gen(function* () {
         now,
         startedAt,
       });
-      if (targets === "later") kept.push(...group.map(({ entry }) => entry));
+      // What the push service refused waits for a computer to connect.
+      const mustWait = targets !== "later" && targets.length === 0 && !canPhone && hasPhone;
+      if (targets === "later" || mustWait) kept.push(...group.map(({ entry }) => entry));
       else moves.push({ group, targets, toPhone: canPhone });
     }
     // What one computer shows moves on together.
@@ -1147,10 +1149,9 @@ export const make = Effect.gen(function* () {
         yield* deliver(id, messages).pipe(Effect.forkIn(scope));
       } else {
         for (const { entry } of group) {
-          if (isUsedElsewhere && entry.shown !== null) {
-            // It could not show it there, and is not asked again every few seconds.
-            kept.push({ ...entry, shown: { ...entry.shown, handedOnAt: now } });
-          } else if (entry.noPhone === true) kept.push(entry);
+          if (!isUsedElsewhere || entry.shown === null) continue;
+          // It could not show it there, and is not asked again every few seconds.
+          kept.push({ ...entry, shown: { ...entry.shown, handedOnAt: now } });
         }
       }
     }
