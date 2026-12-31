@@ -78,9 +78,9 @@ With several leads you do not have to open each one. The first button above the 
 It has these parts, and leaves out the empty ones:
 
 - **Needs you:** every open question and approval. See [below](#everything-that-waits-for-you).
-- **Blocked:** a thread that failed, or whose own pull request has conflicts, failed checks or requested changes, with the reason. It stays here after you have looked at it. A thread that is already working on it is not here.
+- **Blocked:** a thread that failed, or whose own pull request has conflicts, failed checks or requested changes, with the reason. It stays here after you have looked at it, until it is put away (settled). A thread that is already working on it is not here.
 - **Leads:** one line for each lead: how many of its threads work, whether something is ready to merge, or until when you snoozed it. A settled lead shows only while its threads still work.
-- **Finished in the last 24 hours:** threads whose pull request was merged, and threads that were settled.
+- **Finished in the last 24 hours:** threads whose pull request was merged, and threads that were settled. A failed thread is marked as **Failed** here once it is settled, by you or by itself.
 - **Machines that can't be reached:** each with its open leads. What those leads do now is unknown, so it does not say.
 
 A thread shows once, in the first part that fits. Select it to open it. Back returns to the overview where you left it. A long part shows 10 threads, and **Show all** brings up the rest. Threads that you hide by tag are left out, except in **Needs you**.

@@ -72,6 +72,7 @@ export function ChildRow({
       accessibilityLabel={[child.title, details].filter(Boolean).join(", ")}
       className={cn(
         "min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70",
+        overview && "min-h-[48px]",
         child.receded && !overview && "opacity-55",
       )}
       disabled={thread === null}

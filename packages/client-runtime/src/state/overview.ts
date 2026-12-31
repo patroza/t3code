@@ -371,10 +371,12 @@ export function createOverviewAtoms(input: {
         if (!until(at + DAY_MS)) continue;
         // It went on after the merge.
         if (!isSettled && leadChildPresentation(environmentId, shell).state !== "open") continue;
+        const isFailed = !isMerged && shell.status === "failed";
+        const says = isFailed ? msg({ context: "thread status" })`Failed` : SETTLED_LABEL;
         finished.push({
           ...base,
-          mark: "done",
-          reason: isMerged ? merge!.reason : (resolve) => resolve(SETTLED_LABEL),
+          mark: isFailed ? "failed" : "done",
+          reason: isMerged ? merge!.reason : (resolve) => resolve(says),
           at: DateTime.formatIso(DateTime.makeUnsafe(at)),
         });
       }

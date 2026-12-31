@@ -27,6 +27,8 @@ export function useProjectShortcutChips(input: {
 }): {
   readonly listChips: ReadonlyArray<FilterGroup | ChipButton>;
   readonly listChipsKey: string;
+  /** Without the filters, which Android has in its header. */
+  readonly shortcutChips: ReadonlyArray<ChipButton>;
 } {
   const { scopes, threads, selectedKey, onSelect, chips, chipsKey } = input;
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
@@ -48,29 +50,30 @@ export function useProjectShortcutChips(input: {
       needsYou,
     ]);
     const overview = overviewLabel(waiting, onlySnoozed, m);
+    const shortcutChips: ReadonlyArray<ChipButton> = [
+      {
+        id: "needs-you",
+        label: overview,
+        icon:
+          waiting === null
+            ? "list.bullet.indent"
+            : waiting === 0
+              ? "clock"
+              : "questionmark.circle.fill",
+        onPress: () => openTabDetail("Chats", "NeedsYou"),
+      },
+      ...(quickAdd === null ? [] : [quickAdd]),
+      ...shortcuts.map((shortcut) => ({
+        id: `project-shortcut:${shortcut.key}`,
+        label: shortcut.title,
+        active: shortcut.active,
+        icon: shortcut.needsYou ? "questionmark.circle.fill" : "folder",
+        onPress: () => onSelect({ projectKey: shortcut.active ? null : shortcut.key }),
+      })),
+    ];
     return {
-      listChips: [
-        {
-          id: "needs-you",
-          label: overview,
-          icon:
-            waiting === null
-              ? "list.bullet.indent"
-              : waiting === 0
-                ? "clock"
-                : "questionmark.circle.fill",
-          onPress: () => openTabDetail("Chats", "NeedsYou"),
-        },
-        ...(quickAdd === null ? [] : [quickAdd]),
-        ...shortcuts.map((shortcut) => ({
-          id: `project-shortcut:${shortcut.key}`,
-          label: shortcut.title,
-          active: shortcut.active,
-          icon: shortcut.needsYou ? "questionmark.circle.fill" : "folder",
-          onPress: () => onSelect({ projectKey: shortcut.active ? null : shortcut.key }),
-        })),
-        ...chips,
-      ],
+      shortcutChips,
+      listChips: [...shortcutChips, ...chips],
       listChipsKey: `${JSON.stringify([overview, quickAdd?.label, state])}${chipsKey}`,
     };
   }, [

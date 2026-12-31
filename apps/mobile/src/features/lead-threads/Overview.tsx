@@ -60,7 +60,7 @@ export function OverviewGroup(props: {
       {rows.length < group.rows.length ? (
         <Pressable
           accessibilityRole="button"
-          className="min-h-11 justify-center px-1 active:opacity-70"
+          className="min-h-[48px] justify-center px-1 active:opacity-70"
           onPress={() => setShowsAll(true)}
         >
           <Text className="font-t3-bold text-xs">

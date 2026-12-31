@@ -247,6 +247,21 @@ it("drops a finished thread after 24 hours without waiting for news", () => {
   expect(titles()).toEqual(["Just now"]);
 });
 
+it("shows a failed thread that was put away as failed, unless it was merged", () => {
+  const failed: Partial<Shell> = { ...settled(-1), status: "failed" };
+  const merged = pullRequest({ state: "merged", mergedAt: DateTime.formatIso(at(-2)) });
+  const app = open({
+    here: { threads: [thread("Broke", failed), thread("Merged", { ...failed, ...merged })] },
+  });
+  expect(app.groups()).toEqual({
+    Finished: [
+      ["Broke", "Failed"],
+      ["Merged", "PR #12 merged"],
+    ],
+  });
+  expect(app.list().groups[0]?.rows.map(({ mark }) => mark)).toEqual(["failed", "done"]);
+});
+
 it("says until when a lead is put away, and brings it back then", () => {
   const app = open({ here: { threads: [lead("Later", { ...working, snoozedUntil: at(3) })] } });
   expect(app.groups().Leads).toEqual([["Later", DateTime.formatIso(at(3))]]);

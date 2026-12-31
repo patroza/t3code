@@ -804,7 +804,7 @@ function ChatsContent() {
     projectOptions,
     saveFilters,
   ]);
-  const { listChips, listChipsKey } = useProjectShortcutChips({
+  const { listChips, listChipsKey, shortcutChips } = useProjectShortcutChips({
     scopes: projectOptions,
     threads,
     selectedKey: projectFilter,
@@ -1539,7 +1539,7 @@ function ChatsContent() {
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
-    const shownChips = Platform.OS === "android" ? [] : rowChips;
+    const shownChips = Platform.OS === "android" ? shortcutChips : rowChips;
     const chips =
       environmentCount > 0 && shownChips.length > 0
         ? [
@@ -1714,6 +1714,7 @@ function ChatsContent() {
     environmentCount,
     rowChipsKey,
     rowChips,
+    shortcutChips,
     gap,
     items,
     jumpHintByKey,
@@ -1937,6 +1938,9 @@ function ChatsContent() {
           : {})}
         railCompose
       />
+      {Platform.OS === "android" && !hasAnyThreads ? (
+        <MenuChips groups={shortcutChips} inset={20} />
+      ) : null}
       {hasAnyThreads ? (
         chatsList
       ) : (

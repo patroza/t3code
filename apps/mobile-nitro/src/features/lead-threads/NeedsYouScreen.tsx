@@ -14,6 +14,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { cardAnswers } from "../../state/cardAnswers.ts";
 import { leadFamiliesAtom, leadThreads, overviewAtom } from "../../state/leadThreads.ts";
 import { Icon } from "../../ui/Icon.tsx";
+import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
@@ -126,6 +127,7 @@ export function NeedsYouScreen() {
   const nothingElse =
     useAtomValue(leadThreads.needsYouButtonAtom) === null && !overview?.groups.length;
   const openThread = useOpenThread();
+  const bottomPadding = useListBottomPadding(24);
   const late = useAtomValue(cardAnswersAtom, lateOf);
   const snoozedCount = useAtomValue(leadThreads.snoozedCountAtom);
   const snoozed = useAtomValue(leadThreads.snoozedAtom);
@@ -137,7 +139,7 @@ export function NeedsYouScreen() {
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar title={{ text: m(msg("Overview")) }} />
       {/* Lazy, because the cards have text fields. */}
-      <ScrollPage lazy gap={16} paddingHorizontal={16} paddingTop={8} paddingBottom={24}>
+      <ScrollPage lazy gap={16} paddingHorizontal={16} paddingTop={8} paddingBottom={bottomPadding}>
         {late.map((answer) => (
           <LateAnswer key={answer.messageId} answer={answer} />
         ))}
