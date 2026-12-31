@@ -2,7 +2,7 @@ import { applyThreadGitAuthor } from "@t3tools/provider-core/server/ThreadGitAut
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-/** Author variables the server's own git commands run with; empty outside a thread's action. */
+/** Extra variables the server's own git commands run with; empty outside a thread's action. */
 export const GitAuthorEnv = Context.Reference<NodeJS.ProcessEnv>(
   "t3/identity/gitAuthorEnv/GitAuthorEnv",
   { defaultValue: () => ({}) },
