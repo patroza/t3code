@@ -167,6 +167,7 @@ import {
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
 import { threadCanArchive } from "../home/threadArchive";
+import { useListedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -1737,6 +1738,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
+  const movesWhileWorking = useListedThreadMovesWhileWorking(
+    canContinueElsewhere && !threadCanArchive(thread.runtime)
+      ? { environmentId: thread.environmentId, threadId: thread.id }
+      : null,
+  );
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
     threadCanChangeProject(thread) &&
@@ -2034,8 +2040,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               id: "continue-elsewhere",
               title: gt`Continue on another machine`,
               image: "arrow.up.right",
-              // The server refuses a move while a turn runs.
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
+              // The server refuses a single thread's move while a turn runs.
+              attributes: { disabled: !threadCanArchive(thread.runtime) && !movesWhileWorking },
             } satisfies MenuAction,
           ]
         : []),
@@ -2131,6 +2137,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     autoSettleMenuItems,
     canShareWithGuest,
     canContinueElsewhere,
+    movesWhileWorking,
     canMoveWorkspace,
     canTurnIntoProject,
     groupMenuItems,

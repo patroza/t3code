@@ -510,7 +510,8 @@ it.live("all finish their turn before the first one leaves, and what waited goes
       yield* say(a, tree.sub.id, "Begin");
       yield* finished(a, tree.sub.id);
       const release = yield* holdTurns(a);
-      for (const { id } of [tree.leaf, tree.near]) {
+      // The user starts the move while the lead itself is in a turn.
+      for (const { id } of [tree.top, tree.leaf, tree.near]) {
         yield* say(a, id, "A long one");
         yield* running(a, id);
       }
@@ -519,7 +520,7 @@ it.live("all finish their turn before the first one leaves, and what waited goes
         stateOf(job, tree.leaf) === "finishing" &&
         stateOf(job, tree.near) === "finishing" &&
         stateOf(job, tree.sub) === "waiting" &&
-        stateOf(job, tree.top) === "waiting";
+        stateOf(job, tree.top) === "finishing";
       expect(yield* jobUntil(a, isPaused)).toMatchObject({ pauses: true, paused: false });
       yield* until(a, tree.top.id, ({ thread }) => thread.handoff?.state === "pending");
       // Nothing joins a turn or starts one, in a thread at work or in an idle one, lead or not.
