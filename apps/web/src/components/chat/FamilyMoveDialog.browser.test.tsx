@@ -3,7 +3,11 @@ import "~/index.css";
 import { RegistryContext } from "@effect/atom-react";
 import { createFamilyMoves } from "@t3tools/client-runtime/state/family-move";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { FamilyMoveJob, FamilyMovePlan } from "@t3tools/contracts/familyMoveRpc";
+import type {
+  FamilyMoveElsewhere,
+  FamilyMoveJob,
+  FamilyMovePlan,
+} from "@t3tools/contracts/familyMoveRpc";
 import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
@@ -46,7 +50,7 @@ const THREADS = [
   shell("Signing setup", "Release 4.2"),
 ];
 
-const openWindow = () => {
+const openWindow = (elsewhere?: (threadId: string) => FamilyMoveElsewhere) => {
   const jobsAtom = Atom.make<ReadonlyArray<FamilyMoveJob>>([]).pipe(Atom.keepAlive);
   const plans: Array<FamilyMovePlan> = [];
   const done = async () => AsyncResult.success({});
@@ -59,6 +63,7 @@ const openWindow = () => {
               threadId,
               projectId: ProjectId.make("project"),
               obstacle: threadId === "Signing setup" ? { code: "folder" as const } : null,
+              ...(elsewhere === undefined ? {} : { elsewhere: elsewhere(threadId) }),
             })),
           ),
         ),
@@ -116,6 +121,40 @@ const openWindow = () => {
   const session = moves.open({ environmentId: LAPTOP, threadId: ThreadId.make("Release 4.2") });
   return { session, plans };
 };
+
+it("shows a thread on a machine the app never saw, which cannot be chosen", async () => {
+  const attic = EnvironmentId.make("Attic");
+  const { session } = openWindow((threadId) => ({
+    threads:
+      threadId !== "Release 4.2"
+        ? []
+        : [
+            {
+              environmentId: attic,
+              threadId: ThreadId.make("Store texts"),
+              parent: { environmentId: LAPTOP, threadId: ThreadId.make("Release 4.2") },
+              title: "Store texts",
+              machine: "Attic",
+              isLead: false,
+              linked: true,
+            },
+          ],
+    answered: [attic],
+    unasked: [{ environmentId: EnvironmentId.make("Cellar"), machine: "Cellar" }],
+  }));
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <FamilyMoveWindow session={session} onClose={() => {}} />
+    </RegistryContext.Provider>,
+  );
+  const dialog = page.getByRole("dialog", { name: "Continue on another machine" });
+  const row = dialog.getByRole("listitem", { name: /^Store texts\. Stays on Attic/ });
+  await expect.element(row).toBeVisible();
+  await expect.element(row.getByText(/This app is not connected to Attic/)).toBeVisible();
+  await expect.element(dialog.getByText(/more threads on Cellar/)).toBeVisible();
+  await dialog.getByRole("radio", { name: /Choose threads/ }).click();
+  await expect.element(dialog.getByRole("checkbox", { name: /Store texts/ })).toBeDisabled();
+});
 
 it("offers the four choices, names every row, and turns into the progress of the move", async () => {
   const { session, plans } = openWindow();

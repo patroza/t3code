@@ -55,6 +55,16 @@
   ],
   "c6a908935a3d206c": ["Zostaje na ", ["machine"], ": pliki ignorowane przez Git."],
   "0018cccbb2cfc7f4": ["Zostaje na ", ["machine"], ": obrazy i pliki w wiadomościach."],
+  "70dc4d4c22904743": "Wątek bez znanego tytułu",
+  "ed39677ee9239b06": "Zostaje na innym komputerze",
+  "47c47916c46c9322": "Jego komputer nie potwierdził, że nadal tu należy.",
+  "72ef5cba32924076": [["machine"], " – brak potwierdzenia, że nadal tu należy."],
+  "8e27feb13afa18d9": [
+    "Komputer wątku ",
+    ["title"],
+    " nie potwierdził, że ten wątek nadal tu należy."
+  ],
+  "94d36bbb141b8d89": [["machine"], " – brak potwierdzenia, że ", ["title"], " nadal tu należy."],
   "987ffa3c28ace030": ["Z ", ["machine"], " na ", ["place"]],
   "69c66d062b9f0648": ["Zostaje na ", ["machine"]],
   "dfc7a40462acfd5d": ["Przenoszenie ", ["title"], " na ", ["place"]],
@@ -126,20 +136,6 @@
   "ec99e580d7554ca2": "Pracuje dalej, przenosi się na końcu",
   "43b7fc31723dca62": ["Pracuje dalej, przenosi się po: ", ["title"]],
   "c62ab7cede6c923a": "Nowy od rozpoczęcia, więc nie należy do tego przenoszenia.",
-  "64cdfcc1588521f1": [["place"], " nie odpowiada"],
-  "03decfcac2bb43dd": ["Przenoszenie będzie kontynuowane samo, gdy ", ["place"], " wróci."],
-  "9c4dcf852beca433": ["Przeniesiono ", ["moved"], " z ", ["total"]],
-  "1a9936e5b0c38c5f": [
-    "Oczekiwanie, aż ",
-    ["title"],
-    " zakończy turę. Nowe wiadomości czekają i przenoszą się razem z nim."
-  ],
-  "e86dfd3bf8d455d8": [
-    "Liczba wątków, które muszą zakończyć turę: ",
-    ["count"],
-    ". Nowe wiadomości czekają i przenoszą się razem z nimi."
-  ],
-  "e07045d4fa056181": "Liderzy pracują dalej, dopóki się nie przeniosą.",
   "3efe509556dc41db": [
     ["title"],
     " był właśnie przenoszony i może już być na ",
@@ -157,6 +153,7 @@
     ["place"],
     " i nadal raportuje swojemu liderowi."
   ],
+  "107852318473379a": "To, czego nie udało się przenieść, pracuje dalej na miejscu i nadal raportuje swojemu liderowi.",
   "b43a8f6b5d8860ed": [
     "Ta aplikacja nie jest połączona z ",
     ["machines"],
@@ -164,7 +161,20 @@
     ["place"],
     "."
   ],
-  "107852318473379a": "To, czego nie udało się przenieść, pracuje dalej na miejscu i nadal raportuje swojemu liderowi.",
+  "64cdfcc1588521f1": [["place"], " nie odpowiada"],
+  "03decfcac2bb43dd": ["Przenoszenie będzie kontynuowane samo, gdy ", ["place"], " wróci."],
+  "9c4dcf852beca433": ["Przeniesiono ", ["moved"], " z ", ["total"]],
+  "1a9936e5b0c38c5f": [
+    "Oczekiwanie, aż ",
+    ["title"],
+    " zakończy turę. Nowe wiadomości czekają i przenoszą się razem z nim."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Liczba wątków, które muszą zakończyć turę: ",
+    ["count"],
+    ". Nowe wiadomości czekają i przenoszą się razem z nimi."
+  ],
+  "e07045d4fa056181": "Liderzy pracują dalej, dopóki się nie przeniosą.",
   "fff7c923551dab70": ["Rozpocznij na ", ["machines"]],
   "2392a3aff89b00c3": ["Zatrzymaj, zostaw ", ["count"], " na ", ["machine"]],
   "08e015ea4f2d7749": ["Zatrzymaj, zostaw ", ["count"], " na miejscu"],
@@ -174,6 +184,14 @@
   "de0dadded2d808b3": "Nowy od otwarcia tego okna.",
   "ebd78056abdc17e4": "Pracuje. Przeniesie się po zakończeniu tury.",
   "68509e8168607094": "Czeka na twoją odpowiedź. Przeniesie się po zakończeniu tury.",
+  "c0c5c8673e99f12f": "Dlatego zostaje, chyba że go wybierzesz.",
+  "73e459cdb8fd2e4a": [
+    "Jego powiązanie z ",
+    ["parent"],
+    " może nie zostać zaktualizowane, bo ",
+    ["from"],
+    " nie może nic zmienić na jego komputerze."
+  ],
   "0c2868d1998af7ae": "Tylko ten lider",
   "d010c5cf3d6538c2": "Tylko ten wątek",
   "b51f211e031f7c1b": ["Także jego wątki na ", ["machine"]],
@@ -193,8 +211,17 @@
     ]
   ],
   "cfba0c60897b2860": ["Już ich tu nie ma: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Wciąż czekam na odpowiedź o wątkach na: ", ["machines"], "…"],
   "a46ab664f242f00d": [["title"], " zostaje i nadal raportuje do: ", ["parent"], "."],
   "0d2943de40d66046": "Wątki, które zostają, nadal raportują swojemu liderowi.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " nie jest połączony z ",
+    ["machine"],
+    ". Tamtejsze wątki, które nadal tu należą, mogą raportować, ale tylko gdy ",
+    ["from"],
+    " jest włączony, a ich lider nie może nimi kierować."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " nie jest połączony z ",
@@ -223,8 +250,20 @@
       }
     ]
   ],
+  "80d51bfa9816e393": [
+    "Na ",
+    ["machines"],
+    " może być więcej wątków, których ta aplikacja nie widzi."
+  ],
+  "519e3655d9ab463c": [
+    "Na innych komputerach może być więcej wątków. Aby je tu zobaczyć, zaktualizuj T3 Code na ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Na innych komputerach może być więcej wątków, których ta aplikacja nie widzi.",
   "ea0773c081002859": "Sprawdzanie, czy można go przenieść…",
   "b1ea3a90eef4aaa9": ["Jest już na ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Nie można przenieść. Ta aplikacja nie jest połączona z jego komputerem.",
   "b43fb573a98a8d29": ["Nie można przenieść. Ta aplikacja nie jest połączona z ", ["machine"], "."],
   "fd184c881052a5c2": ["Nie można przenieść. Najpierw zaktualizuj T3 Code na ", ["machine"], "."],
   "0cfc611f6d4b2b94": [

@@ -1,5 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
+  FamilyMoveElsewhere,
   FamilyMoveInspected,
   FamilyMoveJob,
   FamilyMovePlan,
@@ -9,7 +10,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
+import { LEAD_THREAD_TAG, ledByTag, wasLedByTag } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -155,6 +156,8 @@ const openDialog = (
   obstacles: Record<string, FamilyMoveInspected["obstacle"]> = {},
   leaves: Record<string, FamilyMoveInspected["leaves"]> = {},
   suggested = WORKSHOP,
+  elsewhere: Record<string, FamilyMoveElsewhere> = {},
+  machines: Machines = family(),
 ) => {
   let ids = 0;
   const tasks: Array<() => void> = [];
@@ -168,15 +171,26 @@ const openDialog = (
   const later = () => {
     for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
   };
-  const machinesAtom = Atom.make<Machines>(family());
+  const machinesAtom = Atom.make<Machines>(machines);
   /** Null is a machine that has not said yet. */
   const jobsAtom = Atom.make<Record<string, ReadonlyArray<FamilyMoveJob> | null>>({});
   const offAtom = Atom.make("");
   const isAskingAtom = Atom.make(false);
+  /** A machine that takes long to say anything of its threads. */
+  const slowAtom = Atom.make("");
   const asked: Array<string> = [];
   const answer = Atom.family((key: string) => {
-    const { threadIds } = JSON.parse(key) as { threadIds: ReadonlyArray<ThreadId> };
-    return Atom.make(() => {
+    const {
+      machine,
+      threadIds,
+      leaves: isSlow,
+    } = JSON.parse(key) as {
+      machine: string;
+      threadIds: ReadonlyArray<ThreadId>;
+      leaves: boolean;
+    };
+    return Atom.make((get) => {
+      if (get(slowAtom) === machine) return AsyncResult.initial(true);
       asked.push(key);
       return AsyncResult.success(
         threadIds.map((threadId) => ({
@@ -184,6 +198,9 @@ const openDialog = (
           projectId: ProjectId.make("project"),
           obstacle: obstacles[threadId] ?? null,
           ...(leaves[threadId] === undefined ? {} : { leaves: leaves[threadId] }),
+          ...(isSlow || elsewhere[threadId] === undefined
+            ? {}
+            : { elsewhere: elsewhere[threadId] }),
         })),
       );
     });
@@ -201,7 +218,8 @@ const openDialog = (
   const refusing = { machine: "" };
   const done = async () => AsyncResult.success({});
   const server: Parameters<typeof createFamilyMoves>[0] = {
-    inspectAtom: ({ input }) => answer(JSON.stringify(input)),
+    inspectAtom: ({ environmentId, input }) =>
+      answer(JSON.stringify({ machine: environmentId, ...input })),
     jobsAtom: ({ environmentId }) => jobs(environmentId),
     start: async (_registry, target) => {
       started.push(target);
@@ -273,6 +291,7 @@ const openDialog = (
     jobsAtom,
     offAtom,
     isAskingAtom,
+    slowAtom,
     asked,
     started,
     refusing,
@@ -325,6 +344,442 @@ it("starts with the threads on this machine, and shows for each choice what goes
     checked: false,
     disabled: true,
   });
+});
+
+/** Machines this app was never connected to. */
+const ATTIC = "Attic";
+const CELLAR = "Cellar";
+const unseen = (
+  machine: string,
+  id: string,
+  parent: ReturnType<typeof ref>,
+  over: Partial<FamilyMoveElsewhere["threads"][number]> = {},
+): FamilyMoveElsewhere["threads"][number] => ({
+  ...ref(machine, id),
+  parent,
+  title: id,
+  machine,
+  isLead: false,
+  linked: true,
+  ...over,
+});
+const nothing: FamilyMoveElsewhere = { threads: [], answered: [], unasked: [] };
+const allSay = (says: Record<string, Partial<FamilyMoveElsewhere>>) =>
+  Object.fromEntries(
+    Object.values(family())
+      .flat()
+      .map(({ id }) => [id, { ...nothing, ...says[id] }]),
+  );
+
+it("shows the threads on machines it never saw, which stay, and says why", async () => {
+  const { registry, session, view, goes, machinesAtom, jobsAtom, started } = openDialog(
+    {},
+    {},
+    WORKSHOP,
+    allSay({
+      "Release 4.2": {
+        threads: [
+          unseen(ATTIC, "Store texts", root),
+          unseen(CELLAR, "nameless", root, { title: "", machine: "", linked: false }),
+        ],
+        answered: [EnvironmentId.make(ATTIC)],
+        unasked: [{ environmentId: EnvironmentId.make(CELLAR), machine: CELLAR }],
+      },
+      "iOS build": {
+        threads: [unseen(ATTIC, "Screenshots", ref(MINI, "iOS build"))],
+        answered: [EnvironmentId.make(ATTIC)],
+      },
+    }),
+  );
+  const rowOf = (title: string) => {
+    const row = view("choose").rows.find((one) => say(one.title) === title)!;
+    return { depth: row.depth, to: row.to, lines: row.lines.map(say), label: say(row.label) };
+  };
+  expect(rowOf("Store texts")).toEqual({
+    depth: 1,
+    to: null,
+    lines: ["Can’t move. This app is not connected to Attic."],
+    label: "Store texts. Stays on Attic. Can’t move. This app is not connected to Attic.",
+  });
+  expect(rowOf("Screenshots").depth).toBe(2);
+  expect(rowOf("Thread without a known title")).toMatchObject({
+    lines: [
+      "Can’t move. This app is not connected to its machine.",
+      "Its machine has not confirmed that it still belongs here.",
+      "Its link to Release 4.2 may not be updated, because Laptop can’t change anything on its machine.",
+    ],
+    label: expect.stringContaining("Stays on another machine"),
+  });
+  expect(view("choose").choices.map(({ count }) => say(count!))).toEqual([
+    "1 thread",
+    "5 threads",
+    "8 of 11 threads",
+    "5 of 11 threads",
+  ]);
+  expect(view("choose").changed).toBeNull();
+  expect(view("choose").notes.map(say)).toContain(
+    "There may be more threads on Cellar, which this app can’t see.",
+  );
+  session.setChoice(registry, "own");
+  expect(view("choose").rows.find(({ title }) => title === "Store texts")!.check).toEqual({
+    checked: false,
+    disabled: true,
+  });
+
+  // Below one of them is a thread that this app does see. It can go, also before it has begun.
+  registry.set(machinesAtom, {
+    ...family(),
+    [MINI]: [...family()[MINI], shell("Translations", sentBy(ATTIC, "Store texts"))],
+  });
+  session.setChoice(registry, "everywhere");
+  expect(rowOf("Translations")).toMatchObject({ depth: 2, to: WORKSHOP });
+  expect(goes()).toHaveLength(9);
+  await session.start(registry);
+  const { plan } = started[0]!.input;
+  expect(plan.threads.find(({ threadId }) => threadId === "Store texts")).toMatchObject({
+    moves: false,
+  });
+  registry.set(jobsAtom, { [LAPTOP]: [jobOf(plan, () => "waiting")] });
+  expect(
+    view("progress")
+      .rows.filter(({ title }) => title === "Translations" || title === "Store texts")
+      .map(({ label }) => say(label)),
+  ).toEqual(["Store texts. Stays on Attic", "Translations. Not started on Mac mini"]);
+});
+
+it("believes a machine that was asked about its own threads, not an old record of them", () => {
+  const left = shell("Receipt texts", {
+    ...below("Release 4.2"),
+    handoff: { state: "departed", handoffId: "h", label: ATTIC, ...ref(ATTIC, "new") },
+  });
+  const places = placesOf({ [LAPTOP]: [lead("Release 4.2"), left] });
+  const titles = (answered: ReadonlyArray<string>) =>
+    familyTree(
+      places,
+      root,
+      [],
+      new Map([
+        [threadKey(root), { threads: [], answered: answered.map((id) => EnvironmentId.make(id)) }],
+      ]),
+    ).map(({ title, machine }) => [title, machine]);
+  expect(titles([])).toEqual([
+    ["Release 4.2", LAPTOP],
+    ["Receipt texts", ATTIC],
+  ]);
+  expect(titles([ATTIC])).toEqual([["Release 4.2", LAPTOP]]);
+});
+
+it("calls no thread new that is only an old record, nor what is below it", async () => {
+  const { registry, session, view, machinesAtom, jobsAtom, started } = openDialog(
+    {},
+    {},
+    WORKSHOP,
+    allSay({ "Release 4.2": { answered: [EnvironmentId.make(ATTIC)] } }),
+  );
+  const left = shell("Receipt texts", {
+    ...below("Release 4.2"),
+    handoff: { state: "departed", handoffId: "h", label: ATTIC, ...ref(ATTIC, "archived there") },
+  });
+  registry.set(machinesAtom, {
+    ...family(),
+    [LAPTOP]: [...family()[LAPTOP], left],
+    [MINI]: [...family()[MINI], shell("Lone", sentBy(ATTIC, "archived there"))],
+  });
+  const titles = (kind: "choose" | "progress") => view(kind).rows.map(({ title }) => say(title));
+  const chosen = titles("choose");
+  expect(chosen).not.toContain("Receipt texts");
+  await session.start(registry);
+  const job = jobOf(started[0]!.input.plan, () => "waiting");
+  const threads = job.threads.map(({ threadId, state }) => ({ threadId, state }));
+  registry.set(jobsAtom, { [LAPTOP]: [{ ...job, threads }] });
+  expect(titles("progress")).toEqual(chosen);
+});
+
+it("finds the parent of a thread that still names the place its parent left", () => {
+  const OLD = "Old laptop";
+  const titlesOf = (child: OrchestrationV2ThreadShell) =>
+    familyTree(
+      placesOf({
+        [LAPTOP]: [lead("Release 4.2", { movedFrom: ref(OLD, "before") })],
+        [MINI]: [child],
+      }),
+      root,
+      [],
+      new Map([
+        [
+          threadKey(root),
+          { threads: [unseen(MINI, "Child", root)], answered: [EnvironmentId.make(MINI)] },
+        ],
+      ]),
+    ).map(({ title }) => title);
+  const both = ["Release 4.2", "Child"];
+  expect(titlesOf(shell("Child", sentBy(OLD, "before")))).toEqual(both);
+  expect(titlesOf(shell("Child", { tags: [ledByTag("before")] }))).toEqual(both);
+  // One that names no parent has none, whatever a server remembers.
+  expect(titlesOf(shell("Child"))).toEqual(both.slice(0, 1));
+});
+
+it("places a lead under one this app does not see, which it names by its tag alone", () => {
+  const CHAIN = [
+    unseen(ATTIC, "Middle", root),
+    unseen(MINI, "Low", ref(ATTIC, "Middle")),
+    unseen(CELLAR, "Lower", ref(MINI, "Low")),
+    unseen(WORKSHOP, "Lowest", ref(CELLAR, "Lower")),
+  ];
+  const titlesOf = (
+    threads: ReadonlyArray<FamilyMoveElsewhere["threads"][number]>,
+    tag = ledByTag("Middle"),
+  ) =>
+    familyTree(
+      placesOf({
+        [LAPTOP]: [lead("Release 4.2")],
+        [WORKSHOP]: [lead("Lowest", { tags: [ledByTag("Lower")] })],
+        [MINI]: [lead("Low", { tags: [tag] })],
+      }),
+      root,
+      [],
+      new Map([
+        [
+          threadKey(root),
+          {
+            threads,
+            answered: [ATTIC, MINI, CELLAR, WORKSHOP].map((id) => EnvironmentId.make(id)),
+          },
+        ],
+      ]),
+    ).map(({ title, depth }) => [depth, title]);
+  const all = [
+    [0, "Release 4.2"],
+    [1, "Middle"],
+    [2, "Low"],
+    [3, "Lower"],
+    [4, "Lowest"],
+  ];
+  expect(titlesOf(CHAIN)).toEqual(all);
+  expect(titlesOf(CHAIN.toReversed())).toEqual(all);
+  // The lead it had before is not its lead.
+  expect(titlesOf(CHAIN, wasLedByTag(ledByTag("Middle")))).toEqual(all.slice(0, 2));
+  // The tag names no machine, so of two leads with that id it is under neither.
+  const twice = titlesOf([...CHAIN, unseen(CELLAR, "Middle", root)]);
+  expect(twice).toEqual([...all.slice(0, 2), all[1]]);
+});
+
+it("leaves a thread with its lead, whatever lead it had before", () => {
+  const threads = [
+    lead("Release 4.2"),
+    lead("Other"),
+    shell("Child", { ...sentBy(LAPTOP, "Other"), tags: [wasLedByTag(ledByTag("Release 4.2"))] }),
+  ];
+  const titles = (id: string) =>
+    familyTree(placesOf({ [LAPTOP]: threads }), ref(LAPTOP, id)).map(({ title }) => title);
+  expect(titles("Release 4.2")).toEqual(["Release 4.2"]);
+  expect(titles("Other")).toEqual(["Other", "Child"]);
+});
+
+it("leaves a thread out that got another lead, whatever a server said before", () => {
+  const withChild = (over: Partial<OrchestrationV2ThreadShell>): Machines => ({
+    ...family(),
+    [MINI]: [...family()[MINI], lead("Child", over)],
+  });
+  const under = (id: string) => withChild({ tags: [ledByTag(id)] });
+  const open = (machines: Machines) => {
+    const { registry, view, machinesAtom } = openDialog(
+      {},
+      {},
+      WORKSHOP,
+      allSay({
+        "Release 4.2": {
+          threads: [unseen(ATTIC, "Middle", root), unseen(MINI, "Child", ref(ATTIC, "Middle"))],
+          answered: [EnvironmentId.make(ATTIC), EnvironmentId.make(MINI)],
+        },
+      }),
+      machines,
+    );
+    return {
+      titles: () => view("choose").rows.map(({ title }) => title),
+      show: (next: Machines) => registry.set(machinesAtom, next),
+    };
+  };
+  const { titles, show } = open(under("Middle"));
+  expect(titles()).toContain("Child");
+  show(under("Other lead"));
+  expect(titles()).not.toContain("Child");
+  // Also when it did so before the answer came, or before this app saw it.
+  for (const other of [under("Other lead"), withChild(sentBy(ATTIC, "Other lead"))]) {
+    expect(open(other).titles()).not.toContain("Child");
+    const late = open(family());
+    late.show(other);
+    expect(late.titles()).not.toContain("Child");
+  }
+});
+
+it("keeps what is below a lead that its own machine did not confirm, unless the user picks it", async () => {
+  const machines = {
+    ...family(),
+    // On the lead's own machine, where the first choice would take it, and one below that.
+    [LAPTOP]: [
+      ...family()[LAPTOP],
+      lead("Low", { tags: [ledByTag("Middle")] }),
+      shell("Lower", below("Low")),
+    ],
+    [MINI]: [...family()[MINI], shell("Far low", sentBy(ATTIC, "Middle"))],
+  };
+  const openWith = (answered: ReadonlyArray<string>) =>
+    openDialog(
+      {},
+      {},
+      WORKSHOP,
+      allSay({
+        "Release 4.2": {
+          threads: [
+            unseen(ATTIC, "Middle", root, { isLead: true }),
+            unseen(ATTIC, "Lowest", ref(LAPTOP, "Low")),
+          ],
+          answered: answered.map((id) => EnvironmentId.make(id)),
+        },
+      }),
+      machines,
+    );
+  const { registry, session, view, goes, started } = openWith([]);
+  const LOW = ["Low", "Lower", "Far low"];
+  const going = (all: ReadonlyArray<string>) =>
+    LOW.filter((title) => all.some((one) => one.startsWith(`${title}: `)));
+  const countOf = (id: string) => say(view("choose").choices.find((one) => one.id === id)!.count!);
+  const linesOf = (title: string) =>
+    view("choose")
+      .rows.find((row) => row.title === title)!
+      .lines.map(say);
+  const why = [
+    "Attic has not confirmed that Middle still belongs here.",
+    "So it stays unless you choose it.",
+  ];
+  for (const choice of ["machine", "everywhere", "own"] as const) {
+    session.setChoice(registry, choice);
+    expect(going(goes())).toEqual([]);
+    expect(linesOf("Low")).toEqual(why);
+    expect(linesOf("Lower")).toEqual(why);
+  }
+  expect(linesOf("Middle")).toEqual([
+    "Can’t move. This app is not connected to Attic.",
+    "Attic has not confirmed that it still belongs here.",
+  ]);
+  expect([countOf("machine"), countOf("everywhere")]).toEqual([
+    "5 of 7 threads",
+    "8 of 13 threads",
+  ]);
+  session.setChoice(registry, "everywhere");
+  const notes = view("choose").notes.map(say);
+  expect(notes.join(" ")).not.toMatch(/still reports to|keep reporting/);
+  expect(notes).toContain(
+    "Workshop is not linked with Attic. Threads there that still belong here can report, but only while Laptop is on, and their lead cannot steer them.",
+  );
+
+  // Picked by the user it goes, and what is below it still waits to be picked.
+  session.setChoice(registry, "own");
+  session.toggle(registry, threadKey(ref(LAPTOP, "Low")));
+  expect(going(goes())).toEqual(["Low"]);
+  expect(linesOf("Low")).toEqual(why.slice(0, 1));
+  expect(view("choose").notes.map(say).join(" ")).not.toContain("Lowest");
+  await session.start(registry);
+  const { threads } = started[0]!.input.plan;
+  const planned = (title: string) => threads.find((one) => one.title === title);
+  expect(planned("Low")).toMatchObject({ moves: true });
+  expect(planned("Lower")).toMatchObject({ moves: false });
+  expect(threads.filter(({ unconfirmed }) => unconfirmed).map(({ title }) => title)).toEqual([
+    "Middle",
+    "Lowest",
+  ]);
+
+  // Once its machine says that it is still there, they go as before.
+  const sure = openWith([ATTIC]);
+  sure.session.setChoice(sure.registry, "everywhere");
+  expect(going(sure.goes())).toEqual(LOW);
+  expect(sure.view("choose").notes.map(say)).toEqual(
+    expect.arrayContaining([
+      "Threads that stay keep reporting to their lead.",
+      "Workshop is not linked with Attic. Threads there can still report, but only while Laptop is on, and their lead cannot steer them.",
+    ]),
+  );
+});
+
+it("asks only the parent's machine whether it can tell a thread that its parent moved", () => {
+  const child = (linked: boolean) => ({
+    threads: [unseen(ATTIC, "Store texts", root, { linked })],
+    answered: [],
+  });
+  const linkedOf = (here: boolean) => {
+    const says: ReadonlyArray<[string, ReturnType<typeof child>]> = [
+      [threadKey(root), child(here)],
+      [threadKey(ref(MINI, "iOS build")), child(!here)],
+    ];
+    return [says, says.toReversed()].map(
+      (all) =>
+        familyTree(placesOf(family()), root, [], new Map(all)).find(
+          ({ title }) => title === "Store texts",
+        )!.elsewhere!.linked,
+    );
+  };
+  expect(linkedOf(true)).toEqual([true, true]);
+  expect(linkedOf(false)).toEqual([false, false]);
+});
+
+it("opens for every lead, as only a server may know of its threads", () => {
+  const { registry, moves, machinesAtom } = openDialog();
+  registry.set(machinesAtom, { [LAPTOP]: [lead("Alone"), shell("Single")] });
+  const hasFamily = (id: string) =>
+    registry.get(moves.hasFamilyAtom(JSON.stringify(ref(LAPTOP, id))));
+  expect([hasFamily("Alone"), hasFamily("Single")]).toEqual([true, false]);
+});
+
+it("says who is still asked, and lets the lead go alone meanwhile", () => {
+  const { registry, session, view, slowAtom } = openDialog({}, {}, WORKSHOP, allSay({}));
+  const asking = "Still asking Mac mini about the threads there…";
+  const now = () => {
+    const { action, notes } = view("choose");
+    return { enabled: action.enabled, says: notes.map(say).includes(asking) };
+  };
+  registry.set(slowAtom, MINI);
+  expect(now()).toEqual({ enabled: false, says: true });
+  session.setChoice(registry, "thread");
+  expect(now()).toEqual({ enabled: true, says: true });
+  registry.set(slowAtom, LAPTOP);
+  expect(view("choose").action.enabled).toBe(false);
+  registry.set(slowAtom, "");
+  session.setChoice(registry, "machine");
+  expect(now()).toEqual({ enabled: true, says: false });
+});
+
+it("calls no thread new that a server had named before its machine connected", () => {
+  const { registry, view, machinesAtom, offAtom } = openDialog(
+    {},
+    {},
+    MINI,
+    allSay({ "Release 4.2": { threads: [unseen(WORKSHOP, "Store texts", root)] } }),
+  );
+  registry.set(offAtom, WORKSHOP);
+  const rowOf = () => view("choose").rows.find(({ title }) => title === "Store texts");
+  expect(rowOf()).toMatchObject({ to: null, isNew: false });
+  registry.set(machinesAtom, {
+    ...family(),
+    [WORKSHOP]: [shell("Store texts", sentBy(LAPTOP, "Release 4.2"))],
+  });
+  registry.set(offAtom, "");
+  expect(rowOf()).toMatchObject({ isNew: false });
+  expect(view("choose").changed).toBeNull();
+});
+
+it("says that threads may be missing when a server is too old to name them", () => {
+  const { view } = openDialog();
+  expect(view("choose").notes.map(say)).toContain(
+    "There may be more threads on other machines. To see them here, update T3 Code on Laptop, Mac mini.",
+  );
+  const current = openDialog({}, {}, WORKSHOP, allSay({}));
+  expect(
+    current
+      .view("choose")
+      .notes.map(say)
+      .filter((note) => note.startsWith("There may")),
+  ).toEqual([]);
 });
 
 it("says what changed while it is open, and sends exactly what it shows", async () => {
@@ -622,7 +1077,7 @@ it.each([
     session.setDestination(registry, EnvironmentId.make(destination));
     session.setChoice(registry, "own");
     for (const { key, title, check } of view("choose").rows)
-      if (check!.checked !== wanted.includes(title)) session.toggle(registry, key);
+      if (check!.checked !== wanted.includes(say(title))) session.toggle(registry, key);
     const picked = wanted.map((title) => `${title}: ${LAPTOP} to ${destination}`);
     expect(goes()).toEqual(picked);
 

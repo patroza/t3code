@@ -51,6 +51,21 @@
   ],
   "c6a908935a3d206c": ["Se queda en ", ["machine"], ": archivos que Git ignora."],
   "0018cccbb2cfc7f4": ["Se queda en ", ["machine"], ": imágenes y archivos de los mensajes."],
+  "70dc4d4c22904743": "Hilo sin título conocido",
+  "ed39677ee9239b06": "Se queda en otro equipo",
+  "47c47916c46c9322": "Su equipo no ha confirmado que siga perteneciendo aquí.",
+  "72ef5cba32924076": [["machine"], " no ha confirmado que siga perteneciendo aquí."],
+  "8e27feb13afa18d9": [
+    "El equipo de ",
+    ["title"],
+    " no ha confirmado que ese hilo siga perteneciendo aquí."
+  ],
+  "94d36bbb141b8d89": [
+    ["machine"],
+    " no ha confirmado que ",
+    ["title"],
+    " siga perteneciendo aquí."
+  ],
   "987ffa3c28ace030": ["De ", ["machine"], " a ", ["place"]],
   "69c66d062b9f0648": ["Se queda en ", ["machine"]],
   "dfc7a40462acfd5d": ["Moviendo ", ["title"], " a ", ["place"]],
@@ -114,20 +129,6 @@
   "ec99e580d7554ca2": "Sigue trabajando, se mueve al final",
   "43b7fc31723dca62": ["Sigue trabajando, se mueve después de ", ["title"]],
   "c62ab7cede6c923a": "Nuevo desde el inicio, así que no forma parte de este traslado.",
-  "64cdfcc1588521f1": [["place"], " no responde"],
-  "03decfcac2bb43dd": ["El traslado sigue solo cuando ", ["place"], " vuelva."],
-  "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],
-  "1a9936e5b0c38c5f": [
-    "Esperando a que ",
-    ["title"],
-    " termine su turno. Los mensajes nuevos esperan y se mueven con él."
-  ],
-  "e86dfd3bf8d455d8": [
-    "Esperando a que ",
-    ["count"],
-    " hilos terminen sus turnos. Los mensajes nuevos esperan y se mueven con ellos."
-  ],
-  "e07045d4fa056181": "Los líderes siguen trabajando hasta que se mueven.",
   "3efe509556dc41db": [
     ["title"],
     " se estaba moviendo y quizá ya esté en ",
@@ -145,6 +146,7 @@
     ["place"],
     " y sigue informando a su líder."
   ],
+  "107852318473379a": "Lo que no se pudo mover sigue trabajando donde está y sigue informando a su líder.",
   "b43a8f6b5d8860ed": [
     "Esta app no está conectada a ",
     ["machines"],
@@ -152,7 +154,20 @@
     ["place"],
     "."
   ],
-  "107852318473379a": "Lo que no se pudo mover sigue trabajando donde está y sigue informando a su líder.",
+  "64cdfcc1588521f1": [["place"], " no responde"],
+  "03decfcac2bb43dd": ["El traslado sigue solo cuando ", ["place"], " vuelva."],
+  "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],
+  "1a9936e5b0c38c5f": [
+    "Esperando a que ",
+    ["title"],
+    " termine su turno. Los mensajes nuevos esperan y se mueven con él."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Esperando a que ",
+    ["count"],
+    " hilos terminen sus turnos. Los mensajes nuevos esperan y se mueven con ellos."
+  ],
+  "e07045d4fa056181": "Los líderes siguen trabajando hasta que se mueven.",
   "fff7c923551dab70": ["Iniciar en ", ["machines"]],
   "2392a3aff89b00c3": ["Detener, dejar ", ["count"], " en ", ["machine"]],
   "08e015ea4f2d7749": ["Detener, dejar ", ["count"], " donde están"],
@@ -162,6 +177,14 @@
   "de0dadded2d808b3": "Nuevo desde que abriste esto.",
   "ebd78056abdc17e4": "Trabajando. Se mueve cuando termine su turno.",
   "68509e8168607094": "Espera tu respuesta. Se mueve cuando termine su turno.",
+  "c0c5c8673e99f12f": "Por eso se queda, a menos que lo elijas.",
+  "73e459cdb8fd2e4a": [
+    "Puede que su enlace con ",
+    ["parent"],
+    " no se actualice, porque ",
+    ["from"],
+    " no puede cambiar nada en su equipo."
+  ],
   "0c2868d1998af7ae": "Solo este líder",
   "d010c5cf3d6538c2": "Solo este hilo",
   "b51f211e031f7c1b": ["También sus hilos en ", ["machine"]],
@@ -179,8 +202,17 @@
     ]
   ],
   "cfba0c60897b2860": ["Ya no están aquí: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Aún se está preguntando a ", ["machines"], " por los hilos que hay allí…"],
   "a46ab664f242f00d": [["title"], " se queda y sigue informando a ", ["parent"], "."],
   "0d2943de40d66046": "Los hilos que se quedan siguen informando a su líder.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " no está enlazado con ",
+    ["machine"],
+    ". Los hilos de allí que sigan perteneciendo aquí pueden informar, pero solo mientras ",
+    ["from"],
+    " esté encendido, y su líder no puede dirigirlos."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " no está enlazado con ",
@@ -207,8 +239,16 @@
       }
     ]
   ],
+  "80d51bfa9816e393": ["Puede haber más hilos en ", ["machines"], " que esta app no puede ver."],
+  "519e3655d9ab463c": [
+    "Puede haber más hilos en otros equipos. Para verlos aquí, actualiza T3 Code en ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Puede haber más hilos en otros equipos que esta app no puede ver.",
   "ea0773c081002859": "Comprobando si se puede mover…",
   "b1ea3a90eef4aaa9": ["Ya está en ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "No se puede mover. Esta app no está conectada a su equipo.",
   "b43fb573a98a8d29": ["No se puede mover. Esta app no está conectada a ", ["machine"], "."],
   "fd184c881052a5c2": ["No se puede mover. Actualiza primero T3 Code en ", ["machine"], "."],
   "0cfc611f6d4b2b94": [

@@ -51,6 +51,16 @@
   ],
   "c6a908935a3d206c": ["Left on ", ["machine"], ": files that Git ignores."],
   "0018cccbb2cfc7f4": ["Left on ", ["machine"], ": pictures and files in messages."],
+  "70dc4d4c22904743": "Thread without a known title",
+  "ed39677ee9239b06": "Stays on another machine",
+  "47c47916c46c9322": "Its machine has not confirmed that it still belongs here.",
+  "72ef5cba32924076": [["machine"], " has not confirmed that it still belongs here."],
+  "8e27feb13afa18d9": [
+    "The machine of ",
+    ["title"],
+    " has not confirmed that it still belongs here."
+  ],
+  "94d36bbb141b8d89": [["machine"], " has not confirmed that ", ["title"], " still belongs here."],
   "987ffa3c28ace030": [["machine"], " to ", ["place"]],
   "69c66d062b9f0648": ["Stays on ", ["machine"]],
   "dfc7a40462acfd5d": ["Moving ", ["title"], " to ", ["place"]],
@@ -114,6 +124,27 @@
   "ec99e580d7554ca2": "Keeps working, moves last",
   "43b7fc31723dca62": ["Keeps working, moves after ", ["title"]],
   "c62ab7cede6c923a": "New since the start, so it is not part of this move.",
+  "3efe509556dc41db": [
+    ["title"],
+    " was just moving and may already be on ",
+    ["place"],
+    ". It waits, so that it never runs twice."
+  ],
+  "7c96f5a62c7ca285": "If you stop, the thread that has not moved stays where it is.",
+  "2f635bb1623ced0b": [
+    "If you stop, the ",
+    ["count"],
+    " threads that have not moved stay where they are."
+  ],
+  "29001049547e457c": ["What has moved stays on ", ["place"], " and still reports to its lead."],
+  "107852318473379a": "What could not move works on where it is, and still reports to its lead.",
+  "b43a8f6b5d8860ed": [
+    "This app is not connected to ",
+    ["machines"],
+    ". Threads there may still move to ",
+    ["place"],
+    "."
+  ],
   "64cdfcc1588521f1": [["place"], " is not answering"],
   "03decfcac2bb43dd": ["The move goes on by itself when ", ["place"], " is back."],
   "9c4dcf852beca433": [["moved"], " of ", ["total"], " moved"],
@@ -128,27 +159,6 @@
     " threads to finish their turns. New messages to them wait and move with them."
   ],
   "e07045d4fa056181": "Leads keep working until they move.",
-  "3efe509556dc41db": [
-    ["title"],
-    " was just moving and may already be on ",
-    ["place"],
-    ". It waits, so that it never runs twice."
-  ],
-  "7c96f5a62c7ca285": "If you stop, the thread that has not moved stays where it is.",
-  "2f635bb1623ced0b": [
-    "If you stop, the ",
-    ["count"],
-    " threads that have not moved stay where they are."
-  ],
-  "29001049547e457c": ["What has moved stays on ", ["place"], " and still reports to its lead."],
-  "b43a8f6b5d8860ed": [
-    "This app is not connected to ",
-    ["machines"],
-    ". Threads there may still move to ",
-    ["place"],
-    "."
-  ],
-  "107852318473379a": "What could not move works on where it is, and still reports to its lead.",
   "fff7c923551dab70": ["Start on ", ["machines"]],
   "2392a3aff89b00c3": ["Stop, keep ", ["count"], " on ", ["machine"]],
   "08e015ea4f2d7749": ["Stop, keep ", ["count"], " where they are"],
@@ -158,6 +168,14 @@
   "de0dadded2d808b3": "New since you opened this.",
   "ebd78056abdc17e4": "Working. Moves when its turn ends.",
   "68509e8168607094": "Waits for your answer. Moves when its turn ends.",
+  "c0c5c8673e99f12f": "So it stays unless you choose it.",
+  "73e459cdb8fd2e4a": [
+    "Its link to ",
+    ["parent"],
+    " may not be updated, because ",
+    ["from"],
+    " can’t change anything on its machine."
+  ],
   "0c2868d1998af7ae": "Just this lead",
   "d010c5cf3d6538c2": "Just this thread",
   "b51f211e031f7c1b": ["Also its threads on ", ["machine"]],
@@ -175,8 +193,17 @@
     ]
   ],
   "cfba0c60897b2860": ["No longer here: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Still asking ", ["machines"], " about the threads there…"],
   "a46ab664f242f00d": [["title"], " stays, and still reports to ", ["parent"], "."],
   "0d2943de40d66046": "Threads that stay keep reporting to their lead.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " is not linked with ",
+    ["machine"],
+    ". Threads there that still belong here can report, but only while ",
+    ["from"],
+    " is on, and their lead cannot steer them."
+  ],
   "e2dc48d5c5a6e10b": [
     ["place"],
     " is not linked with ",
@@ -203,8 +230,20 @@
       }
     ]
   ],
+  "80d51bfa9816e393": [
+    "There may be more threads on ",
+    ["machines"],
+    ", which this app can’t see."
+  ],
+  "519e3655d9ab463c": [
+    "There may be more threads on other machines. To see them here, update T3 Code on ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "There may be more threads on other machines, which this app can’t see.",
   "ea0773c081002859": "Checking whether it can move…",
   "b1ea3a90eef4aaa9": ["It is on ", ["destination"], " already."],
+  "4dfed21c7cf0b8c7": "Can’t move. This app is not connected to its machine.",
   "b43fb573a98a8d29": ["Can’t move. This app is not connected to ", ["machine"], "."],
   "fd184c881052a5c2": ["Can’t move. Update T3 Code on ", ["machine"], " first."],
   "0cfc611f6d4b2b94": ["Can’t move. ", ["machine"], " is not linked with ", ["destination"], "."],

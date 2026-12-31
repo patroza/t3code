@@ -3,6 +3,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   FamilyMoveChoice,
+  FamilyMoveElsewhere,
   FamilyMoveInspected,
   FamilyMoveObstacle,
 } from "@t3tools/contracts/familyMoveRpc";
@@ -11,7 +12,13 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { familyPointer, isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import {
+  familyPointer,
+  formerLedByTagOf,
+  isLeadThread,
+  ledByTag,
+  ledByTagOf,
+} from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import { msg, type Msg } from "gt-i18n";
 
@@ -33,6 +40,7 @@ export interface FamilyNode {
   readonly ref: ScopedThreadRef;
   readonly parent: ScopedThreadRef | null;
   readonly depth: number;
+  /** Empty when no server knows it, and so is `machine`. */
   readonly title: string;
   readonly machine: string;
   readonly isLead: boolean;
@@ -41,6 +49,13 @@ export interface FamilyNode {
   readonly status: "idle" | "working" | "asking";
   readonly workingSince: number | null;
   readonly place: "ready" | "unreachable" | "old";
+  /**
+   * On a machine this app does not see. False `linked`: its parent's machine cannot change anything
+   * there. False `confirmed`: its own machine did not say that it is still under its parent.
+   */
+  readonly elsewhere?: { readonly linked: boolean | undefined; readonly confirmed: boolean };
+  /** The topmost thread that is not confirmed, this one or one above it. */
+  readonly unsure?: string | undefined;
 }
 
 const refOf = ({ environmentId, threadId }: ScopedThreadRef): ScopedThreadRef => ({
@@ -60,12 +75,27 @@ interface Copy extends ScopedThreadRef {
   readonly shell: OrchestrationV2ThreadShell;
 }
 
+/** A thread on a machine this app does not see. */
+interface Unseen extends ScopedThreadRef {
+  readonly title: string;
+  readonly machine: string;
+  readonly isLead: boolean;
+  readonly linked?: boolean;
+  readonly confirmed?: boolean;
+}
+
+/** The lead's tag. What a thread was led by before says something only of a copy it left behind. */
+const leadTagOf = (shell: OrchestrationV2ThreadShell): string | null =>
+  ledByTagOf(shell) ?? (shell.handoff?.state === "departed" ? formerLedByTagOf(shell) : null);
+
 /** Below `root` in the order of a list: each thread before those under it. */
 export function familyTree(
   places: ReadonlyArray<FamilyPlace>,
   root: ScopedThreadRef,
   /** What the root keeps of threads it sent to machines this app is not connected to. */
   recorded: ReadonlyArray<OrchestrationV2Subagent> = [],
+  /** What the servers know of other machines, by the thread that was asked about. */
+  elsewhere: ReadonlyMap<string, Pick<FamilyMoveElsewhere, "threads" | "answered">> = new Map(),
 ): ReadonlyArray<FamilyNode> {
   const copies = new Map<string, Copy>();
   const byTag = new Map<string, Array<Copy>>();
@@ -78,9 +108,19 @@ export function familyTree(
       if (same === undefined) byTag.set(tag, [copy]);
       else same.push(copy);
     }
+  /** By places this app does not see, the thread that came from there. */
+  const cameFrom = new Map<string, string>();
+  for (const [key, copy] of copies) {
+    const { movedFrom } = copy.shell;
+    if (movedFrom === undefined || copies.has(threadKey(movedFrom))) continue;
+    cameFrom.set(threadKey(movedFrom), key);
+    const tag = ledByTag(movedFrom.threadId);
+    byTag.set(tag, [...(byTag.get(tag) ?? []), copy]);
+  }
   /** Where a thread is now. A relative can still name the place it left. */
   const latest = (ref: ScopedThreadRef): string => {
     let at = threadKey(ref);
+    if (!copies.has(at)) at = cameFrom.get(at) ?? at;
     for (let step = 0; step < MAX_DEPTH; step++) {
       const handoff = copies.get(at)?.shell.handoff;
       if (handoff?.state !== "departed") return at;
@@ -89,7 +129,7 @@ export function familyTree(
     return at;
   };
   const parentOf = ({ environmentId, shell }: Copy): string | null => {
-    const tag = ledByTagOf(shell);
+    const tag = leadTagOf(shell);
     const from = shell.delegatedFrom ?? null;
     if (tag !== null) {
       const named = byTag.get(tag) ?? [];
@@ -105,6 +145,13 @@ export function familyTree(
     return from === null ? null : latest(refOf(from));
   };
   const children = new Map<string, Array<Copy>>();
+  const addChild = (parent: string, copy: Copy) => {
+    const beside = children.get(parent);
+    if (beside === undefined) children.set(parent, [copy]);
+    else beside.push(copy);
+  };
+  /** By the tag of a lead this app does not see, those that name it by that alone. */
+  const tagged = new Map<string, Array<Copy>>();
   for (const copy of copies.values()) {
     const { shell } = copy;
     if (
@@ -116,15 +163,125 @@ export function familyTree(
     )
       continue;
     const parent = parentOf(copy);
-    if (parent === null) continue;
-    const beside = children.get(parent);
-    if (beside === undefined) children.set(parent, [copy]);
-    else beside.push(copy);
+    const tag = ledByTagOf(shell);
+    if (parent !== null) addChild(parent, copy);
+    else if (tag !== null && !byTag.has(tag)) tagged.set(tag, [...(tagged.get(tag) ?? []), copy]);
+  }
+
+  const first = copies.get(latest(root));
+  if (first === undefined) return [];
+  const connected = new Map(places.map((place) => [place.environmentId, place]));
+  const unseen = new Map<string, Map<string, Unseen>>();
+  const parentOfUnseen = new Map<string, string>();
+  const addUnseen = (parent: string, { environmentId, threadId, ...said }: Unseen) => {
+    const key = latest({ environmentId, threadId });
+    // Seen here, or on a connected machine that no longer has it.
+    if (copies.has(key) || connected.get(environmentId)?.connected === true) return;
+    const before = parentOfUnseen.get(key);
+    const known = before === undefined ? undefined : unseen.get(before)?.get(key);
+    if (before !== undefined) unseen.get(before)?.delete(key);
+    parentOfUnseen.set(key, parent);
+    const beside = unseen.get(parent) ?? new Map<string, Unseen>();
+    unseen.set(parent, beside);
+    beside.set(key, {
+      environmentId,
+      threadId,
+      ...said,
+      ...(said.linked === undefined && before === parent && known?.linked !== undefined
+        ? { linked: known.linked }
+        : {}),
+      title: said.title || (known?.title ?? ""),
+      machine: said.machine || (known?.machine ?? ""),
+    });
+  };
+  /** A machine that was asked has the last word on its own threads. */
+  const isDenied = (parent: string, ref: ScopedThreadRef) =>
+    elsewhere.get(parent)?.answered.includes(ref.environmentId) === true;
+  const top = threadKey(first);
+  for (const { remoteChild, title } of recorded)
+    if (remoteChild !== undefined && !isDenied(top, remoteChild))
+      addUnseen(top, {
+        ...refOf(remoteChild),
+        title: title ?? remoteChild.title ?? "",
+        machine: remoteChild.label,
+        isLead: false,
+      });
+  for (const copy of copies.values()) {
+    const { handoff, title } = copy.shell;
+    if (handoff?.state !== "departed") continue;
+    const parent = parentOf(copy);
+    if (parent !== null && !isDenied(parent, handoff))
+      addUnseen(parent, {
+        ...refOf(handoff),
+        title,
+        machine: handoff.label,
+        isLead: isLeadThread(copy.shell),
+      });
+  }
+  // What a thread's own machine said comes last, so it stands.
+  for (const confirmed of [false, true])
+    for (const [asked, { threads, answered }] of elsewhere)
+      for (const { parent, linked, ...thread } of threads) {
+        if (answered.includes(thread.environmentId) !== confirmed) continue;
+        const above = latest(parent);
+        // Only the parent's own machine tells its child of a move, so only its link counts.
+        const isItsMachine = copies.get(above)?.environmentId === copies.get(asked)?.environmentId;
+        addUnseen(above, {
+          ...thread,
+          confirmed,
+          ...(isItsMachine && linked !== undefined ? { linked } : {}),
+        });
+      }
+  const unseenByTag = new Map<string, Array<Unseen & { readonly key: string }>>();
+  for (const beside of unseen.values())
+    for (const [key, one] of beside) {
+      const tag = ledByTag(one.threadId);
+      unseenByTag.set(tag, [...(unseenByTag.get(tag) ?? []), { ...one, key }]);
+    }
+  // A tag names no machine. If it fits leads on several, only one on the thread's own counts.
+  for (const [tag, those] of tagged) {
+    const named = unseenByTag.get(tag) ?? [];
+    for (const copy of those) {
+      const lead =
+        named.find(({ environmentId }) => environmentId === copy.environmentId) ??
+        (named.length === 1 ? named[0] : undefined);
+      if (lead !== undefined) addChild(lead.key, copy);
+    }
   }
 
   const nodes: Array<FamilyNode> = [];
   const seen = new Set<string>();
-  const add = (copy: Copy, parent: ScopedThreadRef | null, depth: number) => {
+  const addBelow = (key: string, ref: ScopedThreadRef, depth: number, unsure?: string) => {
+    const below = [...(children.get(key) ?? [])].sort(
+      (left, right) =>
+        DateTime.toEpochMillis(left.shell.createdAt) -
+        DateTime.toEpochMillis(right.shell.createdAt),
+    );
+    for (const child of below) add(child, ref, depth, unsure);
+    for (const [childKey, child] of unseen.get(key) ?? []) {
+      if (seen.has(childKey) || depth > MAX_DEPTH) continue;
+      seen.add(childKey);
+      const confirmed = child.confirmed === true;
+      const isUnsure = unsure ?? (confirmed ? undefined : childKey);
+      nodes.push({
+        key: childKey,
+        ref: refOf(child),
+        parent: ref,
+        depth,
+        title: child.title,
+        machine: connected.get(child.environmentId)?.machine ?? child.machine,
+        isLead: child.isLead,
+        pointer: "",
+        status: "idle",
+        workingSince: null,
+        place: "unreachable",
+        elsewhere: { linked: child.linked, confirmed },
+        unsure: isUnsure,
+      });
+      addBelow(childKey, refOf(child), depth + 1, isUnsure);
+    }
+  };
+  const add = (copy: Copy, parent: ScopedThreadRef | null, depth: number, unsure?: string) => {
     const key = threadKey(copy);
     if (seen.has(key) || depth > MAX_DEPTH) return;
     seen.add(key);
@@ -145,41 +302,11 @@ export function familyTree(
           ? DateTime.toEpochMillis(shell.latestRunStartedAt)
           : null,
       place: !place.connected ? "unreachable" : place.able ? "ready" : "old",
+      unsure,
     });
-    const below = [...(children.get(key) ?? [])].sort(
-      (left, right) =>
-        DateTime.toEpochMillis(left.shell.createdAt) -
-        DateTime.toEpochMillis(right.shell.createdAt),
-    );
-    for (const child of below) add(child, refOf(copy), depth + 1);
+    addBelow(key, refOf(copy), depth + 1, unsure);
   };
-  const first = copies.get(latest(root));
-  if (first === undefined) return nodes;
   add(first, null, 0);
-  for (const { remoteChild, title } of recorded) {
-    if (remoteChild === undefined) continue;
-    const key = latest(remoteChild);
-    // Known here, or on a connected machine that no longer has it.
-    if (seen.has(key) || copies.has(key)) continue;
-    if (
-      places.some((place) => place.connected && place.environmentId === remoteChild.environmentId)
-    )
-      continue;
-    seen.add(key);
-    nodes.push({
-      key,
-      ref: refOf(remoteChild),
-      parent: refOf(first),
-      depth: 1,
-      title: title ?? remoteChild.title ?? remoteChild.label,
-      machine: remoteChild.label,
-      isLead: false,
-      pointer: "",
-      status: "idle",
-      workingSince: null,
-      place: "unreachable",
-    });
-  }
   return nodes;
 }
 
@@ -237,11 +364,14 @@ export function familyRows(input: {
                 : answer.needsProject === true && projectId === undefined
                   ? "project"
                   : null;
+    // One that may have another lead by now goes only when the user picks it.
     const isWanted =
-      choice === "everywhere" ||
-      (choice === "own" && picked.has(node.key)) ||
-      (choice === "machine" && environmentId === root?.ref.environmentId) ||
-      (choice === "thread" && node === root);
+      choice === "own"
+        ? picked.has(node.key)
+        : node.unsure === undefined &&
+          (choice === "everywhere" ||
+            (choice === "machine" && environmentId === root?.ref.environmentId) ||
+            (choice === "thread" && node === root));
     return {
       node,
       obstacle,
@@ -270,6 +400,7 @@ export const familyObstacleLabel = (
     case "there":
       return msg`It is on ${{ destination }} already.`;
     case "unreachable":
+      if (machine === "") return msg("Can’t move. This app is not connected to its machine.");
       return msg`Can’t move. This app is not connected to ${{ machine }}.`;
     case "old":
       return msg`Can’t move. Update T3 Code on ${{ machine }} first.`;

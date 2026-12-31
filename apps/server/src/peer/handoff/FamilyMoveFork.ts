@@ -41,6 +41,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ProjectService from "../../project/ProjectService.ts";
 import { forkParked } from "../../serverActivation.ts";
 import * as PeerLinks from "../PeerLinks.ts";
+import { makeElsewhere } from "./FamilyElsewhereFork.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as ThreadDeparture from "./ThreadDepartureFork.ts";
 import * as ThreadHandoff from "./ThreadHandoff.ts";
@@ -130,6 +131,7 @@ const make = Effect.gen(function* () {
   const handoffs = yield* ThreadHandoff.ThreadHandoff;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const here = yield* environment.getEnvironmentId;
+  const elsewhereOf = yield* makeElsewhere;
   const scope = yield* Effect.scope;
   const wake = yield* Queue.sliding<void>(1);
   const oneStep = yield* Semaphore.make(1);
@@ -417,7 +419,8 @@ const make = Effect.gen(function* () {
     threadIds,
     leaves,
   }) {
-    const link = (yield* links.list).find(({ environmentId }) => environmentId === destination);
+    const linked = yield* links.list;
+    const link = linked.find(({ environmentId }) => environmentId === destination);
     const peer =
       link === undefined || link.status !== "reachable"
         ? undefined
@@ -487,6 +490,8 @@ const make = Effect.gen(function* () {
       if (thread.archivedAt !== null) return is("archived");
       if (linkOrigin !== undefined && linkOriginIsFenced(linkOrigin)) return is("limited");
       if (linkObstacle !== null) return { ...known, obstacle: linkObstacle };
+      // Asked only for what is under it.
+      if (destination === here) return isThere;
       // One that can do all this may still refuse what waits in the queue.
       if (
         peer !== undefined &&
@@ -512,8 +517,18 @@ const make = Effect.gen(function* () {
       const answer = yield* answerOf(thread, cwd);
       return [leaves ? { ...answer, leaves: yield* departure.leaves(threadId, cwd) } : answer];
     });
-    const inspected = yield* Effect.forEach(threadIds, one, { concurrency: INSPECTED_AT_ONCE });
-    return inspected.flat();
+    const [inspected, elsewhere] = yield* Effect.all(
+      [
+        Effect.forEach(threadIds, one, { concurrency: INSPECTED_AT_ONCE }),
+        leaves ? Effect.undefined : elsewhereOf(threadIds, linked),
+      ],
+      { concurrency: 2 },
+    );
+    return inspected
+      .flat()
+      .map((answer) =>
+        elsewhere === undefined ? answer : { ...answer, elsewhere: elsewhere(answer.threadId) },
+      );
   }, Effect.mapError(unavailable));
 
   /** Threads here that differ from the tree the user saw. */

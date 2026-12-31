@@ -291,7 +291,7 @@ The same menu entry moves a lead together with the threads under it. It works fo
 - **All its threads, everywhere.** Threads on other machines go to the chosen one too, where their machine is linked with it.
 - **Choose threads.** Tick the ones that should go.
 
-The list below shows every thread with the machine it is on, where it goes or that it stays, and why one cannot move. The button says how many go. Nothing moves before you press it, and what the list shows is what happens. If a thread was added or changed while you looked, the dialog says so first. One that is added after the start is shown, but not moved.
+The list below shows every thread with the machine it is on, where it goes or that it stays, and why one cannot move. The button says how many go. Nothing moves before you press it, and what the list shows is what happens. If a thread was added or changed while you looked, the dialog says so first. One that is added after the start is shown, but not moved. That includes threads on machines this app is not connected to, as far as the servers know of them. Those stay where they are. If a machine could not be asked, or its server is too old to say, the dialog tells you that there may be more.
 
 - **One thread moves at a time, leads after their threads.** A thread that works or waits for your answer moves when its turn ends. If its agent has subagents of its own still at work, it waits for them too, and the others go first. Until then its leads go on working where they are.
 - **What you send to a thread that is about to move** waits and moves with it. If you stop its turn, the message stays on hold at the new place until you send it.

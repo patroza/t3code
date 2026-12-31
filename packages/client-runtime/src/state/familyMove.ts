@@ -12,6 +12,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   FAMILY_MOVE_WS_METHODS,
   type FamilyMoveChoice,
+  type FamilyMoveElsewhere,
   type FamilyMoveInspected,
   type FamilyMoveJob,
   type FamilyMovePlan,
@@ -79,7 +80,7 @@ export interface FamilyMoveRow {
   /** Where it is, or was when the move began. */
   readonly environmentId: EnvironmentId;
   readonly depth: number;
-  readonly title: string;
+  readonly title: FamilyText;
   readonly isLead: boolean;
   readonly machine: string;
   /** Where it goes. Null when it stays. */
@@ -181,6 +182,26 @@ const leavesLines = (leaves: ThreadMoveLeaves | undefined, machine: string): Arr
           : []),
       ];
 
+const titleText = (title: string): FamilyText => title || msg("Thread without a known title");
+/** Said where no server knows the name of its machine. */
+const staysSomewhere = (machine: string): FamilyText | null =>
+  machine === "" ? msg("Stays on another machine") : null;
+
+/** Why it is not certain that a thread belongs to this family. */
+const unsureLine =
+  (node: FamilyNode, unconfirmed: FamilyNode): FamilyText =>
+  (m) => {
+    const { machine } = unconfirmed;
+    if (node === unconfirmed)
+      return machine === ""
+        ? m(msg("Its machine has not confirmed that it still belongs here."))
+        : m(msg`${{ machine }} has not confirmed that it still belongs here.`);
+    const title = familyText(titleText(unconfirmed.title), m);
+    return machine === ""
+      ? m(msg`The machine of ${{ title }} has not confirmed that it still belongs here.`)
+      : m(msg`${{ machine }} has not confirmed that ${{ title }} still belongs here.`);
+  };
+
 const labelOf =
   (
     { title, machine, to, status, lines }: Omit<FamilyMoveRow, "label">,
@@ -188,7 +209,7 @@ const labelOf =
   ): FamilyText =>
   (m) =>
     [
-      title,
+      familyText(title, m),
       status !== null
         ? familyText(status, m)
         : to === null
@@ -379,7 +400,7 @@ export function familyProgress(input: {
       key: threadKey(thread),
       environmentId: thread.environmentId,
       depth: depthOf(thread),
-      title: thread.title,
+      title: titleText(thread.title),
       isLead: thread.isLead,
       machine,
       to: null,
@@ -395,7 +416,7 @@ export function familyProgress(input: {
       tone: FamilyMoveRow["tone"],
       lines: ReadonlyArray<FamilyText> = [],
     ) => withLabel({ ...base, status, tone, lines });
-    if (!thread.moves) return say(null, "muted");
+    if (!thread.moves) return say(staysSomewhere(machine), "muted");
     switch (state?.state) {
       case undefined:
         if (hasLeft(thread)) return say(msg`No longer on ${{ machine }}`, "muted");
@@ -440,19 +461,26 @@ export function familyProgress(input: {
   const known = new Set(plan.threads.map(threadKey));
   for (const { job } of parts.values())
     for (const state of job.threads) if (state.to !== undefined) known.add(threadKey(state.to));
+  // One on a machine this app does not see may only be an old record, so it is not called new.
+  const unsure = new Set<string>();
   for (const node of nodes) {
     if (known.has(node.key)) continue;
+    const isUnder = node.parent !== null && unsure.has(threadKey(node.parent));
+    if (node.elsewhere !== undefined || isUnder) {
+      unsure.add(node.key);
+      continue;
+    }
     const { key, depth, title, isLead, machine } = node;
     rows.push(
       withLabel({
         key,
         environmentId: node.ref.environmentId,
         depth,
-        title,
+        title: titleText(title),
         isLead,
         machine,
         to: null,
-        status: null,
+        status: staysSomewhere(machine),
         tone: "muted",
         lines: [msg("New since the start, so it is not part of this move.")],
         isNew: true,
@@ -585,6 +613,12 @@ const isUnfinished = (move: Move) =>
   });
 const hasFailed = (move: Move) =>
   [...move.parts.values()].some(({ job }) => job.threads.some(({ state }) => state === "failed"));
+
+interface Picked {
+  readonly keys: ReadonlySet<string>;
+  /** Those of them that the user picked, rather than the dialog. */
+  readonly byUser: ReadonlySet<string>;
+}
 
 interface Suggested {
   readonly destination?: EnvironmentId | undefined;
@@ -800,7 +834,7 @@ export function createFamilyMoves(
     const rootTree = treeOf(root);
     const destinationAtom = Atom.make<EnvironmentId | null>(suggested.destination ?? null);
     const choiceAtom = Atom.make<FamilyMoveChoice>(suggested.choice ?? "machine");
-    const pickedAtom = Atom.make<ReadonlySet<string> | null>(null);
+    const pickedAtom = Atom.make<Picked | null>(null);
     const projectsAtom = Atom.make<ReadonlyMap<string, ProjectId>>(new Map());
     const errorAtom = Atom.make<FamilyText | null>(null);
     const startingAtom = Atom.make(false);
@@ -829,13 +863,10 @@ export function createFamilyMoves(
         : { environmentId: target.environmentId, label: target.label };
     });
 
-    /** What is asked about the threads, by machine: a quick answer, and one that takes longer. */
-    const asksAtom = Atom.make((get) => {
-      const target = get(targetAtom);
-      if (target === null) return [];
+    /** What is asked about threads, by machine: a quick answer, and one that takes longer. */
+    const asksAbout = (nodes: ReadonlyArray<FamilyNode>, destination: EnvironmentId) => {
       const byMachine = new Map<EnvironmentId, Array<ThreadId>>();
-      for (const { ref, place } of get(rootTree)) {
-        if (place !== "ready" || ref.environmentId === target.environmentId) continue;
+      for (const { ref } of nodes) {
         const ids = byMachine.get(ref.environmentId);
         if (ids === undefined) byMachine.set(ref.environmentId, [ref.threadId]);
         else ids.push(ref.threadId);
@@ -845,24 +876,70 @@ export function createFamilyMoves(
           const from = part * INSPECTED_AT_ONCE;
           const threadIds = ids.slice(from, from + INSPECTED_AT_ONCE);
           const ask = (leaves: boolean) =>
-            inspectAtom({
-              environmentId,
-              input: { destination: target.environmentId, threadIds, leaves },
-            });
-          return { environmentId, quick: ask(false), slow: ask(true) };
+            inspectAtom({ environmentId, input: { destination, threadIds, leaves } });
+          return {
+            environmentId,
+            quick: ask(false),
+            // One that is there already is only asked what is under it.
+            slow: environmentId === destination ? null : ask(true),
+          };
         }),
       );
+    };
+    const isReady = ({ place }: FamilyNode) => place === "ready";
+    /** The tree with what the servers know of other machines, and all that was asked for it. */
+    const askedAtom = Atom.make((get) => {
+      const target = get(targetAtom);
+      const places = get(placesAtom);
+      const recorded = get(input.subagentsAtom(root))?.subagents;
+      const elsewhere = new Map<string, FamilyMoveElsewhere>();
+      const asks: Array<ReturnType<typeof asksAbout>[number]> = [];
+      const asked = new Set<string>();
+      let nodes = get(rootTree);
+      // Below a thread on another machine there can be one this app sees, so it is asked as well.
+      while (target !== null) {
+        const next = nodes.filter((node) => isReady(node) && !asked.has(node.key));
+        if (next.length === 0) break;
+        for (const { key } of next) asked.add(key);
+        const more = asksAbout(next, target.environmentId);
+        asks.push(...more);
+        for (const { environmentId, quick } of more)
+          for (const answer of AsyncResult.getOrElse(get(quick), () => []))
+            if (answer.elsewhere !== undefined) {
+              elsewhere.set(
+                threadKey({ environmentId, threadId: answer.threadId }),
+                answer.elsewhere,
+              );
+            }
+        nodes = familyTree(places, root, recorded, elsewhere);
+      }
+      return { nodes, asks, elsewhere };
+    });
+    /** Those a server named before this app saw them itself, and what is below them. */
+    const namedAtom = Atom.make((get): ReadonlySet<string> => {
+      const { nodes, elsewhere } = get(askedAtom);
+      const said = new Set(
+        [...elsewhere.values()].flatMap(({ threads }) => threads.map(threadKey)),
+      );
+      const now = new Set<string>();
+      for (const { key, parent, elsewhere: isUnseen } of nodes)
+        if (
+          (isUnseen !== undefined && said.has(key)) ||
+          (parent !== null && now.has(threadKey(parent)))
+        )
+          now.add(key);
+      return new Set([...(Option.getOrNull(get.self<ReadonlySet<string>>()) ?? []), ...now]);
     });
     const inspectionAtom = Atom.make((get) => {
       const answers = new Map<string, FamilyMoveInspected>();
       const failed = new Map<EnvironmentId, string>();
-      for (const { environmentId, quick: quickAtom, slow: slowAtom } of get(asksAtom)) {
+      for (const { environmentId, quick: quickAtom, slow: slowAtom } of get(askedAtom).asks) {
         const quick = get(quickAtom);
         if (quick._tag === "Failure") {
           const error = Cause.squash(quick.cause);
           failed.set(environmentId, error instanceof Error ? error.message : "");
         }
-        const slow = AsyncResult.getOrElse(get(slowAtom), () => null);
+        const slow = slowAtom === null ? null : AsyncResult.getOrElse(get(slowAtom), () => null);
         for (const one of slow ?? AsyncResult.getOrElse(quick, () => []))
           answers.set(threadKey({ environmentId, threadId: one.threadId }), one);
       }
@@ -871,7 +948,7 @@ export function createFamilyMoves(
 
     const rowStatesAtom = Atom.make((get): ReadonlyArray<FamilyRowState> => {
       const target = get(targetAtom);
-      const nodes = get(rootTree);
+      const { nodes } = get(askedAtom);
       if (target === null) return [];
       const { answers, failed } = get(inspectionAtom);
       return familyRows({
@@ -881,7 +958,7 @@ export function createFamilyMoves(
         failed,
         projects: get(projectsAtom),
         choice: get(choiceAtom),
-        picked: get(pickedAtom) ?? sameMachine(nodes),
+        picked: picksIn(nodes, get(pickedAtom)),
       });
     });
     const sameMachine = (nodes: ReadonlyArray<FamilyNode>): ReadonlySet<string> =>
@@ -890,6 +967,17 @@ export function createFamilyMoves(
           .filter(({ ref }) => ref.environmentId === nodes[0]?.ref.environmentId)
           .map(({ key }) => key),
       );
+    const picksIn = (
+      nodes: ReadonlyArray<FamilyNode>,
+      picked: Picked | null,
+    ): ReadonlySet<string> => {
+      const { keys, byUser } = picked ?? { keys: sameMachine(nodes), byUser: new Set<string>() };
+      return new Set(
+        nodes
+          .filter(({ key, unsure }) => (unsure === undefined ? keys : byUser).has(key))
+          .map(({ key }) => key),
+      );
+    };
 
     /** While this dialog is open, a machine that is away or not heard yet stays as last seen. */
     const seenJobsAtom = Atom.make(
@@ -925,7 +1013,7 @@ export function createFamilyMoves(
 
     const chooseView = (get: Atom.AtomContext): FamilyMoveView => {
       const options = get(optionsAtom);
-      const nodes = get(rootTree);
+      const { nodes, asks, elsewhere } = get(askedAtom);
       const target = get(targetAtom);
       const [first] = nodes;
       if (first === undefined || (options._tag !== "Success" && options._tag !== "Failure"))
@@ -935,32 +1023,50 @@ export function createFamilyMoves(
       const { answers } = get(inspectionAtom);
       const place = target?.label ?? "";
       const opened = get(openedAtom);
-      const current = new Set(nodes.map(({ key }) => key));
-      const isNew = (key: string) => opened !== null && !opened.has(key);
+      // What a server adds is late, not new.
+      const seen = new Set(get(rootTree).map(({ key }) => key));
+      const current = new Set([...seen, ...nodes.map(({ key }) => key)]);
+      const named = get(namedAtom);
+      const isNew = (key: string) =>
+        opened !== null && seen.has(key) && !opened.has(key) && !named.has(key);
       const added = nodes.filter(({ key }) => isNew(key)).length;
       const gone = [...(opened ?? [])]
         .filter(([key]) => !current.has(key))
-        .map(([, title]) => title);
+        .flatMap(([, title]) => (title === "" ? [] : [title]));
+
+      const byKey = new Map(nodes.map((node) => [node.key, node]));
+      const parentOf = ({ parent }: FamilyNode) =>
+        parent === null ? undefined : byKey.get(threadKey(parent));
+      const goingKeys = new Set(states.flatMap(({ node, goes }) => (goes ? [node.key] : [])));
+      /** Stays while its parent goes, and the machine its parent leaves cannot tell it. */
+      const losesParent = (node: FamilyNode) =>
+        node.elsewhere?.linked === false && goingKeys.has(parentOf(node)?.key ?? "");
 
       const rows = states.map((state): FamilyMoveRow => {
         const { node, goes, obstacle } = state;
         const { ref, key, depth, title, isLead, machine, status } = node;
-        const isWanted =
-          obstacle !== null &&
-          (choice === "own" ||
-            choice === "everywhere" ||
-            (choice === "machine" && ref.environmentId === first.ref.environmentId) ||
-            (choice === "thread" && node === first));
-        const why = isWanted ? familyObstacleLabel(state, place) : null;
+        const isInChoice =
+          node.elsewhere !== undefined ||
+          choice === "own" ||
+          choice === "everywhere" ||
+          (choice === "machine" && ref.environmentId === first.ref.environmentId) ||
+          (choice === "thread" && node === first);
+        const unconfirmed =
+          node.unsure !== undefined && isInChoice ? byKey.get(node.unsure) : undefined;
+        const couldPick =
+          unconfirmed !== undefined &&
+          (obstacle === null ||
+            (choice !== "own" && (obstacle === "checking" || obstacle === "project")));
+        const why = isInChoice && !couldPick ? familyObstacleLabel(state, place) : null;
         return withLabel({
           key,
           environmentId: ref.environmentId,
           depth,
-          title,
+          title: titleText(title),
           isLead,
           machine,
           to: goes ? place : null,
-          status: null,
+          status: staysSomewhere(machine),
           tone: goes ? "plain" : "muted",
           lines: [
             ...(isNew(key) ? [msg("New since you opened this.")] : []),
@@ -970,6 +1076,13 @@ export function createFamilyMoves(
               : []),
             ...(goes ? leavesLines(answers.get(key)?.leaves, machine) : []),
             ...(why === null ? [] : [why]),
+            ...(unconfirmed === undefined ? [] : [unsureLine(node, unconfirmed)]),
+            ...(couldPick && !goes ? [msg("So it stays unless you choose it.")] : []),
+            ...(losesParent(node)
+              ? [
+                  msg`Its link to ${{ parent: parentOf(node)!.title }} may not be updated, because ${{ from: parentOf(node)!.machine }} can’t change anything on its machine.`,
+                ]
+              : []),
           ],
           isNew: isNew(key),
           check: choice === "own" ? { checked: goes, disabled: obstacle !== null } : null,
@@ -985,7 +1098,7 @@ export function createFamilyMoves(
           failed: get(inspectionAtom).failed,
           projects: get(projectsAtom),
           choice: id,
-          picked: get(pickedAtom) ?? sameMachine(nodes),
+          picked: picksIn(nodes, get(pickedAtom)),
         }).filter(({ goes }) => goes).length;
       const onMachine = sameMachine(nodes).size;
       const totals = { thread: 1, machine: onMachine, everywhere: nodes.length, own: nodes.length };
@@ -997,18 +1110,18 @@ export function createFamilyMoves(
       };
 
       const going = states.filter(({ goes }) => goes);
-      const goingKeys = new Set(going.map(({ node }) => node.key));
-      const staying = states.filter(({ goes }) => !goes);
-      const byKey = new Map(nodes.map((node) => [node.key, node]));
-      const parentOf = ({ parent }: FamilyNode) =>
-        parent === null ? undefined : byKey.get(threadKey(parent));
-      const topStaying = staying.filter(({ node }) => {
-        const parent = parentOf(node);
-        return parent !== undefined && goingKeys.has(parent.key);
-      });
-      const [only] = topStaying;
+      const topStaying = states.filter(
+        ({ node, goes }) => !goes && goingKeys.has(parentOf(node)?.key ?? "") && !losesParent(node),
+      );
+      const stillReport = topStaying.filter(({ node }) => node.elsewhere?.confirmed !== false);
+      const [only] = stillReport;
       const unlinked =
         target === null ? [] : unlinkedMachines(get, target.environmentId, topStaying);
+      const unsureMachines = new Set(
+        topStaying.flatMap(({ node }) =>
+          node.elsewhere?.confirmed === false ? [node.machine] : [],
+        ),
+      );
       const waitsHere = get(input.outboxKeysAtom);
       const unsent = going.filter(({ node }) => waitsHere.has(node.key));
       const seenProjects = new Set<string>();
@@ -1018,19 +1131,31 @@ export function createFamilyMoves(
           return [];
         const key = familyProjectKey(node.ref.environmentId, answer.projectId);
         const isUsed =
-          choice === "everywhere" ||
           choice === "own" ||
-          node.ref.environmentId === first.ref.environmentId;
+          (node.unsure === undefined &&
+            (choice === "everywhere" || node.ref.environmentId === first.ref.environmentId));
         if (seenProjects.has(key) || !isUsed) return [];
         seenProjects.add(key);
         return [{ key, threadRef: node.ref, machine: node.machine, projectId }];
       });
-      const isChecking = states.some(
-        ({ obstacle, node }) =>
-          obstacle === "checking" &&
-          (choice !== "thread" || node === first) &&
-          (choice !== "machine" || node.ref.environmentId === first.ref.environmentId),
+      const quickAnswers = asks.map(({ environmentId, quick }) => ({
+        environmentId,
+        answer: get(quick),
+      }));
+      const stillAsked = new Set(
+        quickAnswers.flatMap(({ environmentId, answer }) =>
+          answer._tag === "Initial" ? [environmentId] : [],
+        ),
       );
+      // What is under it does not matter for one that goes alone. The servers still compare.
+      const isChecking =
+        (choice !== "thread" && stillAsked.size > 0) ||
+        states.some(
+          ({ obstacle, node }) =>
+            obstacle === "checking" &&
+            (choice !== "thread" || node === first) &&
+            (choice !== "machine" || node.ref.environmentId === first.ref.environmentId),
+        );
       const starting = get(startingAtom);
       return {
         kind: "choose",
@@ -1067,17 +1192,25 @@ export function createFamilyMoves(
                     : [m(msg`No longer here: ${{ titles: gone.join(", ") }}.`)]),
                 ].join(" "),
         notes: [
-          ...(topStaying.length === 0
+          // Before the first thread is checked, its row says so.
+          ...(stillAsked.size === 0 || states[0]?.obstacle === "checking"
             ? []
-            : topStaying.length === 1 && choice !== "own"
+            : [
+                msg`Still asking ${{ machines: machineNames(get, stillAsked) }} about the threads there…`,
+              ]),
+          ...(stillReport.length === 0
+            ? []
+            : stillReport.length === 1 && choice !== "own" && only!.node.title !== ""
               ? [
                   msg`${{ title: only!.node.title }} stays, and still reports to ${{ parent: parentOf(only!.node)?.title ?? "" }}.`,
                 ]
               : [msg("Threads that stay keep reporting to their lead.")]),
-          ...unlinked.map(
-            (machine) =>
-              msg`${{ place }} is not linked with ${{ machine }}. Threads there can still report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`,
+          ...unlinked.map((machine) =>
+            unsureMachines.has(machine)
+              ? msg`${{ place }} is not linked with ${{ machine }}. Threads there that still belong here can report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`
+              : msg`${{ place }} is not linked with ${{ machine }}. Threads there can still report, but only while ${{ from: first.machine }} is on, and their lead cannot steer them.`,
           ),
+          ...(target === null ? [] : unseenNotes(get, nodes, quickAnswers, elsewhere)),
           msg(
             "The moved thread gets a new thread ID. Rights that other tools gave the old ID do not carry over.",
           ),
@@ -1105,6 +1238,57 @@ export function createFamilyMoves(
       };
     };
 
+    const machineNames = (get: Atom.AtomContext, ids: ReadonlySet<EnvironmentId>) =>
+      get(placesAtom)
+        .filter(({ environmentId }) => ids.has(environmentId))
+        .map(({ machine }) => machine)
+        .join(", ");
+
+    /** Where the family may have more threads than the list shows. */
+    const unseenNotes = (
+      get: Atom.AtomContext,
+      nodes: ReadonlyArray<FamilyNode>,
+      quickAnswers: ReadonlyArray<{
+        readonly environmentId: EnvironmentId;
+        readonly answer: AsyncResult.AsyncResult<ReadonlyArray<FamilyMoveInspected>, unknown>;
+      }>,
+      elsewhere: ReadonlyMap<string, FamilyMoveElsewhere>,
+    ): ReadonlyArray<FamilyText> => {
+      const places = new Map(get(placesAtom).map((place) => [place.environmentId, place]));
+      const unasked = new Map(
+        [...elsewhere.values()]
+          .flatMap((one) => one.unasked)
+          .filter(({ environmentId }) => places.get(environmentId)?.connected !== true)
+          .map(({ environmentId, machine }) => [environmentId, machine]),
+      );
+      const older = new Set(
+        nodes.filter(({ place }) => place === "old").map(({ machine }) => machine),
+      );
+      let isSilent = [...unasked.values()].includes("");
+      for (const { environmentId, answer } of quickAnswers) {
+        if (answer._tag === "Failure") isSilent = true;
+        if (answer._tag !== "Success") continue;
+        if (answer.value.some((one) => one.elsewhere === undefined))
+          older.add(places.get(environmentId)?.machine ?? "");
+      }
+      const machines = [...new Set(unasked.values())].filter((machine) => machine !== "");
+      return [
+        ...(machines.length === 0
+          ? []
+          : [
+              msg`There may be more threads on ${{ machines: machines.join(", ") }}, which this app can’t see.`,
+            ]),
+        ...(older.size === 0
+          ? []
+          : [
+              msg`There may be more threads on other machines. To see them here, update T3 Code on ${{ machines: [...older].join(", ") }}.`,
+            ]),
+        ...(isSilent && machines.length === 0 && older.size === 0
+          ? [msg("There may be more threads on other machines, which this app can’t see.")]
+          : []),
+      ];
+    };
+
     /** Machines of threads that stay, which the new place could not reach. */
     const unlinkedMachines = (
       get: Atom.AtomContext,
@@ -1123,7 +1307,9 @@ export function createFamilyMoves(
           staying
             .filter(
               ({ node }) =>
-                node.ref.environmentId !== destination && !linked.has(node.ref.environmentId),
+                node.machine !== "" &&
+                node.ref.environmentId !== destination &&
+                !linked.has(node.ref.environmentId),
             )
             .map(({ node }) => node.machine),
         ),
@@ -1136,7 +1322,19 @@ export function createFamilyMoves(
       if (move === null) return chooseView(get);
       const connected = get(connectedAtom);
       const rootState = stateIn(move, move.plan.root);
-      const nodes = get(treeOf(rootState?.to ?? move.plan.root));
+      const at = rootState?.to ?? move.plan.root;
+      // What the servers said of other machines stays in the plan, and holds what is below it.
+      const planned = move.plan.threads.flatMap(({ parent, ...thread }) =>
+        parent === null ? [] : [{ ...thread, parent, linked: true }],
+      );
+      const nodes = familyTree(
+        get(placesAtom),
+        at,
+        get(input.subagentsAtom(at))?.subagents,
+        new Map([
+          ["", { threads: planned, answered: planned.map(({ environmentId }) => environmentId) }],
+        ]),
+      );
       return familyProgress({
         move,
         nodes,
@@ -1214,9 +1412,16 @@ export function createFamilyMoves(
         registry.set(choiceAtom, choice);
       },
       toggle: (registry: AtomRegistry.AtomRegistry, key: string) => {
-        const picked = new Set(registry.get(pickedAtom) ?? sameMachine(registry.get(rootTree)));
-        if (!picked.delete(key)) picked.add(key);
-        registry.set(pickedAtom, picked);
+        const { nodes } = registry.get(askedAtom);
+        const before = registry.get(pickedAtom);
+        const keys = new Set(before?.keys ?? sameMachine(nodes));
+        const byUser = new Set(before?.byUser);
+        const isPicked = picksIn(nodes, before).has(key);
+        for (const all of [keys, byUser]) {
+          if (isPicked) all.delete(key);
+          else all.add(key);
+        }
+        registry.set(pickedAtom, { keys, byUser });
       },
       setProject: (registry: AtomRegistry.AtomRegistry, key: string, projectId: ProjectId) =>
         registry.set(projectsAtom, new Map([...registry.get(projectsAtom), [key, projectId]])),
@@ -1239,6 +1444,7 @@ export function createFamilyMoves(
               pointer: node.pointer,
               isLead: node.isLead,
               moves: goes,
+              ...(node.elsewhere?.confirmed === false ? { unconfirmed: true } : {}),
               ...(projectId === undefined ? {} : { projectId }),
               ...(suggested.turnItemId === undefined || node !== first.node
                 ? {}
@@ -1302,19 +1508,18 @@ export function createFamilyMoves(
         ) {
           // Once the lead is on another machine, the choices by machine mean something else.
           registry.set(choiceAtom, "own");
-          registry.set(
-            pickedAtom,
-            new Set(
-              plan.threads
-                .filter((thread) => thread.moves && stateIn(move, thread)?.state !== "moved")
-                .map(threadKey),
-            ),
+          const keys = new Set(
+            plan.threads
+              .filter((thread) => thread.moves && stateIn(move, thread)?.state !== "moved")
+              .map(threadKey),
           );
+          registry.set(pickedAtom, { keys, byUser: keys });
         }
         // The user may have repaired what kept a thread here. Before the choices show, which ask too.
-        for (const { quick, slow } of registry.get(asksAtom)) {
+        const ready = registry.get(rootTree).filter(isReady);
+        for (const { quick, slow } of asksAbout(ready, plan.destination.environmentId)) {
           registry.refresh(quick);
-          registry.refresh(slow);
+          if (slow !== null) registry.refresh(slow);
         }
         const over = [...jobs.values()]
           .flat()
@@ -1337,7 +1542,13 @@ export function createFamilyMoves(
           ({ environmentId }) => environmentId === ref.environmentId,
         );
         if (place?.able !== true) return false;
-        return get(treeOf(ref)).length > 1 || familyMoveOf(get(allJobsAtom), ref) !== null;
+        const tree = get(treeOf(ref));
+        // Only a server may know of a lead's threads, and it is asked once the dialog is open.
+        return (
+          tree.length > 1 ||
+          tree[0]?.isLead === true ||
+          familyMoveOf(get(allJobsAtom), ref) !== null
+        );
       });
     }),
   };

@@ -66,6 +66,7 @@ import { forkParked } from "../../serverActivation.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { remoteQuestionNotice, remoteQuestionPrefix } from "../remoteQuestion.ts";
+import { makeUnder } from "./FamilyElsewhereFork.ts";
 import { arrivedOver } from "./familyLandingFork.ts";
 import { noteTaskQuestions, questionsOfTask } from "./familyQuestionsFork.ts";
 
@@ -177,6 +178,7 @@ const make = Effect.gen(function* () {
   const here = yield* environment.getEnvironmentId;
   const crypto = yield* Digest.Digest;
   const oneLook = yield* Semaphore.make(1);
+  const under = yield* makeUnder;
   /** Copies left behind whose queue is still to be emptied. */
   const queues = new Set<ThreadId>();
   /** When the old copy of a moved parent last spoke, for each parent here. */
@@ -1352,7 +1354,11 @@ const make = Effect.gen(function* () {
   ) {
     if (input.change.type === "where") {
       const traces = yield* Effect.forEach(input.change.threadIds, traceHere);
-      return answer({ state: "applied", traces: traces.filter((trace) => trace !== null) });
+      return answer({
+        state: "applied",
+        traces: traces.filter((trace) => trace !== null),
+        ...(input.change.under === undefined ? {} : { under: yield* under(input.change.under) }),
+      });
     }
     const { threadId, change } = input;
     if (threadId === undefined) return answer({ state: "refused" });

@@ -3,7 +3,7 @@ import {
   EventId,
   NodeId,
   ProviderSessionId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
   FamilyMoveChoice,
@@ -30,6 +30,7 @@ import {
   holdTurns,
   type Machine,
   makeNetwork,
+  move,
   parentAt,
   quiet,
   running,
@@ -763,4 +764,243 @@ it.live("says for each thread why it cannot go there", () =>
       expect(yield* ask(a, b, tree.near, tree.leaf)).toEqual(["moved", "offline"]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("names the threads on other machines, also those only another machine knows of", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { net, a, b, c, tree } = yield* plant();
+      const elsewhere = (...members: ReadonlyArray<Member>) =>
+        Effect.flatMap(a.moves, (moves) =>
+          moves.inspect({
+            destination: b.environmentId,
+            threadIds: members.map(({ id }) => id),
+            leaves: false,
+          }),
+        ).pipe(
+          Effect.map((all) =>
+            all.map(({ elsewhere }) => ({
+              threads: elsewhere!.threads
+                .map(({ threadId, parent, machine, linked }) => ({
+                  threadId,
+                  under: parent.threadId,
+                  machine,
+                  linked,
+                }))
+                .toSorted((left, right) => left.threadId.localeCompare(right.threadId)),
+              unasked: elsewhere!.unasked.map(({ machine }) => machine),
+            })),
+          ),
+        );
+      const isAt = (on: Machine, threadId: ThreadId, under: ThreadId) => ({
+        threadId,
+        under,
+        machine: on.name,
+        linked: true,
+      });
+      const sorted = (...all: ReadonlyArray<ReturnType<typeof isAt>>) =>
+        all.toSorted((left, right) => left.threadId.localeCompare(right.threadId));
+      const far = isAt(c, tree.far.id, tree.top.id);
+      const deep = isAt(c, tree.deep.id, tree.far.id);
+
+      // An app put this one under the lead, so only its own machine knows.
+      const placed = yield* createLead(c, "thread:placed");
+      yield* c.orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make("command:placed"),
+        threadId: placed,
+        tag: ledByTag(tree.top.id),
+        tagged: true,
+        leadParent: { ...at(a, tree.top.id), title: "Top" },
+      });
+      expect(yield* elsewhere(tree.top, tree.sub)).toEqual([
+        { threads: sorted(far, deep, isAt(c, placed, tree.top.id)), unasked: [] },
+        { threads: [], unasked: [] },
+      ]);
+
+      // One that moved on and got another lead there is no longer under this one, whatever the copy
+      // it left behind says.
+      const lent = yield* createLead(c, "thread:lent");
+      const put = (on: Machine, threadId: ThreadId, lead: ThreadId, leadOn: Machine) =>
+        on.orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(`command:put:${threadId}`),
+          threadId,
+          tag: ledByTag(lead),
+          tagged: true,
+          leadParent: { ...at(leadOn, lead), title: "Lead" },
+        });
+      yield* put(c, lent, tree.top.id, a);
+      const moved = yield* move(c, lent, b);
+      yield* settle(a, b, c);
+      const isNamed = Effect.map(elsewhere(tree.top), ([one]) =>
+        one!.threads.some(({ threadId }) => threadId === moved),
+      );
+      expect(yield* isNamed).toBe(true);
+      yield* put(b, moved, yield* createLead(b, "thread:other"), yield* net.machine("Delta"));
+      expect(yield* isNamed).toBe(false);
+
+      // Of a lead that moved from under its lead there is no record but the copy it left behind.
+      yield* begin(a, planOf(tree, b, ["sub", "leaf"]));
+      const job = yield* jobUntil(a, isOver);
+      const placeOf = (member: Member) =>
+        job.threads.find(({ threadId }) => threadId === member.id)!.to!.threadId;
+      const sub = isAt(b, placeOf(tree.sub), tree.top.id);
+      expect(yield* elsewhere(tree.top)).toEqual([
+        {
+          threads: sorted(
+            far,
+            deep,
+            isAt(c, placed, tree.top.id),
+            sub,
+            isAt(b, placeOf(tree.leaf), sub.threadId),
+          ),
+          unasked: [],
+        },
+      ]);
+
+      // A thread that came over a limited link asks nobody, and keeps no other from asking.
+      const { thread } = yield* a.projections.getThreadRecords(tree.near.id, []);
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("event:limited"),
+            type: "thread.metadata-updated",
+            threadId: thread.id,
+            occurredAt: thread.updatedAt,
+            payload: {
+              ...thread,
+              linkOrigin: { sessionId: "session", label: "Zeta", access: "auto" },
+            },
+          },
+        ],
+      });
+      const [limited, free] = yield* elsewhere(tree.near, tree.top);
+      expect(limited).toEqual({ threads: [], unasked: ["Beta", "Gamma"] });
+      expect(free!.threads).toHaveLength(5);
+      expect(free!.unasked).toEqual([]);
+
+      // Over a link that only reads, nothing there can be told of a move.
+      yield* net.link(a, c, "read-only");
+      const [reading] = yield* elsewhere(tree.top);
+      expect(reading!.threads.find(({ threadId }) => threadId === tree.far.id)!.linked).toBe(false);
+      yield* net.link(a, c);
+
+      // What this machine itself knows stays, and who could not be asked is said.
+      yield* net.link(a, yield* net.machine("Epsilon", { old: true }));
+      yield* b.turnOff;
+      yield* c.turnOff;
+      const [last] = yield* elsewhere(tree.top);
+      expect(last!.threads).toEqual(sorted(far, sub));
+      expect(last!.unasked.toSorted()).toEqual(["Beta", "Epsilon", "Gamma"]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "a lead that its machine did not confirm stays, with what is below it, and the note says so",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { net, a, b, c, tree } = yield* plant();
+        const d = yield* net.machine("Delta");
+        yield* net.link(a, d);
+        yield* net.link(d, b);
+        const put = (on: Machine, threadId: ThreadId, lead: ThreadId, leadOn: Machine) =>
+          on.orchestrator.dispatch({
+            type: "thread.tag.set",
+            commandId: CommandId.make(`command:put:${threadId}`),
+            threadId,
+            tag: ledByTag(lead),
+            tagged: true,
+            leadParent: { ...at(leadOn, lead), title: "Lead" },
+          });
+        const before = yield* createLead(a, "thread:middle");
+        yield* put(a, before, tree.top.id, a);
+        const middle = yield* move(a, before, c);
+        yield* settle(a, b, c);
+        yield* put(c, middle, yield* createLead(c, "thread:other"), c);
+        const low = yield* createLead(d, "thread:low");
+        yield* put(d, low, middle, c);
+        const known = Effect.flatMap(a.moves, (moves) =>
+          moves.inspect({ destination: b.environmentId, threadIds: [tree.top.id], leaves: false }),
+        ).pipe(
+          Effect.map(([one]) => ({
+            names: one!
+              .elsewhere!.threads.map(({ threadId }) => threadId)
+              .filter((id) => id === middle || id === low),
+            isAnswered: one!.elsewhere!.answered.includes(c.environmentId),
+          })),
+        );
+        expect(yield* known).toEqual({ names: [], isAnswered: true });
+        // Only the copy it left behind can say something of it now, and that is old.
+        yield* c.turnOff;
+        expect(yield* known).toEqual({ names: [middle, low], isAnswered: false });
+
+        const { thread } = yield* d.projections.getThreadRecords(low, []);
+        const stays = { isLead: true, moves: false };
+        const top = at(a, tree.top.id);
+        const asShown = planOf(tree, b, ["top", "sub", "leaf", "near"], "everywhere");
+        const plan: FamilyMovePlan = {
+          ...asShown,
+          threads: [
+            ...asShown.threads,
+            {
+              ...at(c, middle),
+              ...stays,
+              title: "Middle",
+              machine: c.name,
+              parent: top,
+              pointer: "",
+              unconfirmed: true,
+            },
+            {
+              ...at(d, low),
+              ...stays,
+              title: "Low",
+              machine: d.name,
+              parent: at(c, middle),
+              pointer: familyPointer(thread),
+            },
+            // The destination may be too old or too slow to say anything of a thread there.
+            {
+              ...at(b, ThreadId.make("thread:there")),
+              ...stays,
+              title: "There",
+              machine: b.name,
+              parent: top,
+              pointer: "",
+              unconfirmed: true,
+            },
+          ],
+        };
+        const check = (threads: FamilyMovePlan["threads"]) =>
+          Effect.flatMap(d.moves, (moves) =>
+            moves.start({ plan: { ...plan, threads }, check: true }),
+          );
+        // Its machine agrees only while the list names it.
+        expect(
+          (yield* Effect.flip(check(plan.threads.filter(({ title }) => title !== "Low")))).reason,
+        ).toBe("changed");
+        yield* check(plan.threads);
+        yield* begin(a, plan);
+        const job = yield* jobUntil(a, isOver);
+        expect(new Set(job.threads.map(({ state }) => state))).toEqual(new Set(["moved"]));
+        const arrived = (yield* placesOf(tree, b)).get("top")!.id;
+        yield* quiet(b, arrived);
+        const lines = yield* noteAt(b, arrived);
+        expect(lines).toContain(
+          `- "Middle" was last known ${stayedOn(c, middle)}, which did not confirm that it is still there under the same thread.`,
+        );
+        expect(lines).toContain(`- "Low", under "Middle", stayed ${stayedOn(d, low)}.`);
+        expect(lines).toContain(
+          `- "There" was last known ${stayedOn(b, ThreadId.make("thread:there"))}, which did not confirm that it is still there under the same thread.`,
+        );
+        const { messages } = yield* b.projections.getThreadRecords(arrived, ["messages"]);
+        expect(messages.map(({ text }) => text).join("\n")).toContain(
+          "Only one that its machine did not confirm, and those under it, may belong to another thread by now.",
+        );
+        expect((yield* d.projections.getThreadRecords(low, [])).thread.handoff ?? null).toBeNull();
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
