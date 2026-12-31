@@ -162,8 +162,6 @@ const make = Effect.gen(function* () {
     return { projectId, workspace };
   });
 
-  /** Folders that imports under way are about to create. */
-  const arriving = new Set<string>();
   const applyBundle: HandoffImport["Service"]["applyBundle"] = Effect.fn(
     "HandoffImport.applyBundle",
   )(function* (input) {
@@ -205,13 +203,11 @@ const make = Effect.gen(function* () {
       const name = trimmed === "" || trimmed === "." ? `handoff-${input.handoffId}` : trimmed;
       const preferred = path.join(parent, path.basename(input.repoRoot), name);
       // An earlier move of the same branch may still have its checkout there.
-      const isTaken = yield* fileSystem.exists(preferred).pipe(Effect.orElseSucceed(() => true));
-      // Fork: or one that arrives from another machine right now is about to put it there.
-      const worktreePath =
-        isTaken || arriving.has(preferred)
-          ? `${preferred}-${input.handoffId.slice(0, 8)}`
-          : preferred;
-      arriving.add(worktreePath);
+      const worktreePath = (yield* fileSystem
+        .exists(preferred)
+        .pipe(Effect.orElseSucceed(() => true)))
+        ? `${preferred}-${input.handoffId.slice(0, 8)}`
+        : preferred;
       const applied = yield* git
         .apply({
           repoRoot: input.repoRoot,
@@ -226,7 +222,6 @@ const make = Effect.gen(function* () {
           extras: input.subagentBranches,
         })
         .pipe(
-          Effect.ensuring(Effect.sync(() => arriving.delete(worktreePath))),
           Effect.mapError(
             (error) =>
               new OrchestratorMcpFailure({
