@@ -1009,6 +1009,20 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
+  const emptyShortcuts = (
+    <View
+      className="absolute inset-x-0"
+      style={{
+        top: Platform.OS === "ios" ? contentTopInset : ANDROID_LIST_TOP_SPACER_HEIGHT,
+        paddingLeft: (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+        paddingRight:
+          (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+      }}
+    >
+      {projectShortcuts}
+    </View>
+  );
+
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
@@ -1053,18 +1067,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 ) : null}
               </View>
             </View>
-            <View
-              className="absolute inset-x-0"
-              style={{
-                top: Platform.OS === "ios" ? contentTopInset : ANDROID_LIST_TOP_SPACER_HEIGHT,
-                paddingLeft:
-                  (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                paddingRight:
-                  (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-              }}
-            >
-              {projectShortcuts}
-            </View>
+            {emptyShortcuts}
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
@@ -1159,6 +1162,7 @@ export function HomeScreen(props: HomeScreenProps) {
             >
               {listEmpty}
             </View>
+            {hasSearchQuery ? null : emptyShortcuts}
             {recentSearchesOverlay}
           </View>
         </ScreenContent>

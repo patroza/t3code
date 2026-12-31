@@ -321,6 +321,12 @@ const chatRenderers: ListRenderers<Rows> = {
   empty: ({ item }) => <ListEmptyCard title={item.data.title} detail={item.data.detail} />,
 };
 
+// Wrapped as measureChatRows does it, so the button row keeps its scroll position across the switch.
+const unmeasuredRenderers: ListRenderers<Rows> = {
+  ...chatRenderers,
+  chips: (info) => <View>{chatRenderers.chips(info)}</View>,
+};
+
 // Android's list holds its first visible row in place, also at rest at its top, where a new thread
 // would then go in out of sight. A row that never moves, first in the list, is held there instead.
 const ANDROID_TOP_ROW_HEIGHT = 1;
@@ -1495,7 +1501,7 @@ function ChatsContent() {
   );
   useLayoutEffect(() => spacing?.subscribe(), [spacing]);
   const gap = spacing === null ? 0 : shelfGap;
-  const renderers = spacing?.renderers ?? chatRenderers;
+  const renderers = spacing?.renderers ?? unmeasuredRenderers;
   const chatsList = useMemo(
     () => (
       <List
