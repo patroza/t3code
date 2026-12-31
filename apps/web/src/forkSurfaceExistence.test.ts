@@ -74,6 +74,12 @@ describe("moving a thread together with those under it", () => {
     ["../../mobile-nitro/src/features/home/HostPressurePill.tsx", "useFamilyCanMoveNow(thread)"],
     ["../../mobile-nitro/src/features/home/ThreadListRow.tsx", "&& !input.movesWhileWorking"],
     ["../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "&& !movesWhileWorking"],
+    // And its progress stays within reach.
+    ["../../mobile/src/features/threads/thread-list-items.tsx", "familyIsMoving(thread.handoff)"],
+    ["../../mobile/src/features/keyboard/CommandPalette.tsx", "familyIsMoving("],
+    ["../../mobile-nitro/src/features/home/ThreadListRow.tsx", "familyIsMoving(thread.handoff)"],
+    ["../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "familyIsMoving(shell.handoff)"],
+    ["../../mobile-nitro/src/navigation/detailScreens.tsx", "threadHandoffSheet(route.params)"],
   ])("%s keeps %s", (file, hook) => {
     expect(readSrc(file)).toContain(hook);
   });

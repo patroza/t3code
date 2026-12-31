@@ -4,6 +4,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadHandoff,
   type OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { EnvironmentId, MessageId, RunId, TurnItemId } from "@t3tools/contracts/baseSchemas";
@@ -43,6 +44,7 @@ const server = vi.hoisted(() => ({
   leadThreads: true,
   messages: [] as ReadonlyArray<OrchestrationV2ConversationMessage>,
   isWorking: false,
+  handoff: undefined as OrchestrationV2ThreadHandoff | undefined,
 }));
 
 // The fake socket, on a server with lead threads where "lead" and "lead-two" lead.
@@ -80,6 +82,7 @@ vi.mock(
                 ...thread,
                 ...(thread.id.startsWith("lead") ? { tags: [LEAD_THREAD_TAG] } : {}),
                 ...(server.isWorking ? { status: "running" as const } : {}),
+                ...(server.handoff === undefined ? {} : { handoff: server.handoff }),
               })),
             },
           }
@@ -439,6 +442,28 @@ it("offers to move a lead while it works, from its row and its title, but no sin
   // Which thread's dialog is open outlives the app here, and would cover the next test.
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("keeps the way to a family's progress while the thread leaves, in its row and its title", async () => {
+  server.leadThreads = true;
+  server.handoff = {
+    state: "departing",
+    handoffId: "handoff",
+    environmentId: EnvironmentId.make("workshop"),
+    label: "Workshop",
+    family: "move",
+  };
+  using _moving = { [Symbol.dispose]: () => void (server.handoff = undefined) };
+  await using _app = await openLeadApp(["plain", "lead-two"], { path: "lead-two" });
+  const move = menuItem("Continue on another machine…");
+
+  await openRowMenu("lead-two");
+  await expect.element(move).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+
+  await page.getByRole("button", { name: "Thread actions for Thread lead-two" }).click();
+  await expect.element(move).toBeVisible();
+  await userEvent.keyboard("{Escape}");
 });
 
 it("moves a family nowhere by itself when the machine its agent named is not linked", async () => {

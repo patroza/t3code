@@ -168,6 +168,7 @@ import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
 import { threadCanArchive } from "../home/threadArchive";
 import { useListedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -1737,7 +1738,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
-  const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
+  const canContinueElsewhere =
+    props.canMoveThreads &&
+    (threadCanStartHandoff(thread.handoff) || familyIsMoving(thread.handoff));
   const movesWhileWorking = useListedThreadMovesWhileWorking(
     canContinueElsewhere && !threadCanArchive(thread.runtime)
       ? { environmentId: thread.environmentId, threadId: thread.id }

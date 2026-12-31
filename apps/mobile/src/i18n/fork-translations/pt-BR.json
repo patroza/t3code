@@ -328,6 +328,7 @@
     " estiver ligada, e o líder não pode dirigi-los."
   ],
   "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
+  "602d4a9fcb8d72e0": "As conversas movidas recebem novos IDs. Permissões que outras ferramentas deram aos IDs antigos não são transferidas.",
   "a6dc48c5eab922b7": [
     "Uma mensagem para ",
     ["title"],

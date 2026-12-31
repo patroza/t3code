@@ -8,6 +8,7 @@ import {
   type ThreadStructure,
   threadRuntimeCanArchive,
 } from "@t3tools/client-runtime/state/models";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import {
   threadCanChangeProject,
   threadHandoffClosesComposer,
@@ -780,7 +781,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     shell !== null &&
     !isProviderSubagent &&
     shell.handoff?.state !== "departed" &&
-    shell.handoff?.state !== "departing";
+    (shell.handoff?.state !== "departing" || familyIsMoving(shell.handoff));
 
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);

@@ -63,6 +63,7 @@ import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useOpenThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
 import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -533,7 +534,7 @@ export function CommandPalette(props: {
       if (
         canMoveThreads &&
         activeThread != null &&
-        threadCanStartHandoff(activeThread.handoff) &&
+        (threadCanStartHandoff(activeThread.handoff) || familyIsMoving(activeThread.handoff)) &&
         (movesWhileWorking || threadRuntimeCanArchive(activeThread.runtime))
       ) {
         actions.push({

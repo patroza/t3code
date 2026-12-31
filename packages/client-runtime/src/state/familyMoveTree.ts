@@ -46,6 +46,8 @@ export interface FamilyNode {
   readonly isLead: boolean;
   /** What the thread itself says of its parent. The server compares it at the start. */
   readonly pointer: string;
+  /** The thread it was before it came to its machine. */
+  readonly movedFrom?: ScopedThreadRef | undefined;
   readonly status: "idle" | "working" | "asking";
   readonly workingSince: number | null;
   readonly place: "ready" | "unreachable" | "old";
@@ -319,6 +321,7 @@ export function familyTree(
       machine: place.machine,
       isLead: isLeadThread(shell),
       pointer: familyPointer(shell),
+      movedFrom: shell.movedFrom,
       status: !isWorking ? "idle" : shell.pendingRuntimeRequest !== null ? "asking" : "working",
       workingSince:
         isWorking && workingSince !== null ? DateTime.toEpochMillis(workingSince) : null,

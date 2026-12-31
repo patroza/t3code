@@ -10,6 +10,7 @@ import {
   threadRuntimeCanArchive,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import type {
@@ -1508,7 +1509,7 @@ function ThreadListRowView(props: ThreadRowData) {
       handoffPermitted &&
       offersLinkedEnvironments(config) &&
       thread.handoff?.state !== "departed" &&
-      thread.handoff?.state !== "departing";
+      (thread.handoff?.state !== "departing" || familyIsMoving(thread.handoff));
     const canGroupThreads = canOperate && config?.settings.threadGroupsEnabled === true;
     const threadGroups = canGroupThreads
       ? appAtomRegistry.get(environmentThreadShells.listedThreadGroupsAtom)

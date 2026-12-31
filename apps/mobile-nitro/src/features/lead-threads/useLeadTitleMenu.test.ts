@@ -15,11 +15,13 @@ const calls = vi.hoisted(() => ({
   archiveThread: vi.fn(async () => true),
   confirmDeleteThread: vi.fn(async () => true),
   goBack: vi.fn(),
+  push: vi.fn(),
+  canMove: false,
 }));
 
 vi.mock("@effect/atom-react", () => ({ useAtomValue: (value: unknown) => value }));
 vi.mock("nitro-ui-navigation", () => ({
-  useNavigation: () => ({ canGoBack: () => true, goBack: calls.goBack, push: vi.fn() }),
+  useNavigation: () => ({ canGoBack: () => true, goBack: calls.goBack, push: calls.push }),
 }));
 vi.mock("../../i18n/messages.ts", () => ({ useMessages: () => mSource }));
 vi.mock("../../navigation/splitView.ts", () => ({
@@ -27,7 +29,7 @@ vi.mock("../../navigation/splitView.ts", () => ({
   useSplitRole: () => null,
 }));
 vi.mock("../../state/newChat.ts", () => ({ beginNewChat: vi.fn(), updateNewChat: vi.fn() }));
-vi.mock("../../state/peerLinks.ts", () => ({ useCanMoveThreads: () => false }));
+vi.mock("../../state/peerLinks.ts", () => ({ useCanMoveThreads: () => calls.canMove }));
 vi.mock("../../state/movesWhileWorkingFork.ts", () => ({
   useOpenThreadMovesWhileWorking: () => false,
 }));
@@ -93,29 +95,40 @@ vi.mock("../../state/leadThreads.ts", () => ({
 
 import { useLeadTitleMenu } from "./useLeadTitleMenu.ts";
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  calls.canMove = false;
+});
+
+const ref = { environmentId: EnvironmentId.make("here"), threadId: ThreadId.make("lead") };
+const shell = {
+  environmentId: ref.environmentId,
+  id: ref.threadId,
+  projectId: ProjectId.make("shop"),
+  title: "Shop lead",
+  branch: "main",
+  worktreePath: "/shop",
+  archivedAt: null,
+  pinnedAt: null,
+  settledOverride: null,
+  autoSettleDisabledAt: null,
+  snoozedUntil: null,
+  titleRegeneration: null,
+  lineage: { relationshipToParent: null, parentThreadId: null },
+  source: { lineage: { relationshipToParent: null }, creationSource: "mobile" },
+  runtime: { status: "idle", activeTurnId: null },
+  handoff: null,
+} as unknown as EnvironmentThreadShell;
+
+it.each(["pending", "departing"])("opens a family's progress while it is %s", async (state) => {
+  calls.canMove = true;
+  const handoff = { state, family: "move" } as unknown as EnvironmentThreadShell["handoff"];
+  const menu = useLeadTitleMenu(ref, { ...shell, handoff }, undefined)!;
+  await menu.onSelect("continue-elsewhere");
+  expect(calls.push).toHaveBeenCalledWith("ThreadHandoff", ref);
+});
 
 it("builds the full open-thread menu with unique icons, copy sheet, lead choices, and back navigation on archive/delete", async () => {
-  const ref = { environmentId: EnvironmentId.make("here"), threadId: ThreadId.make("lead") };
-  const shell = {
-    environmentId: ref.environmentId,
-    id: ref.threadId,
-    projectId: ProjectId.make("shop"),
-    title: "Shop lead",
-    branch: "main",
-    worktreePath: "/shop",
-    archivedAt: null,
-    pinnedAt: null,
-    settledOverride: null,
-    autoSettleDisabledAt: null,
-    snoozedUntil: null,
-    titleRegeneration: null,
-    lineage: { relationshipToParent: null, parentThreadId: null },
-    source: { lineage: { relationshipToParent: null }, creationSource: "mobile" },
-    runtime: { status: "idle", activeTurnId: null },
-    handoff: null,
-  } as unknown as EnvironmentThreadShell;
-
   const menu = useLeadTitleMenu(ref, shell, undefined)!;
   expect(menu.items.map(({ title }) => title)).toEqual([
     "Catch me up",

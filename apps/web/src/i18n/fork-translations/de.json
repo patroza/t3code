@@ -255,6 +255,7 @@
     " an ist, und ihr Lead kann sie nicht steuern."
   ],
   "655417a81dda68e3": "Der verschobene Thread bekommt eine neue Thread-ID. Rechte, die andere Tools der alten ID gegeben haben, gehen nicht über.",
+  "602d4a9fcb8d72e0": "Die verschobenen Threads bekommen neue Thread-IDs. Rechte, die andere Tools den alten IDs gegeben haben, gehen nicht über.",
   "a6dc48c5eab922b7": [
     "Eine Nachricht an ",
     ["title"],
