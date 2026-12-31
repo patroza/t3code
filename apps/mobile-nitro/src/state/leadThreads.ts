@@ -6,7 +6,11 @@ import {
   leadTurnItems,
   withLeadPlacements,
 } from "@t3tools/client-runtime/state/lead-threads";
-import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import {
+  createLeadProjectsAtom,
+  createOverviewAtom,
+  indexLeadProjects,
+} from "@t3tools/client-runtime/state/lead-row";
 import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
@@ -50,6 +54,13 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   scheduledTasksLive: serverEnvironment.scheduledTasksLive,
 });
 
+export const overviewAtom = createOverviewAtom({
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  snapshotAtom: threadEnvironment.snapshotAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  leadThreads,
+});
+
 /** Finds where a question came up in its thread, loading history up to it if needed. */
 export const findQuestionPlace = createPlaceFinder({
   stateAtom: environmentThreadDetails.stateAtom,
@@ -76,7 +87,8 @@ const NOT_LEAD = Atom.make(false);
 export const useIsLeadThread = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOT_LEAD : leadThreads.isLeadAtom(ref));
 
-const projectIndexAtom = Atom.make((get) =>
+/** Every project's name and pictures as leads show them. */
+export const leadProjectIndexAtom = Atom.make((get) =>
   indexLeadProjects({
     projects: get(environmentProjects.projectsAtom),
     settings: {
@@ -88,7 +100,7 @@ const projectIndexAtom = Atom.make((get) =>
 
 /** The projects a lead's row shows: its own, then those of its open threads. Empty for others. */
 export const leadProjectsAtom = Atom.family((ref: ScopedThreadRef) =>
-  createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom),
+  createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), leadProjectIndexAtom),
 );
 
 const NO_INPUTS: ReadonlyArray<EnvironmentThreadShell> = [];

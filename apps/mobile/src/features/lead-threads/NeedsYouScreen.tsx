@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { isOverviewEmpty } from "@t3tools/client-runtime/state/lead-row";
 import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useEffect } from "react";
@@ -15,7 +16,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { cardAnswers } from "../../state/cardAnswers";
-import { leadThreads } from "../../state/leadThreads";
+import { leadThreads, overviewAtom } from "../../state/leadThreads";
 import { ChildApproval } from "../threads/ChildThreadApprovals";
 import { useMessageTimeFormatter } from "../threads/useMessageTimeFormatter";
 import { useOpenFromList } from "./CardFold";
@@ -23,6 +24,7 @@ import { ApprovalHeading } from "./ApprovalHeading";
 import { useListCardMaxHeight } from "./cardHeight";
 import { LateAnswers } from "./LateAnswers";
 import { LeadCardView } from "./LeadThreadDock";
+import { OverviewGroups, OverviewHeading } from "./Overview";
 import { SnoozedUntil } from "./SnoozeQuestion";
 
 function WaitingSince({ since }: { readonly since: string }) {
@@ -137,12 +139,16 @@ function Snoozed() {
   );
 }
 
-/** Everything that waits for the user, across all leads and connected machines. */
+/** What waits for the user and what is going on, across all leads and machines. */
 export function NeedsYouScreen() {
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
+  const overview = useAtomValue(overviewAtom);
+  const nothingElse = useAtomValue(leadThreads.needsYouButtonAtom) === null;
+  const loads = loading || overview.loading;
+  const { openThread } = useOpenFromList();
   const late = useAtomValue(cardAnswersAtom, lateOf);
   const isFocused = useIsFocused();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends an answer started from the list once the user is back on it
@@ -152,7 +158,7 @@ export function NeedsYouScreen() {
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={gt`Needs you`}
+        title={gt`Overview`}
         onBack={() => {
           if (navigation.canGoBack()) navigation.goBack();
         }}
@@ -166,20 +172,24 @@ export function NeedsYouScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
         <LateAnswers answers={late} />
-        {entries.length === 0 ? (
+        {entries.length > 0 ? (
+          <View className="gap-4">
+            <OverviewHeading label={gt`Needs you`} />
+            {entries.map((entry) => (
+              <Entry key={entry.key} entry={entry} />
+            ))}
+          </View>
+        ) : loading || (nothingElse && isOverviewEmpty(overview)) ? (
           <EmptyState
             variant="plain"
-            title={loading ? gt`Loading…` : gt`Nothing is waiting for you.`}
+            title={loads ? gt`Loading…` : gt`Nothing is going on right now.`}
             detail={
-              loading
-                ? gt`One moment.`
-                : gt`Questions and approvals from your threads show up here.`
+              loads ? gt`One moment.` : gt`Questions and approvals from your threads show up here.`
             }
           />
-        ) : (
-          entries.map((entry) => <Entry key={entry.key} entry={entry} />)
-        )}
+        ) : null}
         <Snoozed />
+        <OverviewGroups overview={overview} onOpen={openThread} />
       </ScreenScrollView>
     </View>
   );

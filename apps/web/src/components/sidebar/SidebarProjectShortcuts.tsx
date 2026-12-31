@@ -12,8 +12,8 @@ import { ProjectFavicon } from "../ProjectFavicon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 /**
- * Sidebar's hook under its header: what needs the user while something does, a button per pinned
- * project (click again for all), and quick add in its place at the end.
+ * Sidebar's hook under its header: the way to the overview, a button per pinned project (click
+ * again for all), and quick add in its place at the end.
  */
 export function SidebarProjectShortcuts(props: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
@@ -35,9 +35,6 @@ export function SidebarProjectShortcuts(props: {
     threads: props.threads,
     askingLeads,
   });
-  const hasLeads = useAtomValue(leadThreads.quickAdd.leadsAtom, (leads) => leads.length > 0);
-  const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
-  if (shortcuts.length === 0 && waiting === null && !hasLeads) return null;
   return (
     <div className="mt-1 flex items-start gap-1 px-2">
       <NeedsYouButton />

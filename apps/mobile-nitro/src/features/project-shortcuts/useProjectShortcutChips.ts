@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { overviewLabel } from "@t3tools/client-runtime/state/lead-threads";
 import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -14,8 +14,8 @@ import type { FilterGroup } from "../../ui/NavigationBar.tsx";
 import { useLeadQuickAddChip } from "../lead-threads/LeadQuickAdd.tsx";
 
 /**
- * HomeScreen's hook in front of its filter chips: what needs the user while something does, quick
- * add, then one per pinned project. Tap one again for all.
+ * HomeScreen's hook in front of its filter chips: the way to the overview, quick add, then one per
+ * pinned project. Tap one again for all.
  */
 export function useProjectShortcutChips(input: {
   readonly scopes: ReadonlyArray<HomeProjectScope>;
@@ -47,19 +47,20 @@ export function useProjectShortcutChips(input: {
       active,
       needsYou,
     ]);
-    const needsYou = waiting === null ? null : m(needsYouLabel(waiting, onlySnoozed));
+    const overview = overviewLabel(waiting, onlySnoozed, m);
     return {
       listChips: [
-        ...(needsYou === null
-          ? []
-          : [
-              {
-                id: "needs-you",
-                label: needsYou,
-                icon: waiting === 0 ? "clock" : "questionmark.circle.fill",
-                onPress: () => openTabDetail("Chats", "NeedsYou"),
-              },
-            ]),
+        {
+          id: "needs-you",
+          label: overview,
+          icon:
+            waiting === null
+              ? "list.bullet.indent"
+              : waiting === 0
+                ? "clock"
+                : "questionmark.circle.fill",
+          onPress: () => openTabDetail("Chats", "NeedsYou"),
+        },
         ...(quickAdd === null ? [] : [quickAdd]),
         ...shortcuts.map((shortcut) => ({
           id: `project-shortcut:${shortcut.key}`,
@@ -70,7 +71,7 @@ export function useProjectShortcutChips(input: {
         })),
         ...chips,
       ],
-      listChipsKey: `${JSON.stringify([needsYou, quickAdd?.label, state])}${chipsKey}`,
+      listChipsKey: `${JSON.stringify([overview, quickAdd?.label, state])}${chipsKey}`,
     };
   }, [
     scopes,

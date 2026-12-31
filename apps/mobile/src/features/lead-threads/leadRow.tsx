@@ -8,6 +8,7 @@ import {
 import { leadActivityLabel, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { SidebarRowLayout, SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
@@ -24,6 +25,8 @@ interface LeadRowContent {
   readonly metrics: { readonly projectIconSize: number; readonly machineIconSize: number };
   readonly tone: { readonly text: string; readonly icon: string };
 }
+
+const PROJECT_ICON_SIZE = 20;
 
 const refOf = (thread: LeadRowThread) => scopeThreadRef(thread.environmentId, thread.id);
 
@@ -55,17 +58,17 @@ export function leadRowItem(
 ): ReactNode | undefined {
   if (thread === undefined) return undefined;
   if (token.key === LEAD_PROJECTS_KEY)
-    return <LeadProjectStack thread={thread} content={content} />;
+    return <LeadProjectStack threadRef={refOf(thread)} size={content.metrics.projectIconSize} />;
   if (token.key === LEAD_STATUS_KEY) return <LeadThreadStatus thread={thread} content={content} />;
   return undefined;
 }
 
 /** The lead's own project, and on its corner how many more its threads are in. */
-function LeadProjectStack(props: {
-  readonly thread: LeadRowThread;
-  readonly content: LeadRowContent;
+export function LeadProjectStack(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly size?: number;
 }) {
-  const [first, ...others] = useAtomValue(leadProjectsAtom(refOf(props.thread)));
+  const [first, ...others] = useAtomValue(leadProjectsAtom(props.threadRef));
   if (first === undefined) return null;
   const { project, iconFallbacks } = first;
   return (
@@ -76,7 +79,7 @@ function LeadProjectStack(props: {
         workspaceRoot={project.workspaceRoot}
         faviconPath={project.faviconPath}
         projectIcon={project.projectIcon}
-        size={props.content.metrics.projectIconSize}
+        size={props.size ?? PROJECT_ICON_SIZE}
         fallbackProjects={iconFallbacks}
       />
       {others.length > 0 ? (

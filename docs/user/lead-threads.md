@@ -31,7 +31,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 - **Questions.** When the lead or one of its threads needs a decision from you, a card appears above the lead's composer. Pick an option, or choose **Answer manually**. On web and desktop, picking an option sends it. On mobile, and for several choices, use the button below, which stays in view however long the question is. Use the arrows when there are several. On mobile, the open list of threads takes the card's place. The answer goes straight to the thread that asked.
   - **Answer manually** makes the composer answer that card, with everything it can do: text, voice, images and files. An image alone is an answer too, and it goes together with an option you picked. The line above the composer names the question, and ✕ there goes back to a normal message. What you had written to the lead waits meanwhile, and a half-written answer stays with its question. The card then shows it, and an option you pick there takes it along.
   - If the question closes while you write, that line says so. Nothing is sent, and ✕ turns your text and images into a normal message you can send or delete. So does leaving the conversation, and so does a question that closes after you left your answer half-written. The same happens when you dismiss the card yourself.
-  - From the list of what needs you, **Answer manually** opens the conversation where the question can be answered. After you send or press ✕ you are back in the list.
+  - From the [overview](#overview), **Answer manually** opens the conversation where the question can be answered. After you send or press ✕ you are back in the overview.
   - Without **Answer manually**, a message to the lead stays a normal message. It does not answer the card.
   - When one way is clearly better and easy to change later, the agent builds it first and asks at the end: the card links the result, and you keep it or switch to another way. It still asks first when something is hard to undo, when your words can mean different things, or when no way is clearly better.
   - You can select and copy a card's text. On a phone, hold it; a tap on an option picks it.
@@ -39,7 +39,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
   - Select a card's heading, the one with the small arrow, to see where the question came up. The conversation shows the question at the point where it was asked, with what was said before it above. For a thread below the lead, it opens that thread there. For the lead's own card, it folds the card. Once you answer, your answer shows the question instead. A question that an agent asks with its own tool, without a card, leads to the agent's last message before it.
   - On mobile, a card also folds while you write a message to the lead. The line shows how the question starts. Tap it to open the card again, with what you had picked or typed. A new question opens by itself.
   - A card closes as soon as you answer it. The answer is sent in the background, also after a restart of the app or once a server you cannot reach is back. If the server does not take it, for example because the question was answered elsewhere, the card comes back with your answer and the reason, and stays until you answer again or dismiss it.
-  - An answer that cannot be sent for a few seconds shows as **Waiting to be sent**, in the thread and in the list of what needs you. **Take back** opens its card again.
+  - An answer that cannot be sent for a few seconds shows as **Waiting to be sent**, in the thread and in the overview. **Take back** opens its card again.
   - Questions inside any thread work the same way. An approval also closes at once, but it is never sent later by itself: if it does not get through, it opens again and says why, and you decide again.
   - A card stays until you answer it, dismiss it with ✕, or the agent takes it down, whatever is written after it. It also survives a restart of the server.
   - Cards also come from threads further down, such as one that a lead's thread started on another machine. The lead's row in the thread list says **Input** exactly when the lead has a card or an approval for you.
@@ -71,9 +71,23 @@ In a thread, agents can see where your messages and answers came from. One sent 
 
 The same goes for scheduled tasks. Once an agent changes the prompt of a task you made, or lets a webhook fill it in, its runs count as messages from an agent.
 
+## Overview
+
+With several leads you do not have to open each one. The first button above the thread list opens the overview, from all your leads and all machines in this app. On the web and desktop, it is also in the command palette. While something waits for you, the button is a question mark with a number.
+
+It has these parts, and leaves out the empty ones:
+
+- **Needs you:** every open question and approval. See [below](#everything-that-waits-for-you).
+- **Blocked:** a thread that failed, or whose own pull request has conflicts, failed checks or requested changes, with the reason. A thread that is already working on it is not here.
+- **Leads:** one line for each lead: how many of its threads work, whether something is ready to merge, or until when you snoozed it. A settled lead shows only while its threads still work.
+- **Finished in the last 24 hours:** threads whose pull request was merged, and threads that were settled.
+- **Machines that can't be reached:** each with its open leads. What those leads do now is unknown, so it does not say.
+
+A thread shows once, in the first part that fits. Select it to open it. Back returns to the overview where you left it. A long part shows 10 threads, and **Show all** brings up the rest.
+
 ## Everything that waits for you
 
-With several leads you do not have to open each one. While something waits for you, a question mark with a number shows above the thread list. Select it for one list of every open question and approval, the oldest first, from all your leads and all machines this app is connected to.
+The overview begins with every open question and approval, the oldest first.
 
 - **Answer there.** It is the same card as in the lead, so your answer counts the same and the card leaves both places, on all your devices.
 - **Go to the question.** Select the card's heading, the one with the small arrow. It opens the thread that asks, where the question was asked, with the card open below. The place is marked for a moment. If it is far back, the conversation loads up to it. Back returns to the list where you left it.
@@ -82,16 +96,14 @@ With several leads you do not have to open each one. While something waits for y
 - **Leave and come back.** An answer you typed but did not send is still there, in the list and in the lead, until you reload or close the app. Selecting an option replaces what you typed.
 - Questions from threads without a lead are in the list too. When an agent started such a thread, that agent gets its questions first, as before.
 - The number counts threads. A thread with two open cards counts once, and the list shows both.
-- Pull requests that are ready to merge are not in the list.
-
-On the web and desktop, it is also in the command palette. When nothing waits, the button is gone.
+- A pull request that is ready to merge does not count as waiting for you.
 
 ## Snooze a question
 
 To answer later, select the clock on a question or approval, in the lead or in the list of everything that waits, and choose until when. The choices are 5, 15 and 30 minutes, then the ones for snoozing a thread.
 
 - The question leaves your cards, the list and the count on all your devices, and its notification goes too. A lead with nothing but snoozed questions no longer shows that it needs you.
-- **Find it again.** “1 snoozed” above the message box of the lead, and at the end of the list of everything that waits, opens it. You can answer it there, choose another time, or select **Wake now**. Questions the thread was told about say **Thread told** there. When only snoozed questions are left, a clock takes the place of the question mark above the thread list.
+- **Find it again.** “1 snoozed” above the message box of the lead, and in the overview below what waits now, opens it. You can answer it there, choose another time, or select **Wake now**. Questions the thread was told about say **Thread told** there. When only snoozed questions are left, a clock takes the place of the question mark above the thread list.
 - When the time is up, the question comes back and notifies you once more.
 - Once it is answered or withdrawn, the snooze is gone as well.
 - **Snooze only (default):** picking a time directly puts the question away without telling the agent. It waits as before. An agent that asked with its own question tool stands still until you answer.
@@ -324,8 +336,8 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreads,leadQuickAdd,leadQuickAddOutbox}.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,leadBrief,leadCardFold,cardAnswers,cardAnswerState,cardAnswerStorage,instantAnswers,questionPlace,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool,LeadFreshLimitTool}.ts`, `evals/lead-threads/`, their tests and this page.
-2. Search `fork-seams.txt` for `lead-threads:` and `card-answer-box:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file. In `apps/mobile` and `apps/mobile-nitro`, also take the button for what needs you out of `features/project-shortcuts/`.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreads,leadQuickAdd,leadQuickAddOutbox}.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,overview,leadBrief,leadCardFold,cardAnswers,cardAnswerState,cardAnswerStorage,instantAnswers,questionPlace,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool,LeadFreshLimitTool}.ts`, `evals/lead-threads/`, their tests and this page.
+2. Search `fork-seams.txt` for `lead-threads:` and `card-answer-box:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file. In `apps/mobile` and `apps/mobile-nitro`, also take the button for the overview out of `features/project-shortcuts/`.
 3. Delete the scheduled tasks named “Check-in”, or they go on as normal tasks.
 4. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.
 

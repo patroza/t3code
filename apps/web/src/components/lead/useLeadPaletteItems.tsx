@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { overviewLabel } from "@t3tools/client-runtime/state/lead-threads";
 
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useGT, useMessages } from "gt-react";
-import { CircleHelpIcon, WaypointsIcon, ZapIcon } from "lucide-react";
+import { LayoutListIcon, WaypointsIcon, ZapIcon } from "lucide-react";
 
 import { leadThreads, useIsLeadThread, useLeadActions } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
@@ -38,27 +38,25 @@ export function useLeadPaletteItems(): ReadonlyArray<
   );
   const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
   const onlySnoozed = useAtomValue(leadThreads.onlySnoozedCountAtom);
-  const needsYou =
-    waiting === null
-      ? []
-      : [
-          {
-            kind: "action" as const,
-            value: "action:needs-you",
-            searchTerms: [
-              "lead",
-              "questions",
-              "approvals",
-              "answer",
-              "input",
-              "waiting",
-              "snoozed",
-            ],
-            title: m(needsYouLabel(waiting, onlySnoozed)),
-            icon: <CircleHelpIcon className={ITEM_ICON_CLASS} />,
-            run: async () => openNeedsYou(),
-          },
-        ];
+  const overview: CommandPaletteActionItem = {
+    kind: "action",
+    value: "action:needs-you",
+    searchTerms: [
+      "lead",
+      "questions",
+      "approvals",
+      "answer",
+      "input",
+      "waiting",
+      "snoozed",
+      "blocked",
+      "finished",
+      "status",
+    ],
+    title: overviewLabel(waiting, onlySnoozed, m),
+    icon: <LayoutListIcon className={ITEM_ICON_CLASS} />,
+    run: async () => openNeedsYou(),
+  };
   const hasLeads = useAtomValue(leadThreads.quickAdd.leadsAtom, (leads) => leads.length > 0);
   const icon = <WaypointsIcon className={ITEM_ICON_CLASS} />;
   const searchTerms = ["lead", "captain", "coordinator", "orchestrator", "project"];
@@ -74,9 +72,9 @@ export function useLeadPaletteItems(): ReadonlyArray<
     },
   };
   const quickAddItems = hasLeads ? [quickAdd] : [];
-  if (project === null || !enabled) return [...needsYou, ...quickAddItems];
+  if (project === null || !enabled) return [overview, ...quickAddItems];
   return [
-    ...needsYou,
+    overview,
     ...quickAddItems,
     {
       kind: "action",

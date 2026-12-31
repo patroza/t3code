@@ -23,6 +23,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   SquareIcon,
+  WaypointsIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -33,6 +34,7 @@ import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { textDirection } from "../../textDirection";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -51,6 +53,56 @@ const MARK_ICONS = {
 
 type OpenChild = (child: LeadChild) => void;
 
+/** A thread's row in a lead's list and in the overview. */
+export function LeadChildRow({
+  child,
+  details,
+  leading,
+  trailing,
+  children,
+  onOpen,
+}: {
+  /** Without a mark, nothing is known about what it does now. */
+  child: Pick<LeadChild, "title" | "receded"> & { readonly mark: LeadChildMark | null };
+  details: string;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  children?: ReactNode;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      data-receded={child.receded}
+      className={cn(
+        "flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+        child.receded && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
+        child.receded && child.mark === "done" && "grayscale",
+      )}
+    >
+      <span className="flex h-4 shrink-0 items-center">
+        {child.mark === null ? (
+          <WaypointsIcon className="size-4 text-muted-foreground" />
+        ) : (
+          MARK_ICONS[child.mark]
+        )}
+      </span>
+      {leading}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm/4 font-medium" dir={textDirection(child.title)}>
+          {child.title}
+        </span>
+        {details ? (
+          <span className="mt-1 block truncate text-muted-foreground">{details}</span>
+        ) : null}
+        {children}
+      </span>
+      {trailing}
+    </button>
+  );
+}
+
 function ChildRows({
   label,
   rows,
@@ -68,27 +120,11 @@ function ChildRows({
         const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
         return (
           <li key={threadKey(child.thread)}>
-            <button
-              type="button"
-              onClick={() => onOpen(child)}
-              data-receded={child.receded}
-              className={cn(
-                "flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-                child.receded && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
-                child.receded && child.mark === "done" && "grayscale",
-              )}
-            >
-              <span className="flex h-4 shrink-0 items-center">{MARK_ICONS[child.mark]}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm/4 font-medium">{child.title}</span>
-                {details ? (
-                  <span className="mt-1 block truncate text-muted-foreground">{details}</span>
-                ) : null}
-                {question ? (
-                  <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
-                ) : null}
-              </span>
-            </button>
+            <LeadChildRow child={child} details={details} onOpen={() => onOpen(child)}>
+              {question ? (
+                <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
+              ) : null}
+            </LeadChildRow>
           </li>
         );
       })}
@@ -96,7 +132,7 @@ function ChildRows({
   );
 }
 
-const GROUP_HEADING_CLASS_NAME =
+export const GROUP_HEADING_CLASS_NAME =
   "flex w-full items-center gap-1.5 px-2 py-1.5 text-xs text-muted-foreground";
 
 function StopButton({

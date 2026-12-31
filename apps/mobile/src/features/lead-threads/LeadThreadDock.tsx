@@ -43,18 +43,28 @@ const MARK_ICONS: Record<LeadChildMark, { name: AppSymbolName; tint: string }> =
   done: { name: "checkmark.circle", tint: "accent-foreground-muted" },
 };
 
-function ChildRow({
+/** A thread's row in a lead's list and in the overview. */
+export function LeadChildRow({
   child,
-  leadRef,
+  details,
+  leading,
+  trailing,
+  onPress,
 }: {
-  readonly child: LeadChild;
-  readonly leadRef: ScopedThreadRef;
+  /** Without a mark, nothing is known about what it does now. */
+  readonly child: Pick<LeadChild, "title" | "receded"> & { readonly mark: LeadChildMark | null };
+  readonly details: string;
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
+  readonly onPress: () => void;
 }) {
-  const openThread = useOpenLinkedThread();
-  const openRead = useOpenLinkedThreadRead();
-  const m = useMessages();
-  const icon = MARK_ICONS[child.mark];
-  const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+  const icon =
+    child.mark === null
+      ? ({
+          name: "point.3.connected.trianglepath.dotted",
+          tint: "accent-foreground-muted",
+        } as const)
+      : MARK_ICONS[child.mark];
   return (
     <Pressable
       accessibilityRole="button"
@@ -63,16 +73,10 @@ function ChildRow({
         "min-h-11 flex-row items-center gap-2.5 px-1 active:opacity-70",
         child.receded && "opacity-55",
       )}
-      onPress={() => {
-        if (child.readOnly && child.machine !== null) {
-          const linked = { viaEnvironmentId: leadRef.environmentId, label: child.machine };
-          openRead(child.thread, linked, child.title);
-          return;
-        }
-        openThread(child.thread);
-      }}
+      onPress={onPress}
     >
       <SymbolView name={icon.name} size={15} tintColorClassName={icon.tint} />
+      {leading}
       <View className="min-w-0 flex-1">
         <Text textRole="footnote" numberOfLines={1}>
           {child.title}
@@ -83,8 +87,35 @@ function ChildRow({
           </Text>
         ) : null}
       </View>
+      {trailing}
       <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
     </Pressable>
+  );
+}
+
+function ChildRow({
+  child,
+  leadRef,
+}: {
+  readonly child: LeadChild;
+  readonly leadRef: ScopedThreadRef;
+}) {
+  const openThread = useOpenLinkedThread();
+  const openRead = useOpenLinkedThreadRead();
+  const m = useMessages();
+  return (
+    <LeadChildRow
+      child={child}
+      details={[child.reason?.(m), child.machine].filter(Boolean).join(" · ")}
+      onPress={() => {
+        if (child.readOnly && child.machine !== null) {
+          const linked = { viaEnvironmentId: leadRef.environmentId, label: child.machine };
+          openRead(child.thread, linked, child.title);
+          return;
+        }
+        openThread(child.thread);
+      }}
+    />
   );
 }
 

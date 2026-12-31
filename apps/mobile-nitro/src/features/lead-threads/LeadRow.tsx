@@ -7,6 +7,7 @@ import {
 import { leadActivityLabel, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { SidebarRowLayout, SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Text, View } from "nitro-ui-renderer";
 import type { ReactNode } from "react";
 
@@ -62,16 +63,19 @@ export function leadRowItem(
 ): ReactNode | undefined {
   if (thread === undefined) return undefined;
   if (token.key === LEAD_PROJECTS_KEY) {
-    return <LeadProjectStack thread={thread} opacity={look.opacity} />;
+    return <LeadProjectStack threadRef={refOf(thread)} opacity={look.opacity} />;
   }
   if (token.key === LEAD_STATUS_KEY) return <LeadThreadStatus thread={thread} look={look} />;
   return undefined;
 }
 
 /** The lead's own project, and on its corner how many more its threads are in. */
-function LeadProjectStack(props: { readonly thread: LeadRowThread; readonly opacity: number }) {
+export function LeadProjectStack(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly opacity: number;
+}) {
   const theme = useTheme();
-  const [first, ...others] = useAtomValue(leadProjectsAtom(refOf(props.thread)));
+  const [first, ...others] = useAtomValue(leadProjectsAtom(props.threadRef));
   if (first === undefined) return null;
   const { project, iconFallbacks } = first;
   return (

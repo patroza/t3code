@@ -103,22 +103,30 @@ function useOpenChild(leadRef: ScopedThreadRef) {
   };
 }
 
-function ChildRow(props: {
-  readonly child: LeadChild;
-  readonly onOpen: (child: LeadChild) => void;
+/** A thread's row in a lead's list and in the overview. */
+export function LeadChildRow(props: {
+  /** Without a mark, nothing is known about what it does now. */
+  readonly child: Pick<LeadChild, "title" | "receded"> & { readonly mark: LeadChildMark | null };
+  readonly details: string;
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
+  readonly onPress: () => void;
 }) {
   const theme = useTheme();
-  const m = useMessages();
-  const { child } = props;
-  const icon = MARK_ICONS[child.mark];
-  const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+  const { child, details } = props;
+  const icon = child.mark === null ? null : MARK_ICONS[child.mark];
   return (
     <Pressable
       accessibilityTitle={[child.title, details].filter(Boolean).join(", ")}
-      onPress={() => props.onOpen(child)}
+      onPress={props.onPress}
       layout={ROW_LAYOUT}
     >
-      <Icon name={icon.name} size={15} color={icon.color(theme)} />
+      <Icon
+        name={icon?.name ?? "point.3.connected.trianglepath.dotted"}
+        size={15}
+        color={icon?.color(theme) ?? theme.muted}
+      />
+      {props.leading}
       <View layout={{ flex: 1 }}>
         <Text
           fontSize={14}
@@ -133,8 +141,26 @@ function ChildRow(props: {
           </Text>
         ) : null}
       </View>
+      {props.trailing}
       <Icon name="chevron.right" size={11} color={theme.iconMuted} />
     </Pressable>
+  );
+}
+
+function ChildRow({
+  child,
+  onOpen,
+}: {
+  readonly child: LeadChild;
+  readonly onOpen: (child: LeadChild) => void;
+}) {
+  const m = useMessages();
+  return (
+    <LeadChildRow
+      child={child}
+      details={[child.reason?.(m), child.machine].filter(Boolean).join(" · ")}
+      onPress={() => onOpen(child)}
+    />
   );
 }
 

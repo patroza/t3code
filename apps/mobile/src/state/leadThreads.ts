@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import {
+  createLeadProjectsAtom,
+  createOverviewAtom,
+  indexLeadProjects,
+} from "@t3tools/client-runtime/state/lead-row";
 import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
 import {
   createLeadThreadAtoms,
@@ -46,6 +50,13 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   structureValueAtom: environmentThreadDetails.structureValueAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
   scheduledTasksLive: serverEnvironment.scheduledTasksLive,
+});
+
+export const overviewAtom = createOverviewAtom({
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  snapshotAtom: threadEnvironment.snapshotAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  leadThreads,
 });
 
 /** Finds where a question came up in its thread, loading history up to it if needed. */
@@ -127,7 +138,8 @@ export function useLeadSyncLabel(
 /** What useThreadList takes to place leads by what their threads do. */
 export const useLeadPlacements = () => useAtomValue(leadThreads.placementsAtom);
 
-const projectIndexAtom = Atom.make((get) => {
+/** Every project's name and pictures as leads show them. */
+export const leadProjectIndexAtom = Atom.make((get) => {
   const preferences = get(mobilePreferencesAtom);
   return indexLeadProjects({
     projects: get(environmentProjects.projectsAtom),
@@ -139,7 +151,7 @@ const projectIndexAtom = Atom.make((get) => {
 
 /** The projects a lead's row shows: its own, then those of its open threads. Empty for others. */
 export const leadProjectsAtom = Atom.family((ref: ScopedThreadRef) =>
-  createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom),
+  createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), leadProjectIndexAtom),
 );
 
 const NONE_HIDDEN = Atom.make(0);

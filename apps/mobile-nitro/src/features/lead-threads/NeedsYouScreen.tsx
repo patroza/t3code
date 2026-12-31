@@ -2,6 +2,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { cardAnswersAtom, lateOf } from "@t3tools/client-runtime/state/card-answer-state";
 import { type NeedsYouEntry, waitingSinceLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { isOverviewEmpty } from "@t3tools/client-runtime/state/lead-row";
 import { snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { msg } from "gt-i18n";
@@ -11,7 +12,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { cardAnswers } from "../../state/cardAnswers.ts";
-import { leadThreads } from "../../state/leadThreads.ts";
+import { leadThreads, overviewAtom } from "../../state/leadThreads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -23,9 +24,11 @@ import { ApprovalHeading } from "./ApprovalHeading.tsx";
 import { answerManually, useOpenQuestion } from "./CardFold.tsx";
 import { LateAnswer } from "./LateAnswers.tsx";
 import { LeadCardView, useOpenThread } from "./LeadThreadDock.tsx";
+import { OverviewGroups, OverviewHeading } from "./Overview.tsx";
 import { SnoozedRow, SnoozedUntil } from "./SnoozeQuestion.tsx";
 
-function WaitingSince(props: { readonly since: string }) {
+/** How long ago, beside a row. */
+export function WaitingSince(props: { readonly since: string }) {
   const theme = useTheme();
   const m = useMessages();
   const nowMs = useNowMinuteMs();
@@ -107,11 +110,14 @@ function Entry(props: { readonly entry: NeedsYouEntry }) {
   );
 }
 
-/** Everything that waits for the user, across all leads and connected machines. */
+/** What waits for the user and what is going on, across all leads and machines. */
 export function NeedsYouScreen() {
   const theme = useTheme();
   const m = useMessages();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
+  const overview = useAtomValue(overviewAtom);
+  const nothingElse = useAtomValue(leadThreads.needsYouButtonAtom) === null;
+  const openThread = useOpenThread();
   const late = useAtomValue(cardAnswersAtom, lateOf);
   const snoozedCount = useAtomValue(leadThreads.snoozedCountAtom);
   const snoozed = useAtomValue(leadThreads.snoozedAtom);
@@ -122,13 +128,15 @@ export function NeedsYouScreen() {
   }, [isFocused]);
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <NavigationBar title={{ text: m(msg("Needs you")) }} />
+      <NavigationBar title={{ text: m(msg("Overview")) }} />
       {/* Lazy, because the cards have text fields. */}
       <ScrollPage lazy gap={16} paddingHorizontal={16} paddingTop={8} paddingBottom={24}>
         {late.map((answer) => (
           <LateAnswer key={answer.messageId} answer={answer} />
         ))}
-        {entries.length === 0 ? (
+        {entries.length > 0 ? (
+          <OverviewHeading key="needs-you" label={m(msg("Needs you"))} />
+        ) : loading || (nothingElse && isOverviewEmpty(overview)) ? (
           <Text
             key="empty"
             fontSize={14}
@@ -136,7 +144,9 @@ export function NeedsYouScreen() {
             textAlign="center"
             layout={{ paddingTop: 24 }}
           >
-            {loading ? m(msg("Loading…")) : m(msg("Nothing is waiting for you."))}
+            {loading || overview.loading
+              ? m(msg("Loading…"))
+              : m(msg("Nothing is going on right now."))}
           </Text>
         ) : null}
         {entries.map((entry) => (
@@ -151,6 +161,7 @@ export function NeedsYouScreen() {
           />
         )}
         {snoozedShown ? snoozed.map((entry) => <Entry key={entry.key} entry={entry} />) : null}
+        <OverviewGroups key="overview" overview={overview} onOpen={openThread} />
       </ScrollPage>
     </View>
   );

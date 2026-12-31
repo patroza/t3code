@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/lead-threads";
 import { setCardAnswerBox } from "@t3tools/client-runtime/state/card-answer-box";
 import { type CardAnswer, cardAnswersAtom } from "@t3tools/client-runtime/state/card-answer-state";
+import type { Overview, OverviewRow } from "@t3tools/client-runtime/state/lead-row";
 import type { ThreadPendingUserInput } from "@t3tools/client-runtime/state/thread-requests";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { placeRequestAtom } from "@t3tools/client-runtime/state/question-place";
@@ -83,10 +84,19 @@ vi.mock("../../state/cardAnswersFork", () => ({
       }),
   },
 }));
+const overviewAtom = await vi.hoisted(async () => {
+  const { keepAlive, make } = await import("effect/reactivity/Atom");
+  return keepAlive(
+    make<Overview>({ blocked: [], leads: [], finished: [], machines: [], loading: false }),
+  );
+});
 vi.mock("../../state/leadThreads", async (original) => ({
   ...(await original<typeof import("../../state/leadThreads")>()),
   useIsLeadThread: () => true,
   useLeadRefreshesQuietly: () => true,
+  useLeadProjects: () => [],
+  useLeadProjectIndex: () => new Map(),
+  overviewAtom,
   leadThreads: {
     updatesAtom: () => state.updatesAtom,
     freshStartAtom: () => state.freshStartAtom,
@@ -141,6 +151,13 @@ import { LeadThreadQuestions } from "./LeadThreadQuestions";
 import { NeedsYouButton, NeedsYouDialogHost } from "./NeedsYou";
 
 const environmentId = EnvironmentId.make("env");
+const NO_OVERVIEW: Overview = {
+  blocked: [],
+  leads: [],
+  finished: [],
+  machines: [],
+  loading: false,
+};
 state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
 state.lateAnswersAtom = Atom.make([]);
@@ -431,11 +448,7 @@ it("lists what needs the user, answers, and leads to the message box", async () 
       </SidebarProvider>
     </RegistryContext>,
   );
-  await expect.element(screen.getByTestId("needs-you")).not.toBeInTheDocument();
   expect(state.start).toHaveBeenCalled();
-  // The way to an answer that only waits to be sent, when nothing else is in the list.
-  appAtomRegistry.set(count, 0);
-  await expect.element(screen.getByTestId("needs-you")).toBeInTheDocument();
   appAtomRegistry.set(count, 3);
   await screen.getByTestId("needs-you").click();
 
@@ -477,6 +490,56 @@ it("lists what needs the user, answers, and leads to the message box", async () 
   await screen.getByRole("button", { name: "Billing" }).click();
   await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/lead-second"));
   await expect.element(screen.getByTestId("needs-you-list")).not.toBeInTheDocument();
+});
+
+it("always has the overview, which says so when empty and leads to each thread and back", async () => {
+  state.needsYouButtonAtom = Atom.make(null);
+  state.needsYouAtom = Atom.make({ entries: [], loading: false });
+  const row = (id: string, over: Partial<OverviewRow>): OverviewRow => ({
+    thread: { environmentId, threadId: ThreadId.make(id) },
+    title: `Thread ${id}`,
+    mark: "done",
+    reason: null,
+    receded: false,
+    machine: null,
+    project: null,
+    at: null,
+    until: null,
+    ...over,
+  });
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <SidebarProvider>
+        <NeedsYouDialogHost />
+        <NeedsYouButton />
+      </SidebarProvider>
+    </RegistryContext>,
+  );
+  await screen.getByRole("button", { name: "Overview", exact: true }).click();
+  const list = screen.getByTestId("needs-you-list");
+  await expect.element(list.getByText("Nothing is going on right now.")).toBeVisible();
+
+  appAtomRegistry.set(overviewAtom, {
+    ...NO_OVERVIEW,
+    blocked: [row("stuck", { mark: "failed", reason: () => "PR #12 has conflicts" })],
+    machines: [
+      {
+        environmentId: EnvironmentId.make("far"),
+        label: "far",
+        status: () => "Offline",
+        leads: [row("away", {})],
+      },
+    ],
+  });
+  const machines = list.getByRole("region", { name: "Machines that can't be reached" });
+  await expect.element(machines.getByText("Offline")).toBeVisible();
+  await expect.element(list.getByRole("region", { name: "Leads" })).not.toBeInTheDocument();
+  await list.getByRole("button", { name: /Thread stuck/ }).click();
+  await vi.waitFor(() => expect(screen.router?.latestLocation.pathname).toBe("/env/stuck"));
+  await expect.element(list).not.toBeInTheDocument();
+  screen.router?.history.back();
+  await expect.element(list.getByRole("button", { name: /Thread stuck/ })).toHaveFocus();
+  appAtomRegistry.set(overviewAtom, NO_OVERVIEW);
 });
 
 it("goes from the list to the thread that asks, at its question, and back to the list", async () => {

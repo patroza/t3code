@@ -8,6 +8,7 @@ import {
 import { leadActivityLabel, leadStatus } from "@t3tools/client-runtime/state/lead-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { SidebarRowLayout, SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
 import { WaypointsIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -35,16 +36,18 @@ export function useLeadRowProps<
 
 /** SidebarThreadRow's hook: the items leadRowLayout added. Undefined for every other one. */
 export function leadRowItem(token: SidebarRowToken, thread: LeadRowThread): ReactNode | undefined {
-  if (token.key === LEAD_PROJECTS_KEY) return <LeadProjectStack thread={thread} />;
+  if (token.key === LEAD_PROJECTS_KEY) {
+    return <LeadProjectStack threadRef={scopeThreadRef(thread.environmentId, thread.id)} />;
+  }
   if (token.key === LEAD_STATUS_KEY) return <LeadThreadStatus thread={thread} />;
   return undefined;
 }
 
 /** The lead's own project, and how many more its threads are in, like ParticipantStack. */
-function LeadProjectStack({ thread }: { thread: LeadRowThread }) {
+export function LeadProjectStack({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
-  const projects = useLeadProjects(scopeThreadRef(thread.environmentId, thread.id));
+  const projects = useLeadProjects(threadRef);
   const [first, ...others] = projects;
   if (first === undefined) return null;
   const names = projects.map(({ title }) => m(title)).join(", ");
