@@ -56,7 +56,7 @@ import { isOriginRefShadowedByLocal, refSearchMatcher } from "@t3tools/shared/gi
 import { unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { RAISE_OOM_SCORE_LINE } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { agentHookOutput } from "../identity/agentHookOutputFork.ts";
+import { agentHookOutput, isAgentGit } from "../identity/agentHookOutputFork.ts";
 import { GitAuthorEnv } from "../identity/gitAuthorEnv.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { compactTraceAttributes } from "@t3tools/shared/observability";
@@ -2072,7 +2072,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const executable = resolved.shell ? "git" : resolved.command;
         // Git would otherwise inherit the server's own score, which `t3 service protect` lowers.
         const [spawnCommand, spawnCommandArgs] =
-          input.raisesOomScore && hostPlatform === "linux"
+          (input.raisesOomScore || (yield* isAgentGit)) && hostPlatform === "linux"
             ? [
                 "/bin/sh",
                 ["-c", `${RAISE_OOM_SCORE_LINE}\nexec "$@"`, "git", executable, ...spawnArgs],
@@ -2124,7 +2124,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 maxOutputBytes,
                 appendTruncationMarker,
                 (prePush?.progress ?? input.progress)?.onStdoutLine,
-                input.keepLineCallbacksAfterTruncation,
+                input.keepLineCallbacksAfterTruncation ?? input.pushes,
                 stopAtLimit,
                 input.decodeStdout,
               ),
@@ -2136,7 +2136,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 maxOutputBytes,
                 appendTruncationMarker,
                 (prePush?.progress ?? input.progress)?.onStderrLine,
-                input.keepLineCallbacksAfterTruncation,
+                input.keepLineCallbacksAfterTruncation ?? input.pushes,
               ),
             ),
             child.exitCode.pipe(

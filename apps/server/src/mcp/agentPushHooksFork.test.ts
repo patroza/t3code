@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { AGENT_OOM_SCORE_ADJ } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -49,6 +50,7 @@ const layerSupport = Layer.mergeAll(
 
 // Refuses an agent by the marks its own shell has, and prints them. Anyone else may push.
 const HOOK = `#!/bin/sh
+cat /proc/self/oom_score_adj > .git/hook-child-score 2>/dev/null
 if [ -n "$T3CODE_THREAD_ID$T3_AGENT" ]; then
   echo "agents may not push this: thread=$T3CODE_THREAD_ID agent=$T3_AGENT" >&2
   exit 1
@@ -78,7 +80,9 @@ const makeRepository = Effect.gen(function* () {
   yield* git("commit", "--quiet", "--allow-empty", "-m", "Change");
   NodeFS.mkdirSync(NodePath.join(cwd, ".git", "hooks"), { recursive: true });
   NodeFS.writeFileSync(NodePath.join(cwd, ".git", "hooks", "pre-push"), HOOK, { mode: 0o755 });
-  return { cwd, pushedTopic: git("ls-remote", "origin", "refs/heads/topic") };
+  const hookChildScore = () =>
+    Number(NodeFS.readFileSync(NodePath.join(cwd, ".git", "hook-child-score"), "utf8"));
+  return { cwd, hookChildScore, pushedTopic: git("ls-remote", "origin", "refs/heads/topic") };
 });
 
 const callCreate = Effect.fnUntraced(function* (cwd: string) {
@@ -168,12 +172,18 @@ it.layer(layerSupport)("a pre-push hook that refuses agents", (it) => {
   describe("in a full access thread", () => {
     it.effect("stops pull_request_create and tells the agent why, but not a person's push", () =>
       Effect.gen(function* () {
-        if ((yield* HostProcess.Platform) === "win32") return;
-        const { cwd, pushedTopic } = yield* makeRepository;
+        const platform = yield* HostProcess.Platform;
+        if (platform === "win32") return;
+        const { cwd, hookChildScore, pushedTopic } = yield* makeRepository;
 
         const refused = yield* callCreate(cwd).pipe(Effect.flip);
         expect(yield* pushedTopic).toBe("");
         expect(refused.message).toContain("agents may not push this: thread=thread-1 agent=1");
+
+        // The hook can take gigabytes: the OOM killer must prefer it over the protected server.
+        if (platform === "linux") {
+          expect(hookChildScore()).toBeGreaterThanOrEqual(AGENT_OOM_SCORE_ADJ);
+        }
 
         const manager = yield* GitManager.GitManager;
         yield* manager.runStackedAction({
@@ -183,6 +193,11 @@ it.layer(layerSupport)("a pre-push hook that refuses agents", (it) => {
           threadId: THREAD_ID,
         });
         expect(yield* pushedTopic).not.toBe("");
+        if (platform === "linux") {
+          expect(hookChildScore()).toBe(
+            Number(NodeFS.readFileSync("/proc/self/oom_score_adj", "utf8")),
+          );
+        }
       }).pipe(asServer, Effect.scoped),
     );
   });
