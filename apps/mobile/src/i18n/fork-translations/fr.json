@@ -271,6 +271,7 @@
   "2a0f3a6da283f667": "Continuer d’attendre",
   "04a9d614c5f42031": "Arrêter et déplacer",
   "46d2df0534a0508e": "Choisir à nouveau",
+  "461a30821b40b9da": "Déplacé",
   "aa28d99a6f49bd39": "Les fils viennent de changer, rien n’a donc démarré. Vérifiez la liste et réessayez.",
   "355c8660a703d88f": "Impossible de déplacer les fils.",
   "de0dadded2d808b3": "Nouveau depuis l’ouverture.",
@@ -325,6 +326,11 @@
     ". Les fils de là-bas peuvent encore rendre compte, mais seulement tant que ",
     ["from"],
     " est allumée, et leur responsable ne peut pas les diriger."
+  ],
+  "2e446a706d876978": [
+    "Non affiché : ",
+    ["titles"],
+    ". Le lien vers le fil parent y est obsolète, ou désigne une machine que cette app ne peut pas voir."
   ],
   "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
   "602d4a9fcb8d72e0": "Les fils déplacés reçoivent de nouveaux identifiants. Les droits accordés aux anciens identifiants par d’autres outils ne sont pas repris.",
@@ -467,6 +473,8 @@
   "a18593e05f80b743": ["Non lié à ", ["machine"]],
   "13392ea7d64b130b": ["Mettez à jour T3 Code sur ", ["machine"]],
   "aed395b885491bcc": [["machine"], " n’autorise pas la modification"],
+  "556fc2477dafd8c3": "La machine d’où vient ce responsable doit rester allumée jusqu’à la fin",
+  "39828dfc6b4695f9": [["machine"], " doit rester allumée jusqu’à la fin"],
   "bc4a8040fe52e7c0": "Aucun fil en cours",
   "d15a75b3e4f823e1": "1 fil a besoin de vous",
   "0a2d2c2ed88f3a05": [["count"], " fils ont besoin de vous"],

@@ -58,6 +58,7 @@ import {
   cutOf,
   dropCutId,
   pausesForFamilyMove,
+  untrueCuts,
 } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -284,19 +285,17 @@ const make = Effect.gen(function* () {
       yield* SubscriptionRef.set(shown, next);
   });
 
-  /** The word that a turn was cut off, where the turn came to its end by itself before that. */
+  /** The word that a turn was cut off, where nothing was: it came to its end by itself. */
   const dropUntrueCuts = Effect.fnUntraced(
     function* (threadId: ThreadId) {
       const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
         runStatuses: ["queued"],
       });
-      for (const note of runs) {
-        const cut = cutOf(note.userMessageId);
-        if (cut?.work !== "turn") continue;
-        const ended = (yield* threads.getThreadRecords(threadId, ["runs"], {
-          runIds: [cut.runId],
-        })).runs[0];
-        if (ended?.status !== "completed") continue;
+      const cuts = runs.flatMap(({ userMessageId }) => cutOf(userMessageId)?.runId ?? []);
+      if (cuts.length === 0) return;
+      const ended = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: cuts });
+      const isUntrue = yield* untrueCuts(threads, threadId, ended.runs);
+      for (const note of runs.filter(isUntrue)) {
         yield* threads.dispatch({
           type: "queued-run.cancel",
           commandId: CommandId.make(dropCutId(note.id)),

@@ -58,6 +58,8 @@ export interface FamilyNode {
   readonly elsewhere?: { readonly linked: boolean | undefined; readonly confirmed: boolean };
   /** The topmost thread that is not confirmed, this one or one above it. */
   readonly unsure?: string | undefined;
+  /** Of the root: threads known to be below it that name another parent, which nobody sees. */
+  readonly lost?: ReadonlyArray<string>;
 }
 
 const refOf = ({ environmentId, threadId }: ScopedThreadRef): ScopedThreadRef => ({
@@ -193,8 +195,11 @@ export function familyTree(
   const connected = new Map(places.map((place) => [place.environmentId, place]));
   const unseen = new Map<string, Map<string, Unseen>>();
   const parentOfUnseen = new Map<string, string>();
+  const recalled = new Set<Copy>();
   const addUnseen = (parent: string, { environmentId, threadId, ...said }: Unseen) => {
     const key = latest({ environmentId, threadId });
+    const copy = copies.get(key);
+    if (copy !== undefined) recalled.add(copy);
     // Seen here, or on a connected machine that no longer has it.
     if (copies.has(key) || connected.get(environmentId)?.connected === true) return;
     const before = parentOfUnseen.get(key);
@@ -331,7 +336,19 @@ export function familyTree(
     addBelow(key, refOf(copy), depth + 1, unsure);
   };
   add(first, null, 0);
-  return nodes;
+  /** It still names a place its parent left, or a lead on a machine this app does not see. */
+  const isLost = (copy: Copy) => {
+    const { archivedAt, deletedAt, handoff } = copy.shell;
+    if (archivedAt !== null || deletedAt !== null || handoff?.state === "departed") return false;
+    const parent = parentOf(copy);
+    if (parent !== null) return !copies.has(parent) && !parentOfUnseen.has(parent);
+    const tag = ledByTagOf(copy.shell);
+    return tag !== null && !byTag.has(tag);
+  };
+  const lost = [...recalled].flatMap((copy) =>
+    !seen.has(threadKey(copy)) && isLost(copy) ? [copy.shell.title] : [],
+  );
+  return lost.length === 0 ? nodes : nodes.map((node, at) => (at === 0 ? { ...node, lost } : node));
 }
 
 export type FamilyObstacle =

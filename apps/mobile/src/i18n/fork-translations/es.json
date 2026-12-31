@@ -276,6 +276,7 @@
   "2a0f3a6da283f667": "Seguir esperando",
   "04a9d614c5f42031": "Detener y mover",
   "46d2df0534a0508e": "Elegir de nuevo",
+  "461a30821b40b9da": "Movido",
   "aa28d99a6f49bd39": "Los hilos acaban de cambiar, así que no se ha iniciado nada. Revisa la lista e inténtalo de nuevo.",
   "355c8660a703d88f": "No se pudieron mover los hilos.",
   "de0dadded2d808b3": "Nuevo desde que abriste esto.",
@@ -326,6 +327,11 @@
     ". Los hilos de allí pueden seguir informando, pero solo mientras ",
     ["from"],
     " esté encendido, y su líder no puede dirigirlos."
+  ],
+  "2e446a706d876978": [
+    "No se muestra: ",
+    ["titles"],
+    ". Allí el enlace al hilo principal está desactualizado o nombra una máquina que esta app no puede ver."
   ],
   "655417a81dda68e3": "El hilo movido recibe un nuevo ID de hilo. Los permisos que otras herramientas dieron al ID anterior no se transfieren.",
   "602d4a9fcb8d72e0": "Los hilos movidos reciben nuevos ID de hilo. Los permisos que otras herramientas dieron a los ID anteriores no se transfieren.",
@@ -460,6 +466,8 @@
   "a18593e05f80b743": ["Sin vincular con ", ["machine"]],
   "13392ea7d64b130b": ["Actualiza T3 Code en ", ["machine"]],
   "aed395b885491bcc": [["machine"], " no permite el cambio"],
+  "556fc2477dafd8c3": "La máquina de la que vino este líder debe seguir encendida hasta que esto termine",
+  "39828dfc6b4695f9": [["machine"], " debe seguir encendida hasta que esto termine"],
   "bc4a8040fe52e7c0": "Ningún hilo trabajando",
   "d15a75b3e4f823e1": "1 hilo te necesita",
   "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],

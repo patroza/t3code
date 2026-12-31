@@ -19,6 +19,7 @@ import { notificationTurnItem } from "@t3tools/provider-core/server/notification
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { isLeadThread } from "@t3tools/shared/leadThreads";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -84,6 +85,20 @@ export const waitsForLead = (
   return (
     run.queueHeld !== true && message !== undefined && groupsReports(thread) && isReport(message)
   );
+};
+
+/**
+ * Whether the next queued run is a report behind a turn that a restart cut off and that still goes
+ * on. A newer turn would end that one for good, with what the user had asked in it.
+ */
+export const waitsForRestart = <E>(
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages" | "runs">,
+  next: OrchestrationV2Run,
+  goesOn: (run: OrchestrationV2Run) => Effect.Effect<boolean, E>,
+): Effect.Effect<boolean, E> => {
+  if (!waitsForLead(projection.thread, next, projection.messages)) return Effect.succeed(false);
+  const last = latestExecutedRun(projection.runs);
+  return last === null ? Effect.succeed(false) : goesOn(last);
 };
 
 type Tasks = ReadonlyArray<Pick<OrchestrationV2Subagent, "id" | "status">>;

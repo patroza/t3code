@@ -71,6 +71,10 @@ export function FamilyMoveSheet({
     if (keepsList) void listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [keepsList, page]);
   const isList = view.kind !== "loading" && confirm === null;
+  // Rows that come in with a new header lie over its choices until it has its height.
+  const header = `${page}-${kind}`;
+  const [laidOut, setLaidOut] = useState<string | null>(null);
+  const showsRows = isList && laidOut === header;
   return (
     <View className="flex-1" testID="family-move-sheet">
       <LegendList
@@ -84,7 +88,7 @@ export function FamilyMoveSheet({
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
         accessibilityLabel={m(msg("What moves where"))}
         contentContainerClassName="px-5 pt-4 pb-4"
-        data={isList ? view.rows : NO_ROWS}
+        data={showsRows ? view.rows : NO_ROWS}
         keyExtractor={(row) => row.key}
         estimatedItemSize={56}
         recycleItems={false}
@@ -97,20 +101,22 @@ export function FamilyMoveSheet({
           />
         )}
         ListHeaderComponent={
-          view.kind === "loading" ? (
-            <Text className="text-sm text-foreground-muted">
-              {m(msg("Asking linked machines…"))}
-            </Text>
-          ) : view.kind === "choose" ? (
-            <ChooseHeader view={view} session={session} />
-          ) : confirm !== null ? (
-            <ConfirmCut confirm={confirm} session={session} />
-          ) : (
-            <ProgressHeader view={view} />
-          )
+          <View key={header} onLayout={() => setLaidOut(header)}>
+            {view.kind === "loading" ? (
+              <Text className="text-sm text-foreground-muted">
+                {m(msg("Asking linked machines…"))}
+              </Text>
+            ) : view.kind === "choose" ? (
+              <ChooseHeader view={view} session={session} />
+            ) : confirm !== null ? (
+              <ConfirmCut confirm={confirm} session={session} />
+            ) : (
+              <ProgressHeader view={view} />
+            )}
+          </View>
         }
         ListFooterComponent={
-          isList ? <Notes view={view} /> : <View style={{ height: insets.bottom }} />
+          showsRows ? <Notes view={view} /> : <View style={{ height: insets.bottom }} />
         }
       />
       {!isList ? null : (

@@ -168,7 +168,8 @@ import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
 import { threadCanArchive } from "../home/threadArchive";
 import { useListedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
-import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
+import { familyIsMoving, showsAsMoved } from "@t3tools/client-runtime/state/family-move";
+import { MOVED_ROW_STATUS } from "./movedRowStatusFork";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -1640,11 +1641,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ids.has(thread.environmentId),
   );
   const syncing = !props.preview && liveSyncing;
-  const statusEntry = threadRowStatusLabel(status, {
-    goalActive: thread.goal?.status === "active",
-    // A completion read from rows that are still checking in can be old news.
-    unread: isUnread && !syncing,
-  });
+  const statusEntry = showsAsMoved(thread, status)
+    ? MOVED_ROW_STATUS
+    : threadRowStatusLabel(status, {
+        goalActive: thread.goal?.status === "active",
+        // A completion read from rows that are still checking in can be old news.
+        unread: isUnread && !syncing,
+      });
   const statusLabel = statusEntry && {
     ...statusEntry,
     label: statusEntry.label === null ? null : m(statusEntry.label),

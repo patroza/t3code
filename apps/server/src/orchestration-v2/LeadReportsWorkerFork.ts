@@ -10,7 +10,10 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
-import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  latestExecutedRun,
+  latestRootProviderFailure,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -474,6 +477,12 @@ export const make = Effect.gen(function* () {
     if (move === null) return null;
     const waitMs = move.atMs - DateTime.toEpochMillis(yield* DateTime.now);
     if (waitMs > 0) return waitMs;
+    const last = move.type === "start" ? latestExecutedRun(records!.runs) : null;
+    if (last !== null && (yield* engine.restartContinuationPending(last))) {
+      // It may come to nothing, which no event tells.
+      yield* engine.awaitRestartContinuation(last);
+      return 0;
+    }
     // A newer event replaces this fiber, but never in the middle of a delivery.
     yield* Effect.uninterruptible(act(threadId, move));
     return null;

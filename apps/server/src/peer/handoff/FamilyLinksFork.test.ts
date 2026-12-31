@@ -691,85 +691,90 @@ it.live("a question of a lead under another lead outlives the turn the user stop
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+/** The newest turn there ended at a limit, which is over, so it goes on by itself. */
+const continueAfterLimit = Effect.fn("continueAfterLimit")(function* (
+  on: Machine,
+  threadId: ThreadId,
+) {
+  const { thread, runs } = yield* on.projections.getThreadRecords(threadId, ["runs"]);
+  const run = runs.at(-1)!;
+  const resetAt = DateTime.formatIso(DateTime.add(run.completedAt!, { milliseconds: 1 }));
+  const place = { threadId, runId: run.id, occurredAt: run.completedAt! };
+  yield* on.sink.write({
+    events: [
+      {
+        ...place,
+        id: EventId.make(`seed:limit:${run.id}`),
+        type: "turn-item.updated",
+        payload: {
+          id: TurnItemId.make(`turn-item:limit:${run.id}`),
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1_000 + run.ordinal,
+          status: "failed",
+          title: null,
+          startedAt: run.completedAt,
+          completedAt: run.completedAt,
+          updatedAt: run.completedAt!,
+          type: "error",
+          failure: {
+            class: "usage_limit",
+            message: "Usage limit reached.",
+            code: null,
+            retryable: null,
+            resetAt,
+          },
+        },
+      },
+      {
+        ...place,
+        id: EventId.make(`seed:limited:${run.id}`),
+        type: "run.updated",
+        payload: { ...run, status: "failed" },
+      },
+      {
+        ...place,
+        id: EventId.make(`seed:recovery:${run.id}`),
+        type: "thread.metadata-updated",
+        payload: {
+          ...thread,
+          limitRecovery: { runId: run.id, resetAt, autoResume: true, snooze: false },
+        },
+      },
+    ],
+  });
+  yield* on.orchestrator.dispatch({
+    type: "message.dispatch",
+    createdBy: "agent",
+    creationSource: "server",
+    commandId: CommandId.make(`command:go-on:${run.id}`),
+    threadId,
+    messageId: MessageId.make(`message:go-on:${run.id}`),
+    usageLimitContinuationOfRunId: run.id,
+    text: `Go on with ${run.ordinal}.`,
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+  });
+  yield* until(
+    on,
+    threadId,
+    (all) => all.runs.length > runs.length && all.runs.at(-1)?.status === "completed",
+  );
+  return `Go on with ${run.ordinal}.`;
+});
+
 it.live(
   "a turn that goes on after a usage limit reports to the parent only if it was its task",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { a, lead, home, tasks } = yield* leadsTogether();
-        /** The newest turn there ended at a limit, which is over, so it goes on by itself. */
-        const goOnAfterLimit = Effect.fnUntraced(function* () {
-          const { thread, runs } = yield* a.projections.getThreadRecords(home, ["runs"]);
-          const run = runs.at(-1)!;
-          const resetAt = DateTime.formatIso(DateTime.add(run.completedAt!, { milliseconds: 1 }));
-          const place = { threadId: home, runId: run.id, occurredAt: run.completedAt! };
-          yield* a.sink.write({
-            events: [
-              {
-                ...place,
-                id: EventId.make(`seed:limit:${run.id}`),
-                type: "turn-item.updated",
-                payload: {
-                  id: TurnItemId.make(`turn-item:limit:${run.id}`),
-                  threadId: home,
-                  runId: run.id,
-                  nodeId: run.rootNodeId,
-                  providerThreadId: null,
-                  providerTurnId: null,
-                  nativeItemRef: null,
-                  parentItemId: null,
-                  ordinal: 1_000 + run.ordinal,
-                  status: "failed",
-                  title: null,
-                  startedAt: run.completedAt,
-                  completedAt: run.completedAt,
-                  updatedAt: run.completedAt!,
-                  type: "error",
-                  failure: {
-                    class: "usage_limit",
-                    message: "Usage limit reached.",
-                    code: null,
-                    retryable: null,
-                    resetAt,
-                  },
-                },
-              },
-              {
-                ...place,
-                id: EventId.make(`seed:limited:${run.id}`),
-                type: "run.updated",
-                payload: { ...run, status: "failed" },
-              },
-              {
-                ...place,
-                id: EventId.make(`seed:recovery:${run.id}`),
-                type: "thread.metadata-updated",
-                payload: {
-                  ...thread,
-                  limitRecovery: { runId: run.id, resetAt, autoResume: true, snooze: false },
-                },
-              },
-            ],
-          });
-          yield* a.orchestrator.dispatch({
-            type: "message.dispatch",
-            createdBy: "agent",
-            creationSource: "server",
-            commandId: CommandId.make(`command:go-on:${run.id}`),
-            threadId: home,
-            messageId: MessageId.make(`message:go-on:${run.id}`),
-            usageLimitContinuationOfRunId: run.id,
-            text: `Go on with ${run.ordinal}.`,
-            attachments: [],
-            dispatchMode: { type: "start_immediately" },
-          });
-          yield* until(
-            a,
-            home,
-            (all) => all.runs.length > runs.length && all.runs.at(-1)?.status === "completed",
-          );
-          return `Go on with ${run.ordinal}.`;
-        });
+        const goOnAfterLimit = () => continueAfterLimit(a, home);
         const prompts = Effect.map(tasks, (all) => all.map(({ prompt }) => prompt));
         const answered = (prompt: string) =>
           until(a, lead, ({ subagents }) =>
@@ -836,6 +841,51 @@ it.live.each([
       );
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([{ kind: "lead" }, { kind: "subagent" }] as const)(
+  "what a $kind asked later goes on with keeps its task while the first one is still open",
+  ({ kind }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        yield* net.link(b, a);
+        const { lead, far, releaseFar } = yield* family(a, b, { working: true });
+        const there = yield* move(a, lead, b);
+        yield* settle(a, b);
+        yield* ask(b, far, "Next", there, "queue_after_active");
+        // Nobody passes the answer of the first one on.
+        yield* a.turnOff;
+        const release = yield* holdTurns(b);
+        yield* releaseFar;
+        yield* until(b, far, ({ runs }) => runs.length === 2 && runs[1]?.status === "running");
+        if (kind === "lead") yield* markLead(b, far, true);
+        const next = yield* turnOf(b, far, "Next");
+        const wake = yield* wakeFor(b, far, "The build is done.", { runIds: [next.id] });
+        const other = yield* wakeFor(b, far, "Somebody's build is done.", {});
+        expect(wake.delegatedTaskId).toBe(next.delegatedTaskId);
+        expect(other.delegatedTaskId).toBeUndefined();
+        yield* release;
+        yield* quiet(b, far);
+        yield* ask(b, far, "And then", there);
+        // A quiet lead would wait for more reports.
+        yield* b.orchestrator.startQueuedRuns(far);
+        yield* until(b, there, ({ subagents }) =>
+          subagents.some(({ prompt, result }) => prompt === "And then" && result !== null),
+        );
+        yield* quiet(b, far);
+        const again = yield* continueAfterLimit(b, far);
+        const { subagents } = yield* until(b, there, (all) =>
+          all.subagents.some(({ prompt, result }) => prompt === again && result !== null),
+        );
+        expect(
+          subagents.flatMap(({ prompt, result }) => (result === null ? [prompt] : [])),
+        ).toEqual(["Do far."]);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
 
 /** A question card that the turn with this message left open when it ended. Returns the answer. */

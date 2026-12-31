@@ -13,6 +13,7 @@ import type {
   FamilyMovePlan,
   FamilyMoveThreadState,
 } from "@t3tools/contracts/familyMoveRpc";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { OrchestrationV2Notification } from "@t3tools/contracts/orchestrationV2";
 import { familyPointer, isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
@@ -651,7 +652,7 @@ it.live("stopping the turns moves all at once, and each agent it cut off goes on
 );
 
 /** A subagent that its provider runs for the latest turn there, and the roster that names it. */
-const native = (on: Machine, id: ThreadId, status: "running" | "interrupted") =>
+const native = (on: Machine, id: ThreadId, status: "running" | "interrupted" | "completed") =>
   Effect.gen(function* () {
     const { runs, providerThreads } = yield* on.projections.getThreadRecords(id, [
       "runs",
@@ -797,6 +798,34 @@ it.live("a turn that ended by itself just before the stop keeps its answer for i
           }),
         );
       yield* release;
+      expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
+      const places = yield* placesOf(tree, b);
+      expect(yield* askedIn(b, places.get("leaf")!.id)).toEqual([]);
+      yield* linksFollow(a, c, b);
+      const task = yield* until(b, places.get("sub")!.id, ({ subagents }) =>
+        subagents.every(({ result }) => result !== null),
+      );
+      expect(task.subagents).toMatchObject([{ status: "completed", result: "Alpha replied." }]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a stop that is refused leaves the parent the real answer, also with subagents", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, c, tree, release } = yield* atWork();
+      yield* native(a, tree.leaf.id, "running");
+      // Nothing can be stopped: the turn and its subagent both come to their end by themselves.
+      yield* a.sql`CREATE TRIGGER no_stop BEFORE INSERT ON orchestration_command_receipts
+        WHEN NEW.command_id LIKE 'command:family-move-cut:stop:%'
+        BEGIN SELECT RAISE(ABORT, 'refused'); END`;
+      yield* Effect.flatMap(a.moves, (move) => move.stopTurns("move"));
+      const { runs } = yield* a.projections.getThreadRecords(tree.leaf.id, ["runs"]);
+      expect(runs.at(-2)?.status).toBe("running");
+      expect(runs.at(-1)?.status).toBe("queued");
+      yield* release;
+      yield* until(a, tree.leaf.id, (now) => now.runs.at(-2)?.status === "completed");
+      yield* native(a, tree.leaf.id, "completed");
       expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
       const places = yield* placesOf(tree, b);
       expect(yield* askedIn(b, places.get("leaf")!.id)).toEqual([]);
@@ -1438,44 +1467,59 @@ it.live(
     ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("a parent on another machine gets the answer of the turn that goes on, and only that", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { a, b, c, tree } = yield* plant();
-      const releaseTop = yield* holdTurns(a);
-      const releaseChild = yield* holdTurns(c);
-      yield* say(a, tree.top.id, "Ask again");
-      yield* running(a, tree.top.id);
-      const { child, taskId } = yield* delegate(a, tree.top.id, c, "extra");
-      yield* releaseTop;
-      yield* quiet(a, tree.top.id);
-      yield* running(c, child);
-      const { thread } = yield* c.projections.getThreadRecords(child, []);
-      const plan = planOf(tree, b, [], "own");
-      const moved: FamilyMovePlan["threads"][number] = {
-        ...at(c, child),
-        title: "extra",
-        machine: c.name,
-        parent: at(a, tree.top.id),
-        isLead: false,
-        pointer: familyPointer(thread),
-        moves: true,
-      };
-      yield* begin(c, { ...plan, threads: [...plan.threads, moved] });
-      yield* jobUntil(c, (job) => job.threads[0]?.state === "finishing");
-      yield* Effect.flatMap(c.moves, (move) => move.stopTurns("move"));
-      yield* jobUntil(c, isOver);
-      yield* releaseChild;
-      yield* linksFollow(a, c, b);
-      const isTold = 'Delegated task "extra"';
-      const { messages, subagents } = yield* until(a, tree.top.id, ({ messages }) =>
-        messages.some(({ text }) => text.startsWith(isTold)),
-      );
-      expect(subagents.find(({ id }) => id === taskId)).toMatchObject({
-        status: "completed",
-        result: "Beta replied.",
-      });
-      expect(messages.filter(({ text }) => text.startsWith(isTold))).toHaveLength(1);
-    }),
-  ).pipe(Effect.provide(layerTestHost)),
+it.live.each([{ link: "a steady link" }, { link: "a link that drops" }])(
+  "a parent over $link gets the answer of the turn that goes on, and only that",
+  ({ link }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { net, a, b, c, tree } = yield* plant();
+        const releaseTop = yield* holdTurns(a);
+        const releaseChild = yield* holdTurns(c);
+        yield* say(a, tree.top.id, "Ask again");
+        yield* running(a, tree.top.id);
+        const { child, taskId } = yield* delegate(a, tree.top.id, c, "extra");
+        yield* releaseTop;
+        yield* quiet(a, tree.top.id);
+        yield* running(c, child);
+        const { thread } = yield* c.projections.getThreadRecords(child, []);
+        const plan = planOf(tree, b, [], "own");
+        const moved: FamilyMovePlan["threads"][number] = {
+          ...at(c, child),
+          title: "extra",
+          machine: c.name,
+          parent: at(a, tree.top.id),
+          isLead: false,
+          pointer: familyPointer(thread),
+          moves: true,
+        };
+        yield* begin(c, { ...plan, threads: [...plan.threads, moved] });
+        yield* jobUntil(c, (job) => job.threads[0]?.state === "finishing");
+        // Just when the parent's machine asks whether the turn that was stopped goes on.
+        const dropped =
+          link === "a link that drops"
+            ? yield* net.stopAt({
+                tool: "t3_thread_family",
+                when: "before",
+                change: "where",
+                run: Effect.fail(
+                  new OrchestratorMcpFailure({ code: "orchestration_error", message: "Gone." }),
+                ),
+              })
+            : Effect.void;
+        yield* Effect.flatMap(c.moves, (move) => move.stopTurns("move"));
+        yield* dropped;
+        yield* jobUntil(c, isOver);
+        yield* releaseChild;
+        yield* linksFollow(a, c, b);
+        const isTold = 'Delegated task "extra"';
+        const { messages, subagents } = yield* until(a, tree.top.id, ({ messages }) =>
+          messages.some(({ text }) => text.startsWith(isTold)),
+        );
+        expect(subagents.find(({ id }) => id === taskId)).toMatchObject({
+          status: "completed",
+          result: "Beta replied.",
+        });
+        expect(messages.filter(({ text }) => text.startsWith(isTold))).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );

@@ -10,7 +10,11 @@ import {
   threadRuntimeCanArchive,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
-import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
+import {
+  familyIsMoving,
+  MOVED_STATUS,
+  showsAsMoved,
+} from "@t3tools/client-runtime/state/family-move";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import type {
@@ -540,6 +544,11 @@ const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
     color: (theme) => theme.warningForeground,
   },
 };
+const MOVED_ENTRY: StatusEntry = {
+  label: MOVED_STATUS,
+  icon: "arrow.right",
+  color: (theme) => theme.muted,
+};
 const GOAL_STATUS: StatusEntry = {
   label: msg({ context: "thread status, working toward a goal" })`Goal`,
   icon: "circle.dashed",
@@ -583,7 +592,7 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
 }
 
 type StatusThread = Parameters<typeof resolveThreadListRowStatus>[0] &
-  Pick<EnvironmentThreadShell, "goal" | "runtime" | "titleRegeneration">;
+  Pick<EnvironmentThreadShell, "goal" | "handoff" | "runtime" | "titleRegeneration">;
 
 /** What a card shows of its thread's state; the list row and the Thread rows preview share it. */
 function threadCardStatus(
@@ -605,8 +614,9 @@ function threadCardStatus(
   return {
     status,
     showsWoke,
-    entry:
-      status === "working" && thread.goal?.status === "active"
+    entry: showsAsMoved(thread, status)
+      ? MOVED_ENTRY
+      : status === "working" && thread.goal?.status === "active"
         ? GOAL_STATUS
         : // A completion read from rows that are still checking in can be old news.
           (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),

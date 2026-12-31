@@ -168,6 +168,7 @@ import {
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { SidebarThreadIdentityMark } from "../identity/ParticipantStack";
 import { leadRowItem, useLeadRowProps } from "../lead/LeadRow";
+import { MovedIcon, movedStatus } from "./movedStatusFork";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
@@ -754,6 +755,7 @@ const TOP_STATUS_ICONS = {
   failed: CircleAlertFilledIcon,
   done: CircleCheckFilledIcon,
   woke: AlarmClockFilledIcon,
+  moved: MovedIcon,
 } as const;
 
 export function TopStatusIcon(props: {
@@ -882,7 +884,7 @@ export function resolveSidebarThreadStatus(
           woke: isWoke,
           unread: isUnread,
         });
-  return { status, topStatus, isWoke, isUnread };
+  return { status, topStatus: movedStatus(thread, status, gt) ?? topStatus, isWoke, isUnread };
 }
 
 export function ThreadTopStatusLabel(props: {
