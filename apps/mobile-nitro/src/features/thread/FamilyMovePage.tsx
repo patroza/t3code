@@ -59,6 +59,7 @@ export function FamilyMovePage(props: {
         key={next.page}
         // Below the header even when it all fits, where UIKit would leave it behind.
         insetBehavior={left === 0 && right === 0 ? "always" : "automatic"}
+        scrollsInSheet
         gap={16}
         paddingTop={16}
         paddingBottom={24}

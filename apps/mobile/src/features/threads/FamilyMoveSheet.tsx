@@ -68,6 +68,8 @@ export function FamilyMoveSheet(props: {
       <LegendList
         key={next.page}
         renderScrollComponent={NativeScrollView}
+        // Or Android's sheet takes every drag down, however far the list has scrolled.
+        nestedScrollEnabled
         className="flex-1"
         // iOS draws its bar over the list. Android's is above it.
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
