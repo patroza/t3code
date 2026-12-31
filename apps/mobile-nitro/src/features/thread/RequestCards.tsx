@@ -484,6 +484,7 @@ export function PendingUserInputCard(props: {
                 key={question.id}
                 footer={footer}
                 hasNext={index < request.questions.length - 1}
+                whole={onAnswer !== undefined}
                 text={<MessageMarkdown threadRef={props.threadRef} text={question.question} />}
               >
                 {question.header.trim() && question.header.trim() !== question.question.trim() ? (
@@ -670,12 +671,16 @@ function QuestionLayout(props: {
   readonly text: React.ReactNode;
   readonly footer: React.RefObject<ViewRef | null>;
   readonly hasNext: boolean;
+  /** Fork: never scrolls the question by itself. */
+  readonly whole: boolean;
   readonly children: React.ReactNode;
 }) {
   const { footer } = props;
   const cardMaxHeight = useContext(CardMaxHeightContext);
   const answers = useRef<ViewRef>(null);
   const [reserved, setReserved] = useState(0);
+  const room =
+    cardMaxHeight - reserved - QUESTION_CARD_SPACING - (props.hasNext ? NEXT_QUESTION_PEEK : 0);
   // Nitro views report no layout events, so read the native frames after each commit.
   const measure = useCallback(() => {
     const frame = requestAnimationFrame(() => {
@@ -692,13 +697,8 @@ function QuestionLayout(props: {
         isNestedScrollingEnabled
         layout={{
           flex: undefined,
-          maxHeight: Math.max(
-            QUESTION_TEXT_MIN_HEIGHT,
-            cardMaxHeight -
-              reserved -
-              QUESTION_CARD_SPACING -
-              (props.hasNext ? NEXT_QUESTION_PEEK : 0),
-          ),
+          // Fork: whole where the answers leave few lines for it. The card itself scrolls.
+          maxHeight: props.whole || room < 2 * QUESTION_TEXT_MIN_HEIGHT ? undefined : room,
         }}
       >
         <ScrollViewContent>{props.text}</ScrollViewContent>

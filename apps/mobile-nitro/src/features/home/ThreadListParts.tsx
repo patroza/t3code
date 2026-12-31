@@ -635,7 +635,7 @@ export function HomeEmptyState(props: {
       }}
       style={{ background: props.sidebarPane === true ? theme.drawer : theme.screen }}
     >
-      <View layout={{ alignSelf: "stretch", maxWidth: 430, alignItems: "center", padding: 32 }}>
+      <View layout={{ width: "100%", maxWidth: 430, alignItems: "center", padding: 32 }}>
         <Text
           fontSize={21}
           lineHeight={28}
