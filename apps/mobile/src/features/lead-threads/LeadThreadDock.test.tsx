@@ -189,6 +189,7 @@ const asking = (id: string, title: string): LeadChild => ({
   state: "needs-you",
   mark: "needs-you",
   reason: null,
+  needs: null,
   receded: false,
   machine: null,
   readOnly: false,

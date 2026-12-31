@@ -844,6 +844,7 @@ function threadCardError(
   theme: Theme,
   tone: ThreadRowTone,
 ) {
+  if (movedStatusLabel(thread, status) !== null) return null;
   const rawStatus = resolveThreadListStatus(thread);
   const text = thread.runtime?.lastError;
   return (rawStatus === "failed" || rawStatus === "limited") && text
@@ -916,6 +917,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
                 color: prColor(theme, pr),
                 ...(live ? { onPress: () => live.onOpenPullRequest(pr) } : {}),
               },
+        movedTo: movedStatusLabel(thread, card.status),
         environmentLabel: context.environmentLabel,
         environmentMachine: context.machine,
         agents: provider,
@@ -1710,6 +1712,7 @@ function ThreadListRowView(props: ThreadRowData) {
   const usesCustomLayout =
     variant === "card" &&
     !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT);
+  const isMoved = movedStatusLabel(thread, resolveThreadListRowStatus(thread)) !== null;
   const isLead = useIsLeadThread({ environmentId: thread.environmentId, threadId: thread.id });
   const showsSlimIssues =
     variant !== "card" &&
@@ -1765,7 +1768,7 @@ function ThreadListRowView(props: ThreadRowData) {
           ) : null}
         </View>
       ) : (
-        (usesCustomLayout || isLead ? threadCardLines : defaultThreadCard)(
+        (usesCustomLayout || isLead || isMoved ? threadCardLines : defaultThreadCard)(
           {
             thread,
             wokeAt: item.item.wokeAt,

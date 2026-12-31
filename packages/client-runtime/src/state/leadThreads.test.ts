@@ -558,12 +558,14 @@ it("lists threads on linked machines, and answers only where this app is connect
   const children = registry.get(atoms.childrenAtom(lead));
   const reasonOf = (title: string) =>
     children.find((child) => child.title === title)?.reason?.(mSource);
+  const needsOf = (title: string) =>
+    children.find((child) => child.title === title)?.needs?.(mSource);
   // It does not know yet where its lead moved, and the list says which machine is waited for.
   expect(reasonOf("finished")).toBe("Waiting for vps");
   // The copy this lead left on the laptop passes that answer on. What it brought there from the
   // attic takes the same way back.
-  expect(reasonOf("readable")).toBe("laptop must stay on until this is done");
-  expect(reasonOf("older")).toBe("These machines must stay on until this is done: laptop, attic");
+  expect(needsOf("readable")).toBe("laptop must stay on until this is done");
+  expect(needsOf("older")).toBe("These machines must stay on until this is done: laptop, attic");
   expect(
     children.map(({ title, state, machine, readOnly }) => [title, state, machine, readOnly]),
   ).toEqual([

@@ -54,6 +54,7 @@ import {
 import type { EnvironmentThreadShell } from "./models.ts";
 import { defaultHandoffTarget, threadAwaitsAdoption, threadCanStartHandoff } from "./peerLinks.ts";
 import type { ThreadListStatus } from "./threadStatus.ts";
+import type { SidebarRowLayout, SidebarRowToken } from "../threadRowLayout.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -806,6 +807,13 @@ export const familyIsMoving = (handoff: EnvironmentThreadShell["handoff"] | unde
   (handoff?.state === "pending" || handoff?.state === "departing") && handoff.family !== undefined;
 
 /** What a row says of the copy a move left behind, if nothing in it still asks or runs. */
+/** Where a row names its machine. A copy left behind says there where it went. */
+export const isMachineName = ({ id, form }: Pick<SidebarRowToken, "id" | "form">): boolean =>
+  id === "environment" && form !== "compact";
+/** Else the row says it in place of its status, as one without a second line does. */
+export const namesMachine = ({ top, middle, bottom }: SidebarRowLayout): boolean =>
+  [...top, ...middle, ...bottom].some(isMachineName);
+
 export const movedStatusLabel = (
   { handoff }: { readonly handoff?: EnvironmentThreadShell["handoff"] | undefined },
   status: ThreadListStatus,
