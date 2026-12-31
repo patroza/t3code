@@ -209,6 +209,7 @@ import {
   type ThreadRowContext,
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
+import { EmptyListShortcuts } from "../project-shortcuts/EmptyListShortcuts.tsx";
 import { useProjectShortcutChips } from "../project-shortcuts/useProjectShortcutChips.ts";
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
@@ -1960,6 +1961,9 @@ function ChatsContent() {
             : {})}
         />
       )}
+      {Platform.OS === "ios" && !hasAnyThreads ? (
+        <EmptyListShortcuts chips={shortcutChips} />
+      ) : null}
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
