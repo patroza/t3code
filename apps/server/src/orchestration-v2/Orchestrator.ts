@@ -33,11 +33,13 @@ import {
   familyUpdate,
   hasMovedResult,
   isFollowedElsewhere,
+  hasTurnOf,
   namesTaskParent,
   ownerOfLostWork,
   reportingHere,
   runlessFollowup,
   startsNoTaskOf,
+  taskOfTurn,
   taskOfWake,
   waitsWithoutRun,
 } from "./FamilyUpdateFork.ts";
@@ -12974,8 +12976,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.id === (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined),
     );
     if (original === undefined) return;
+    // Fork: a moved turn names the first task too, so what follows it counts only by name as well.
+    const isNamed =
+      original.result === null &&
+      (yield* hasTurnOf(projectionStore, thread, original.id).pipe(mapDispatchError(command)));
     if (
       original.result === null &&
+      !isNamed &&
       !(isFollowedElsewhere(original, child) && command.senderThreadId === parentThreadId)
     )
       return;
@@ -13000,15 +13007,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A wake continues the follow-up whose run started the held work, else the latest, while it
     // is open, as it continues the original task.
     let latestFollowupId = answeredTaskId;
-    if (
-      command.notification !== undefined &&
-      answeredRunId === undefined &&
-      namesTaskParent(thread)
-    ) {
+    if (isNamed && command.usageLimitContinuationOfRunId !== undefined)
+      latestFollowupId = yield* taskOfTurn(
+        projectionStore,
+        thread.id,
+        command.usageLimitContinuationOfRunId,
+      ).pipe(mapDispatchError(command));
+    const isWake = command.notification !== undefined && answeredRunId === undefined;
+    if (isWake && (isNamed || namesTaskParent(thread)))
       latestFollowupId = yield* taskOfWake(projectionStore, thread.id, command).pipe(
         mapDispatchError(command),
       );
-    } else if (answeredRunId === undefined && openFollowups.length > 0) {
+    if (
+      isWake &&
+      latestFollowupId === undefined &&
+      !namesTaskParent(thread) &&
+      openFollowups.length > 0
+    ) {
       const records = yield* projectionStore
         .getThreadRecords(command.threadId, ["runs", "providerThreads"])
         .pipe(mapDispatchError(command));

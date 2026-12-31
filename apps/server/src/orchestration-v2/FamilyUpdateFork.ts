@@ -281,6 +281,17 @@ export const taskOfTurn = Effect.fn("FamilyUpdate.taskOfTurn")(function* (
   return undefined;
 });
 
+/** Whether a turn here names that task, which only one that waited in a thread before it moved does. */
+export const hasTurnOf = Effect.fn("FamilyUpdate.hasTurnOf")(function* (
+  projections: Records,
+  thread: Pick<OrchestrationV2AppThread, "id" | "movedFrom">,
+  taskId: TaskId,
+) {
+  if (thread.movedFrom === undefined) return false;
+  const { runs } = yield* projections.getThreadRecords(thread.id, ["runs"]);
+  return runs.some(({ delegatedTaskId }) => delegatedTaskId === taskId);
+});
+
 /** The turn that asks a question. After a restart only the question's node names it. */
 export const askingTurn = Effect.fn("FamilyUpdate.askingTurn")(function* (
   projections: Records,

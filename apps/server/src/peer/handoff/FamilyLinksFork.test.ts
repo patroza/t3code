@@ -471,6 +471,47 @@ it.live.each(
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live.each([{ kind: "lead" }, { kind: "subagent" }] as const)(
+  "after a $kind came with a task, a wake of its work and a new request each report right",
+  ({ kind }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        yield* net.link(b, a);
+        const { lead, far } = yield* family(a, b);
+        yield* say(a, lead, "Go on");
+        yield* finished(a, lead);
+        yield* markLead(b, far, true);
+        yield* askThere(a, lead, b, far, "Later");
+        if (kind === "subagent") yield* markLead(b, far, false);
+
+        const release = yield* holdTurns(a);
+        const id = yield* move(b, far, a);
+        yield* running(a, id);
+        const asked = yield* turnOf(a, id, "Later");
+        yield* wakeFor(a, id, "The build is done.", { runIds: [asked.id] });
+        yield* ask(a, id, "Once more", lead, "queue_after_active");
+        yield* release;
+        yield* finished(a, id);
+        yield* until(a, lead, ({ subagents }) => subagents.every(({ result }) => result !== null));
+        const { contextTransfers } = yield* a.projections.getThreadRecords(id, [
+          "contextTransfers",
+        ]);
+        const from = contextTransfers.flatMap(({ type, sourcePoint }) =>
+          type === "subagent_result" ? [sourcePoint.runId] : [],
+        );
+        const wake = yield* turnOf(a, id, "The build is done.");
+        const next = yield* turnOf(a, id, "Once more");
+        expect(from).toEqual([wake.id, next.id]);
+        expect(wake.delegatedTaskId).toBe(asked.delegatedTaskId);
+        expect(next.delegatedTaskId).not.toBe(asked.delegatedTaskId);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("what the user queued in a subagent starts no task of the parent it moves to", () =>
   Effect.scoped(
     Effect.gen(function* () {
