@@ -447,9 +447,14 @@ const makeComputer = Effect.fnUntraced(function* (
   const state = { usedAt: yield* Clock.currentTimeMillis, awake: true };
   const shown: Array<LeadNotifyEvent & { readonly type: "show" }> = [];
   const closed: Array<string> = [];
+  let asked = 0;
   return {
     shown,
     closed,
+    /** How often it was to show one, also in vain. */
+    get asked() {
+      return asked;
+    },
     use: Effect.map(Clock.currentTimeMillis, (now) => void (state.usedAt = now)),
     /** Asleep, off or out of reach: the server hears nothing, not even a goodbye. */
     vanish: () => void (state.awake = false),
@@ -459,6 +464,7 @@ const makeComputer = Effect.fnUntraced(function* (
           Effect.gen(function* () {
             if (!state.awake) return;
             if (event.type === "close") return void closed.push(event.id);
+            if (event.type === "show") asked += 1;
             if (event.type === "show" && canShow) shown.push(event);
             const idleMs = (yield* Clock.currentTimeMillis) - state.usedAt;
             const isShown = event.type === "show" && canShow;
@@ -631,6 +637,111 @@ it.effect(
         assert.lengthOf(desktop.shown, 2);
       }),
     ),
+);
+
+it.effect("what a computer shows follows the user to another one, once, and to the phone", () =>
+  run(
+    Effect.gen(function* () {
+      // With a phone and without.
+      for (const hasPhone of [true, false]) {
+        const server = yield* makeServer();
+        if (hasPhone) yield* server.turnOn();
+        const desktop = yield* makeComputer("desktop");
+        yield* desktop.connect(server);
+        const laptop = yield* makeComputer("laptop");
+        yield* laptop.connect(server);
+        yield* TestClock.adjust("20 seconds");
+        yield* desktop.use;
+        yield* server.ask(childAsks("a"));
+        yield* TestClock.adjust("10 seconds");
+        assert.deepEqual([desktop.shown.length, laptop.shown.length], [1, 0]);
+
+        // At both by turns for two minutes.
+        for (let turn = 0; turn < 3; turn += 1) {
+          yield* laptop.use;
+          yield* TestClock.adjust("20 seconds");
+          yield* laptop.use;
+          yield* TestClock.adjust("20 seconds");
+          yield* desktop.use;
+          yield* TestClock.adjust("20 seconds");
+        }
+        assert.deepEqual([desktop.shown.length, laptop.shown.length], [1, 1]);
+        assert.deepEqual(desktop.closed.slice(0, 1), [desktop.shown[0]!.id]);
+        assert.notInclude(laptop.closed, laptop.shown[0]!.id);
+        assert.lengthOf(server.sent, 0);
+
+        yield* server.phone(true);
+        yield* TestClock.adjust("30 seconds");
+        assert.lengthOf(server.sent, hasPhone ? 1 : 0);
+        assert.strictEqual(laptop.closed.includes(laptop.shown[0]!.id), hasPhone);
+      }
+    }),
+  ),
+);
+
+it.effect(
+  "it stays for a glance at the phone, one that lies there, and where nobody else can",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const server = yield* makeServer();
+        yield* server.turnOn();
+        const desktop = yield* makeComputer("desktop");
+        yield* desktop.connect(server);
+        const blocked = yield* makeComputer("blocked", { canShow: false });
+        yield* blocked.connect(server);
+        yield* server.phone(true);
+        yield* TestClock.adjust("40 seconds");
+        yield* desktop.use;
+        yield* server.ask(childAsks("a"));
+        yield* TestClock.adjust("10 seconds");
+        assert.lengthOf(desktop.shown, 1);
+
+        // The app stays open on a phone nobody touches, and once it has to connect again.
+        yield* server.phone(true);
+        yield* TestClock.adjust("20 seconds");
+        yield* server.phoneGone;
+        yield* server.phone(true);
+        yield* TestClock.adjust("20 seconds");
+        yield* desktop.use;
+        yield* server.phone(false);
+        yield* server.phone(true);
+        yield* TestClock.adjust("10 seconds");
+        yield* desktop.use;
+        yield* TestClock.adjust("1 minute");
+        assert.lengthOf(server.sent, 0);
+
+        yield* blocked.use;
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(blocked.asked, 1);
+        assert.lengthOf(desktop.shown, 1);
+        assert.notInclude(desktop.closed, desktop.shown[0]!.id);
+        assert.lengthOf(server.sent, 0);
+      }),
+    ),
+);
+
+it.effect("what the push service refuses comes back to the computer and stays there", () =>
+  run(
+    Effect.gen(function* () {
+      for (const options of [{ error: "InvalidCredentials" }, { isOffline: () => true }]) {
+        const server = yield* makeServer(options);
+        yield* server.turnOn();
+        const desktop = yield* makeComputer("desktop");
+        yield* desktop.connect(server);
+        yield* TestClock.adjust("10 seconds");
+        yield* desktop.use;
+        yield* server.ask(childAsks("a"));
+        yield* TestClock.adjust("10 seconds");
+        yield* server.phone(true);
+        yield* TestClock.adjust("20 seconds");
+        assert.deepEqual(desktop.closed, [desktop.shown[0]!.id]);
+        for (let step = 0; step < 30; step += 1) yield* TestClock.adjust("10 seconds");
+        assert.lengthOf(desktop.shown, 2);
+        assert.lengthOf(desktop.closed, 1);
+      }
+    }),
+  ),
 );
 
 it.effect("the computer gets what turns out to have reached no phone", () =>
@@ -1277,6 +1388,7 @@ it.effect("only an answer that ends a question counts as use of the phone", () =
       yield* server.ask(childAsks("a"));
       yield* TestClock.adjust("10 seconds");
       assert.deepEqual(onEach(), [1, 1]);
+      yield* server.change(quietUnder("a"));
 
       state.isDisabled = false;
       assert.strictEqual(yield* give(child, { choice: 1 }), "accepted");

@@ -549,6 +549,7 @@ export const startPush = Effect.fn("startPush")(function* (
         } as unknown as BackgroundPolicy.BackgroundPolicy["Service"]),
         Layer.succeed(PhoneUse, {
           lastAt: Effect.succeed(Number.NEGATIVE_INFINITY),
+          openedAt: Effect.succeed(Number.NEGATIVE_INFINITY),
           note: Effect.void,
         }),
         Layer.succeed(HostProcess.Environment, { T3CODE_FEATURE_FLAGS: "lead_push" }),

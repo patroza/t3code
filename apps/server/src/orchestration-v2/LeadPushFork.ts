@@ -86,6 +86,11 @@ const QUIET_MS = 8_000;
 const LONGEST_WAIT_MS = 30_000;
 /** Without input for this long, the user is no longer at that computer. */
 const IDLE_MS = 3 * 60_000;
+/**
+ * Another device was used since, and nothing happened here for this long: the user went over there.
+ * A glance at the phone is shorter.
+ */
+const WENT_OVER_MS = 15_000;
 /** A closed app, a sleeping laptop or a lost connection may be back within this time. */
 const GONE_MS = 60_000;
 /** How often the computer that shows a notification is asked whether the user is still there. */
@@ -144,8 +149,12 @@ const PushState = Schema.Struct({
             id: Schema.String,
             deviceId: Schema.String,
             leads: Schema.optional(Schema.Number),
+            /** When it moved, or could not, because the user was at another computer. */
+            handedOnAt: Schema.optional(Schema.Number),
           }),
         ),
+        /** The push service refused it, so it is for the computers. */
+        noPhone: Schema.optional(Schema.Boolean),
       }),
     ),
   ),
@@ -212,8 +221,8 @@ interface PushMessage {
 type Wake =
   | { readonly type: "asked"; readonly threadId: ThreadId }
   | { readonly type: "check" }
-  /** No phone has the app any more that it was sent to. */
-  | { readonly type: "undelivered"; readonly id: string }
+  /** It reached no phone. When refused, the phones are still there, but not for this one. */
+  | { readonly type: "undelivered"; readonly id: string; readonly isRefused: boolean }
   | {
       readonly type: "connected";
       readonly deviceId: string;
@@ -287,6 +296,44 @@ function whereTo(input: {
   }
   // Without a phone, a computer nobody uses is better than nothing.
   return hasPhone ? inUse.filter(({ idleMs }) => now - idleMs >= input.phoneUsedAt) : devices;
+}
+
+/** The computers to try, in that order, and whether the phone gets it when none shows it. */
+interface Move {
+  readonly targets: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>;
+  readonly toPhone: boolean;
+}
+
+/**
+ * Where to move what a computer shows, because the user was at another device since. Null when it
+ * stays. Between computers that happens once, and again only when the one that shows it was left
+ * for good: somebody who works at two side by side would get it anew with each change.
+ */
+function usedSince(input: {
+  readonly shown: { readonly deviceId: string; readonly handedOnAt?: number | undefined };
+  readonly answering: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>;
+  readonly isGone: boolean;
+  readonly hasPhone: boolean;
+  readonly phoneOpenedAt: number;
+  readonly now: number;
+}): Move | null {
+  const { shown, answering, hasPhone, phoneOpenedAt, now } = input;
+  const here = answering.find(({ deviceId }) => deviceId === shown.deviceId);
+  // One that vanished may be back. With a phone, that decides once it is gone.
+  if (here === undefined ? hasPhone || !input.isGone : here.idleMs < WENT_OVER_MS) return null;
+  const idleHere = here?.idleMs ?? Number.POSITIVE_INFINITY;
+  const toPhone = hasPhone && phoneOpenedAt > now - idleHere;
+  const targets = answering.filter(
+    ({ deviceId, idleMs }) =>
+      deviceId !== shown.deviceId &&
+      idleMs <= IDLE_MS &&
+      idleMs < idleHere &&
+      (!toPhone || now - idleMs >= phoneOpenedAt),
+  );
+  if (targets.length === 0) return toPhone ? { targets, toPhone } : null;
+  const isAgain =
+    shown.handedOnAt !== undefined && (idleHere <= IDLE_MS || now - shown.handedOnAt < IDLE_MS);
+  return isAgain ? null : { targets, toPhone };
 }
 
 /** The one thing it is about. Several have no room, and get the wording for no text. */
@@ -703,20 +750,29 @@ export const make = Effect.gen(function* () {
   /** Expo's answer comes in two parts: whether it took the message, and later what Apple said. */
   const deliver = Effect.fn("LeadPush.deliver")(
     function* (id: string, messages: Parameters<typeof send>[0]) {
+      const isCorrection = messages.some(({ message }) => message.quiet === true);
       const tickets = yield* Effect.gen(function* () {
         // It may have been answered since, above all while Expo could not be reached.
         return (yield* isOver(id)) ? null : yield* send(messages);
-      }).pipe(retrying, Effect.ensuring(Effect.sync(() => leaving.delete(id))));
+      }).pipe(
+        retrying,
+        Effect.ensuring(Effect.sync(() => leaving.delete(id))),
+        // After a timeout Expo may have taken it, and a correction leaves the first one there.
+        Effect.tapError((error) =>
+          (error._tag === "HttpClientError" || error._tag === "ExpoRefused") && !isCorrection
+            ? Queue.offer(queue, { type: "undelivered", id, isRefused: true })
+            : Effect.void,
+        ),
+      );
       if (tickets === null) {
         // A correction is about one that is on the phone, so that has to go.
-        return yield* messages.some(({ message }) => message.quiet === true)
-          ? queueCheck
-          : dropFromPhones([id]);
+        return yield* isCorrection ? queueCheck : dropFromPhones([id]);
       }
       yield* queueCheck;
       yield* Effect.sleep("30 seconds");
       const receipts = yield* receiptsOf(tickets);
       const gone: Array<string> = [];
+      let refused = 0;
       for (const [index, ticket] of tickets.entries()) {
         const problem = problemOf(
           ticket.id === undefined ? ticket : (receipts[ticket.id] ?? ticket),
@@ -724,13 +780,14 @@ export const make = Effect.gen(function* () {
         if (problem === null) continue;
         const token = messages[index]?.token;
         if (problem === "unregistered" && token !== undefined) gone.push(token);
-        else yield* Effect.logWarning("a phone notification was not delivered", { problem });
+        else {
+          refused += 1;
+          yield* Effect.logWarning("a phone notification was not delivered", { problem });
+        }
       }
-      if (gone.length === 0) return;
-      yield* forget(gone);
-      if (messages.every(({ token }) => gone.includes(token))) {
-        yield* Queue.offer(queue, { type: "undelivered", id });
-      }
+      if (gone.length > 0) yield* forget(gone);
+      if (gone.length + refused < messages.length || (isCorrection && refused > 0)) return;
+      yield* Queue.offer(queue, { type: "undelivered", id, isRefused: refused > 0 });
     },
     // Only the kind of failure: the request in the cause holds the phone's address.
     Effect.catch((error) =>
@@ -974,7 +1031,8 @@ export const make = Effect.gen(function* () {
     const phones = open.length === 0 ? [] : yield* allowedPhones(state);
     const hasPhone = phones.length > 0;
     const answering =
-      open.length > 0 && (hasPhone || open.some(({ entry }) => entry.shown === null))
+      open.length > 0 &&
+      (hasPhone || devices.areSeveral() || open.some(({ entry }) => entry.shown === null))
         ? yield* devices.answering
         : [];
     const now = yield* Clock.currentTimeMillis;
@@ -987,10 +1045,24 @@ export const make = Effect.gen(function* () {
         ? device.idleMs <= IDLE_MS
         : now - (usedAt.get(deviceId) ?? startedAt) < GONE_MS;
     };
-    const stays = ({ entry: { shown } }: (typeof open)[number]) =>
-      shown !== null && (!hasPhone || isStillThere(shown.deviceId));
+    const mayPhone = ({ entry }: (typeof open)[number]) => hasPhone && entry.noPhone !== true;
+    const openedAt = yield* phoneUse.openedAt;
+    const next = (one: (typeof open)[number]) =>
+      one.entry.shown === null
+        ? null
+        : usedSince({
+            shown: one.entry.shown,
+            answering,
+            isGone: !isStillThere(one.entry.shown.deviceId),
+            hasPhone: mayPhone(one),
+            // Right after a start, an app that was open all along looks as if it was just opened.
+            phoneOpenedAt: openedAt - startedAt > GONE_MS ? openedAt : Number.NEGATIVE_INFINITY,
+            now,
+          });
+    const stays = (one: (typeof open)[number]) =>
+      one.entry.shown !== null && (!mayPhone(one) || isStillThere(one.entry.shown.deviceId));
     const kept: Array<(typeof before)[number]> = [];
-    const staying = open.filter(stays);
+    const staying = open.filter((one) => next(one) === null && stays(one));
     for (const [id, group] of Map.groupBy(staying, ({ entry }) => entry.shown?.id)) {
       const shown = group[0]?.entry.shown;
       const asks = group.map(({ ask }) => ask);
@@ -1001,68 +1073,84 @@ export const make = Effect.gen(function* () {
       }
       const corrected = yield* devices.correct(shown.deviceId, id, shownLead(environmentId, asks));
       if (corrected !== null) changed = true;
-      const next = corrected === null ? shown : corrected ? { ...shown, leads } : null;
-      kept.push(...group.map(({ entry }) => ({ ...entry, shown: next })));
+      const after = corrected === null ? shown : corrected ? { ...shown, leads } : null;
+      kept.push(...group.map(({ entry }) => ({ ...entry, shown: after })));
     }
-    const moving = open.filter((one) => !stays(one));
-
-    if (moving.length > 0) {
-      const asks = moving.map(({ ask }) => ask);
-      const phoneAt = phoneUsedAt((yield* background.snapshot).leases, yield* phoneUse.lastAt, now);
+    const phoneAt = phoneUsedAt((yield* background.snapshot).leases, yield* phoneUse.lastAt, now);
+    const moves: Array<Move & { readonly group: typeof open }> = [];
+    const left = open.filter((one) => next(one) === null && !stays(one));
+    for (const [canPhone, group] of Map.groupBy(left, mayPhone)) {
       const targets = whereTo({
         devices: answering,
-        hasPhone,
+        hasPhone: canPhone,
         phoneUsedAt: phoneAt,
         now,
         startedAt,
       });
-      if (targets === "later") {
-        kept.push(...moving.map(({ entry }) => entry));
+      if (targets === "later") kept.push(...group.map(({ entry }) => entry));
+      else moves.push({ group, targets, toPhone: canPhone });
+    }
+    // What one computer shows moves on together.
+    const usedElsewhere = open.filter((one) => next(one) !== null);
+    for (const group of Map.groupBy(usedElsewhere, (one) => {
+      const move = next(one);
+      return [move?.toPhone, ...(move?.targets ?? []).map(({ deviceId }) => deviceId)].join();
+    }).values()) {
+      const move = next(group[0]!);
+      if (move !== null) moves.push({ group, ...move });
+    }
+
+    for (const [index, { group, targets, toPhone }] of moves.entries()) {
+      changed = true;
+      const asks = group.map(({ ask }) => ask);
+      const leads = leadsOf(asks);
+      let shown: NonNullable<(typeof before)[number]["shown"]> | null = null;
+      for (const device of targets) {
+        const id = yield* random.uuidV4();
+        if (yield* devices.show(device, id, shownLead(environmentId, asks))) {
+          shown = { id, deviceId: device.deviceId, leads };
+          break;
+        }
+      }
+      const isUsedElsewhere = group.some((one) => next(one) !== null);
+      yield* Effect.logInfo("a lead notification goes out", {
+        to: shown?.deviceId ?? (toPhone ? "phone" : isUsedElsewhere ? "stays" : "nobody"),
+        from: [...new Set(group.flatMap(({ entry }) => entry.shown?.deviceId ?? []))],
+        // Of several tabs in one browser the one used last decides, and it comes first.
+        computersIdleMs: Object.fromEntries(
+          answering.toReversed().map(({ deviceId, idleMs }) => [deviceId, idleMs]),
+        ),
+        phoneUsedMsAgo: Number.isFinite(phoneAt) ? now - phoneAt : null,
+      });
+      if (shown !== null) {
+        usedAt.set(shown.deviceId, now);
+        const there = isUsedElsewhere ? { ...shown, handedOnAt: now } : shown;
+        for (const { entry } of group) kept.push({ ...entry, shown: there });
+      } else if (toPhone) {
+        const id = yield* random.uuidV4();
+        const onPhones = asks.map(({ threadId, keys }) => ({
+          id,
+          at: now,
+          leads,
+          threadId,
+          keys,
+        }));
+        const later = moves.slice(index + 1).flatMap((move) => move.group);
+        // Before sending: a restart in between may lose one, but never doubles it.
+        yield* updateState((current) => ({
+          ...current,
+          waiting: [...kept, ...later.map(({ entry }) => entry)],
+          onPhones: [...(current.onPhones ?? []), ...onPhones].slice(-MAX_ON_PHONES),
+        }));
+        const messages = yield* messagesFor(phones, asks, { id });
+        leaving.add(id);
+        yield* deliver(id, messages).pipe(Effect.forkIn(scope));
       } else {
-        changed = true;
-        const leads = leadsOf(asks);
-        let shown: {
-          readonly id: string;
-          readonly deviceId: string;
-          readonly leads: number;
-        } | null = null;
-        for (const device of targets) {
-          const id = yield* random.uuidV4();
-          if (yield* devices.show(device, id, shownLead(environmentId, asks))) {
-            shown = { id, deviceId: device.deviceId, leads };
-            break;
-          }
-        }
-        yield* Effect.logInfo("a lead notification goes out", {
-          to: shown?.deviceId ?? (hasPhone ? "phone" : "nobody"),
-          // Of several tabs in one browser the one used last decides, and it comes first.
-          computersIdleMs: Object.fromEntries(
-            answering.toReversed().map(({ deviceId, idleMs }) => [deviceId, idleMs]),
-          ),
-          phoneUsedMsAgo: Number.isFinite(phoneAt) ? now - phoneAt : null,
-        });
-        if (shown !== null) {
-          usedAt.set(shown.deviceId, now);
-          for (const { entry } of moving) kept.push({ ...entry, shown });
-        }
-        if (shown === null && hasPhone) {
-          const id = yield* random.uuidV4();
-          const onPhones = asks.map(({ threadId, keys }) => ({
-            id,
-            at: now,
-            leads,
-            threadId,
-            keys,
-          }));
-          // Before sending: a restart in between may lose one, but never doubles it.
-          yield* updateState((current) => ({
-            ...current,
-            waiting: kept,
-            onPhones: [...(current.onPhones ?? []), ...onPhones].slice(-MAX_ON_PHONES),
-          }));
-          const messages = yield* messagesFor(phones, asks, { id });
-          leaving.add(id);
-          yield* deliver(id, messages).pipe(Effect.forkIn(scope));
+        for (const { entry } of group) {
+          if (isUsedElsewhere && entry.shown !== null) {
+            // It could not show it there, and is not asked again every few seconds.
+            kept.push({ ...entry, shown: { ...entry.shown, handedOnAt: now } });
+          } else if (entry.noPhone === true) kept.push(entry);
         }
       }
     }
@@ -1072,8 +1160,11 @@ export const make = Effect.gen(function* () {
       const ended = new Set(before.flatMap(({ shown }) => (shown === null ? [] : [shown.id])));
       for (const id of ended) if (!showing.has(id)) yield* devices.close(id);
     }
-    // Without a phone to move on to, an event says when it is over.
-    return kept.some(({ shown }) => shown === null) || (hasPhone && kept.length > 0);
+    // With no other device to move on to, an event says when it is over.
+    return (
+      kept.some(({ shown }) => shown === null) ||
+      (kept.length > 0 && (hasPhone || devices.areSeveral()))
+    );
   });
 
   /** An app is back. It may have missed what ended meanwhile, or lost what it showed. */
@@ -1106,7 +1197,12 @@ export const make = Effect.gen(function* () {
       return yield* updateState(({ onPhones = [], waiting = [], ...state }) => {
         const again = onPhones
           .filter(({ id }) => id === wake.id)
-          .map(({ threadId, keys }) => ({ threadId, keys, shown: null }));
+          .map(({ threadId, keys }) => ({
+            threadId,
+            keys,
+            shown: null,
+            ...(wake.isRefused ? { noPhone: true } : {}),
+          }));
         return {
           ...state,
           onPhones: onPhones.filter(({ id }) => id !== wake.id),

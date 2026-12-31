@@ -14,6 +14,8 @@ export class PhoneUse extends Context.Service<
   {
     /** In epoch milliseconds, and `-Infinity` when none was used since the server started. */
     readonly lastAt: Effect.Effect<number>;
+    /** Likewise, but only for someone who picked it up: one that lies there on screen did not. */
+    readonly openedAt: Effect.Effect<number>;
     /** For use that no app on screen reports, such as an answer on a notification. */
     readonly note: Effect.Effect<void>;
   }
@@ -29,8 +31,15 @@ export const withPhoneUse = (base: BackgroundPolicy.BackgroundPolicy["Service"])
   let lastAt = Number.NEGATIVE_INFINITY;
   /** The phones on screen, and when each last said so. */
   const onScreen = new Map<string, number>();
+  let openedAt = Number.NEGATIVE_INFINITY;
+  /** The same by app, because a new connection does not mean that somebody opened it. */
+  const openApps = new Map<string, number>();
   const note = Effect.map(Clock.currentTimeMillis, (now) => void (lastAt = now));
-  const phoneUse: PhoneUse["Service"] = { lastAt: Effect.sync(() => lastAt), note };
+  const phoneUse: PhoneUse["Service"] = {
+    lastAt: Effect.sync(() => lastAt),
+    openedAt: Effect.sync(() => openedAt),
+    note: Effect.map(Clock.currentTimeMillis, (now) => void (lastAt = openedAt = now)),
+  };
   const policy: BackgroundPolicy.BackgroundPolicy["Service"] = {
     ...base,
     reportClientActivity: (sessionId, rpcClientId, input) =>
@@ -41,6 +50,12 @@ export const withPhoneUse = (base: BackgroundPolicy.BackgroundPolicy["Service"])
         const saidAt = onScreen.get(phone);
         onScreen.delete(phone);
         if (isOnScreen(input)) onScreen.set(phone, now);
+        const openSince = openApps.get(input.clientId);
+        openApps.delete(input.clientId);
+        if (isOnScreen(input)) {
+          openApps.set(input.clientId, now);
+          if (openSince === undefined || now - openSince > ON_SCREEN_MS) openedAt = now;
+        }
         const wasOnScreen = saidAt !== undefined && now - saidAt <= ON_SCREEN_MS;
         return wasOnScreen || isOnScreen(input) ? note : Effect.void;
       }).pipe(Effect.andThen(base.reportClientActivity(sessionId, rpcClientId, input))),

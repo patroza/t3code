@@ -117,6 +117,7 @@ export const make = Effect.gen(function* () {
     /** One browser may have the app open more than once, and each page knows only its own. */
     isOpenTwice: (deviceId: string) =>
       [...connections].filter((one) => one.deviceId === deviceId).length > 1,
+    areSeveral: () => new Set([...connections].map(({ deviceId }) => deviceId)).size > 1,
     close: (id: string) =>
       Effect.forEach(connections, ({ events }) => Queue.offer(events, { type: "close", id }), {
         discard: true,
