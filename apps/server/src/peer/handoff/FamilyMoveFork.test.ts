@@ -1,6 +1,7 @@
 import {
   CommandId,
   EventId,
+  MessageId,
   NodeId,
   ProviderSessionId,
   ThreadId,
@@ -11,6 +12,7 @@ import type {
   FamilyMovePlan,
   FamilyMoveThreadState,
 } from "@t3tools/contracts/familyMoveRpc";
+import type { OrchestrationV2Notification } from "@t3tools/contracts/orchestrationV2";
 import { familyPointer, isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -49,7 +51,7 @@ interface Member {
 }
 
 /** Alpha: top, sub under it, leaf under sub, near under top. Gamma: far under top, deep under far. */
-const plant = Effect.fn("plant")(function* () {
+const plant = Effect.fn("plant")(function* (isLeafNew = false) {
   const net = yield* makeNetwork();
   const a = yield* net.machine("Alpha");
   const b = yield* net.machine("Beta");
@@ -79,7 +81,7 @@ const plant = Effect.fn("plant")(function* () {
   yield* finished(c, far);
   const deep = yield* adopt(c, far, "thread:deep");
   for (const [on, id] of [
-    [a, leaf],
+    ...(isLeafNew ? [] : [[a, leaf] as const]),
     [a, near],
     [c, deep],
   ] as const) {
@@ -439,6 +441,39 @@ const heldAt = (on: Machine, id: ThreadId) =>
       .map((run) => messages.find(({ runId }) => runId === run.id)?.text),
   );
 
+/** Sends like the app does, which joins a running turn or starts one. */
+const write = (on: Machine, threadId: ThreadId, text: string) =>
+  on.orchestrator.dispatch({
+    type: "message.dispatch",
+    createdBy: "user",
+    creationSource: "web",
+    commandId: CommandId.make(`command:write:${text}`),
+    threadId,
+    messageId: MessageId.make(`message:write:${text}`),
+    text,
+    attachments: [],
+    deliveryIntent: "auto",
+    dispatchMode: { type: "start_immediately" },
+  });
+/** The turns this thread had, by what each was asked, oldest first. */
+const askedIn = (on: Machine, id: ThreadId) =>
+  Effect.map(on.projections.getThreadRecords(id, ["runs", "messages"]), ({ runs, messages }) =>
+    runs
+      .filter(({ status }) => status !== "queued" && status !== "cancelled")
+      .toSorted((left, right) => left.ordinal - right.ordinal)
+      .map((run) => messages.find((message) => message.id === run.userMessageId)?.text ?? ""),
+  );
+/** Each run is done, but for what the user holds. */
+const nothingWaits = (on: Machine, id: ThreadId) =>
+  until(on, id, ({ runs }) =>
+    runs.every(
+      ({ status, queueHeld }) => (status !== "queued" && status !== "running") || queueHeld,
+    ),
+  );
+const endsOf = (texts: ReadonlyArray<string>, count: number) => texts.slice(-count);
+const allAre = (job: FamilyMoveJob, state: FamilyMoveThreadState["state"]) =>
+  job.threads.every((thread) => thread.state === state);
+
 it.live("a message only a restart held does not start ahead of one the user holds", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -458,52 +493,203 @@ it.live("a message only a restart held does not start ahead of one the user hold
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("a thread at work moves when its turn ends, with what was sent to it meanwhile", () =>
+it.live("all finish their turn before the first one leaves, and what waited goes along", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, tree } = yield* plant();
+      yield* say(a, tree.sub.id, "Begin");
+      yield* finished(a, tree.sub.id);
+      const release = yield* holdTurns(a);
+      for (const { id } of [tree.leaf, tree.near]) {
+        yield* say(a, id, "A long one");
+        yield* running(a, id);
+      }
+      yield* begin(a, planOf(tree, b, ["top", "sub", "leaf", "near"], "machine"));
+      const isPaused = (job: FamilyMoveJob) =>
+        stateOf(job, tree.leaf) === "finishing" &&
+        stateOf(job, tree.near) === "finishing" &&
+        stateOf(job, tree.sub) === "waiting" &&
+        stateOf(job, tree.top) === "waiting";
+      expect(yield* jobUntil(a, isPaused)).toMatchObject({ pauses: true, paused: false });
+      yield* until(a, tree.top.id, ({ thread }) => thread.handoff?.state === "pending");
+      // Nothing joins a turn or starts one, in a thread at work or in an idle one, lead or not.
+      yield* write(a, tree.leaf.id, "And this");
+      yield* write(a, tree.leaf.id, "Then that");
+      yield* write(a, tree.sub.id, "For the lead");
+      yield* queueHeld(a, tree.leaf.id, { "Not yet": "user" }, 2);
+      // A restart of the server keeps the pause.
+      yield* a.restart;
+      yield* jobUntil(a, isPaused);
+      expect(yield* askedIn(a, tree.sub.id)).toEqual(["Begin"]);
+      yield* release;
+      expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
+      const places = yield* placesOf(tree, b);
+      const leaf = places.get("leaf")!.id;
+      for (const id of [leaf, places.get("sub")!.id]) yield* nothingWaits(b, id);
+      const { messages } = yield* b.projections.getThreadRecords(leaf, ["messages"]);
+      for (const text of ["And this", "Then that"])
+        expect(messages.filter((message) => message.text === text)).toMatchObject([
+          { createdBy: "user" },
+        ]);
+      expect(yield* askedIn(b, leaf)).toEqual(["And this", "Then that"]);
+      expect((yield* askedIn(b, places.get("sub")!.id))[0]).toBe("For the lead");
+      expect(yield* askedIn(b, places.get("near")!.id)).toEqual([]);
+      // What the user put on hold stays on hold.
+      expect(yield* heldAt(b, leaf)).toEqual(["Not yet"]);
+      expect(
+        (yield* Ref.get(b.turns)).find(({ text }) => text.includes("And this"))?.text,
+      ).toContain("A long one");
+      // It asks after the one on hold, and the other machine would wait for that call to end.
+      yield* a.turnOff;
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+/** Leaf, whose task is still open, and near are at work, and near has a message that waits. */
+const atWork = Effect.fn("atWork")(function* () {
+  const all = yield* plant(true);
+  const { a, b, tree } = all;
+  yield* say(a, tree.sub.id, "Begin");
+  yield* finished(a, tree.sub.id);
+  const release = yield* holdTurns(a);
+  for (const { id } of [tree.leaf, tree.near]) {
+    yield* say(a, id, "A long one");
+    yield* running(a, id);
+  }
+  yield* begin(a, planOf(tree, b, ["top", "sub", "leaf", "near"], "machine"));
+  yield* jobUntil(
+    a,
+    (job) =>
+      stateOf(job, tree.leaf) === "finishing" &&
+      stateOf(job, tree.near) === "finishing" &&
+      stateOf(job, tree.top) === "waiting",
+  );
+  yield* until(a, tree.top.id, ({ thread }) => thread.handoff?.state === "pending");
+  yield* write(a, tree.near.id, "And this");
+  return { ...all, release };
+});
+const CUT = expect.stringContaining("Your last turn was cut off");
+
+it.live("stopping the turns moves all at once, and each agent it cut off goes on there", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, c, tree } = yield* atWork();
+      yield* Effect.flatMap(a.moves, (move) => move.stopTurns("move"));
+      expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
+      const places = yield* placesOf(tree, b);
+      const near = places.get("near")!.id;
+      const leaf = places.get("leaf")!.id;
+      yield* until(b, near, ({ runs }) => runs.length >= 2);
+      yield* finished(b, near);
+      yield* finished(b, leaf);
+      expect(yield* askedIn(b, near)).toEqual([CUT, "And this"]);
+      expect(yield* askedIn(b, leaf)).toEqual([CUT]);
+      // Who was idle was not cut off.
+      expect(yield* askedIn(b, places.get("top")!.id)).not.toContainEqual(CUT);
+      yield* linksFollow(a, c, b);
+      yield* expectPlaces(tree, b, ["top", "sub", "leaf", "near"]);
+      // The task its parent gave it is done once that turn is, and did not end with the one cut off.
+      const task = yield* until(b, places.get("sub")!.id, ({ subagents }) =>
+        subagents.every(({ result }) => result !== null),
+      );
+      expect(task.subagents).toMatchObject([{ status: "completed", result: "Beta replied." }]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("an agent that was cut off goes on here when the move is stopped after all", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { net, a, b, tree, release } = yield* atWork();
+      const goOn = yield* Deferred.make<void>();
+      const leaving = yield* net.stopAt({
+        tool: "t3_thread_import",
+        when: "before",
+        run: Deferred.await(goOn),
+      });
+      yield* Effect.flatMap(a.moves, (move) => move.stopTurns("move"));
+      yield* leaving;
+      yield* write(a, tree.top.id, "For the top");
+      yield* Effect.flatMap(a.moves, (move) => move.stop("move"));
+      yield* Deferred.succeed(goOn, undefined);
+      const job = yield* jobUntil(a, isOver);
+      // The one that had left already arrives, and is not paused there. The others go on here.
+      expect(stateOf(job, tree.leaf)).toBe("moved");
+      for (const member of [tree.top, tree.sub, tree.near])
+        expect(stateOf(job, member)).toBe("stopped");
+      yield* finished(b, (yield* placesOf(tree, b)).get("leaf")!.id);
+      yield* release;
+      yield* nothingWaits(a, tree.near.id);
+      expect(endsOf(yield* askedIn(a, tree.near.id), 3)).toEqual(["A long one", CUT, "And this"]);
+      yield* nothingWaits(a, tree.top.id);
+      expect(
+        (yield* askedIn(a, tree.top.id)).filter((text) => text === "For the top"),
+      ).toHaveLength(1);
+      for (const { id } of [tree.top, tree.sub, tree.near])
+        expect((yield* a.projections.getThreadRecords(id, [])).thread.handoff ?? null).toBeNull();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a paused thread still starts what a turn of the family may wait for, and no more", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { a, b, tree } = yield* plant();
       const release = yield* holdTurns(a);
-      yield* say(a, tree.leaf.id, "A long one");
-      yield* running(a, tree.leaf.id);
-      yield* begin(a, planOf(tree, b, ["sub", "leaf", "near"]));
-      const waiting = yield* jobUntil(
-        a,
-        (job) => stateOf(job, tree.leaf) === "finishing" && stateOf(job, tree.near) === "moved",
-      );
-      // Its lead goes after it, and works on until then.
-      expect(stateOf(waiting, tree.sub)).toBe("waiting");
-      const { runs } = yield* a.projections.getThreadRecords(tree.leaf.id, ["runs"]);
-      const run = runs.find(({ status }) => status === "running");
-      yield* a.orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:meanwhile"),
-        threadId: tree.leaf.id,
-        messageId: "message:meanwhile" as never,
-        text: "And this",
-        attachments: [],
-        // The app's ordinary way to send, which would join the turn.
-        deliveryIntent: "auto",
-        dispatchMode: { type: "steer_active", targetRunId: run!.id },
+      yield* say(a, tree.near.id, "A long one");
+      yield* running(a, tree.near.id);
+      yield* begin(a, planOf(tree, b, ["top", "sub", "leaf", "near"], "machine"));
+      for (const { id } of [tree.top, tree.sub, tree.leaf])
+        yield* until(a, id, ({ thread }) => thread.handoff?.state === "pending");
+      const send = (
+        to: Member,
+        text: string,
+        more: {
+          readonly messageId?: string;
+          readonly senderThreadId?: ThreadId;
+          readonly notification?: OrchestrationV2Notification;
+        },
+      ) =>
+        a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make(`command:send:${text}`),
+          threadId: to.id,
+          attachments: [],
+          text,
+          dispatchMode: { type: "queue_after_active" },
+          ...more,
+          messageId: MessageId.make(more.messageId ?? `message:send:${text}`),
+        });
+      const news = (childThreadId: ThreadId): OrchestrationV2Notification => ({
+        source: { kind: "delegated_task", taskIds: [], childThreadId },
+        outcome: "updated",
+        summary: "News",
       });
-      yield* queueHeld(a, tree.leaf.id, { "Not yet": "user" }, 1);
+      const before = (yield* askedIn(a, tree.top.id)).length;
+      yield* write(a, tree.top.id, "From the user");
+      yield* send(tree.top, "From an idle one", { senderThreadId: tree.sub.id });
+      yield* send(tree.top, "A result", { notification: news(tree.leaf.id) });
+      expect(yield* askedIn(a, tree.top.id)).toHaveLength(before);
+      // Its child is blocked until it is answered, so this comes ahead of what waits.
+      yield* send(tree.top, "A question", {
+        messageId: "message:delegated-task-question:one",
+        notification: news(tree.near.id),
+      });
+      yield* running(a, tree.top.id);
+      expect((yield* askedIn(a, tree.top.id)).at(-1)).toBe("A question");
+      // One whose turn runs may wait for the answer to what it sent.
+      yield* send(tree.leaf, "From one at work", { senderThreadId: tree.near.id });
+      yield* running(a, tree.leaf.id);
       yield* release;
-      yield* jobUntil(a, isOver);
-      const { id } = (yield* placesOf(tree, b)).get("leaf")!;
-      const { messages } = yield* until(b, id, (records) =>
-        records.messages.some(({ text }) => text === "And this"),
+      expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
+      const top = (yield* placesOf(tree, b)).get("top")!.id;
+      yield* until(b, top, ({ messages }) =>
+        ["From the user", "From an idle one", "A result"].every(
+          (text) => messages.filter((message) => message.text === text).length === 1,
+        ),
       );
-      expect(messages.filter(({ text }) => text === "And this")).toMatchObject([
-        { createdBy: "user" },
-      ]);
-      // It starts what waited, knowing what was said before.
-      const [turn, ...others] = yield* Ref.get(b.turns);
-      expect(turn?.text).toContain("And this");
-      expect(turn?.text).toContain("A long one");
-      expect(others).toHaveLength(0);
-      // What the user put on hold stays on hold.
-      expect(yield* heldAt(b, id)).toEqual(["Not yet"]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
@@ -546,7 +732,7 @@ it.live("a move its agent suggested waits for that turn, and only that agent goe
       });
       yield* jobUntil(
         a,
-        (job) => stateOf(job, tree.near) === "finishing" && stateOf(job, tree.leaf) === "moved",
+        (job) => stateOf(job, tree.near) === "finishing" && stateOf(job, tree.leaf) === "waiting",
       );
       expect(yield* cardOf).toMatchObject({ handoffStatus: "accepted" });
       const nearIs = (state: FamilyMoveThreadState["state"]) =>
@@ -591,55 +777,51 @@ it.live("a move its agent suggested waits for that turn, and only that agent goe
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("stopping keeps what has not moved, and starts what waited there", () =>
+it.live("the pause ends where the destination goes off or the user stops, once and in order", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { a, b, c, tree } = yield* plant();
-      const release = yield* holdTurns(a);
-      yield* say(a, tree.leaf.id, "A long one");
-      yield* running(a, tree.leaf.id);
-      yield* begin(a, planOf(tree, b, ["top", "sub", "leaf", "near"], "machine"));
-      yield* jobUntil(
+      const { a, b, c, tree, release } = yield* atWork();
+      yield* write(a, tree.top.id, "For the top");
+      yield* write(a, tree.top.id, "And more");
+      const before = (yield* askedIn(a, tree.top.id)).length;
+      yield* b.turnOff;
+      // It asks again at once after a restart, rather than after its wait.
+      yield* a.restart;
+      const off = yield* jobUntil(
         a,
-        (job) => stateOf(job, tree.leaf) === "finishing" && stateOf(job, tree.near) === "moved",
+        ({ paused, threads }) => paused && threads.every(({ state }) => state === "waiting"),
       );
-      yield* a.orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:meanwhile"),
-        threadId: tree.leaf.id,
-        messageId: "message:meanwhile" as never,
-        text: "And this",
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-      });
+      expect(off.pauses).toBe(true);
+      yield* running(a, tree.top.id);
+      expect((yield* askedIn(a, tree.top.id)).slice(before)).toEqual(["For the top"]);
+      yield* b.turnOn;
+      yield* a.restart;
+      yield* jobUntil(a, (job) => stateOf(job, tree.top) === "finishing");
+      yield* write(a, tree.sub.id, "For the lead");
       yield* Effect.flatMap(a.moves, (move) => move.stop("move"));
-      const job = (yield* jobOn(a))!;
-      expect(isOver(job)).toBe(true);
-      expect(stateOf(job, tree.leaf)).toBe("stopped");
+      expect(allAre((yield* jobOn(a))!, "stopped")).toBe(true);
+      yield* running(a, tree.sub.id);
       yield* release;
-      yield* until(
-        a,
-        tree.leaf.id,
-        ({ runs }) => runs.length === 3 && runs.every(({ status }) => status === "completed"),
-      );
+      for (const { id } of [tree.top, tree.sub, tree.leaf, tree.near]) yield* finished(a, id);
+      expect((yield* askedIn(a, tree.top.id)).slice(before, before + 2)).toEqual([
+        "For the top",
+        "And more",
+      ]);
+      expect(endsOf(yield* askedIn(a, tree.near.id), 2)).toEqual(["A long one", "And this"]);
       yield* linksFollow(a, c, b);
-      yield* expectPlaces(tree, b, ["near"]);
+      yield* expectPlaces(tree, b, []);
       // Continued later, only this one goes after all.
       yield* Effect.flatMap(a.moves, (move) => move.retry({ id: "move", threadId: tree.top.id }));
       yield* jobUntil(a, (now) => stateOf(now, tree.top) === "moved");
       const places = yield* placesOf(tree, b);
-      const lines = yield* noteAt(b, places.get("top")!.id);
-      expect(lines).toContain(
+      expect(yield* noteAt(b, places.get("top")!.id)).toContain(
         `- "sub" stayed ${stayedOn(a, tree.sub.id)}, because the user stopped its move.`,
       );
-      expect(lines).toContain(`- "near" came along (now thread ${places.get("near")!.id}).`);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("a thread whose subagent still works keeps no other from going, and says so", () =>
+it.live("a subagent inside a thread keeps the family waiting until it is done, and says so", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { a, b, tree } = yield* plant();
@@ -673,11 +855,11 @@ it.live("a thread whose subagent still works keeps no other from going, and says
       yield* works(["task"]);
       // It comes before the other one.
       yield* begin(a, planOf(tree, b, ["leaf", "near"]));
-      const job = yield* jobUntil(a, (now) => stateOf(now, tree.near) === "moved");
+      const job = yield* jobUntil(a, (now) => stateOf(now, tree.leaf) === "finishing");
       expect(job.threads.find(({ threadId }) => threadId === tree.leaf.id)).toMatchObject({
-        state: "waiting",
         waitsFor: "subagents",
       });
+      expect(stateOf(job, tree.near)).toBe("waiting");
       yield* works([]);
       expect((yield* jobUntil(a, isOver)).threads.map(({ state }) => state)).toEqual([
         "moved",

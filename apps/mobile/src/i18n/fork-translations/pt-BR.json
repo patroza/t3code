@@ -72,7 +72,8 @@
   "a9040b9c218bf5e7": "Adicionar o projeto lá",
   "eef559e1fd1b2b7a": "Líder",
   "69c66d062b9f0648": ["Fica em ", ["machine"]],
-  "e9deb6d5c4d9c58d": "Novas mensagens esperam e vão junto.",
+  "5052e3f0a358c82a": ["Será movido em breve para ", ["machine"]],
+  "ff2467a9f365a60d": "Até lá, não começa outro turno. Novas mensagens esperam e vão junto.",
   "15b6b31e1bad4bbe": "1 arquivo",
   "77160d499a814870": [["count"], " arquivos"],
   "c37cfca8e204dc7c": "Resposta não enviada: a thread não está na lista",
@@ -194,12 +195,13 @@
   "543f899ab0683d16": ["Pausado até ", ["place"], " responder"],
   "239fa5c9632e1335": ["Movendo para ", ["place"], "…"],
   "06b6618cfc2df6a5": "Espera sua resposta",
+  "f183e5ee0e30d2ad": "A mudança espera até você responder nesta thread.",
   "d053b2676c5ffa49": "Terminando seu turno",
   "40f4f3d2d43ff3b3": ["Trabalhando há ", ["time"]],
   "dada7911584850ff": ["Continua trabalhando em ", ["machine"]],
+  "4ba6c6745f138052": "Em pausa até as outras terminarem",
   "6e091eb76f054db7": "Será movido em breve",
-  "ec99e580d7554ca2": "Continua trabalhando, vai por último",
-  "43b7fc31723dca62": ["Continua trabalhando, vai depois de ", ["title"]],
+  "f25836a5ce185d11": ["Vai depois de ", ["title"]],
   "c62ab7cede6c923a": "Novo desde o início, então não faz parte desta mudança.",
   "3efe509556dc41db": [
     ["title"],
@@ -218,6 +220,7 @@
     ["place"],
     " e continua respondendo ao seu líder."
   ],
+  "e98d77bf2295b34a": "As mensagens que esperavam começam então.",
   "107852318473379a": "O que não pôde ser movido continua trabalhando onde está e respondendo ao seu líder.",
   "b43a8f6b5d8860ed": [
     "Este app não está conectado a ",
@@ -229,6 +232,19 @@
   "64cdfcc1588521f1": [["place"], " não está respondendo"],
   "03decfcac2bb43dd": ["A mudança continua sozinha quando ", ["place"], " voltar."],
   "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],
+  "4529d33717ce0510": ["Concluído: ", ["moved"], " de ", ["total"], " movidos"],
+  "feac8a665223dec4": ["Finalizando: ", ["count"], " de ", ["total"], " ainda trabalhando"],
+  "5519f6af3b7993c9": ["Movendo: ", ["moved"], " de ", ["total"], " movidos"],
+  "2379eb97cd1a2d68": [
+    "Esperando ",
+    ["title"],
+    " terminar seu turno. Enquanto isso, as threads que vão mudar não começam outro. Novas mensagens esperam e vão junto."
+  ],
+  "6fb1c5ec57f05094": [
+    "Esperando ",
+    ["count"],
+    " threads terminarem seus turnos. Enquanto isso, as threads que vão mudar não começam outro. Novas mensagens esperam e vão junto."
+  ],
   "1a9936e5b0c38c5f": [
     "Esperando ",
     ["title"],
@@ -239,14 +255,32 @@
     ["count"],
     " threads terminarem seus turnos. Novas mensagens esperam e vão junto."
   ],
-  "e07045d4fa056181": "Os líderes continuam trabalhando até serem movidos.",
   "fff7c923551dab70": ["Iniciar em ", ["machines"]],
   "2392a3aff89b00c3": ["Parar, manter ", ["count"], " em ", ["machine"]],
   "08e015ea4f2d7749": ["Parar, deixar ", ["count"], " onde estão"],
+  "29bb38800e651e89": "Parar turnos e mover agora",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Parar ", ["count"], " turno em andamento?"],
+        "other": ["Parar ", ["count"], " turnos em andamento?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": o que o agente está fazendo agora se perde, com seus comandos em execução e subagentes. A conversa e o código até aqui vão junto. Depois da mudança, o agente é avisado e continua sozinho."
+  ],
+  "2a0f3a6da283f667": "Continuar esperando",
+  "04a9d614c5f42031": "Parar e mover",
   "46d2df0534a0508e": "Escolher de novo",
   "aa28d99a6f49bd39": "Os threads acabaram de mudar, então nada foi iniciado. Confira a lista e tente novamente.",
   "355c8660a703d88f": "Não foi possível mover os threads.",
   "de0dadded2d808b3": "Novo desde que você abriu isto.",
+  "c23cc784007ea8ac": "Trabalhando. A mudança espera seu turno terminar.",
+  "50ebef22f7c0efe5": "Espera sua resposta. A mudança espera seu turno terminar.",
   "ebd78056abdc17e4": "Trabalhando. Vai quando seu turno terminar.",
   "68509e8168607094": "Espera sua resposta. Vai quando seu turno terminar.",
   "c0c5c8673e99f12f": "Por isso ele fica, a menos que você o escolha.",
@@ -311,6 +345,13 @@
       }
     ]
   ],
+  "1bb7680e323a9e24": [
+    "As threads em ",
+    ["machines"],
+    " pausam primeiro: cada uma termina seu turno atual e não começa outro. Quando todas de uma máquina estiverem paradas, elas mudam e continuam lá."
+  ],
+  "1f2af75eb913d69f": "A thread pausa primeiro: termina seu turno atual e não começa outro. Depois ela muda e continua lá.",
+  "000953a446b8351c": "Estas threads pausam primeiro: cada uma termina seu turno atual e não começa outro. Quando todas estiverem paradas, elas mudam e continuam lá.",
   "80d51bfa9816e393": [
     "Pode haver mais threads em ",
     ["machines"],

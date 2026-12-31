@@ -29,6 +29,7 @@ import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import { restartHoldBlocksSteer, restartHoldDelaysReports } from "./RestartQueueReleaseFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
+import { cutFirst, cutRunOf } from "./ThreadMoveGuardFork.ts";
 import { getRecordsWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 type Lead = Parameters<typeof isLeadThread>[0];
@@ -225,6 +226,8 @@ export function leadReportRoute(
   if (
     !groupsReports(projection.thread) ||
     !isReport(command) ||
+    // It says that this very turn is cut off.
+    cutRunOf(command.messageId) !== undefined ||
     command.freshContext === true ||
     command.outputSchema !== undefined ||
     command.modelSelection !== undefined ||
@@ -296,8 +299,9 @@ const mayJoin = (run: OrchestrationV2Run, message: OrchestrationV2ConversationMe
  */
 export function nextForLead(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  waiting: ReadonlyArray<OrchestrationV2Run>,
 ): OrchestrationV2Run | undefined {
+  const runs = cutFirst(waiting);
   if (!groupsReports(projection.thread)) return runs[0];
   if (restartHoldDelaysReports(projection.runs, projection.messages, [])) return undefined;
   for (const run of runs) {

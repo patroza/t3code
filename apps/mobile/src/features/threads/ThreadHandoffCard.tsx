@@ -168,7 +168,9 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
 
   const title =
     handoff.state === "pending"
-      ? gt`Moving to ${{ machine }} when this turn ends`
+      ? handoff.family === undefined
+        ? gt`Moving to ${{ machine }} when this turn ends`
+        : gt`Moving to ${{ machine }} soon`
       : handoff.state === "departing"
         ? gt`Moving to ${{ machine }}…`
         : handoff.state === "departed"
@@ -180,7 +182,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
     handoff.state === "pending"
       ? handoff.family === undefined
         ? gt`Sending a message keeps it here instead.`
-        : gt`New messages wait and move with it.`
+        : gt`It starts no new turn until then. New messages wait and move with it.`
       : handoff.state === "departed"
         ? gt`This copy is read-only.`
         : handoff.state === "failed"

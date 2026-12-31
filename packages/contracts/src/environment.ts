@@ -245,6 +245,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   familyLinks: Schema.optionalKey(Schema.Boolean),
   /** Fork: moves a thread together with those under it (familyMoveRpc.ts). */
   familyMove: Schema.optionalKey(Schema.Boolean),
+  /** Fork: such a move pauses its threads first (`pauses` in familyMoveRpc.ts). */
+  familyMovePause: Schema.optionalKey(Schema.Boolean),
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */
   mcpApprovalCodes: Schema.optionalKey(Schema.Boolean),
   peerLinkPairingCodes: Schema.optionalKey(Schema.Boolean),

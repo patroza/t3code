@@ -34,13 +34,17 @@ vi.mock("../../components/ui/AppSymbol", () => ({
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: BoxProps) => <span>{children}</span>,
 }));
-vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label }: { label: string }) => <button>{label}</button>,
+}));
 vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
 vi.mock("../../components/ui/Progress", () => ({ Progress: () => null }));
 vi.mock("../../components/ui/RowPressable", () => ({
   RowPressable: ({ children }: BoxProps) => <div>{children}</div>,
 }));
-vi.mock("../../components/ui/SheetScrollView", () => ({ SheetScrollView: () => null }));
+vi.mock("../../components/ui/SheetScrollView", () => ({
+  SheetScrollView: ({ children }: BoxProps) => <div>{children}</div>,
+}));
 vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: () => null }));
 vi.mock("../../native/glass-header-options", () => ({ GLASS_HEADER_OPTIONS: {} }));
 vi.mock("../settings/components/SettingsSection", () => ({ SettingsSection: () => null }));
@@ -103,6 +107,8 @@ it("gives each mark its own colour, and keeps the top of the list below the shee
     footnote: null,
     start: null,
     stop: null,
+    cut: null,
+    confirm: null,
     again: null,
     rows: ["done", "active", "warning", "error"].map((tone) => row(tone)),
   });
@@ -113,6 +119,17 @@ it("gives each mark its own colour, and keeps the top of the list below the shee
     "exclamationmark.triangle accent-danger-foreground",
   ]);
   expect(html).toContain('data-inset="automatic"');
+});
+
+it("asks in place of the list before it ends running turns", () => {
+  const { html } = render({
+    kind: "progress",
+    rows: [row("done")],
+    confirm: { title: () => "Stop 2?", text: () => "Lost.", keep: text, cut: () => "Stop them" },
+  });
+  expect(html).toContain("Lost.");
+  expect(html).toContain("Stop them");
+  expect(html).not.toContain("checkmark.circle");
 });
 
 it("draws a box that cannot be ticked paler than one that can", () => {

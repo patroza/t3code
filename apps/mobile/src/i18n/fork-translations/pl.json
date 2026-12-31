@@ -72,7 +72,8 @@
   "a9040b9c218bf5e7": "Dodaj tam projekt",
   "eef559e1fd1b2b7a": "Lider",
   "69c66d062b9f0648": ["Zostaje na ", ["machine"]],
-  "e9deb6d5c4d9c58d": "Nowe wiadomości czekają i przenoszą się razem z nim.",
+  "5052e3f0a358c82a": ["Wkrótce przeniesie się na ", ["machine"]],
+  "ff2467a9f365a60d": "Do tego czasu nie zaczyna nowej tury. Nowe wiadomości czekają i przenoszą się razem z nim.",
   "15b6b31e1bad4bbe": "1 plik",
   "77160d499a814870": [["count"], " plików"],
   "c37cfca8e204dc7c": "Odpowiedź niewysłana: jej wątku nie ma na liście",
@@ -201,12 +202,13 @@
   "543f899ab0683d16": ["Wstrzymano, aż ", ["place"], " odpowie"],
   "239fa5c9632e1335": ["Przenoszenie na ", ["place"], "…"],
   "06b6618cfc2df6a5": "Czeka na twoją odpowiedź",
+  "f183e5ee0e30d2ad": "Przeniesienie czeka, aż odpowiesz w tym wątku.",
   "d053b2676c5ffa49": "Kończy swoją turę",
   "40f4f3d2d43ff3b3": ["Pracuje od ", ["time"]],
   "dada7911584850ff": ["Pracuje dalej na ", ["machine"]],
+  "4ba6c6745f138052": "Wstrzymany, aż pozostałe skończą",
   "6e091eb76f054db7": "Wkrótce się przeniesie",
-  "ec99e580d7554ca2": "Pracuje dalej, przenosi się na końcu",
-  "43b7fc31723dca62": ["Pracuje dalej, przenosi się po: ", ["title"]],
+  "f25836a5ce185d11": ["Przeniesie się po: ", ["title"]],
   "c62ab7cede6c923a": "Nowy od rozpoczęcia, więc nie należy do tego przenoszenia.",
   "3efe509556dc41db": [
     ["title"],
@@ -225,6 +227,7 @@
     ["place"],
     " i nadal raportuje swojemu liderowi."
   ],
+  "e98d77bf2295b34a": "Wiadomości, które czekały, ruszą wtedy.",
   "107852318473379a": "To, czego nie udało się przenieść, pracuje dalej na miejscu i nadal raportuje swojemu liderowi.",
   "b43a8f6b5d8860ed": [
     "Ta aplikacja nie jest połączona z ",
@@ -236,6 +239,19 @@
   "64cdfcc1588521f1": [["place"], " nie odpowiada"],
   "03decfcac2bb43dd": ["Przenoszenie będzie kontynuowane samo, gdy ", ["place"], " wróci."],
   "9c4dcf852beca433": ["Przeniesiono ", ["moved"], " z ", ["total"]],
+  "4529d33717ce0510": ["Gotowe: przeniesiono ", ["moved"], " z ", ["total"]],
+  "feac8a665223dec4": ["Kończenie: nadal pracuje ", ["count"], " z ", ["total"]],
+  "5519f6af3b7993c9": ["Przenoszenie: przeniesiono ", ["moved"], " z ", ["total"]],
+  "2379eb97cd1a2d68": [
+    "Oczekiwanie, aż ",
+    ["title"],
+    " zakończy turę. W tym czasie przenoszone wątki nie zaczynają nowej. Nowe wiadomości czekają i przenoszą się razem z nimi."
+  ],
+  "6fb1c5ec57f05094": [
+    "Liczba wątków, które muszą zakończyć turę: ",
+    ["count"],
+    ". W tym czasie przenoszone wątki nie zaczynają nowej. Nowe wiadomości czekają i przenoszą się razem z nimi."
+  ],
   "1a9936e5b0c38c5f": [
     "Oczekiwanie, aż ",
     ["title"],
@@ -246,14 +262,34 @@
     ["count"],
     ". Nowe wiadomości czekają i przenoszą się razem z nimi."
   ],
-  "e07045d4fa056181": "Liderzy pracują dalej, dopóki się nie przeniosą.",
   "fff7c923551dab70": ["Rozpocznij na ", ["machines"]],
   "2392a3aff89b00c3": ["Zatrzymaj, zostaw ", ["count"], " na ", ["machine"]],
   "08e015ea4f2d7749": ["Zatrzymaj, zostaw ", ["count"], " na miejscu"],
+  "29bb38800e651e89": "Zatrzymaj tury i przenieś teraz",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Zatrzymać ", ["count"], " trwającą turę?"],
+        "few": ["Zatrzymać ", ["count"], " trwające tury?"],
+        "many": ["Zatrzymać ", ["count"], " trwających tur?"],
+        "other": ["Zatrzymać ", ["count"], " trwającej tury?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": to, nad czym agent właśnie pracuje, przepadnie, razem z uruchomionymi poleceniami i podagentami. Dotychczasowa rozmowa i kod przeniosą się także. Po przeniesieniu agent dowie się o tym i sam będzie kontynuować."
+  ],
+  "2a0f3a6da283f667": "Czekaj dalej",
+  "04a9d614c5f42031": "Zatrzymaj i przenieś",
   "46d2df0534a0508e": "Wybierz ponownie",
   "aa28d99a6f49bd39": "Wątki właśnie się zmieniły, więc nic nie rozpoczęto. Sprawdź listę i spróbuj ponownie.",
   "355c8660a703d88f": "Nie udało się przenieść wątków.",
   "de0dadded2d808b3": "Nowy od otwarcia tego okna.",
+  "c23cc784007ea8ac": "Pracuje. Przeniesienie czeka na koniec tury.",
+  "50ebef22f7c0efe5": "Czeka na twoją odpowiedź. Przeniesienie czeka na koniec tury.",
   "ebd78056abdc17e4": "Pracuje. Przeniesie się po zakończeniu tury.",
   "68509e8168607094": "Czeka na twoją odpowiedź. Przeniesie się po zakończeniu tury.",
   "c0c5c8673e99f12f": "Dlatego zostaje, chyba że go wybierzesz.",
@@ -322,6 +358,13 @@
       }
     ]
   ],
+  "1bb7680e323a9e24": [
+    "Wątki na ",
+    ["machines"],
+    " najpierw się wstrzymują: każdy kończy bieżącą turę i nie zaczyna nowej. Gdy wszystkie na danej maszynie skończą, przenoszą się i kontynuują tam."
+  ],
+  "1f2af75eb913d69f": "Wątek najpierw się wstrzymuje: kończy bieżącą turę i nie zaczyna nowej. Potem przenosi się i kontynuuje tam.",
+  "000953a446b8351c": "Te wątki najpierw się wstrzymują: każdy kończy bieżącą turę i nie zaczyna nowej. Gdy wszystkie skończą, przenoszą się i kontynuują tam.",
   "80d51bfa9816e393": [
     "Na ",
     ["machines"],

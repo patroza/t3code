@@ -72,8 +72,11 @@ const family = () => ({
     lead("Checkout rewrite", { tags: [ledByTag("Release 4.2")] }),
     shell("Payment form", {
       ...below("Checkout rewrite"),
-      status: "running",
-      latestRunStartedAt: v2Now,
+      // A message waits behind the turn at work.
+      status: "queued",
+      latestRunStartedAt: null,
+      activityRunStatus: "running",
+      activityRunStartedAt: v2Now,
     }),
     shell("Receipt emails", below("Checkout rewrite")),
     shell("Changelog and docs", below("Release 4.2")),
@@ -158,6 +161,8 @@ const openDialog = (
   suggested = WORKSHOP,
   elsewhere: Record<string, FamilyMoveElsewhere> = {},
   machines: Machines = family(),
+  /** Machines new enough to let every thread finish before the first one leaves. */
+  pausing: ReadonlyArray<string> = [],
 ) => {
   let ids = 0;
   const tasks: Array<() => void> = [];
@@ -215,6 +220,8 @@ const openDialog = (
     readonly environmentId: EnvironmentId;
     readonly input: { readonly plan: FamilyMovePlan; readonly check: boolean };
   }> = [];
+  /** Machines asked to end the turns their part waits for. */
+  const cut: Array<string> = [];
   const refusing = { machine: "" };
   const done = async () => AsyncResult.success({});
   const server: Parameters<typeof createFamilyMoves>[0] = {
@@ -228,6 +235,10 @@ const openDialog = (
         : AsyncResult.success({});
     },
     stop: done,
+    stopTurns: async (_registry, { environmentId }) => {
+      cut.push(environmentId);
+      return AsyncResult.success({});
+    },
     retry: done,
   };
   const optionsAtom = Atom.make((get) =>
@@ -247,7 +258,12 @@ const openDialog = (
       new Map(
         [LAPTOP, MINI, WORKSHOP].map((label) => [
           EnvironmentId.make(label),
-          { environment: { label, capabilities: { familyMove: true } } },
+          {
+            environment: {
+              label,
+              capabilities: { familyMove: true, familyMovePause: pausing.includes(label) },
+            },
+          },
         ]),
       ) as unknown as Atom.Type<Input["serverConfigsAtom"]>,
     ),
@@ -294,6 +310,7 @@ const openDialog = (
     slowAtom,
     asked,
     started,
+    cut,
     refusing,
   };
 };
@@ -344,6 +361,47 @@ it("starts with the threads on this machine, and shows for each choice what goes
     checked: false,
     disabled: true,
   });
+});
+
+it("says that threads pause where their server does that, and ends turns only there and once confirmed", async () => {
+  const { registry, session, view, jobsAtom, started, cut } = openDialog(
+    {},
+    {},
+    WORKSHOP,
+    {},
+    family(),
+    [LAPTOP],
+  );
+  const row = view("choose").rows.find(({ title }) => title === "Payment form")!;
+  expect(row.lines.map(say)).toEqual(["Working. The move waits until its turn ends."]);
+  expect(say(view("choose").notes[0]!)).toMatch(/^These threads pause first: each finishes/);
+  session.setChoice(registry, "everywhere");
+  expect(say(view("choose").notes[0]!)).toMatch(/^Threads on Laptop pause first: each finishes/);
+
+  await session.start(registry);
+  const { plan } = started.at(-1)!.input;
+  const partOf = (machine: string, id: string, pauses: boolean): ReadonlyArray<FamilyMoveJob> => [
+    {
+      plan,
+      startedAt: "2026-06-20T00:00:00.000Z",
+      paused: false,
+      ...(pauses ? { pauses } : {}),
+      threads: [{ threadId: ref(machine, id).threadId, state: "finishing" }],
+    },
+  ];
+  registry.set(jobsAtom, {
+    [LAPTOP]: partOf(LAPTOP, "Payment form", true),
+    [MINI]: partOf(MINI, "iOS build", false),
+  });
+  session.askCut(registry, true);
+  expect(say(view("progress").confirm!.title)).toBe("Stop 1 running turn?");
+  expect(cut).toEqual([]);
+  session.askCut(registry, false);
+  expect(view("progress").confirm).toBeNull();
+  session.askCut(registry, true);
+  await session.cut(registry);
+  expect(cut).toEqual([LAPTOP]);
+  expect(view("progress").confirm).toBeNull();
 });
 
 /** Machines this app was never connected to. */
@@ -827,18 +885,36 @@ const progressOf = (
   states: Record<string, FamilyMoveThreadState["state"]>,
   {
     paused = false,
+    pauses = true,
+    isAsking = false,
+    asks,
     connected = true,
     mayBeThere,
     picked,
   }: {
     readonly paused?: boolean;
+    readonly pauses?: boolean;
+    readonly isAsking?: boolean;
+    /** A thread whose turn waits for the user. */
+    readonly asks?: string;
     readonly connected?: boolean;
     readonly mayBeThere?: string;
     /** What moves, when that is not everything on the laptop. */
     readonly picked?: ReadonlyArray<string>;
   } = {},
 ) => {
-  const machines = family();
+  const all = family();
+  const machines: Machines = {
+    ...all,
+    [LAPTOP]: all[LAPTOP].map((one) =>
+      one.title === asks
+        ? {
+            ...one,
+            pendingRuntimeRequest: {} as OrchestrationV2ThreadShell["pendingRuntimeRequest"],
+          }
+        : one,
+    ),
+  };
   const nodes = familyTree(placesOf(machines), root);
   const plan: FamilyMovePlan = {
     id: "move",
@@ -859,6 +935,7 @@ const progressOf = (
     plan,
     startedAt: "2026-06-20T00:00:00.000Z",
     paused,
+    ...(pauses ? { pauses } : {}),
     threads: Object.entries(states).map(([id, state]) => ({
       threadId: ThreadId.make(id),
       state,
@@ -873,6 +950,7 @@ const progressOf = (
     isConnected: () => connected,
     now: DateTime.toEpochMillis(v2Now) + 72 * 60_000,
     error: null,
+    isAsking,
   });
   return {
     view,
@@ -882,22 +960,70 @@ const progressOf = (
   };
 };
 
-it("shows who is waited for, who goes when, and what stopping keeps", () => {
-  const { view, status } = progressOf({
+it("shows who still works while the others are paused, and what stopping either way means", () => {
+  const states = {
     "Release 4.2": "waiting",
     "Checkout rewrite": "waiting",
     "Payment form": "finishing",
-    "Receipt emails": "moved",
-    "Changelog and docs": "moved",
-  });
+    "Receipt emails": "waiting",
+    "Changelog and docs": "waiting",
+  } as const;
+  const { view, status } = progressOf(states);
   expect(say(view.title)).toBe("Moving Release 4.2 to Workshop");
-  expect(say(view.count)).toBe("2 of 5 moved");
+  expect(say(view.count)).toBe("Finishing up: 1 of 5 still at work");
   expect(say(view.sentence!)).toBe(
-    "Waiting for Payment form to finish its turn. New messages to it wait and move with it. Leads keep working until they move.",
+    "Waiting for Payment form to finish its turn. Meanwhile the threads that move start no new one. New messages wait and move along.",
+  );
+  expect(status).toMatchObject({
+    "Release 4.2": "Paused until the others are done",
+    "Checkout rewrite": "Paused until the others are done",
+    "Payment form": "Working for 1h 12m",
+  });
+  expect(say(view.footnote!)).toBe(
+    "If you stop, the 5 threads that have not moved stay where they are. Messages that waited start then.",
+  );
+  expect(say(view.cut!)).toBe("Stop turns and move now");
+  expect(view.confirm).toBeNull();
+  const { confirm } = progressOf(states, { isAsking: true }).view;
+  expect(say(confirm!.title)).toBe("Stop 1 running turn?");
+  expect(say(confirm!.text)).toMatch(/^Payment form: what the agent is in the middle of is lost/);
+
+  const asking = progressOf(states, { asks: "Payment form" });
+  expect(asking.status["Payment form"]).toBe("Waits for your answer");
+  expect(asking.view.rows.find(({ title }) => title === "Payment form")!.lines.map(say)).toEqual([
+    "The move waits until you answer in this thread.",
+  ]);
+
+  // Nothing to end once all are quiet, or where this app does not reach the machine.
+  const moving = progressOf(
+    { ...states, "Payment form": "moved", "Receipt emails": "moving" },
+    { isAsking: true },
+  );
+  expect(say(moving.view.count)).toBe("Moving: 1 of 5 moved");
+  expect(moving.status["Release 4.2"]).toBe("Moves soon");
+  expect([moving.view.cut, moving.view.confirm]).toEqual([null, null]);
+  expect(progressOf(states, { connected: false }).view.cut).toBeNull();
+});
+
+it("promises no pause where the server is too old for one", () => {
+  const { view, status } = progressOf(
+    {
+      "Release 4.2": "waiting",
+      "Checkout rewrite": "waiting",
+      "Payment form": "finishing",
+      "Receipt emails": "moved",
+      "Changelog and docs": "moved",
+    },
+    { pauses: false, isAsking: true },
+  );
+  expect([view.cut, view.confirm]).toEqual([null, null]);
+  expect(say(view.count)).toBe("Moving: 2 of 5 moved");
+  expect(say(view.sentence!)).toBe(
+    "Waiting for Payment form to finish its turn. New messages to it wait and move with it.",
   );
   expect(status).toEqual({
-    "Release 4.2": "Keeps working, moves last",
-    "Checkout rewrite": "Keeps working, moves after Payment form",
+    "Release 4.2": "Moves after Checkout rewrite",
+    "Checkout rewrite": "Moves after Payment form",
     "Payment form": "Working for 1h 12m",
     "Receipt emails": "Moved to Workshop",
     "Changelog and docs": "Moved to Workshop",
@@ -1180,10 +1306,10 @@ it("keeps what has moved while its machine is away", async () => {
   });
   later();
   const see = () => [say(view("progress").count), view("progress").rows.length];
-  expect(see()).toEqual(["3 of 8 moved", 8]);
+  expect(see()).toEqual(["Moving: 3 of 8 moved", 8]);
   registry.set(offAtom, MINI);
   later();
-  expect(see()).toEqual(["3 of 8 moved", 8]);
+  expect(see()).toEqual(["Moving: 3 of 8 moved", 8]);
 });
 
 it("keeps a move running while its machine is away, until that machine says how it is", async () => {
@@ -1209,7 +1335,7 @@ it("keeps a move running while its machine is away, until that machine says how 
   const running = see("", [job("waiting")]);
   expect(running).toMatchObject({
     title: "Moving Release 4.2 to Workshop",
-    count: "1 of 5 moved",
+    count: "Moving: 1 of 5 moved",
     stop: "Stop, keep 4 on Laptop",
     again: null,
     isAway: false,

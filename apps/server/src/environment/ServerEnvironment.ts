@@ -336,6 +336,7 @@ export const make = Effect.gen(function* () {
       wholeThreadImport: true,
       familyLinks: true,
       familyMove: true,
+      familyMovePause: true,
       runScopedThreadWait: true,
       mcpApprovalCodes: true,
       peerLinkPairingCodes: true,

@@ -72,7 +72,8 @@
   "a9040b9c218bf5e7": "Lägg till projektet där",
   "eef559e1fd1b2b7a": "Ledare",
   "69c66d062b9f0648": ["Stannar på ", ["machine"]],
-  "e9deb6d5c4d9c58d": "Nya meddelanden väntar och följer med.",
+  "5052e3f0a358c82a": ["Flyttas snart till ", ["machine"]],
+  "ff2467a9f365a60d": "Till dess börjar den ingen ny omgång. Nya meddelanden väntar och följer med.",
   "15b6b31e1bad4bbe": "1 fil",
   "77160d499a814870": [["count"], " filer"],
   "c37cfca8e204dc7c": "Svaret skickades inte: tråden finns inte i listan",
@@ -189,12 +190,13 @@
   "543f899ab0683d16": ["Pausad tills ", ["place"], " svarar"],
   "239fa5c9632e1335": ["Flyttar till ", ["place"], "…"],
   "06b6618cfc2df6a5": "Väntar på ditt svar",
+  "f183e5ee0e30d2ad": "Flytten väntar tills du svarar i den här tråden.",
   "d053b2676c5ffa49": "Avslutar sin omgång",
   "40f4f3d2d43ff3b3": ["Har arbetat i ", ["time"]],
   "dada7911584850ff": ["Arbetar vidare på ", ["machine"]],
+  "4ba6c6745f138052": "Pausad tills de andra är klara",
   "6e091eb76f054db7": "Flyttas snart",
-  "ec99e580d7554ca2": "Arbetar vidare, flyttas sist",
-  "43b7fc31723dca62": ["Arbetar vidare, flyttas efter ", ["title"]],
+  "f25836a5ce185d11": ["Flyttas efter ", ["title"]],
   "c62ab7cede6c923a": "Ny sedan starten, så den ingår inte i den här flytten.",
   "3efe509556dc41db": [
     ["title"],
@@ -213,6 +215,7 @@
     ["place"],
     " och rapporterar fortfarande till sin ledare."
   ],
+  "e98d77bf2295b34a": "Meddelanden som väntade startar då.",
   "107852318473379a": "Det som inte kunde flyttas arbetar vidare där det är och rapporterar fortfarande till sin ledare.",
   "b43a8f6b5d8860ed": [
     "Den här appen är inte ansluten till ",
@@ -224,6 +227,19 @@
   "64cdfcc1588521f1": [["place"], " svarar inte"],
   "03decfcac2bb43dd": ["Flytten fortsätter av sig själv när ", ["place"], " är tillbaka."],
   "9c4dcf852beca433": [["moved"], " av ", ["total"], " flyttade"],
+  "4529d33717ce0510": ["Klart: ", ["moved"], " av ", ["total"], " flyttade"],
+  "feac8a665223dec4": ["Avslutar: ", ["count"], " av ", ["total"], " arbetar fortfarande"],
+  "5519f6af3b7993c9": ["Flyttar: ", ["moved"], " av ", ["total"], " flyttade"],
+  "2379eb97cd1a2d68": [
+    "Väntar på att ",
+    ["title"],
+    " ska avsluta sin omgång. Under tiden börjar trådarna som flyttas ingen ny. Nya meddelanden väntar och följer med."
+  ],
+  "6fb1c5ec57f05094": [
+    "Väntar på att ",
+    ["count"],
+    " trådar ska avsluta sina omgångar. Under tiden börjar trådarna som flyttas ingen ny. Nya meddelanden väntar och följer med."
+  ],
   "1a9936e5b0c38c5f": [
     "Väntar på att ",
     ["title"],
@@ -234,14 +250,32 @@
     ["count"],
     " trådar ska avsluta sina omgångar. Nya meddelanden till dem väntar och följer med."
   ],
-  "e07045d4fa056181": "Ledare arbetar vidare tills de flyttas.",
   "fff7c923551dab70": ["Starta på ", ["machines"]],
   "2392a3aff89b00c3": ["Stoppa, behåll ", ["count"], " på ", ["machine"]],
   "08e015ea4f2d7749": ["Stoppa, låt ", ["count"], " vara där de är"],
+  "29bb38800e651e89": "Stoppa omgångar och flytta nu",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Stoppa ", ["count"], " pågående omgång?"],
+        "other": ["Stoppa ", ["count"], " pågående omgångar?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": det agenten håller på med går förlorat, med körande kommandon och underagenter. Samtalet och koden hittills följer med. Efter flytten får agenten veta det och fortsätter av sig själv."
+  ],
+  "2a0f3a6da283f667": "Fortsätt vänta",
+  "04a9d614c5f42031": "Stoppa och flytta",
   "46d2df0534a0508e": "Välj igen",
   "aa28d99a6f49bd39": "Trådarna ändrades just, så inget har startat. Kontrollera listan och försök igen.",
   "355c8660a703d88f": "Trådarna kunde inte flyttas.",
   "de0dadded2d808b3": "Ny sedan du öppnade det här.",
+  "c23cc784007ea8ac": "Arbetar. Flytten väntar tills omgången är klar.",
+  "50ebef22f7c0efe5": "Väntar på ditt svar. Flytten väntar tills omgången är klar.",
   "ebd78056abdc17e4": "Arbetar. Flyttas när omgången är klar.",
   "68509e8168607094": "Väntar på ditt svar. Flyttas när omgången är klar.",
   "c0c5c8673e99f12f": "Därför stannar den, om du inte väljer den.",
@@ -306,6 +340,13 @@
       }
     ]
   ],
+  "1bb7680e323a9e24": [
+    "Trådar på ",
+    ["machines"],
+    " pausas först: var och en avslutar sin pågående omgång och börjar ingen ny. När alla på en dator är klara flyttas de och fortsätter där."
+  ],
+  "1f2af75eb913d69f": "Tråden pausas först: den avslutar sin pågående omgång och börjar ingen ny. Sedan flyttas den och fortsätter där.",
+  "000953a446b8351c": "De här trådarna pausas först: var och en avslutar sin pågående omgång och börjar ingen ny. När alla är klara flyttas de och fortsätter där.",
   "80d51bfa9816e393": [
     "Det kan finnas fler trådar på ",
     ["machines"],

@@ -53,6 +53,16 @@ const THREADS = [
 const openWindow = (elsewhere?: (threadId: string) => FamilyMoveElsewhere) => {
   const jobsAtom = Atom.make<ReadonlyArray<FamilyMoveJob>>([]).pipe(Atom.keepAlive);
   const plans: Array<FamilyMovePlan> = [];
+  const jobOf = (plan: FamilyMovePlan, state: "finishing" | "moving"): FamilyMoveJob => ({
+    plan,
+    startedAt: "2026-06-20T00:00:00.000Z",
+    paused: false,
+    pauses: true,
+    threads: [
+      { threadId: ThreadId.make("Payment form"), state: "failed", error: "No room." },
+      { threadId: ThreadId.make("Release 4.2"), state },
+    ],
+  });
   const done = async () => AsyncResult.success({});
   const moves = createFamilyMoves(
     {
@@ -73,20 +83,14 @@ const openWindow = (elsewhere?: (threadId: string) => FamilyMoveElsewhere) => {
       start: async (registry, { input: { plan, check } }) => {
         if (check) return AsyncResult.success({});
         plans.push(plan);
-        registry.set(jobsAtom, [
-          {
-            plan,
-            startedAt: "2026-06-20T00:00:00.000Z",
-            paused: false,
-            threads: [
-              { threadId: ThreadId.make("Payment form"), state: "failed", error: "No room." },
-              { threadId: ThreadId.make("Release 4.2"), state: "waiting" },
-            ],
-          },
-        ]);
+        registry.set(jobsAtom, [jobOf(plan, "finishing")]);
         return AsyncResult.success({});
       },
       stop: done,
+      stopTurns: async (registry) => {
+        registry.set(jobsAtom, [jobOf(plans[0]!, "moving")]);
+        return AsyncResult.success({});
+      },
       retry: done,
     },
     {
@@ -185,7 +189,9 @@ it("offers the four choices, names every row, and turns into the progress of the
 
   expect(plans).toHaveLength(1);
   const moving = page.getByRole("dialog", { name: "Moving Release 4.2 to Workshop" });
-  await expect.element(moving.getByRole("progressbar", { name: "0 of 2 moved" })).toBeVisible();
+  await expect
+    .element(moving.getByRole("progressbar", { name: "Finishing up: 1 of 2 still at work" }))
+    .toBeVisible();
   await expect.element(moving.getByText("No room.")).toBeVisible();
   await expect
     .element(moving.getByRole("button", { name: "Try Payment form again" }))
@@ -193,4 +199,15 @@ it("offers the four choices, names every row, and turns into the progress of the
   await expect
     .element(moving.getByRole("button", { name: "Stop, keep 1 on Laptop" }))
     .toBeVisible();
+
+  // Ends running turns only after it said what that costs.
+  await moving.getByRole("button", { name: "Stop turns and move now" }).click();
+  await expect.element(moving.getByText(/^Release 4\.2: .* is lost/)).toBeVisible();
+  await moving.getByRole("button", { name: "Stop and move" }).click();
+  await expect
+    .element(moving.getByRole("progressbar", { name: "Moving: 0 of 2 moved" }))
+    .toBeVisible();
+  await expect
+    .element(moving.getByRole("button", { name: "Stop turns and move now" }))
+    .not.toBeInTheDocument();
 });

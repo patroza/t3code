@@ -117,12 +117,13 @@
   "543f899ab0683d16": ["En pause jusqu’à ce que ", ["place"], " réponde"],
   "239fa5c9632e1335": ["Déplacement vers ", ["place"], "…"],
   "06b6618cfc2df6a5": "Attend votre réponse",
+  "f183e5ee0e30d2ad": "Le déplacement attend votre réponse dans ce fil.",
   "d053b2676c5ffa49": "Termine son tour",
   "40f4f3d2d43ff3b3": ["Travaille depuis ", ["time"]],
   "dada7911584850ff": ["Continue à travailler sur ", ["machine"]],
+  "4ba6c6745f138052": "En pause jusqu’à ce que les autres aient fini",
   "6e091eb76f054db7": "Bientôt déplacé",
-  "ec99e580d7554ca2": "Continue à travailler, part en dernier",
-  "43b7fc31723dca62": ["Continue à travailler, part après ", ["title"]],
+  "f25836a5ce185d11": ["Part après ", ["title"]],
   "c62ab7cede6c923a": "Nouveau depuis le début, donc hors de ce déplacement.",
   "3efe509556dc41db": [
     ["title"],
@@ -141,6 +142,7 @@
     ["place"],
     " et rend toujours compte à son responsable."
   ],
+  "e98d77bf2295b34a": "Les messages en attente démarrent alors.",
   "107852318473379a": "Ce qui n’a pas pu être déplacé continue où il est et rend toujours compte à son responsable.",
   "b43a8f6b5d8860ed": [
     "Cette app n’est pas connectée à ",
@@ -152,6 +154,19 @@
   "64cdfcc1588521f1": [["place"], " ne répond pas"],
   "03decfcac2bb43dd": ["Le déplacement reprend tout seul quand ", ["place"], " revient."],
   "9c4dcf852beca433": [["moved"], " sur ", ["total"], " déplacés"],
+  "4529d33717ce0510": ["Terminé : ", ["moved"], " sur ", ["total"], " déplacés"],
+  "feac8a665223dec4": ["Finalisation : ", ["count"], " sur ", ["total"], " encore au travail"],
+  "5519f6af3b7993c9": ["Déplacement : ", ["moved"], " sur ", ["total"], " déplacés"],
+  "2379eb97cd1a2d68": [
+    "En attente de la fin du tour de ",
+    ["title"],
+    ". D’ici là, les fils à déplacer n’en commencent pas d’autre. Les nouveaux messages attendent et partent avec eux."
+  ],
+  "6fb1c5ec57f05094": [
+    "En attente de la fin du tour de ",
+    ["count"],
+    " fils. D’ici là, les fils à déplacer n’en commencent pas d’autre. Les nouveaux messages attendent et partent avec eux."
+  ],
   "1a9936e5b0c38c5f": [
     "En attente de la fin du tour de ",
     ["title"],
@@ -162,14 +177,32 @@
     ["count"],
     " fils. Les nouveaux messages attendent et partent avec eux."
   ],
-  "e07045d4fa056181": "Les responsables continuent à travailler jusqu’à leur départ.",
   "fff7c923551dab70": ["Démarrer sur ", ["machines"]],
   "2392a3aff89b00c3": ["Arrêter, en garder ", ["count"], " sur ", ["machine"]],
   "08e015ea4f2d7749": ["Arrêter, en laisser ", ["count"], " où ils sont"],
+  "29bb38800e651e89": "Arrêter les tours et déplacer maintenant",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Arrêter ", ["count"], " tour en cours ?"],
+        "other": ["Arrêter ", ["count"], " tours en cours ?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    " : ce que l’agent est en train de faire est perdu, avec ses commandes en cours et ses sous-agents. La conversation et le code existants suivent. Après le déplacement, l’agent en est informé et continue de lui-même."
+  ],
+  "2a0f3a6da283f667": "Continuer d’attendre",
+  "04a9d614c5f42031": "Arrêter et déplacer",
   "46d2df0534a0508e": "Choisir à nouveau",
   "aa28d99a6f49bd39": "Les fils viennent de changer, rien n’a donc démarré. Vérifiez la liste et réessayez.",
   "355c8660a703d88f": "Impossible de déplacer les fils.",
   "de0dadded2d808b3": "Nouveau depuis l’ouverture.",
+  "c23cc784007ea8ac": "Travaille. Le déplacement attend la fin de son tour.",
+  "50ebef22f7c0efe5": "Attend votre réponse. Le déplacement attend la fin de son tour.",
   "ebd78056abdc17e4": "Travaille. Part à la fin de son tour.",
   "68509e8168607094": "Attend votre réponse. Part à la fin de son tour.",
   "c0c5c8673e99f12f": "Il reste donc, sauf si vous le choisissez.",
@@ -238,6 +271,13 @@
       }
     ]
   ],
+  "1bb7680e323a9e24": [
+    "Les fils sur ",
+    ["machines"],
+    " se mettent d’abord en pause : chacun finit son tour en cours et n’en commence pas d’autre. Une fois tous ceux d’une machine au repos, ils partent et continuent là-bas."
+  ],
+  "1f2af75eb913d69f": "Le fil se met d’abord en pause : il finit son tour en cours et n’en commence pas d’autre. Puis il part et continue là-bas.",
+  "000953a446b8351c": "Ces fils se mettent d’abord en pause : chacun finit son tour en cours et n’en commence pas d’autre. Une fois tous au repos, ils partent et continuent là-bas.",
   "80d51bfa9816e393": [
     "Il y a peut-être d’autres fils sur ",
     ["machines"],
@@ -483,7 +523,8 @@
   "da2273786067e5b6": "Ce qui part et où",
   "eef559e1fd1b2b7a": "Responsable",
   "f4597ff1649b538f": ["Réessayer ", ["title"]],
-  "e9deb6d5c4d9c58d": "Les nouveaux messages attendent et partent avec lui.",
+  "5052e3f0a358c82a": ["Bientôt déplacé vers ", ["machine"]],
+  "ff2467a9f365a60d": "D’ici là, il ne commence pas d’autre tour. Les nouveaux messages attendent et partent avec lui.",
   "84a9d0e6db2c7bc1": "Impossible de modifier le message en attente",
   "536f91dea2e1d4a8": "Le message a déjà été envoyé",
   "fc4eae88ab1f120b": "Messages en attente d’envoi",

@@ -43,6 +43,7 @@ import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { ThreadImportPartTool } from "../../mcp/ThreadImportPartTool.ts";
 import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import { childOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
+import { cutFirst, isQuestionWake } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
 import {
   alreadyIntentionallyHeld,
@@ -56,7 +57,6 @@ import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { isPeerTransportFailure } from "../PeerMcpClient.ts";
-import { REMOTE_QUESTION_MESSAGE_PREFIX } from "../remoteQuestion.ts";
 import * as FamilyLinks from "./FamilyLinksFork.ts";
 import {
   familyNote,
@@ -100,11 +100,6 @@ export const noticeSender = (
   isSnoozeTellMessageId(item.messageId)
     ? { createdBy: "agent", creationSource: "server" }
     : undefined;
-
-/** Tells a parent that a child asks something. */
-const isQuestionWake = (messageId: string) =>
-  messageId.startsWith("message:delegated-task-question:") ||
-  messageId.startsWith(REMOTE_QUESTION_MESSAGE_PREFIX);
 
 export const partsOf = (
   messages: ReadonlyArray<MovedMessage>,
@@ -192,6 +187,8 @@ export class ThreadDeparture extends Context.Service<
     readonly followed: FamilyLinks.FamilyLinks["Service"]["followed"];
     /** Whether the user stopped the family's move while this thread was being asked to leave. */
     readonly isStopped: (threadId: ThreadId, family: string) => Effect.Effect<boolean>;
+    /** Whether the whole family is quiet and it is this thread's turn to leave. */
+    readonly isNext: (threadId: ThreadId, family: string) => Effect.Effect<boolean>;
   }
 >()("t3/peer/handoff/ThreadDepartureFork/ThreadDeparture") {}
 
@@ -219,7 +216,7 @@ const make = Effect.gen(function* () {
       runStatuses: ["queued"],
     });
     const place = (run: OrchestrationV2Run) => run.queuePosition ?? run.ordinal;
-    return runs.toSorted((left, right) => place(left) - place(right));
+    return cutFirst(runs.toSorted((left, right) => place(left) - place(right)));
   });
   const tasksOf = (threadId: ThreadId) =>
     Effect.map(tasks.list(), (listed) =>
@@ -711,14 +708,15 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.timeout("20 seconds"), Effect.ignore, Effect.andThen(family.stayed(threadId)));
 
-  const isStopped: ThreadDeparture["Service"]["isStopped"] = Effect.fn("ThreadDeparture.isStopped")(
-    function* (threadId, move) {
-      const rows = yield* sql`SELECT 1 FROM t3_fork_family_move_threads
-        WHERE move_id = ${move} AND thread_id = ${threadId} AND state = 'stopping'`;
-      return rows.length > 0;
-    },
-    Effect.orElseSucceed(() => false),
-  );
+  const isAt = (state: "stopping" | "leaving") =>
+    Effect.fn("ThreadDeparture.isAt")(
+      function* (threadId: ThreadId, move: string) {
+        const rows = yield* sql`SELECT 1 FROM t3_fork_family_move_threads
+          WHERE move_id = ${move} AND thread_id = ${threadId} AND state = ${state}`;
+        return rows.length > 0;
+      },
+      Effect.orElseSucceed(() => false),
+    );
 
   return ThreadDeparture.of({
     movesWhole,
@@ -728,7 +726,8 @@ const make = Effect.gen(function* () {
     giveUp,
     left: family.left,
     followed: family.followed,
-    isStopped,
+    isStopped: isAt("stopping"),
+    isNext: isAt("leaving"),
   });
 });
 

@@ -147,6 +147,15 @@ export type FamilyMoveView =
       /** Machines that never got their part, which one press starts. */
       readonly start: FamilyText | null;
       readonly stop: FamilyText | null;
+      /** Ends the turns the move waits for. Null where a server cannot, or none is at work. */
+      readonly cut: FamilyText | null;
+      /** Asked before that, in place of the list. */
+      readonly confirm: {
+        readonly title: FamilyText;
+        readonly text: FamilyText;
+        readonly keep: FamilyText;
+        readonly cut: FamilyText;
+      } | null;
       /** Nothing goes on by itself, with something left: back to the choices. */
       readonly again: FamilyText | null;
     };
@@ -347,8 +356,10 @@ export function familyProgress(input: {
   readonly isConnected: (environmentId: EnvironmentId) => boolean;
   readonly now: number;
   readonly error: FamilyText | null;
+  /** The user is asked whether to end the turns that still run. */
+  readonly isAsking?: boolean;
 }): Extract<FamilyMoveView, { kind: "progress" }> {
-  const { move, nodes, isConnected, now, error } = input;
+  const { move, nodes, isConnected, now, error, isAsking = false } = input;
   const { plan, parts } = move;
   const to = plan.destination.label;
   const live = new Map(nodes.map((node) => [node.key, node]));
@@ -382,6 +393,10 @@ export function familyProgress(input: {
     return depth;
   };
   const paused = [...parts.values()].some(({ job }) => job.paused);
+  /** Whether its machine first lets every thread that moves finish, and starts no new turn. */
+  const pauses = ({ environmentId }: FamilyMovePlanThread) =>
+    parts.get(environmentId)?.job.pauses === true;
+  const finishing = moving.filter((thread) => stateIn(move, thread)?.state === "finishing");
   const notStarted = new Set(
     moving
       .filter(
@@ -437,22 +452,29 @@ export function familyProgress(input: {
           : say(msg`Moving to ${{ place: to }}…`, "active");
       case "finishing": {
         if (state.waitsFor === "subagents") return say(subagentsWork, "active");
-        if (node?.status === "asking") return say(msg("Waits for your answer"), "active");
+        if (node?.status === "asking")
+          return say(
+            msg("Waits for your answer"),
+            "active",
+            pauses(thread) ? [msg("The move waits until you answer in this thread.")] : [],
+          );
         const since = node?.workingSince ?? null;
         return since === null
           ? say(msg("Finishing its turn"), "active")
           : say((m) => m(msg`Working for ${{ time: formatDuration(now - since, m) }}`), "active");
       }
       case "waiting": {
-        const before = left.filter((other) => other !== thread && isUnder(other, thread));
         if (paused) return say(msg`Keeps working on ${{ machine }}`, "muted");
+        if (pauses(thread))
+          return finishing.some(({ environmentId }) => environmentId === thread.environmentId)
+            ? say(msg("Paused until the others are done"), "muted")
+            : say(msg("Moves soon"), "muted");
+        const before = left.filter((other) => other !== thread && isUnder(other, thread));
         if (before.length === 0)
           return state.waitsFor === "subagents"
             ? say(subagentsWork, "active")
             : say(msg("Moves soon"), "muted");
-        return before.length === left.length - 1
-          ? say(msg("Keeps working, moves last"), "muted")
-          : say(msg`Keeps working, moves after ${{ title: before[0]!.title }}`, "muted");
+        return say(msg`Moves after ${{ title: before[0]!.title }}`, "muted");
       }
     }
   });
@@ -494,7 +516,8 @@ export function familyProgress(input: {
     moving.filter((thread) => stateIn(move, thread)?.state === state).length;
   const moved = count("moved");
   const total = moving.length;
-  const finishing = moving.filter((thread) => stateIn(move, thread)?.state === "finishing");
+  const allPause = finishing.every(pauses);
+  const toCut = finishing.filter((thread) => pauses(thread) && isConnected(thread.environmentId));
   const mayBeThere = paused
     ? moving.find((thread) => stateIn(move, thread)?.mayBeThere === true)
     : undefined;
@@ -527,6 +550,7 @@ export function familyProgress(input: {
             ...(moved === 0
               ? []
               : [msg`What has moved stays on ${{ place: to }} and still reports to its lead.`]),
+            ...(stoppable.some(pauses) ? [msg("Messages that waited start then.")] : []),
           ]
         : isDone && failed > 0
           ? [msg("What could not move works on where it is, and still reports to its lead.")]
@@ -561,23 +585,24 @@ export function familyProgress(input: {
       : null,
     moved,
     total,
-    count: msg`${{ moved }} of ${{ total }} moved`,
+    count:
+      again || paused
+        ? msg`${{ moved }} of ${{ total }} moved`
+        : isDone
+          ? msg`Done: ${{ moved }} of ${{ total }} moved`
+          : finishing.length > 0 && allPause
+            ? msg`Finishing up: ${{ count: finishing.length }} of ${{ total }} still at work`
+            : msg`Moving: ${{ moved }} of ${{ total }} moved`,
     sentence:
       finishing.length === 0
         ? null
-        : (m) =>
-            [
-              finishing.length === 1
-                ? m(
-                    msg`Waiting for ${{ title: finishing[0]!.title }} to finish its turn. New messages to it wait and move with it.`,
-                  )
-                : m(
-                    msg`Waiting for ${{ count: finishing.length }} threads to finish their turns. New messages to them wait and move with them.`,
-                  ),
-              ...(stays.some((thread) => thread.isLead && !finishing.includes(thread))
-                ? [m(msg("Leads keep working until they move."))]
-                : []),
-            ].join(" "),
+        : allPause
+          ? finishing.length === 1
+            ? msg`Waiting for ${{ title: finishing[0]!.title }} to finish its turn. Meanwhile the threads that move start no new one. New messages wait and move along.`
+            : msg`Waiting for ${{ count: finishing.length }} threads to finish their turns. Meanwhile the threads that move start no new one. New messages wait and move along.`
+          : finishing.length === 1
+            ? msg`Waiting for ${{ title: finishing[0]!.title }} to finish its turn. New messages to it wait and move with it.`
+            : msg`Waiting for ${{ count: finishing.length }} threads to finish their turns. New messages to them wait and move with them.`,
     rows,
     footnote:
       footnotes.length === 0 ? null : (m) => footnotes.map((note) => familyText(note, m)).join(" "),
@@ -589,6 +614,22 @@ export function familyProgress(input: {
         : from.size === 1
           ? msg`Stop, keep ${{ count: stoppable.length }} on ${{ machine: onlyFrom! }}`
           : msg`Stop, keep ${{ count: stoppable.length }} where they are`,
+    cut: toCut.length === 0 ? null : msg("Stop turns and move now"),
+    confirm:
+      !isAsking || toCut.length === 0
+        ? null
+        : {
+            title: msg`${plural(toCut.length, {
+              one: part`Stop ${{ count: toCut.length }} running turn?`,
+              other: part`Stop ${{ count: toCut.length }} running turns?`,
+            })}`,
+            text: (m) =>
+              m(
+                msg`${{ titles: toCut.map(({ title }) => familyText(titleText(title), m)).join(", ") }}: what the agent is in the middle of is lost, with its running commands and subagents. The conversation and the code so far move along. After the move the agent is told and carries on by itself.`,
+              ),
+            keep: msg("Keep waiting"),
+            cut: msg("Stop and move"),
+          },
     again: again ? msg("Choose again") : null,
   };
 }
@@ -650,6 +691,7 @@ interface FamilyMoveServer {
   readonly jobsAtom: Asked<Record<string, never>, ReadonlyArray<FamilyMoveJob>>;
   readonly start: Command<{ readonly plan: FamilyMovePlan; readonly check: boolean }>;
   readonly stop: Command<{ readonly id: string }>;
+  readonly stopTurns: Command<{ readonly id: string }>;
   readonly retry: Command<{ readonly id: string; readonly threadId: ThreadId }>;
 }
 
@@ -664,6 +706,10 @@ export function createFamilyMoveServer<R, E>(
   const stop = createEnvironmentRpcCommand(runtime, {
     label: "family-move:stop",
     tag: FAMILY_MOVE_WS_METHODS.stop,
+  });
+  const stopTurns = createEnvironmentRpcCommand(runtime, {
+    label: "family-move:stop-turns",
+    tag: FAMILY_MOVE_WS_METHODS.stopTurns,
   });
   const retry = createEnvironmentRpcCommand(runtime, {
     label: "family-move:retry",
@@ -681,6 +727,7 @@ export function createFamilyMoveServer<R, E>(
     }),
     start: (registry, target) => runAtomCommand(registry, start, target, quiet),
     stop: (registry, target) => runAtomCommand(registry, stop, target, quiet),
+    stopTurns: (registry, target) => runAtomCommand(registry, stopTurns, target, quiet),
     retry: (registry, target) => runAtomCommand(registry, retry, target, quiet),
   };
 }
@@ -742,6 +789,15 @@ export function createFamilyMoves(
         get(placesAtom)
           .filter(({ connected, able }) => connected && able)
           .map(({ environmentId }) => environmentId),
+      ),
+  );
+  /** Machines whose threads pause before the first one leaves. */
+  const pausingAtom = Atom.make(
+    (get): ReadonlySet<EnvironmentId> =>
+      new Set(
+        [...get(input.serverConfigsAtom)].flatMap(([environmentId, { environment }]) =>
+          environment.capabilities.familyMovePause === true ? [environmentId] : [],
+        ),
       ),
   );
   const treeAtom = Atom.family((key: string) => {
@@ -839,6 +895,8 @@ export function createFamilyMoves(
     const errorAtom = Atom.make<FamilyText | null>(null);
     const startingAtom = Atom.make(false);
     const startedAtom = Atom.make<string | null>(null);
+    /** The user is asked whether to end the running turns. */
+    const askingAtom = Atom.make(false);
     /** Moves the user left with "Choose again", and those before them. */
     const leftAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
     /** The tree as the user first saw it. */
@@ -1007,6 +1065,7 @@ export function createFamilyMoves(
       errorAtom,
       startingAtom,
       startedAtom,
+      askingAtom,
       leftAtom,
       openedAtom,
     ];
@@ -1027,6 +1086,7 @@ export function createFamilyMoves(
       const seen = new Set(get(rootTree).map(({ key }) => key));
       const current = new Set([...seen, ...nodes.map(({ key }) => key)]);
       const named = get(namedAtom);
+      const pausing = get(pausingAtom);
       const isNew = (key: string) =>
         opened !== null && seen.has(key) && !opened.has(key) && !named.has(key);
       const added = nodes.filter(({ key }) => isNew(key)).length;
@@ -1070,10 +1130,19 @@ export function createFamilyMoves(
           tone: goes ? "plain" : "muted",
           lines: [
             ...(isNew(key) ? [msg("New since you opened this.")] : []),
-            ...(goes && status === "working" ? [msg("Working. Moves when its turn ends.")] : []),
-            ...(goes && status === "asking"
-              ? [msg("Waits for your answer. Moves when its turn ends.")]
-              : []),
+            ...(!goes || status === "idle"
+              ? []
+              : pausing.has(ref.environmentId)
+                ? [
+                    status === "working"
+                      ? msg("Working. The move waits until its turn ends.")
+                      : msg("Waits for your answer. The move waits until its turn ends."),
+                  ]
+                : [
+                    status === "working"
+                      ? msg("Working. Moves when its turn ends.")
+                      : msg("Waits for your answer. Moves when its turn ends."),
+                  ]),
             ...(goes ? leavesLines(answers.get(key)?.leaves, machine) : []),
             ...(why === null ? [] : [why]),
             ...(unconfirmed === undefined ? [] : [unsureLine(node, unconfirmed)]),
@@ -1192,6 +1261,7 @@ export function createFamilyMoves(
                     : [m(msg`No longer here: ${{ titles: gone.join(", ") }}.`)]),
                 ].join(" "),
         notes: [
+          ...pauseNote(going, pausing),
           // Before the first thread is checked, its row says so.
           ...(stillAsked.size === 0 || states[0]?.obstacle === "checking"
             ? []
@@ -1236,6 +1306,31 @@ export function createFamilyMoves(
         },
         starting,
       };
+    };
+
+    const pauseNote = (
+      going: ReadonlyArray<FamilyRowState>,
+      pausing: ReadonlySet<EnvironmentId>,
+    ): ReadonlyArray<FamilyText> => {
+      const from = new Map(going.map(({ node }) => [node.ref.environmentId, node.machine]));
+      const that = [...from].filter(([environmentId]) => pausing.has(environmentId));
+      return that.length === 0
+        ? []
+        : from.size > 1
+          ? [
+              msg`Threads on ${{ machines: that.map(([, machine]) => machine).join(", ") }} pause first: each finishes its current turn and starts no new one. Once all on a machine are quiet, they move and carry on there.`,
+            ]
+          : going.length === 1
+            ? [
+                msg(
+                  "The thread pauses first: it finishes its current turn and starts no new one. Then it moves and carries on there.",
+                ),
+              ]
+            : [
+                msg(
+                  "These threads pause first: each finishes its current turn and starts no new one. Once all are quiet, they move and carry on there.",
+                ),
+              ];
     };
 
     const machineNames = (get: Atom.AtomContext, ids: ReadonlySet<EnvironmentId>) =>
@@ -1341,6 +1436,7 @@ export function createFamilyMoves(
         isConnected: (environmentId) => connected.has(environmentId),
         now: get(nowAtom),
         error: get(errorAtom),
+        isAsking: get(askingAtom),
       });
     });
 
@@ -1399,6 +1495,27 @@ export function createFamilyMoves(
       if (nodes.length > 0)
         registry.set(openedAtom, new Map(nodes.map(({ key, title }) => [key, title])));
     };
+
+    /** Says one thing to every machine that has a part of the move. */
+    const tellAll = (
+      registry: AtomRegistry.AtomRegistry,
+      tell: Command<{ readonly id: string }>,
+      hears: (part: Part) => boolean,
+    ) =>
+      act(registry, async () => {
+        const move = registry.get(moveAtom);
+        if (move === null) return null;
+        const connected = registry.get(connectedAtom);
+        const results = await Promise.all(
+          [...move.parts]
+            .filter(([environmentId, part]) => connected.has(environmentId) && hears(part))
+            .map(([environmentId]) =>
+              tell(registry, { environmentId, input: { id: move.plan.id } }),
+            ),
+        );
+        const failed = results.find(({ _tag }) => _tag === "Failure");
+        return failed === undefined ? null : failureText(failed);
+      });
 
     return {
       viewAtom,
@@ -1464,21 +1581,14 @@ export function createFamilyMoves(
           const move = registry.get(moveAtom);
           return move === null ? null : send(registry, move.plan);
         }),
-      stop: (registry: AtomRegistry.AtomRegistry) =>
-        act(registry, async () => {
-          const move = registry.get(moveAtom);
-          if (move === null) return null;
-          const connected = registry.get(connectedAtom);
-          const results = await Promise.all(
-            [...move.parts.keys()]
-              .filter((environmentId) => connected.has(environmentId))
-              .map((environmentId) =>
-                server.stop(registry, { environmentId, input: { id: move.plan.id } }),
-              ),
-          );
-          const failed = results.find(({ _tag }) => _tag === "Failure");
-          return failed === undefined ? null : failureText(failed);
-        }),
+      stop: (registry: AtomRegistry.AtomRegistry) => tellAll(registry, server.stop, () => true),
+      /** Asks whether to end the running turns, or takes that back. */
+      askCut: (registry: AtomRegistry.AtomRegistry, isAsking: boolean) =>
+        registry.set(askingAtom, isAsking),
+      cut: (registry: AtomRegistry.AtomRegistry) => {
+        registry.set(askingAtom, false);
+        return tellAll(registry, server.stopTurns, ({ job }) => job.pauses === true);
+      },
       retry: (registry: AtomRegistry.AtomRegistry, key: string) =>
         act(registry, async () => {
           const move = registry.get(moveAtom);
@@ -1497,6 +1607,7 @@ export function createFamilyMoves(
         const running = runningIn(jobs);
         if (running.has(plan.id)) return;
         registry.set(errorAtom, null);
+        registry.set(askingAtom, false);
         registry.set(destinationAtom, plan.destination.environmentId);
         // What it is compared with is the family as it is now.
         registry.set(openedAtom, null);
