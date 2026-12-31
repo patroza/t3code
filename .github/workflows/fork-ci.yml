@@ -287,8 +287,10 @@ jobs:
       - name: Test release checks
         run: node --test .github/scripts/check-nightly-release.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/mobile-preview-comment.test.cjs .github/scripts/mobile-ios-preview-record.test.cjs .github/scripts/test-delta.test.cjs
 
+      # Two packages at once, not upstream's four: each starts its own test workers, and four of
+      # them left so little of this 4-vCPU runner that a CPU-heavy test ran past its 5 s limit.
       - name: Test
-        run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/mobile' test
+        run: vp run --parallel --concurrency-limit 2 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/mobile' test
 
   # The mobile app's tests take longer than all other packages together.
   test_mobile:
