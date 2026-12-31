@@ -171,6 +171,8 @@ export const LeadNotifyReply = Schema.Struct({
   /** Of the event it answers. */
   id: Schema.String,
   idleMs: NonNegativeInt,
+  /** Since the last click, key, touch or scroll in T3 itself. Older apps leave it out. */
+  appIdleMs: Schema.optional(NonNegativeInt),
   /** For "show": the system displayed it, or the user is looking at the lead. */
   shown: Schema.Boolean,
 });

@@ -12,6 +12,7 @@ const lead = {
 const notice: LeadNotice = { type: "show", id: "note", lead, leadCount: 1 };
 const makeScreen = (over: Partial<LeadNotifyScreen> = {}) => ({
   idleMs: () => 1_200.4,
+  appIdleMs: () => 60_000.4,
   isLookingAt: () => false,
   show: vi.fn(async () => true),
   close: vi.fn(),
@@ -25,6 +26,7 @@ it("says how long ago it was used without showing anything", async () => {
   expect(await answerLeadNotify(screen, { type: "ask", id: "ask" }, m02)).toEqual({
     id: "ask",
     idleMs: 1_200,
+    appIdleMs: 60_000,
     shown: false,
   });
   expect(screen.show).not.toHaveBeenCalled();

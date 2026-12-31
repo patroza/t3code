@@ -441,16 +441,23 @@ type Server = Effect.Success<ReturnType<typeof makeServer>>;
 /** A computer with the app open, connected to any number of servers. */
 const makeComputer = Effect.fnUntraced(function* (
   deviceId: string,
-  options: { readonly canShow?: boolean } = {},
+  options: { readonly canShow?: boolean; readonly isOlderApp?: boolean } = {},
 ) {
-  const { canShow = true } = options;
-  const state = { usedAt: yield* Clock.currentTimeMillis, awake: true };
+  const { canShow = true, isOlderApp = false } = options;
+  const start = yield* Clock.currentTimeMillis;
+  const state = { usedAt: start, appUsedAt: start, awake: true, isPlaying: false };
   const shown: Array<LeadNotifyEvent & { readonly type: "show" }> = [];
   const closed: Array<string> = [];
   return {
     shown,
     closed,
-    use: Effect.map(Clock.currentTimeMillis, (now) => void (state.usedAt = now)),
+    /** T3 itself. */
+    use: Effect.map(Clock.currentTimeMillis, (now) => {
+      state.usedAt = now;
+      state.appUsedAt = now;
+    }),
+    /** Input without end, and none of it for T3. */
+    play: () => void (state.isPlaying = true),
     /** Asleep, off or out of reach: the server hears nothing, not even a goodbye. */
     vanish: () => void (state.awake = false),
     connect: (server: Server, showing?: ReadonlyArray<string>) =>
@@ -460,9 +467,16 @@ const makeComputer = Effect.fnUntraced(function* (
             if (!state.awake) return;
             if (event.type === "close") return void closed.push(event.id);
             if (event.type === "show" && canShow) shown.push(event);
-            const idleMs = (yield* Clock.currentTimeMillis) - state.usedAt;
+            const now = yield* Clock.currentTimeMillis;
+            const idleMs = state.isPlaying ? 0 : now - state.usedAt;
+            const appIdleMs = isOlderApp ? undefined : now - state.appUsedAt;
             const isShown = event.type === "show" && canShow;
-            yield* server.push.devices!.reply({ id: event.id, idleMs, shown: isShown });
+            yield* server.push.devices!.reply({
+              id: event.id,
+              idleMs,
+              appIdleMs,
+              shown: isShown,
+            });
           }),
         ),
         Effect.forkScoped({ startImmediately: true }),
@@ -637,6 +651,75 @@ it.effect("each server asks the same computer, whichever one is used there", () 
       assert.lengthOf(laptop.shown, 2);
       yield* TestClock.adjust("4 minutes");
       for (const server of servers) assert.lengthOf(server.sent, 1);
+    }),
+  ),
+);
+
+it.effect("after T3 on the phone, a game on the computer keeps nothing from it for a while", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      const desktop = yield* makeComputer("desktop");
+      yield* desktop.connect(server);
+      desktop.play();
+      yield* TestClock.adjust("1 minute");
+      yield* server.phone(true);
+      yield* server.phone(false);
+      yield* TestClock.adjust("29 minutes");
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual([desktop.shown.length, server.sent.length], [0, 1]);
+      yield* TestClock.adjust("1 minute");
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual([desktop.shown.length, server.sent.length], [1, 1]);
+
+      // T3 itself takes it back at once, also from another computer with newer input.
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.phone(true);
+      yield* server.phone(false);
+      yield* TestClock.adjust("5 seconds");
+      yield* laptop.use;
+      yield* server.ask(childAsks("c"));
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(laptop.shown, 1);
+      assert.deepEqual([desktop.shown.length, server.sent.length], [1, 1]);
+    }),
+  ),
+);
+
+it.effect("the computer in use gets it when no phone can, or its app is too old to tell", () =>
+  run(
+    Effect.gen(function* () {
+      const askWhilePlaying = Effect.fnUntraced(function* (
+        server: Server,
+        options: { readonly isOlderApp?: boolean } = {},
+      ) {
+        const desktop = yield* makeComputer("desktop", options);
+        yield* desktop.connect(server);
+        desktop.play();
+        yield* TestClock.adjust("5 seconds");
+        yield* server.phone(true);
+        yield* server.phone(false);
+        yield* TestClock.adjust("5 seconds");
+        yield* server.ask(childAsks("a"));
+        yield* TestClock.adjust("1 minute");
+        return desktop.shown.length;
+      });
+      assert.strictEqual(yield* askWhilePlaying(yield* makeServer()), 1);
+
+      const older = yield* makeServer();
+      yield* older.turnOn();
+      assert.strictEqual(yield* askWhilePlaying(older, { isOlderApp: true }), 1);
+      assert.lengthOf(older.sent, 0);
+
+      // Only the attempt shows that the app is gone from the phone.
+      const gone = yield* makeServer({ error: "DeviceNotRegistered" });
+      yield* gone.turnOn();
+      assert.strictEqual(yield* askWhilePlaying(gone), 1);
+      assert.lengthOf(gone.sent, 1);
     }),
   ),
 );

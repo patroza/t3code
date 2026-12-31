@@ -127,8 +127,9 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 
 ### Where it appears
 
-- **On the computer you used last,** while you use it. In the desktop app, activity anywhere on that computer counts while it is awake and unlocked; in a browser, typing, clicking, scrolling or moving the mouse in T3 Code counts. An app that is only open does not. If you used T3 Code on your phone after that, or answered on a notification there, your phone gets it, also once it is locked.
-- **On your iPhone** when you are not at a computer: after 3 minutes without input, or about a minute after the app closed, the laptop went to sleep or the connection was lost. It also goes there when you used the iPhone app last.
+- **On the computer you used last,** while you use it. In the desktop app, activity anywhere on that computer counts while it is awake and unlocked; in a browser, typing, clicking, scrolling or moving the mouse in T3 Code counts. An app that is only open does not.
+- **On your iPhone, for 30 minutes after you last used T3 Code there,** also once it is locked. Having the app open on the iPhone counts, and so does an answer on a notification or the watch. A game or another program on a computer does not change this. Clicking, typing or scrolling in T3 Code on a computer does, and that computer gets it from then on. After the 30 minutes, a computer you use for anything gets it again. An older desktop app cannot tell T3 Code from other programs, so there any activity takes it back until you update the app.
+- **On your iPhone** when you are not at a computer: after 3 minutes without input, or about a minute after the app closed, the laptop went to sleep or the connection was lost.
 - **First on the computer, then on the iPhone,** when you leave without answering. That happens once, and not if the question was answered or taken back.
 - When the computer does not show it, for example because its system blocks notifications, the iPhone gets it at once.
 - Without an iPhone set up, it appears on a connected computer even if you are away from it.

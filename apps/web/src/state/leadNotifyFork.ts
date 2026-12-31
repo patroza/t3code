@@ -89,6 +89,12 @@ let usedAt = Date.now();
 const noteUse = () => {
   usedAt = Date.now();
 };
+/** Not when the mouse only crosses the window, and not from the start: opening it is no use. */
+let appUsedAt = 0;
+const noteAppUse = () => {
+  noteUse();
+  appUsedAt = Date.now();
+};
 
 /** On this computer's screen or in its notification centre. */
 const open = new Map<
@@ -183,6 +189,7 @@ const screen: LeadNotifyScreen = {
       ? systemIdleMs
       : Date.now() - usedAt;
   },
+  appIdleMs: () => Date.now() - appUsedAt,
   isLookingAt: (lead) => {
     if (isThreadPopoutFocused(lead)) return true;
     const params: { readonly environmentId?: string; readonly threadId?: string } =
@@ -268,7 +275,7 @@ const notePointer = ({ screenX, screenY }: PointerEvent) => {
   pointerAt = at;
 };
 const followInput = (target: Window) => {
-  for (const input of INPUTS) target.addEventListener(input, noteUse, { passive: true });
+  for (const input of INPUTS) target.addEventListener(input, noteAppUse, { passive: true });
   target.addEventListener("pointermove", notePointer, { passive: true });
 };
 

@@ -92,6 +92,8 @@ const GONE_MS = 60_000;
 const CHECK_EVERY = "15 seconds";
 /** A phone app on screen says so only every 75 seconds, so it counts as used this recently. */
 const PHONE_USED_MS = 30_000;
+/** After T3 was used on the phone, only use of T3 itself takes notifications to a computer. */
+const PHONE_FIRST_MS = 30 * 60_000;
 const MAX_SENT_KEYS = 500;
 const MAX_ON_PHONES = 200;
 const MAX_ASKED = 200;
@@ -212,6 +214,8 @@ interface PushMessage {
 type Wake =
   | { readonly type: "asked"; readonly threadId: ThreadId }
   | { readonly type: "check" }
+  /** No phone has the app any more that it was sent to. */
+  | { readonly type: "undelivered"; readonly id: string }
   | {
       readonly type: "connected";
       readonly deviceId: string;
@@ -265,7 +269,8 @@ const phoneUsedAt = (
 
 /**
  * The one place that decides where a notification goes: to the computers it returns, in that order,
- * and to the phone when none of them can show it. "later" while computers may still reconnect.
+ * and to the phone when none of them can show it. Null while computers may still reconnect. The
+ * rule is for the log.
  */
 function whereTo(input: {
   readonly devices: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>;
@@ -273,7 +278,10 @@ function whereTo(input: {
   readonly phoneUsedAt: number;
   readonly now: number;
   readonly startedAt: number;
-}): ReadonlyArray<LeadNotifyDevices.AnsweringDevice> | "later" {
+}): {
+  readonly rule: string;
+  readonly targets: ReadonlyArray<LeadNotifyDevices.AnsweringDevice>;
+} | null {
   const { devices, hasPhone, now } = input;
   const inUse = devices.filter(({ idleMs }) => idleMs <= IDLE_MS);
   if (
@@ -281,10 +289,26 @@ function whereTo(input: {
     now - input.startedAt < GONE_MS &&
     input.phoneUsedAt === Number.NEGATIVE_INFINITY
   ) {
-    return "later";
+    return null;
   }
   // Without a phone, a computer nobody uses is better than nothing.
-  return hasPhone ? inUse.filter(({ idleMs }) => now - idleMs >= input.phoneUsedAt) : devices;
+  if (!hasPhone) return { rule: "no phone", targets: devices };
+  const { phoneUsedAt } = input;
+  const sincePhone = inUse.filter(({ idleMs }) => now - idleMs >= phoneUsedAt);
+  if (now - phoneUsedAt >= PHONE_FIRST_MS) {
+    return {
+      rule: sincePhone.length > 0 ? "computer in use" : "no computer in use",
+      targets: sincePhone,
+    };
+  }
+  // An older app cannot tell T3 from a game, so there any input counts.
+  const usedT3 = ({ appIdleMs, idleMs }: LeadNotifyDevices.AnsweringDevice) =>
+    now - (appIdleMs ?? idleMs) >= phoneUsedAt;
+  if (!devices.some(usedT3)) return { rule: "T3 used last on the phone", targets: [] };
+  return {
+    rule: "T3 used on a computer since the phone",
+    targets: sincePhone.toSorted((left, right) => Number(usedT3(right)) - Number(usedT3(left))),
+  };
 }
 
 /** The one thing it is about. Several have no room, and get the wording for no text. */
@@ -724,7 +748,11 @@ export const make = Effect.gen(function* () {
         if (problem === "unregistered" && token !== undefined) gone.push(token);
         else yield* Effect.logWarning("a phone notification was not delivered", { problem });
       }
-      if (gone.length > 0) yield* forget(gone);
+      if (gone.length === 0) return;
+      yield* forget(gone);
+      if (messages.every(({ token }) => gone.includes(token))) {
+        yield* Queue.offer(queue, { type: "undelivered", id });
+      }
     },
     // Only the kind of failure: the request in the cause holds the phone's address.
     Effect.catch((error) =>
@@ -1003,14 +1031,14 @@ export const make = Effect.gen(function* () {
     if (moving.length > 0) {
       const asks = moving.map(({ ask }) => ask);
       const phoneAt = phoneUsedAt((yield* background.snapshot).leases, yield* phoneUse.lastAt, now);
-      const targets = whereTo({
+      const where = whereTo({
         devices: answering,
         hasPhone,
         phoneUsedAt: phoneAt,
         now,
         startedAt,
       });
-      if (targets === "later") {
+      if (where === null) {
         kept.push(...moving.map(({ entry }) => entry));
       } else {
         changed = true;
@@ -1020,7 +1048,7 @@ export const make = Effect.gen(function* () {
           readonly deviceId: string;
           readonly leads: number;
         } | null = null;
-        for (const device of targets) {
+        for (const device of where.targets) {
           const id = yield* random.uuidV4();
           if (yield* devices.show(device, id, shownLead(environmentId, asks))) {
             shown = { id, deviceId: device.deviceId, leads };
@@ -1029,8 +1057,12 @@ export const make = Effect.gen(function* () {
         }
         yield* Effect.logInfo("a lead notification goes out", {
           to: shown?.deviceId ?? (hasPhone ? "phone" : "nobody"),
+          rule: where.rule,
           computersIdleMs: Object.fromEntries(
             answering.map(({ deviceId, idleMs }) => [deviceId, idleMs]),
+          ),
+          t3IdleMs: Object.fromEntries(
+            answering.map(({ deviceId, appIdleMs }) => [deviceId, appIdleMs ?? "older app"]),
           ),
           phoneUsedMsAgo: Number.isFinite(phoneAt) ? now - phoneAt : null,
         });
@@ -1095,6 +1127,18 @@ export const make = Effect.gen(function* () {
   /** Everything but a new question, which waits for others first. */
   const answerWake = Effect.fnUntraced(function* (wake: Exclude<Wake, { type: "asked" }>) {
     if (wake.type === "connected") return yield* reconcile(wake);
+    if (wake.type === "undelivered") {
+      return yield* updateState(({ onPhones = [], waiting = [], ...state }) => {
+        const again = onPhones
+          .filter(({ id }) => id === wake.id)
+          .map(({ threadId, keys }) => ({ threadId, keys, shown: null }));
+        return {
+          ...state,
+          onPhones: onPhones.filter(({ id }) => id !== wake.id),
+          waiting: [...waiting, ...again],
+        };
+      });
+    }
     // One answer is several events.
     yield* Effect.sleep("500 millis");
     checkQueued = false;
