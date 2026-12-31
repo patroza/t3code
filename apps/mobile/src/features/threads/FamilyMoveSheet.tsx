@@ -61,6 +61,8 @@ export function FamilyMoveSheet(props: {
         </Text>
       </SheetScrollView>
     );
+  if (view.kind === "progress" && view.confirm !== null)
+    return <ConfirmCut confirm={view.confirm} session={session} />;
   return (
     <View className="flex-1" testID="family-move-sheet">
       <LegendList
@@ -114,6 +116,13 @@ export function FamilyMoveSheet(props: {
                 onPress={() => void session.startRest(registry)}
               />
             )}
+            {view.cut === null ? null : (
+              <Button
+                fullWidth
+                label={familyText(view.cut, m)}
+                onPress={() => session.askCut(registry, true)}
+              />
+            )}
             {view.stop === null ? null : (
               <Button
                 fullWidth
@@ -133,6 +142,41 @@ export function FamilyMoveSheet(props: {
         )}
       </View>
     </View>
+  );
+}
+
+/** Before the turns that still run are ended: what is lost. */
+function ConfirmCut({
+  confirm,
+  session,
+}: {
+  readonly confirm: NonNullable<Progressing["confirm"]>;
+  readonly session: FamilyMoveSession;
+}) {
+  const m = useMessages();
+  const registry = use(RegistryContext);
+  return (
+    <SheetScrollView className="flex-1">
+      <View className="gap-3 px-5 pt-4 pb-4">
+        <Text accessibilityRole="header" className="text-lg font-t3-bold text-foreground">
+          {familyText(confirm.title, m)}
+        </Text>
+        <Text className="text-sm leading-normal text-foreground">
+          {familyText(confirm.text, m)}
+        </Text>
+        <Button
+          fullWidth
+          tone="danger"
+          label={familyText(confirm.cut, m)}
+          onPress={() => void session.cut(registry)}
+        />
+        <Button
+          fullWidth
+          label={familyText(confirm.keep, m)}
+          onPress={() => session.askCut(registry, false)}
+        />
+      </View>
+    </SheetScrollView>
   );
 }
 

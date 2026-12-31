@@ -293,16 +293,20 @@ The same menu entry moves a lead together with the threads under it. It works fo
 
 The list below shows every thread with the machine it is on, where it goes or that it stays, and why one cannot move. The button says how many go. Nothing moves before you press it, and what the list shows is what happens. If a thread was added or changed while you looked, the dialog says so first. One that is added after the start is shown, but not moved. That includes threads on machines this app is not connected to, as far as the servers know of them. Those stay where they are. If a machine could not be asked, or its server is too old to say, the dialog tells you that there may be more.
 
-- **One thread moves at a time, leads after their threads.** A thread that works or waits for your answer moves when its turn ends. If its agent has subagents of its own still at work, it waits for them too, and the others go first. Until then its leads go on working where they are.
-- **What you send to a thread that is about to move** waits and moves with it. If you stop its turn, the message stays on hold at the new place until you send it.
+- **All threads that move pause first.** Each finishes its current turn, with the subagents its agent still has at work, and starts no new one. This goes for leads too. Threads that stay are not paused. If threads move from several machines, each machine pauses and moves its own.
+- **Then they move one at a time,** leads after their threads, and carry on there.
+- **A thread that waits for your answer** keeps the others waiting. The dialog names it, and you can answer it in the thread as always.
+- **Stop turns and move now** ends the turns that still run, if you do not want to wait. The dialog asks you first, because the agents lose what they are in the middle of. At the new place each is told so and carries on by itself.
+- **What you send to a thread that is about to move** waits and moves with it, in order. If you stop its turn yourself, the message stays on hold at the new place until you send it.
+- **An older server** does not pause its threads. There each one moves when its own turn ends, and the dialog does not offer to stop turns.
 - **Finished threads stay finished.** Moving does not start a turn in them, with one exception: large files that Git LFS stores do not travel with the code. If a thread's folder has such files, its agent starts once at the new place to download them. This goes for leads too.
 - **You can close the app.** The machines go on by themselves, also after a restart. Open the same menu entry again to see how far it is.
 - **If the other machine is off,** the threads that have not moved work on, and the move goes on when it is back.
 - **If one thread cannot move,** it stays where it is and still belongs to its lead. The list says why, and **Try again** moves just that one.
-- **Stop** keeps everything that has not moved. What has moved stays at its new place.
+- **Stop** keeps everything that has not moved, and what waited there starts, except messages on hold. What has moved stays at its new place.
 - **An agent can suggest it.** Its card then has **Move with its threads…**, which opens the same dialog. You decide what goes.
 
-Archived threads stay behind.
+Archived threads stay behind, also one you archive while the others pause.
 
 ## Limits
 

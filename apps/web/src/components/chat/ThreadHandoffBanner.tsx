@@ -153,11 +153,14 @@ export function useThreadHandoffBannerItem(
         id,
         variant: "info",
         icon,
-        title: gt`Moving to ${{ machine }} when this turn ends`,
+        title:
+          handoff.family === undefined
+            ? gt`Moving to ${{ machine }} when this turn ends`
+            : gt`Moving to ${{ machine }} soon`,
         description:
           handoff.family === undefined
             ? gt`Sending a message keeps it here instead.`
-            : gt`New messages wait and move with it.`,
+            : gt`It starts no new turn until then. New messages wait and move with it.`,
         actions: (
           <>
             {handoff.family === undefined ? null : (

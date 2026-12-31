@@ -122,12 +122,13 @@
   "543f899ab0683d16": ["En pausa hasta que ", ["place"], " responda"],
   "239fa5c9632e1335": ["Moviendo a ", ["place"], "…"],
   "06b6618cfc2df6a5": "Espera tu respuesta",
+  "f183e5ee0e30d2ad": "El traslado espera hasta que respondas en este hilo.",
   "d053b2676c5ffa49": "Terminando su turno",
   "40f4f3d2d43ff3b3": ["Trabajando desde hace ", ["time"]],
   "dada7911584850ff": ["Sigue trabajando en ", ["machine"]],
+  "4ba6c6745f138052": "En pausa hasta que terminen los demás",
   "6e091eb76f054db7": "Se mueve pronto",
-  "ec99e580d7554ca2": "Sigue trabajando, se mueve al final",
-  "43b7fc31723dca62": ["Sigue trabajando, se mueve después de ", ["title"]],
+  "f25836a5ce185d11": ["Se mueve después de ", ["title"]],
   "c62ab7cede6c923a": "Nuevo desde el inicio, así que no forma parte de este traslado.",
   "3efe509556dc41db": [
     ["title"],
@@ -146,6 +147,7 @@
     ["place"],
     " y sigue informando a su líder."
   ],
+  "461d39f98440aaec": "Los mensajes que esperaban empiezan entonces, salvo los que están en espera.",
   "107852318473379a": "Lo que no se pudo mover sigue trabajando donde está y sigue informando a su líder.",
   "b43a8f6b5d8860ed": [
     "Esta app no está conectada a ",
@@ -157,6 +159,19 @@
   "64cdfcc1588521f1": [["place"], " no responde"],
   "03decfcac2bb43dd": ["El traslado sigue solo cuando ", ["place"], " vuelva."],
   "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],
+  "4529d33717ce0510": ["Listo: ", ["moved"], " de ", ["total"], " movidos"],
+  "feac8a665223dec4": ["Terminando: ", ["count"], " de ", ["total"], " siguen trabajando"],
+  "5519f6af3b7993c9": ["Moviendo: ", ["moved"], " de ", ["total"], " movidos"],
+  "2379eb97cd1a2d68": [
+    "Esperando a que ",
+    ["title"],
+    " termine su turno. Mientras tanto, los hilos que se mueven no empiezan otro. Los mensajes nuevos esperan y se mueven con ellos."
+  ],
+  "6fb1c5ec57f05094": [
+    "Esperando a que ",
+    ["count"],
+    " hilos terminen sus turnos. Mientras tanto, los hilos que se mueven no empiezan otro. Los mensajes nuevos esperan y se mueven con ellos."
+  ],
   "1a9936e5b0c38c5f": [
     "Esperando a que ",
     ["title"],
@@ -167,14 +182,32 @@
     ["count"],
     " hilos terminen sus turnos. Los mensajes nuevos esperan y se mueven con ellos."
   ],
-  "e07045d4fa056181": "Los líderes siguen trabajando hasta que se mueven.",
   "fff7c923551dab70": ["Iniciar en ", ["machines"]],
   "2392a3aff89b00c3": ["Detener, dejar ", ["count"], " en ", ["machine"]],
   "08e015ea4f2d7749": ["Detener, dejar ", ["count"], " donde están"],
+  "29bb38800e651e89": "Detener turnos y mover ahora",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["¿Detener ", ["count"], " turno en curso?"],
+        "other": ["¿Detener ", ["count"], " turnos en curso?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": se pierde lo que el agente está haciendo, junto con sus comandos en ejecución y subagentes. La conversación y el código hasta ahora se mueven también. Después del traslado, el agente recibe el aviso y continúa solo."
+  ],
+  "2a0f3a6da283f667": "Seguir esperando",
+  "04a9d614c5f42031": "Detener y mover",
   "46d2df0534a0508e": "Elegir de nuevo",
   "aa28d99a6f49bd39": "Los hilos acaban de cambiar, así que no se ha iniciado nada. Revisa la lista e inténtalo de nuevo.",
   "355c8660a703d88f": "No se pudieron mover los hilos.",
   "de0dadded2d808b3": "Nuevo desde que abriste esto.",
+  "c23cc784007ea8ac": "Trabajando. El traslado espera a que termine su turno.",
+  "50ebef22f7c0efe5": "Espera tu respuesta. El traslado espera a que termine su turno.",
   "ebd78056abdc17e4": "Trabajando. Se mueve cuando termine su turno.",
   "68509e8168607094": "Espera tu respuesta. Se mueve cuando termine su turno.",
   "c0c5c8673e99f12f": "Por eso se queda, a menos que lo elijas.",
@@ -239,6 +272,13 @@
       }
     ]
   ],
+  "1bb7680e323a9e24": [
+    "Los hilos de ",
+    ["machines"],
+    " se pausan primero: cada uno termina su turno actual y no empieza otro. Cuando todos los de una máquina estén inactivos, se mueven y continúan allí."
+  ],
+  "1f2af75eb913d69f": "El hilo se pausa primero: termina su turno actual y no empieza otro. Después se mueve y continúa allí.",
+  "000953a446b8351c": "Estos hilos se pausan primero: cada uno termina su turno actual y no empieza otro. Cuando todos estén inactivos, se mueven y continúan allí.",
   "80d51bfa9816e393": ["Puede haber más hilos en ", ["machines"], " que esta app no puede ver."],
   "519e3655d9ab463c": [
     "Puede haber más hilos en otros equipos. Para verlos aquí, actualiza T3 Code en ",
@@ -472,7 +512,8 @@
   "da2273786067e5b6": "Qué se mueve y adónde",
   "eef559e1fd1b2b7a": "Líder",
   "f4597ff1649b538f": ["Intentar ", ["title"], " de nuevo"],
-  "e9deb6d5c4d9c58d": "Los mensajes nuevos esperan y se mueven con él.",
+  "5052e3f0a358c82a": ["Se mueve pronto a ", ["machine"]],
+  "ff2467a9f365a60d": "Hasta entonces no empieza otro turno. Los mensajes nuevos esperan y se mueven con él.",
   "84a9d0e6db2c7bc1": "No se pudo cambiar el mensaje en espera",
   "536f91dea2e1d4a8": "El mensaje ya se había enviado",
   "fc4eae88ab1f120b": "Mensajes a la espera de enviarse",

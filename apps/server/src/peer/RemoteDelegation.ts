@@ -1278,6 +1278,9 @@ const make = Effect.gen(function* () {
       return yield* settled(parentThreadId, taskId);
     }
     if (!isTerminal(waited.status)) return false;
+    // Fork: a turn stopped for a move is not the end of its task.
+    const ended = [waited.runId, waited.resultRun?.runId];
+    if (yield* family?.childGoesOn(parentThreadId, task, ended) ?? no) return false;
     // Fork: a thread that moved took what waited there along, which reads as cancelled here.
     if (waited.status === "cancelled" && (yield* family?.childMoved(parentThreadId, task) ?? no))
       return false;
@@ -1519,7 +1522,10 @@ const make = Effect.gen(function* () {
         // thread there a stop starts it again. Started before the scan below;
         // a Stop that slips between the two stays owed for the next start.
         yield* Stream.runForEach(threads.streamReactorEvents("lifecycle"), (event) =>
-          event.type === "subagent.updated" && event.payload.remoteChild?.stoppedThere === false
+          event.type === "subagent.updated" &&
+          (event.payload.remoteChild?.stoppedThere === false ||
+            // Fork: a child here moved with its task still open.
+            (isOpenElsewhere(event.payload) && !following.has(event.payload.id)))
             ? followOne(event.threadId, event.payload.id).pipe(Effect.forkIn(followers))
             : Effect.void,
         ).pipe(
@@ -1566,6 +1572,9 @@ const make = Effect.gen(function* () {
 
   return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, runState, start });
 });
+
+const isOpenElsewhere = ({ remoteChild, result }: OrchestrationV2Subagent) =>
+  result === null && remoteChild !== undefined && remoteChild.relayed !== true;
 
 /** A defect, logged, as a failure, so a retry covers it. */
 const failOnDefect = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

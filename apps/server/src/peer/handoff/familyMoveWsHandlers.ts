@@ -12,6 +12,8 @@ export const familyMoveWsHandlers = (move: Service) => ({
   [FAMILY_MOVE_WS_METHODS.start]: (input: Parameters<Service["start"]>[0]) =>
     Effect.as(move.start(input), {}),
   [FAMILY_MOVE_WS_METHODS.stop]: ({ id }: { readonly id: string }) => Effect.as(move.stop(id), {}),
+  [FAMILY_MOVE_WS_METHODS.stopTurns]: ({ id }: { readonly id: string }) =>
+    Effect.as(move.stopTurns(id), {}),
   [FAMILY_MOVE_WS_METHODS.retry]: (input: Parameters<Service["retry"]>[0]) =>
     Effect.as(move.retry(input), {}),
   [FAMILY_MOVE_WS_METHODS.subscribe]: () => move.changes,
@@ -21,6 +23,7 @@ export const familyMoveRpcAggregates = {
   [FAMILY_MOVE_WS_METHODS.inspect]: "orchestration-v2",
   [FAMILY_MOVE_WS_METHODS.start]: "orchestration-v2",
   [FAMILY_MOVE_WS_METHODS.stop]: "orchestration-v2",
+  [FAMILY_MOVE_WS_METHODS.stopTurns]: "orchestration-v2",
   [FAMILY_MOVE_WS_METHODS.retry]: "orchestration-v2",
   [FAMILY_MOVE_WS_METHODS.subscribe]: "orchestration-v2",
 } as const;

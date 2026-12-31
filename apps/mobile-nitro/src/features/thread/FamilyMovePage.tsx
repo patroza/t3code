@@ -235,6 +235,29 @@ function MoveProgress({
   const theme = useTheme();
   const m = useMessages();
   const done = view.total === 0 ? 0 : (view.moved / view.total) * 100;
+  const { confirm } = view;
+  if (confirm !== null)
+    return (
+      <>
+        <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
+          {familyText(confirm.title, m)}
+        </Text>
+        <Text fontSize={14} lineHeight={20} color={theme.foreground}>
+          {familyText(confirm.text, m)}
+        </Text>
+        <Button
+          fullWidth
+          tone="danger"
+          label={familyText(confirm.cut, m)}
+          onPress={() => void session.cut(appAtomRegistry)}
+        />
+        <Button
+          fullWidth
+          label={familyText(confirm.keep, m)}
+          onPress={() => session.askCut(appAtomRegistry, false)}
+        />
+      </>
+    );
   return (
     <>
       <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
@@ -282,6 +305,13 @@ function MoveProgress({
           fullWidth
           label={familyText(view.start, m)}
           onPress={() => void session.startRest(appAtomRegistry)}
+        />
+      )}
+      {view.cut === null ? null : (
+        <Button
+          fullWidth
+          label={familyText(view.cut, m)}
+          onPress={() => session.askCut(appAtomRegistry, true)}
         />
       )}
       {view.stop === null ? null : (

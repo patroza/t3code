@@ -16,6 +16,7 @@ export const FAMILY_MOVE_WS_METHODS = {
   inspect: "familyMove.inspect",
   start: "familyMove.start",
   stop: "familyMove.stop",
+  stopTurns: "familyMove.stopTurns",
   retry: "familyMove.retry",
   subscribe: "familyMove.subscribe",
 } as const;
@@ -106,9 +107,12 @@ export type FamilyMovePlan = typeof FamilyMovePlan.Type;
 export const FamilyMoveThreadState = Schema.Struct({
   threadId: ThreadId,
   state: Schema.Literals([
-    /** Its turn has not come, or the machine it goes to does not answer. It works as before. */
+    /**
+     * In a job that `pauses`, it is quiet and waits for the others. Else, or while the machine it
+     * goes to does not answer, it works as before.
+     */
     "waiting",
-    /** It is next and still works. New messages to it wait and move with it. */
+    /** It still works. New messages to it wait and move with it. */
     "finishing",
     "moving",
     "moved",
@@ -134,6 +138,11 @@ export const FamilyMoveJob = Schema.Struct({
   startedAt: Schema.String,
   /** The destination does not answer. It goes on by itself. */
   paused: Schema.Boolean,
+  /**
+   * All of its threads finish their turns and start no other before the first one leaves, and
+   * `stopTurns` ends those turns. Older versions leave it out.
+   */
+  pauses: Schema.optionalKey(Schema.Boolean),
   threads: Schema.Array(FamilyMoveThreadState),
 });
 export type FamilyMoveJob = typeof FamilyMoveJob.Type;
@@ -174,6 +183,12 @@ export const FamilyMoveRpcGroup = RpcGroup.make(
     success: Schema.Struct({}),
     error,
   }),
+  /** Ends the turns the move waits for. Their agents go on after it. Only a user asks for this. */
+  Rpc.make(FAMILY_MOVE_WS_METHODS.stopTurns, {
+    payload: Schema.Struct({ id: JobId }),
+    success: Schema.Struct({}),
+    error,
+  }),
   Rpc.make(FAMILY_MOVE_WS_METHODS.retry, {
     payload: Schema.Struct({ id: JobId, threadId: ThreadId }),
     success: Schema.Struct({}),
@@ -198,5 +213,6 @@ export const FAMILY_MOVE_RPC_SCOPES = {
 export const FAMILY_MOVE_GUARDED_RPC_SCOPES = {
   [FAMILY_MOVE_WS_METHODS.start]: AuthOrchestrationOperateScope,
   [FAMILY_MOVE_WS_METHODS.stop]: AuthOrchestrationOperateScope,
+  [FAMILY_MOVE_WS_METHODS.stopTurns]: AuthOrchestrationOperateScope,
   [FAMILY_MOVE_WS_METHODS.retry]: AuthOrchestrationOperateScope,
 } as const;

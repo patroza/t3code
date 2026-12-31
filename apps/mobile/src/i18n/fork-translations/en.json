@@ -72,7 +72,8 @@
   "a9040b9c218bf5e7": "Add project there",
   "eef559e1fd1b2b7a": "Lead",
   "69c66d062b9f0648": ["Stays on ", ["machine"]],
-  "e9deb6d5c4d9c58d": "New messages wait and move with it.",
+  "5052e3f0a358c82a": ["Moving to ", ["machine"], " soon"],
+  "ff2467a9f365a60d": "It starts no new turn until then. New messages wait and move with it.",
   "15b6b31e1bad4bbe": "1 file",
   "77160d499a814870": [["count"], " files"],
   "c37cfca8e204dc7c": "Answer not sent: its thread is not in the list",
@@ -189,12 +190,13 @@
   "543f899ab0683d16": ["Paused until ", ["place"], " answers"],
   "239fa5c9632e1335": ["Moving to ", ["place"], "…"],
   "06b6618cfc2df6a5": "Waits for your answer",
+  "f183e5ee0e30d2ad": "The move waits until you answer in this thread.",
   "d053b2676c5ffa49": "Finishing its turn",
   "40f4f3d2d43ff3b3": ["Working for ", ["time"]],
   "dada7911584850ff": ["Keeps working on ", ["machine"]],
+  "4ba6c6745f138052": "Paused until the others are done",
   "6e091eb76f054db7": "Moves soon",
-  "ec99e580d7554ca2": "Keeps working, moves last",
-  "43b7fc31723dca62": ["Keeps working, moves after ", ["title"]],
+  "f25836a5ce185d11": ["Moves after ", ["title"]],
   "c62ab7cede6c923a": "New since the start, so it is not part of this move.",
   "3efe509556dc41db": [
     ["title"],
@@ -209,6 +211,7 @@
     " threads that have not moved stay where they are."
   ],
   "29001049547e457c": ["What has moved stays on ", ["place"], " and still reports to its lead."],
+  "461d39f98440aaec": "Messages that waited start then, except those on hold.",
   "107852318473379a": "What could not move works on where it is, and still reports to its lead.",
   "b43a8f6b5d8860ed": [
     "This app is not connected to ",
@@ -220,6 +223,19 @@
   "64cdfcc1588521f1": [["place"], " is not answering"],
   "03decfcac2bb43dd": ["The move goes on by itself when ", ["place"], " is back."],
   "9c4dcf852beca433": [["moved"], " of ", ["total"], " moved"],
+  "4529d33717ce0510": ["Done: ", ["moved"], " of ", ["total"], " moved"],
+  "feac8a665223dec4": ["Finishing up: ", ["count"], " of ", ["total"], " still at work"],
+  "5519f6af3b7993c9": ["Moving: ", ["moved"], " of ", ["total"], " moved"],
+  "2379eb97cd1a2d68": [
+    "Waiting for ",
+    ["title"],
+    " to finish its turn. Meanwhile the threads that move start no new one. New messages wait and move along."
+  ],
+  "6fb1c5ec57f05094": [
+    "Waiting for ",
+    ["count"],
+    " threads to finish their turns. Meanwhile the threads that move start no new one. New messages wait and move along."
+  ],
   "1a9936e5b0c38c5f": [
     "Waiting for ",
     ["title"],
@@ -230,14 +246,32 @@
     ["count"],
     " threads to finish their turns. New messages to them wait and move with them."
   ],
-  "e07045d4fa056181": "Leads keep working until they move.",
   "fff7c923551dab70": ["Start on ", ["machines"]],
   "2392a3aff89b00c3": ["Stop, keep ", ["count"], " on ", ["machine"]],
   "08e015ea4f2d7749": ["Stop, keep ", ["count"], " where they are"],
+  "29bb38800e651e89": "Stop turns and move now",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Stop ", ["count"], " running turn?"],
+        "other": ["Stop ", ["count"], " running turns?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": what the agent is in the middle of is lost, with its running commands and subagents. The conversation and the code so far move along. After the move the agent is told and carries on by itself."
+  ],
+  "2a0f3a6da283f667": "Keep waiting",
+  "04a9d614c5f42031": "Stop and move",
   "46d2df0534a0508e": "Choose again",
   "aa28d99a6f49bd39": "The threads changed just now, so nothing has started. Check the list and try again.",
   "355c8660a703d88f": "The threads could not be moved.",
   "de0dadded2d808b3": "New since you opened this.",
+  "c23cc784007ea8ac": "Working. The move waits until its turn ends.",
+  "50ebef22f7c0efe5": "Waits for your answer. The move waits until its turn ends.",
   "ebd78056abdc17e4": "Working. Moves when its turn ends.",
   "68509e8168607094": "Waits for your answer. Moves when its turn ends.",
   "c0c5c8673e99f12f": "So it stays unless you choose it.",
@@ -302,6 +336,13 @@
       }
     ]
   ],
+  "1bb7680e323a9e24": [
+    "Threads on ",
+    ["machines"],
+    " pause first: each finishes its current turn and starts no new one. Once all on a machine are quiet, they move and carry on there."
+  ],
+  "1f2af75eb913d69f": "The thread pauses first: it finishes its current turn and starts no new one. Then it moves and carries on there.",
+  "000953a446b8351c": "These threads pause first: each finishes its current turn and starts no new one. Once all are quiet, they move and carry on there.",
   "80d51bfa9816e393": [
     "There may be more threads on ",
     ["machines"],

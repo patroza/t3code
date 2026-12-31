@@ -286,6 +286,31 @@ function MoveProgress({
 }) {
   const m = useMessages();
   const registry = use(RegistryContext);
+  const { confirm } = view;
+  if (confirm !== null)
+    return (
+      <>
+        <DialogPanel>
+          <div role="alert" className="space-y-1.5 text-sm">
+            <p className="font-medium">{familyText(confirm.title, m)}</p>
+            <p className="text-muted-foreground">{familyText(confirm.text, m)}</p>
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <Button
+            autoFocus
+            variant="outline"
+            size="sm"
+            onClick={() => session.askCut(registry, false)}
+          >
+            {familyText(confirm.keep, m)}
+          </Button>
+          <Button variant="destructive" size="sm" onClick={() => void session.cut(registry)}>
+            {familyText(confirm.cut, m)}
+          </Button>
+        </DialogFooter>
+      </>
+    );
   return (
     <>
       <DialogPanel>
@@ -338,6 +363,11 @@ function MoveProgress({
         {view.start === null ? null : (
           <Button variant="outline" size="sm" onClick={() => void session.startRest(registry)}>
             {familyText(view.start, m)}
+          </Button>
+        )}
+        {view.cut === null ? null : (
+          <Button variant="outline" size="sm" onClick={() => session.askCut(registry, true)}>
+            {familyText(view.cut, m)}
           </Button>
         )}
         {view.stop === null ? null : (

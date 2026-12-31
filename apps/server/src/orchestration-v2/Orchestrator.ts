@@ -48,7 +48,12 @@ import {
   queueMoveBlocks,
   releasesQueue,
   runsBlockingMove,
-  waitsForFamilyMove,
+  isHeldForFamilyMove,
+  leavesTaskWhenDropped,
+  modeWhileHeld,
+  nextWhilePaused,
+  pausesForFamilyMove,
+  stoppedCohorts,
 } from "./ThreadMoveGuardFork.ts";
 import {
   answeredByAgent,
@@ -3399,7 +3404,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         // A thread waiting to move, moving or moved starts nothing more here.
-        (projection.thread.handoff !== undefined && projection.thread.handoff.state !== "failed") ||
+        (projection.thread.handoff !== undefined &&
+          projection.thread.handoff.state !== "failed" &&
+          !pausesForFamilyMove(projection.thread)) ||
         projection.runs.some(isActiveRun)
       ) {
         return;
@@ -3416,8 +3423,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return;
       }
-      let storedQueuedRun =
-        options?.queuedRunId === undefined
+      let storedQueuedRun = pausesForFamilyMove(projection.thread)
+        ? yield* nextWhilePaused(projectionStore, projection, queuedRunsInDeliveryOrder(projection))
+        : options?.queuedRunId === undefined
           ? nextQueuedRun(projection)
           : projection.runs.find(
               (run) => run.id === options.queuedRunId && run.status === "queued",
@@ -9948,8 +9956,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       goalCommand === null
         ? resolveMessageDispatch(projection, command)
         : resolveMessageDispatchIntent(projection, command.dispatchMode, command.deliveryIntent);
-    if (waitsForFamilyMove(projection.thread, command, dispatchMode.type))
-      dispatchMode = { type: "queue_after_active" };
+    const isHeldForMove = yield* isHeldForFamilyMove(
+      projectionStore,
+      projection.thread,
+      command,
+    ).pipe(mapDispatchError(command));
+    dispatchMode = modeWhileHeld(isHeldForMove, command, dispatchMode);
     if (dispatchMode.type === "steer_active" && askingProviderThreadId !== undefined) {
       const targetRunId = dispatchMode.targetRunId;
       // A turn on another session cannot take the answer, so it waits for its own turn.
@@ -10524,7 +10536,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       worktreeMissingRun ??
       steerFollowUpSource ??
       deferredRun ??
-      (leadRoute === "defer" ? (latestRun ?? undefined) : undefined);
+      (leadRoute === "defer" || isHeldForMove ? (latestRun ?? undefined) : undefined);
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
     const startsOrQueuesRun =
       dispatchMode.type === "defer_start" ||
@@ -15812,7 +15824,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : {}),
       });
     }
-    yield* emitQueuedRunCancellation({ command, events, projection, run: queuedRun, now });
+    yield* emitQueuedRunCancellation({
+      command,
+      events,
+      projection,
+      run: leavesTaskWhenDropped(command, queuedRun),
+      now,
+    });
     const emitEvent = emit(events, command);
     const guest = queuedMessage?.context?.guest;
     if (guest !== undefined) {
@@ -17707,7 +17725,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           })
         : Effect.gen(function* () {
             // The run's own waits go first: a reply it hands to the wake's parent keeps that cohort open.
-            for (const parentRunId of new Set([run.id, completionCohortRunId])) {
+            for (const parentRunId of stoppedCohorts(command, run.id, completionCohortRunId)) {
               yield* disposeStoppedCompletionCohort({
                 command,
                 events,

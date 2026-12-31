@@ -72,7 +72,8 @@
   "a9040b9c218bf5e7": "Projekt dort hinzufügen",
   "eef559e1fd1b2b7a": "Lead",
   "69c66d062b9f0648": ["Bleibt auf ", ["machine"]],
-  "e9deb6d5c4d9c58d": "Neue Nachrichten warten und ziehen mit um.",
+  "5052e3f0a358c82a": ["Zieht bald nach ", ["machine"], " um"],
+  "ff2467a9f365a60d": "Bis dahin beginnt er keinen neuen Durchgang. Neue Nachrichten warten und ziehen mit um.",
   "15b6b31e1bad4bbe": "1 Datei",
   "77160d499a814870": [["count"], " Dateien"],
   "c37cfca8e204dc7c": "Antwort nicht gesendet: Der Thread ist nicht in der Liste",
@@ -194,12 +195,13 @@
   "543f899ab0683d16": ["Pausiert, bis ", ["place"], " antwortet"],
   "239fa5c9632e1335": ["Wird nach ", ["place"], " verschoben…"],
   "06b6618cfc2df6a5": "Wartet auf deine Antwort",
+  "f183e5ee0e30d2ad": "Der Umzug wartet, bis du in diesem Thread antwortest.",
   "d053b2676c5ffa49": "Beendet seinen Durchgang",
   "40f4f3d2d43ff3b3": ["Arbeitet seit ", ["time"]],
   "dada7911584850ff": ["Arbeitet auf ", ["machine"], " weiter"],
+  "4ba6c6745f138052": "Pausiert, bis die anderen fertig sind",
   "6e091eb76f054db7": "Ist bald dran",
-  "ec99e580d7554ca2": "Arbeitet weiter, geht als Letzter",
-  "43b7fc31723dca62": ["Arbeitet weiter, geht nach ", ["title"]],
+  "f25836a5ce185d11": ["Zieht nach ", ["title"], " um"],
   "c62ab7cede6c923a": "Neu seit dem Start, gehört also nicht zu diesem Umzug.",
   "3efe509556dc41db": [
     ["title"],
@@ -218,6 +220,7 @@
     ["place"],
     " und berichtet weiter an seinen Lead."
   ],
+  "461d39f98440aaec": "Nachrichten, die gewartet haben, starten dann, außer angehaltene.",
   "107852318473379a": "Was nicht umziehen konnte, arbeitet an seinem Ort weiter und berichtet weiter an seinen Lead.",
   "b43a8f6b5d8860ed": [
     "Diese App ist nicht mit ",
@@ -229,6 +232,19 @@
   "64cdfcc1588521f1": [["place"], " antwortet nicht"],
   "03decfcac2bb43dd": ["Der Umzug geht von selbst weiter, wenn ", ["place"], " wieder da ist."],
   "9c4dcf852beca433": [["moved"], " von ", ["total"], " verschoben"],
+  "4529d33717ce0510": ["Fertig: ", ["moved"], " von ", ["total"], " verschoben"],
+  "feac8a665223dec4": ["Wird fertig: ", ["count"], " von ", ["total"], " noch an der Arbeit"],
+  "5519f6af3b7993c9": ["Zieht um: ", ["moved"], " von ", ["total"], " verschoben"],
+  "2379eb97cd1a2d68": [
+    "Wartet, bis ",
+    ["title"],
+    " seinen Durchgang beendet. Die Threads, die umziehen, beginnen solange keinen neuen. Neue Nachrichten warten und ziehen mit um."
+  ],
+  "6fb1c5ec57f05094": [
+    "Wartet, bis ",
+    ["count"],
+    " Threads ihren Durchgang beenden. Die Threads, die umziehen, beginnen solange keinen neuen. Neue Nachrichten warten und ziehen mit um."
+  ],
   "1a9936e5b0c38c5f": [
     "Wartet, bis ",
     ["title"],
@@ -239,14 +255,32 @@
     ["count"],
     " Threads ihren Durchgang beenden. Neue Nachrichten an sie warten und ziehen mit um."
   ],
-  "e07045d4fa056181": "Leads arbeiten weiter, bis sie umziehen.",
   "fff7c923551dab70": ["Auf ", ["machines"], " starten"],
   "2392a3aff89b00c3": ["Stoppen, ", ["count"], " auf ", ["machine"], " lassen"],
   "08e015ea4f2d7749": ["Stoppen, ", ["count"], " lassen, wo sie sind"],
+  "29bb38800e651e89": "Durchgänge stoppen und jetzt umziehen",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " laufenden Durchgang stoppen?"],
+        "other": [["count"], " laufende Durchgänge stoppen?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": Woran der Agent gerade arbeitet, geht verloren, samt laufenden Befehlen und Subagenten. Das bisherige Gespräch und der Code ziehen mit um. Nach dem Umzug erfährt der Agent davon und macht von selbst weiter."
+  ],
+  "2a0f3a6da283f667": "Weiter warten",
+  "04a9d614c5f42031": "Stoppen und umziehen",
   "46d2df0534a0508e": "Neu auswählen",
   "aa28d99a6f49bd39": "Die Threads haben sich gerade geändert, deshalb wurde nichts gestartet. Prüfe die Liste und versuche es noch einmal.",
   "355c8660a703d88f": "Die Threads konnten nicht verschoben werden.",
   "de0dadded2d808b3": "Neu, seit du das hier geöffnet hast.",
+  "c23cc784007ea8ac": "Arbeitet. Der Umzug wartet, bis sein Durchgang endet.",
+  "50ebef22f7c0efe5": "Wartet auf deine Antwort. Der Umzug wartet, bis sein Durchgang endet.",
   "ebd78056abdc17e4": "Arbeitet. Zieht um, wenn sein Durchgang endet.",
   "68509e8168607094": "Wartet auf deine Antwort. Zieht um, wenn sein Durchgang endet.",
   "c0c5c8673e99f12f": "Darum bleibt er, außer du wählst ihn aus.",
@@ -311,6 +345,13 @@
       }
     ]
   ],
+  "1bb7680e323a9e24": [
+    "Threads auf ",
+    ["machines"],
+    " pausieren zuerst: Jeder beendet seinen aktuellen Durchgang und beginnt keinen neuen. Sobald alle auf einer Maschine ruhig sind, ziehen sie um und machen dort weiter."
+  ],
+  "1f2af75eb913d69f": "Der Thread pausiert zuerst: Er beendet seinen aktuellen Durchgang und beginnt keinen neuen. Dann zieht er um und macht dort weiter.",
+  "000953a446b8351c": "Diese Threads pausieren zuerst: Jeder beendet seinen aktuellen Durchgang und beginnt keinen neuen. Sobald alle ruhig sind, ziehen sie um und machen dort weiter.",
   "80d51bfa9816e393": [
     "Auf ",
     ["machines"],

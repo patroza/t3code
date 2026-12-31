@@ -195,7 +195,9 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
 
   const title =
     handoff.state === "pending"
-      ? m(msg`Moving to ${{ machine }} when this turn ends`)
+      ? handoff.family === undefined
+        ? m(msg`Moving to ${{ machine }} when this turn ends`)
+        : m(msg`Moving to ${{ machine }} soon`)
       : handoff.state === "departing"
         ? m(msg`Moving to ${{ machine }}…`)
         : handoff.state === "departed"
@@ -207,7 +209,7 @@ function ThreadHandoffCardContent(props: { readonly thread: EnvironmentThreadShe
     handoff.state === "pending"
       ? handoff.family === undefined
         ? m(msg("Sending a message keeps it here instead."))
-        : m(msg("New messages wait and move with it."))
+        : m(msg("It starts no new turn until then. New messages wait and move with it."))
       : handoff.state === "departed"
         ? m(msg("This copy is read-only."))
         : handoff.state === "failed"

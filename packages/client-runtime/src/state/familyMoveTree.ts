@@ -286,7 +286,12 @@ export function familyTree(
     if (seen.has(key) || depth > MAX_DEPTH) return;
     seen.add(key);
     const { shell, place } = copy;
-    const isWorking = WORKING.has(shell.status);
+    // Its status is that of the newest message, which may only wait behind the turn at work.
+    const isWorking =
+      shell.activityRunStatus === undefined
+        ? WORKING.has(shell.status)
+        : shell.activityRunStatus !== null;
+    const workingSince = shell.activityRunStartedAt ?? shell.latestRunStartedAt ?? null;
     nodes.push({
       key,
       ref: refOf(copy),
@@ -298,9 +303,7 @@ export function familyTree(
       pointer: familyPointer(shell),
       status: !isWorking ? "idle" : shell.pendingRuntimeRequest !== null ? "asking" : "working",
       workingSince:
-        isWorking && shell.latestRunStartedAt != null
-          ? DateTime.toEpochMillis(shell.latestRunStartedAt)
-          : null,
+        isWorking && workingSince !== null ? DateTime.toEpochMillis(workingSince) : null,
       place: !place.connected ? "unreachable" : place.able ? "ready" : "old",
       unsure,
     });

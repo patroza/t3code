@@ -51,6 +51,9 @@ describe("fork identity surfaces", () => {
 describe("moving a thread together with those under it", () => {
   it.each([
     ["components/chat/ThreadHandoffDialog.tsx", "<FamilyMoveDialog {...props} />"],
+    ["components/chat/FamilyMoveDialog.tsx", "session.cut("],
+    ["../../mobile/src/features/threads/FamilyMoveSheet.tsx", "session.cut("],
+    ["../../mobile-nitro/src/features/thread/FamilyMovePage.tsx", "session.cut("],
     ["components/chat/ThreadHandoffBanner.tsx", "<ShowFamilyMove threadRef="],
     ["components/chat/HandoffRequestCard.tsx", "<MoveWithThreads"],
     ["../../mobile/src/features/threads/ThreadHandoffSheet.tsx", "<FamilyMoveSheet threadRef="],

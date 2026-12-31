@@ -123,7 +123,7 @@ export class ThreadHandoff extends Context.Service<
       readonly environmentId: EnvironmentId;
       readonly projectId?: ProjectId | undefined;
       readonly turnItemId?: TurnItemId | undefined;
-      /** Fork: the family move this is part of. A thread at work then leaves when its turn ends. */
+      /** Fork: the family move this is part of. It pauses the thread, idle or not (FamilyMoveFork). */
       readonly family?: string | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
     /** Fork: the project there with this thread's repository, or null when the user has to pick. */
@@ -160,7 +160,7 @@ const stillFenced = (threadId: ThreadId) =>
     ? "This thread arrived over a limited link. Its user here makes it a normal thread before it can move on."
     : "This thread was started over a limited link, so it cannot move to another machine.";
 
-export const SUBAGENTS_STILL_WORK =
+const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
 
 const MAX_SUBAGENTS_CARRIED = 500;
@@ -1608,7 +1608,7 @@ const make = Effect.gen(function* () {
       };
       // Once the move starts, the server owns it even if the client stops waiting.
       return yield* Effect.gen(function* () {
-        if (busy) {
+        if (busy || input.family !== undefined) {
           // The agent that asked is still in its turn; anything else the user stops first.
           if (request === undefined && input.family === undefined) {
             return yield* new ThreadHandoffError({
@@ -1639,16 +1639,6 @@ const make = Effect.gen(function* () {
           return yield* new ThreadHandoffError({
             reason: "refused",
             message: SUBAGENTS_STILL_WORK,
-          });
-        }
-        if (
-          input.family !== undefined &&
-          departure !== undefined &&
-          (yield* departure.isStopped(input.threadId, input.family))
-        ) {
-          return yield* new ThreadHandoffError({
-            reason: "refused",
-            message: "The move was stopped.",
           });
         }
         const moving: OrchestrationV2ThreadHandoff = {
@@ -1746,6 +1736,13 @@ const make = Effect.gen(function* () {
           (yield* departure.isStopped(threadId, handoff.family))
         ) {
           yield* setHandoff(threadId, "pending", null, "cancel", handoff.handoffId);
+          return;
+        }
+        // Fork: a family leaves once all of it is quiet.
+        if (
+          handoff.family !== undefined &&
+          (yield* departure?.isNext(threadId, handoff.family) ?? Effect.succeed(true)) === false
+        ) {
           return;
         }
         const live = records.runs.some(
