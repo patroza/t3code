@@ -196,10 +196,13 @@ export function familyTree(
   const unseen = new Map<string, Map<string, Unseen>>();
   const parentOfUnseen = new Map<string, string>();
   const recalled = new Set<Copy>();
-  const addUnseen = (parent: string, { environmentId, threadId, ...said }: Unseen) => {
-    const key = latest({ environmentId, threadId });
+  const recall = (key: string) => {
     const copy = copies.get(key);
     if (copy !== undefined) recalled.add(copy);
+  };
+  const addUnseen = (parent: string, { environmentId, threadId, ...said }: Unseen) => {
+    const key = latest({ environmentId, threadId });
+    recall(key);
     // Seen here, or on a connected machine that no longer has it.
     if (copies.has(key) || connected.get(environmentId)?.connected === true) return;
     const before = parentOfUnseen.get(key);
@@ -223,14 +226,18 @@ export function familyTree(
   const isDenied = (parent: string, ref: ScopedThreadRef) =>
     elsewhere.get(parent)?.answered.includes(ref.environmentId) === true;
   const top = threadKey(first);
-  for (const { remoteChild, title } of recorded)
-    if (remoteChild !== undefined && !isDenied(top, remoteChild))
+  for (const { remoteChild, title } of recorded) {
+    if (remoteChild === undefined) continue;
+    // Its machine may deny it only because its link is outdated, which `isLost` tells apart.
+    recall(latest(remoteChild));
+    if (!isDenied(top, remoteChild))
       addUnseen(top, {
         ...refOf(remoteChild),
         title: title ?? remoteChild.title ?? "",
         machine: remoteChild.label,
         isLead: false,
       });
+  }
   for (const copy of copies.values()) {
     const { handoff, title } = copy.shell;
     if (handoff?.state !== "departed") continue;

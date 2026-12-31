@@ -103,7 +103,14 @@ export function ChildRows<Row extends LeadRowChild & { readonly id?: string }>({
                   {child.title}
                 </span>
                 {details ? (
-                  <span className="mt-1 block truncate text-muted-foreground">{details}</span>
+                  <span
+                    className={cn(
+                      "mt-1 block text-muted-foreground",
+                      extra ? "truncate" : "wrap-anywhere",
+                    )}
+                  >
+                    {details}
+                  </span>
                 ) : null}
                 {question ? (
                   <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>

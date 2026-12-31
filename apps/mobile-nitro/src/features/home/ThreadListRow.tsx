@@ -10,11 +10,7 @@ import {
   threadRuntimeCanArchive,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
-import {
-  familyIsMoving,
-  MOVED_STATUS,
-  showsAsMoved,
-} from "@t3tools/client-runtime/state/family-move";
+import { familyIsMoving, movedStatusLabel } from "@t3tools/client-runtime/state/family-move";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import type {
@@ -252,6 +248,8 @@ const PROVIDER_CLUSTER_LAYOUT = {
   marginLeft: 8,
 };
 const MARGIN_LEFT_4_LAYOUT = { marginLeft: 4 } as const;
+/** A long machine name ends in dots and leaves the title its room. */
+const MOVED_TEXT_LAYOUT = { marginLeft: 4, maxWidth: 160 } as const;
 const COLLAPSED_LAYOUT = { width: 0, height: 0 } as const;
 const ENV_ROW_LAYOUT = {
   flex: 1,
@@ -485,6 +483,7 @@ type StatusEntry = {
   readonly label: string | Msg;
   readonly icon: string;
   readonly color: (theme: Theme) => string;
+  readonly textLayout?: { readonly marginLeft: number; readonly maxWidth: number };
 };
 
 const CONNECTION_STATUS = { icon: "wifi.slash", color: (theme: Theme) => theme.muted };
@@ -544,10 +543,16 @@ const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
     color: (theme) => theme.warningForeground,
   },
 };
-const MOVED_ENTRY: StatusEntry = {
-  label: MOVED_STATUS,
-  icon: "arrow.right",
-  color: (theme) => theme.muted,
+const movedEntry = (...row: Parameters<typeof movedStatusLabel>): StatusEntry | null => {
+  const label = movedStatusLabel(...row);
+  return label === null
+    ? null
+    : {
+        label,
+        icon: "arrow.right",
+        color: (theme) => theme.muted,
+        textLayout: MOVED_TEXT_LAYOUT,
+      };
 };
 const GOAL_STATUS: StatusEntry = {
   label: msg({ context: "thread status, working toward a goal" })`Goal`,
@@ -614,12 +619,12 @@ function threadCardStatus(
   return {
     status,
     showsWoke,
-    entry: showsAsMoved(thread, status)
-      ? MOVED_ENTRY
-      : status === "working" && thread.goal?.status === "active"
+    entry:
+      movedEntry(thread, status) ??
+      (status === "working" && thread.goal?.status === "active"
         ? GOAL_STATUS
         : // A completion read from rows that are still checking in can be old news.
-          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
+          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined))),
     /** When the timer after the label started, or null for no timer. */
     timerStartedAt: !busy
       ? null
@@ -936,7 +941,8 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
               fontSize={13}
               fontWeight="bold"
               color={statusColor}
-              layout={MARGIN_LEFT_4_LAYOUT}
+              numberOfLines={1}
+              layout={card.entry?.textLayout ?? MARGIN_LEFT_4_LAYOUT}
               style={fadeStyle}
             >
               {card.showsWoke
@@ -1026,7 +1032,8 @@ function renderStatusControl(input: {
         fontSize={13}
         fontWeight={hasStatus ? "bold" : "regular"}
         color={color}
-        layout={hasStatus ? MARGIN_LEFT_4_LAYOUT : undefined}
+        numberOfLines={1}
+        layout={hasStatus ? (card.entry?.textLayout ?? MARGIN_LEFT_4_LAYOUT) : undefined}
         style={fadeStyle}
       >
         {card.showsWoke

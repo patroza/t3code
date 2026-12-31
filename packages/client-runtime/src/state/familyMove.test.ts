@@ -7,6 +7,7 @@ import type {
   FamilyMoveThreadState,
 } from "@t3tools/contracts/familyMoveRpc";
 import type {
+  OrchestrationV2Subagent,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
@@ -29,7 +30,7 @@ import {
   familyProgress,
   familyText,
   moveFailure,
-  showsAsMoved,
+  movedStatusLabel,
 } from "./familyMove.ts";
 import { familyObstacleLabel, type FamilyPlace, familyTree } from "./familyMoveTree.ts";
 import { v2Now, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
@@ -662,6 +663,23 @@ it("finds the parent of a thread that still names the place its parent left", ()
   expect(titlesOf(shell("Child"))).toEqual(both.slice(0, 1));
 });
 
+it("says which thread is missing though its own machine denies that it is below", () => {
+  const lostOf = (over: Partial<OrchestrationV2ThreadShell>) =>
+    familyTree(
+      placesOf({ [LAPTOP]: [lead("Release 4.2"), lead("Other")], [MINI]: [shell("Child", over)] }),
+      root,
+      [{ remoteChild: { ...ref(MINI, "Child"), label: MINI } } as OrchestrationV2Subagent],
+      new Map([[threadKey(root), { threads: [], answered: [EnvironmentId.make(MINI)] }]]),
+    )[0]?.lost;
+  expect(lostOf(sentBy(LAPTOP, "nobody"))).toEqual(["Child"]);
+  // The user gave it another parent, or none, or put it away.
+  expect(lostOf(sentBy(LAPTOP, "Other"))).toBeUndefined();
+  expect(lostOf({})).toBeUndefined();
+  expect(
+    lostOf({ ...sentBy(LAPTOP, "nobody"), archivedAt: v2ThreadShell.createdAt }),
+  ).toBeUndefined();
+});
+
 it("says which thread is missing because it names a place that nobody sees", () => {
   const lostWith = (over: Partial<OrchestrationV2ThreadShell>) => {
     const { view } = openDialog(
@@ -689,13 +707,13 @@ it("says which thread is missing because it names a place that nobody sees", () 
   expect(lostWith({})).toEqual([]);
 });
 
-it("calls a copy moved once nothing in it asks or runs", () => {
+it("says where a copy went once nothing in it asks or runs", () => {
   const handoff = { state: "departed", handoffId: "h", label: ATTIC, ...ref(ATTIC, "x") } as const;
-  expect(showsAsMoved({ handoff }, "ready")).toBe(true);
-  expect(showsAsMoved({ handoff }, "failed")).toBe(true);
-  expect(showsAsMoved({ handoff }, "input")).toBe(false);
-  expect(showsAsMoved({ handoff }, "working")).toBe(false);
-  expect(showsAsMoved({ handoff: null }, "ready")).toBe(false);
+  expect(say(movedStatusLabel({ handoff }, "ready")!)).toBe(`Moved to ${ATTIC}`);
+  expect(movedStatusLabel({ handoff }, "failed")).not.toBeNull();
+  expect(movedStatusLabel({ handoff }, "input")).toBeNull();
+  expect(movedStatusLabel({ handoff }, "working")).toBeNull();
+  expect(movedStatusLabel({ handoff: null }, "ready")).toBeNull();
 });
 
 it("places a lead under one this app does not see, which it names by its tag alone", () => {

@@ -1,5 +1,5 @@
 /** Fork: the thread row's word for the copy that a move to another machine left behind. */
-import { showsAsMoved } from "@t3tools/client-runtime/state/family-move";
+import { movedStatusLabel } from "@t3tools/client-runtime/state/family-move";
 import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import type { useGT } from "gt-react";
 
@@ -12,10 +12,14 @@ export const movedStatus = (
   status: ThreadListStatus,
   gt: ReturnType<typeof useGT>,
 ) =>
-  showsAsMoved(thread, status)
+  thread.handoff && movedStatusLabel(thread, status) !== null
     ? {
-        label: gt({ context: "thread status, the thread goes on on another machine" })`Moved`,
+        label: gt({
+          context: "thread status, the thread goes on on another machine, keep it short",
+        })`Moved to ${{ machine: thread.handoff.label }}`,
         icon: "moved" as const,
-        className: "text-muted-foreground",
+        // A long machine name ends in dots and leaves the title its room.
+        className:
+          "inline-block max-w-36 truncate align-bottom text-muted-foreground [&_svg]:me-1 [&_svg]:inline",
       }
     : null;
