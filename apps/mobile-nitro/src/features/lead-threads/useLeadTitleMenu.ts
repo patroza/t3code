@@ -19,6 +19,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
+import { useOpenThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork.ts";
 import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { useCanMoveThreads } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -72,6 +73,7 @@ export function useLeadTitleMenu(
   const leadActions = useAtomValue(leadThreads.actionsAtom(threadRef));
   const canShareWithGuest = useCanShareWithGuest(threadRef.environmentId);
   const canMoveThreads = useCanMoveThreads(threadRef.environmentId);
+  const movesWhileWorking = useOpenThreadMovesWhileWorking(threadRef);
   const canMoveWorkspaceBase = useCanMoveThreadWorkspace(threadRef.environmentId);
   const listedThreadGroups = useAtomValue(environmentThreadShells.listedThreadGroupsAtom);
   const project = useAtomValue(
@@ -98,6 +100,7 @@ export function useLeadTitleMenu(
       canMoveWorkspace:
         canMoveWorkspaceBase && threadCanChangeProject(shell) && shell.archivedAt === null,
       canContinueElsewhere: canMoveThreads && threadCanStartHandoff(shell.handoff),
+      movesWhileWorking,
       canTurnIntoProject:
         shell.lineage.sideChat !== true &&
         shell.worktreePath !== null &&

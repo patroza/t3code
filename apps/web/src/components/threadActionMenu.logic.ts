@@ -144,6 +144,8 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
+  /** Fork: its move waits for the turn by itself (state/movesWhileWorkingFork.ts). */
+  readonly movesWhileWorking?: boolean;
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
@@ -467,8 +469,8 @@ export function buildSidebarThreadMenuItems(
           {
             id: "continue-elsewhere" as const,
             label: resolve(msg("Continue on another machine…")),
-            // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
+            // A single thread's move waits for nothing: the server refuses one while a turn runs.
+            disabled: state.isRunning && state.movesWhileWorking !== true,
           },
         ]
       : []),
@@ -658,8 +660,8 @@ export function buildThreadActionMenuItems(
             id: "continue-elsewhere" as const,
             label: resolve(msg("Continue on another machine…")),
             icon: "monitor-up",
-            // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
+            // A single thread's move waits for nothing: the server refuses one while a turn runs.
+            disabled: state.isRunning && state.movesWhileWorking !== true,
           },
         ]
       : []),

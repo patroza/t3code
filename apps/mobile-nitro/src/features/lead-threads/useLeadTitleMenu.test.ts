@@ -28,6 +28,9 @@ vi.mock("../../navigation/splitView.ts", () => ({
 }));
 vi.mock("../../state/newChat.ts", () => ({ beginNewChat: vi.fn(), updateNewChat: vi.fn() }));
 vi.mock("../../state/peerLinks.ts", () => ({ useCanMoveThreads: () => false }));
+vi.mock("../../state/movesWhileWorkingFork.ts", () => ({
+  useOpenThreadMovesWhileWorking: () => false,
+}));
 vi.mock("../../state/registry.ts", () => ({ appAtomRegistry: { get: vi.fn() } }));
 vi.mock("../../state/server.ts", () => ({
   serverEnvironment: {

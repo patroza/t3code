@@ -21,6 +21,8 @@ import { expect, it } from "vite-plus/test";
 import { threadKey } from "./entities.ts";
 import {
   createFamilyMoves,
+  createMovesWhileWorking,
+  familyKey,
   familyMoveOf,
   familyMovePage,
   type FamilyMoveView,
@@ -152,6 +154,60 @@ it("finds a family on every machine, each thread before those under it", () => {
     [0, "new", WORKSHOP],
     [1, "Checkout rewrite", LAPTOP],
   ]);
+});
+
+it("lets a lead or a thread with others under it leave while it works, and no single one", () => {
+  const registry = AtomRegistry.make();
+  const all: Machines = {
+    ...family(),
+    [LAPTOP]: [
+      ...family()[LAPTOP],
+      shell("parent"),
+      shell("child", below("parent")),
+      shell("only an old one"),
+      shell("archived", { ...below("only an old one"), archivedAt: v2Now }),
+      shell("sent away"),
+    ],
+  };
+  const isOld = Atom.make(false);
+  const readDetails: Array<string> = [];
+  const moves = createMovesWhileWorking({
+    serverConfigsAtom: Atom.make(
+      (get) =>
+        new Map(
+          Object.keys(all).map((label) => [
+            EnvironmentId.make(label),
+            { environment: { label, capabilities: get(isOld) ? {} : { familyMove: true } } },
+          ]),
+        ) as unknown as Atom.Type<Input["serverConfigsAtom"]>,
+    ),
+    snapshotAtom: Atom.family((id: EnvironmentId) =>
+      Atom.make({ threads: all[id] } as unknown as OrchestrationV2ShellSnapshot),
+    ),
+    connectionPhaseAtom: () => Atom.make("connected" as const),
+    subagentsAtom: ({ threadId }) => {
+      readDetails.push(threadId);
+      const remoteChild = { ...ref("Attic", "there"), label: "Attic" };
+      return Atom.make({
+        subagents: threadId === "sent away" ? [{ remoteChild, title: "There" }] : [],
+      } as unknown as Atom.Type<ReturnType<Input["subagentsAtom"]>>);
+    },
+  });
+  const listed = (id: string, machine = LAPTOP) =>
+    registry.get(moves.listedAtom(familyKey(ref(machine, id))));
+  expect(["Release 4.2", "parent"].map((id) => listed(id))).toEqual([true, true]);
+  expect(["child", "only an old one", "sent away"].map((id) => listed(id))).toEqual([
+    false,
+    false,
+    false,
+  ]);
+  // A list of many threads opens none of them.
+  expect(readDetails).toEqual([]);
+  expect(registry.get(moves.openAtom(familyKey(ref(LAPTOP, "sent away"))))).toBe(true);
+  expect(registry.get(moves.openAtom(familyKey(ref(LAPTOP, "child"))))).toBe(false);
+  // A server too old for the move of a family still refuses while a turn runs.
+  registry.set(isOld, true);
+  expect(listed("Release 4.2")).toBe(false);
 });
 
 type Input = Parameters<typeof createFamilyMoves>[1];

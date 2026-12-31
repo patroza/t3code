@@ -60,6 +60,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
+import { useOpenThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
 import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import {
@@ -323,6 +324,7 @@ export function CommandPalette(props: {
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
+  const movesWhileWorking = useOpenThreadMovesWhileWorking(activeThreadRef);
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
     () =>
@@ -532,7 +534,7 @@ export function CommandPalette(props: {
         canMoveThreads &&
         activeThread != null &&
         threadCanStartHandoff(activeThread.handoff) &&
-        threadRuntimeCanArchive(activeThread.runtime)
+        (movesWhileWorking || threadRuntimeCanArchive(activeThread.runtime))
       ) {
         actions.push({
           key: "continueElsewhere",
@@ -615,6 +617,7 @@ export function CommandPalette(props: {
     canTriage,
     canShareWithGuest,
     canMoveThreads,
+    movesWhileWorking,
     canMoveWorkspace,
     navigation,
     projects,

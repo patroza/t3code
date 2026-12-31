@@ -80,6 +80,7 @@ import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { listedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import { environmentThreadShells, warmThread } from "../../state/threads.ts";
@@ -1526,6 +1527,10 @@ function ThreadListRowView(props: ThreadRowData) {
       canShareWithGuest: canShareWithGuest(sharePermitted, config),
       canMoveWorkspace,
       canContinueElsewhere,
+      movesWhileWorking: listedThreadMovesWhileWorking({
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+      }),
       canTurnIntoProject:
         thread.lineage.sideChat !== true &&
         thread.worktreePath !== null &&
@@ -2015,6 +2020,7 @@ function threadRowMenu(input: {
   readonly canShareWithGuest: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
+  readonly movesWhileWorking: boolean;
   readonly canTurnIntoProject: boolean;
   readonly canGroupThreads: boolean;
   readonly threadGroups: ReadonlyArray<ThreadGroup>;
@@ -2188,7 +2194,7 @@ function threadRowMenu(input: {
             id: "continue-elsewhere",
             title: m(msg("Continue on another machine")),
             image: "arrow.up.right",
-            disabled: !threadRuntimeCanArchive(thread.runtime),
+            disabled: !threadRuntimeCanArchive(thread.runtime) && !input.movesWhileWorking,
           },
         ]
       : []),

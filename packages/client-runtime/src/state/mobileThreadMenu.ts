@@ -85,6 +85,8 @@ export interface MobileThreadMenuInput {
   readonly canShareWithGuest: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
+  /** Its move waits for the turn by itself, see `createMovesWhileWorking`. */
+  readonly movesWhileWorking: boolean;
   readonly canTurnIntoProject: boolean;
   readonly canGroupThreads: boolean;
   readonly threadGroups: ReadonlyArray<ThreadGroup>;
@@ -420,7 +422,7 @@ export function buildMobileThreadTitleMenu(
             title: resolve(msg("Continue on another machine")),
             icon: "arrow.up.right",
             group: "organize" as const,
-            ...(!canArchive ? { disabled: true } : {}),
+            ...(!canArchive && !input.movesWhileWorking ? { disabled: true } : {}),
           },
         ]
       : []),

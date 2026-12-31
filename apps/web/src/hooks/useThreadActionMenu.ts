@@ -109,6 +109,8 @@ export function useThreadActionMenu(input: {
   readonly canShareWithGuest: boolean;
   /** Omitted in the command palette, which lists the lead actions itself. */
   readonly leadMenu?: LeadThreadMenu;
+  /** Fork: whether its move waits for the turn by itself (state/movesWhileWorkingFork.ts). */
+  readonly movesWhileWorking?: (threadRef: ScopedThreadRef) => boolean;
   /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
@@ -209,6 +211,7 @@ export function useThreadActionMenu(input: {
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+        movesWhileWorking: input.movesWhileWorking?.(threadRef) ?? false,
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },
