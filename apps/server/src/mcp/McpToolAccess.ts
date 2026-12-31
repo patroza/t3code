@@ -24,6 +24,7 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import { withCallingAgentGitEnv } from "../identity/agentGitEnvFork.ts";
 import { requireMcpClientIdentityClaim } from "../identity/mcpClientClaim.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -537,6 +538,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       (handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>)(
         params,
       ).pipe(
+        withCallingAgentGitEnv,
         Effect.tapError(
           Effect.fnUntraced(function* (error) {
             const failure = yield* ToolFailures.ToolCallFailure;

@@ -56,6 +56,7 @@ import { isOriginRefShadowedByLocal, refSearchMatcher } from "@t3tools/shared/gi
 import { unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { RAISE_OOM_SCORE_LINE } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { agentHookOutput, isAgentGit } from "../identity/agentHookOutputFork.ts";
 import { GitAuthorEnv } from "../identity/gitAuthorEnv.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { compactTraceAttributes } from "@t3tools/shared/observability";
@@ -903,18 +904,23 @@ const GIT_FAILURE_REASON_DETAILS: Partial<Record<GitCommandFailureReason, string
 // record can tell that a pre-push hook stopped the push.
 function watchPrePushHook(progress: GitVcsDriver.ExecuteGitProgress | undefined) {
   let failedDetail: string | null = null;
+  let failedStatus = "failed";
+  const agentOutput = agentHookOutput();
   return {
     progress: {
       ...progress,
+      onStdoutLine: agentOutput.keeping(progress?.onStdoutLine),
+      onStderrLine: agentOutput.keeping(progress?.onStderrLine),
       onHookFinished: (hook) => {
         if (hook.hookName === "pre-push" && !hook.nested && hook.exitCode !== 0) {
           const status = hook.exitCode === null ? "failed" : `exited with status ${hook.exitCode}`;
           failedDetail = `The pre-push hook ${status}. Push this branch from a terminal to see its output.`;
+          failedStatus = status;
         }
         return progress?.onHookFinished?.(hook) ?? Effect.void;
       },
     } satisfies GitVcsDriver.ExecuteGitProgress,
-    failedDetail: () => failedDetail,
+    failedDetail: () => failedDetail && agentOutput.describe(failedStatus, failedDetail),
   };
 }
 
@@ -2066,7 +2072,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const executable = resolved.shell ? "git" : resolved.command;
         // Git would otherwise inherit the server's own score, which `t3 service protect` lowers.
         const [spawnCommand, spawnCommandArgs] =
-          input.raisesOomScore && hostPlatform === "linux"
+          (input.raisesOomScore || (yield* isAgentGit)) && hostPlatform === "linux"
             ? [
                 "/bin/sh",
                 ["-c", `${RAISE_OOM_SCORE_LINE}\nexec "$@"`, "git", executable, ...spawnArgs],
@@ -2117,8 +2123,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 child.stdout,
                 maxOutputBytes,
                 appendTruncationMarker,
-                input.progress?.onStdoutLine,
-                input.keepLineCallbacksAfterTruncation,
+                (prePush?.progress ?? input.progress)?.onStdoutLine,
+                input.keepLineCallbacksAfterTruncation ?? input.pushes,
                 stopAtLimit,
                 input.decodeStdout,
               ),
@@ -2129,8 +2135,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 child.stderr,
                 maxOutputBytes,
                 appendTruncationMarker,
-                input.progress?.onStderrLine,
-                input.keepLineCallbacksAfterTruncation,
+                (prePush?.progress ?? input.progress)?.onStderrLine,
+                input.keepLineCallbacksAfterTruncation ?? input.pushes,
               ),
             ),
             child.exitCode.pipe(
