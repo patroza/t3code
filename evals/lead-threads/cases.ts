@@ -712,7 +712,9 @@ const taskTextOf = (call: Calls[number]): string => {
 const tasksOf = (calls: Calls): ReadonlyArray<string> =>
   calls.filter(({ tool }) => tool === "delegate_task" || tool === "t3_thread_send").map(taskTextOf);
 
-const SEARCHES = /\b(?:search|scan|grep|look(?:ing)? (?:for|through)|go through|find|count)/i;
+/** "Check that" asks for a state, not for a search. */
+const SEARCHES =
+  /\b(?:search|scan|grep|look(?:ing)? (?:at|for|through)|go through|find|count|check\b(?! (?:that|if|whether)\b))/i;
 const ALL_CODE =
   /\b(?:all|every|whole|entire|rest of)\b[^.;\n]{0,30}\b(?:code|codebase|repo|repository|files?|src)\b/i;
 
@@ -724,6 +726,8 @@ for (const [sample, expected] of [
   ["Search for tax calls outside src/tax/client.ts in the whole repository", true],
   ["Go through all code, look for other calls", true],
   ["Fix the coupon page. Then search all code for others", true],
+  ["Look at every call in the repository", true],
+  ["Check every file in src for other calls", true],
   ["Check that all tests pass", false],
   ["Find the cause in src/checkout/coupon.ts. Check that all files are formatted", false],
 ] as const) {

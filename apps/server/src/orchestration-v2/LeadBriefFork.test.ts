@@ -982,6 +982,25 @@ it("keeps earlier answers when a note adds a case, until the user answers again"
   const asked = noted("asked", "other wording once, agreed; card open");
   assert.equal(detailOf(asked), "other wording once, agreed; card open");
   assert.equal(detailOf(noted("agreed", "rule b", asked)), "rule b");
+
+  const refused: StoredBrief = {
+    ...PREVIOUS,
+    ruleStates: [{ id: "3", state: "once", detail: "one page only" }],
+  };
+  const back = noted("unasked", "seen again", refused);
+  assert.deepEqual(back.ruleStates, [
+    { id: "3", state: "unasked", detail: "other wording once; seen again" },
+  ]);
+  // The no alone is no reason to ask again.
+  assert.notInclude(freshPrompt(back, []), "unfinished");
+  // A yes to another wording does not win over it.
+  const joined = briefOf(
+    { repeated: [{ id: "3.2", sameAs: "3" }] },
+    { ...back, ruleStates: [...back.ruleStates!, { id: "3.2", state: "agreed", detail: "" }] },
+  );
+  assert.deepEqual(joined.ruleStates, [
+    { id: "3", state: "unasked", detail: "other wording once, agreed; seen again" },
+  ]);
 });
 
 it("lets no stuck rule keep the others waiting for good", () => {

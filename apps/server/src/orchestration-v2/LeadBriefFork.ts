@@ -65,7 +65,7 @@ const RULE_STATES = [...NOTE_RULE_STATES, "planned"] as const;
  * How far the lint rule or test for a wish is.
  * `unasked`: collected, not on a card yet; `asked`: card open; `agreed`: user said yes, not being built;
  * `building`: thread or PR at it; `working`: on main; `once`: only this once or refused;
- * `none`: not about how code is written, or solved without a check; `planned`: legacy, unsorted.
+ * `none`: not about how code is written, or its agreed solution without a check is on main; `planned`: legacy, unsorted.
  */
 interface RuleState {
   readonly id: string;
@@ -220,7 +220,7 @@ export const LeadNote = Schema.Struct({
     }),
   ).annotate({
     description:
-      "How far the lint rule or test is that holds a lasting wish about how code is written. unasked: collected, not on a card yet. asked: card open waiting for the user's yes. agreed: user said yes, not being built yet. building: a thread or pull request is at it. working: on the main branch and refuses every part of the wish. once: user chose only this once or refused. none: everything else, also solved without a check, product behavior, how you work, one-offs. Ids with the same state and detail go into one entry. Only new and changed states.",
+      "How far the lint rule or test for a lasting wish on how code is written is. unasked: collected, not on a card yet. asked: card open, no answer yet. agreed: user said yes, not built yet. building: a thread or pull request is at it. working: on the main branch and refuses every part of the wish. once: user chose only this once or refused. none: everything else: an agreed solution without a check, once on main; product behavior; how you work; one-offs. Ids with the same state and detail go into one entry. Only new and changed states.",
   }),
   passedOn: Schema.Array(
     Schema.Struct({
@@ -516,11 +516,12 @@ function mergeRuleStates(input: {
       if (unclear || !stated.has(id)) continue;
       const existing = states.get(id);
       if (existing !== undefined && regressesRuleState(existing.state, state)) continue;
-      // Until the user answers again, earlier answers to other wordings must not get lost.
-      const answers = isAnswered(state) ? undefined : OUTVOTED.exec(existing?.detail ?? "")?.[1];
+      // Until the user answers again, their earlier answers must not get lost.
+      const answers = new Set(isAnswered(state) ? [] : earlierAnswers(existing?.detail ?? ""));
+      if (!isAnswered(state) && existing?.state === "once") answers.add("once");
       const words = [
-        ...(answers === undefined ? [] : [`other wording ${answers}`]),
-        answers === undefined ? detail : detail.replace(OUTVOTED, ""),
+        ...(answers.size === 0 ? [] : [`other wording ${[...answers].join(", ")}`]),
+        answers.size === 0 ? detail : detail.replace(OUTVOTED, ""),
       ];
       states.set(id, {
         id,
@@ -592,8 +593,10 @@ interface MergingWish {
   readonly merged: boolean;
 }
 
-/** The answers that did not count in a merge, at the start of a state's detail. */
+/** Earlier answers, at the start of a state's detail: outvoted in a merge, or a no before the wish came up again. */
 const OUTVOTED = /^other wording ([a-z, ]+)(?:; |$)/;
+const earlierAnswers = (detail: string) =>
+  (OUTVOTED.exec(detail)?.[1]?.split(", ") ?? []) as ReadonlyArray<RuleStateWord>;
 
 /**
  * The state of a wish that others go into. The latest answer or open card counts. A yes also holds
@@ -611,7 +614,7 @@ function mergeStates(
   const answered = all.filter(({ state }) => isAnswered(state) || state === "asked");
   const open = all.filter((one) => !answered.includes(one));
   const answers = all.flatMap(({ state, detail }) => [
-    ...((OUTVOTED.exec(detail)?.[1]?.split(", ") ?? []) as ReadonlyArray<RuleStateWord>),
+    ...earlierAnswers(detail),
     ...(isAnswered(state) ? [state] : []),
   ]);
 
@@ -627,6 +630,11 @@ function mergeStates(
   if (answered.length + answers.length > 0 && open.some(({ merged }) => merged)) {
     possible.add("unasked");
   }
+  // So does one that came up again after a no: a yes to the other wording doesn't answer it.
+  const hidesNo = all.some(
+    (one) => !isAnswered(one.state) && earlierAnswers(one.detail).includes("once"),
+  );
+  if (hidesNo && [...possible].some(isYes)) possible.add("unasked");
   let state: RuleStateWord;
   // The note itself says that no rule can hold the wish that stays.
   if (ruledOut && !answered.some((one) => isLater(one, staying))) state = "none";
@@ -666,8 +674,7 @@ const withoutState = ({ decisions, passedOn, ruleStates = [] }: Kept): ReadonlyA
 const isAgreedWork = ({ state }: RuleState): boolean => state === "agreed" || state === "building";
 /** The user said yes to one wording, and it is not known whether that still holds. */
 const hidesYes = ({ state, detail }: RuleState): boolean =>
-  state === "unasked" &&
-  (OUTVOTED.exec(detail)?.[1]?.split(", ") ?? []).some((word) => isYes(word as RuleStateWord));
+  state === "unasked" && earlierAnswers(detail).some(isYes);
 const isUnclear = (one: RuleState): boolean =>
   one.state === "asked" || one.state === "planned" || hidesYes(one);
 
@@ -721,7 +728,7 @@ function unfinishedRules(brief: StoredBrief): string | null {
     const hasAsked = next.some(({ state }) => state === "asked");
     const hasPlanned = next.some(({ state }) => state === "planned");
     const askedNote = hasAsked
-      ? " For any marked `asked`: leave it alone if the user chose only this once; if the user answered yes, follow it up; with neither card nor answer, it counts as `unasked`."
+      ? " Any marked `asked`: if the user said yes to that card, follow it up; only this once: leave it; neither card nor answer: it is `unasked`. `other wording` is no answer."
       : "";
     const unaskedNote = next.some(hidesYes)
       ? " Any marked `unasked` had a yes, and maybe a no, to another wording: before you end this turn, ask on one card for all of them which answer holds."
