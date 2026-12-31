@@ -619,8 +619,38 @@ it.effect(
         yield* TestClock.adjust("10 seconds");
         assert.lengthOf(desktop.shown, 1);
         assert.lengthOf(server.sent, 1);
+
+        // It left the screen long ago, and only now gets to say so.
+        yield* server.phone(true);
+        yield* TestClock.adjust("35 minutes");
+        yield* desktop.use;
+        yield* TestClock.adjust("10 seconds");
+        yield* server.phone(false);
+        yield* server.ask(childAsks("c"));
+        yield* TestClock.adjust("10 seconds");
+        assert.lengthOf(desktop.shown, 2);
       }),
     ),
+);
+
+it.effect("the computer gets what turns out to have reached no phone", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer({ error: "DeviceNotRegistered" });
+      yield* server.turnOn();
+      const desktop = yield* makeComputer("desktop");
+      yield* desktop.connect(server);
+      yield* TestClock.adjust("10 seconds");
+      yield* server.phone(true);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual([desktop.shown.length, server.sent.length], [0, 1]);
+      // Apple's answer comes half a minute later.
+      yield* TestClock.adjust("30 seconds");
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual([desktop.shown.length, server.sent.length], [1, 1]);
+    }),
+  ),
 );
 
 it.effect("each server asks the same computer, whichever one is used there", () =>
@@ -1219,6 +1249,47 @@ it.effect("takes an answer from the notification once, however often it arrives"
         server.sent.flatMap(([one]) => one!.data.leadHandled ?? []),
         2,
       );
+    }),
+  ),
+);
+
+it.effect("only an answer that ends a question counts as use of the phone", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      const { give, state } = yield* makeAnswering(server);
+      const child = thread("child", { ...under("lead"), ...asksCard("q-child") });
+      yield* server.ask(child);
+      yield* TestClock.adjust("10 seconds");
+      assert.lengthOf(server.sent, 1);
+      const desktop = yield* makeComputer("desktop");
+      yield* desktop.connect(server);
+      // Without the silent ones that take a question off the phone.
+      const onEach = () => [
+        desktop.shown.length,
+        server.sent.filter(([one]) => one?.data.leadHandled === undefined).length,
+      ];
+
+      state.isDisabled = true;
+      yield* desktop.use;
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual(yield* give(child, { choice: 1 }), "refused");
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(onEach(), [1, 1]);
+
+      state.isDisabled = false;
+      assert.strictEqual(yield* give(child, { choice: 1 }), "accepted");
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(onEach(), [1, 2]);
+
+      yield* desktop.use;
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual(yield* give(child, { choice: 1 }), "accepted");
+      yield* server.ask(childAsks("c"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(onEach(), [2, 2]);
     }),
   ),
 );

@@ -116,7 +116,7 @@ To answer later, select the clock on a question or approval, in the lead or in t
 
 T3 Code can tell you when something under a lead waits for you: on the computer you use, or on your iPhone when you are not at one. It does not need T3 Connect.
 
-**On your computer,** the desktop app does this from the start. The switch is **Notify me when a lead needs me** in **Settings → Notifications**, and applies to that computer only. In a browser it starts switched off, and the browser asks for your permission. It needs an HTTPS address. Selecting a notification opens the thread that asks, at its question. When several things wait, it opens the lead or the list.
+**On your computer,** the desktop app does this from the start. The switch is **Notify me when a lead needs me** in **Settings → General → Notifications**, and applies to that computer only. In a browser it starts switched off, and the browser asks for your permission. It needs an HTTPS address. Selecting a notification opens the thread that asks, at its question. When several things wait, it opens the lead or the list.
 
 **On your iPhone,** it also works while the app is closed:
 
@@ -128,6 +128,7 @@ If you do not see a switch, no connected server has the feature. On the iPhone, 
 ### Where it appears
 
 - **On the computer you used last,** while you use it. In the desktop app, activity anywhere on that computer counts while it is awake and unlocked; in a browser, typing, clicking, scrolling or moving the mouse in T3 Code counts. An app that is only open does not. If you used T3 Code on your phone after that, or answered on a notification there, your phone gets it, also once it is locked.
+- **On a shared computer,** turn on **Only count this computer while I use T3 Code** in the desktop app, under **Settings → General → Notifications**. Then games, videos or other people using it do not bring notifications there, and about 3 minutes after you last used T3 Code on it they go to your iPhone or another computer you use.
 - **On your iPhone** when you are not at a computer: after 3 minutes without input, or about a minute after the app closed, the laptop went to sleep or the connection was lost. It also goes there when you used the iPhone app last.
 - **First on the computer, then on the iPhone,** when you leave without answering. That happens once, and not if the question was answered or taken back.
 - When the computer does not show it, for example because its system blocks notifications, the iPhone gets it at once.
@@ -165,7 +166,7 @@ Once what a notification asks for no longer waits, it disappears from every devi
 - **Select it** to open the lead. On a computer it goes to the exact place where the question was asked, unless it is about several. When several leads wait, the list of everything that waits opens.
 - **What it says:** the lead's name and the question, shortened if it is long. For an approval, or when several questions come together, it says “Needs you”. On the iPhone, the notification passes through Expo and Apple, so the question's text stays out of it unless you turn on **Show the question**. On a computer it does not leave the connection to your server.
 - **Turning the iPhone switch off** works at once on every server the app reaches. A server it cannot reach may still notify you. The switch names it, and turns it off when the app next connects to it.
-- After a server restarts, it waits up to a minute for your computers to reconnect before it uses the iPhone.
+- After a server restarts, it no longer knows which device you used last, and waits up to a minute for your computers to reconnect before it uses the iPhone.
 - Each server notifies you about its own threads. When a lead's thread runs on another machine, that machine sends the notification, provided the lead's own server has contacted it since it last started.
 - While this is on for a computer, **Thread notifications** there leave out the questions of leads, so you do not get them twice.
 

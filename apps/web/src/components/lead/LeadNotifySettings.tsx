@@ -9,6 +9,7 @@ import {
   setLeadNotifyOn,
   testLeadNotify,
 } from "../../state/leadNotifyFork";
+import { onlyAppUseAtom, setOnlyAppUse } from "../../state/appUseFork";
 import { SettingsRow } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -33,37 +34,66 @@ export function LeadNotifySettings() {
     : gt`Your browser blocks notifications. Allow them for this page and try again. They need HTTPS.`;
 
   return (
+    <>
+      <SettingsRow
+        title={gt`Notify me when a lead needs me`}
+        description={
+          <T>
+            For questions and approvals under your leads, on the computer you used last. When you
+            are away from it, your phone gets them.
+          </T>
+        }
+        status={problem}
+        devicePreference
+        control={
+          <div className="flex items-center gap-2">
+            {on ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void run(async () => ((await testLeadNotify()) ? null : blocked))}
+              >
+                <T>Send a test notification</T>
+              </Button>
+            ) : null}
+            <Switch
+              checked={on}
+              disabled={busy}
+              aria-label={gt`Notify me when a lead needs me`}
+              onCheckedChange={(next) =>
+                void run(async () => ((await setLeadNotifyOn(next)) === next ? null : blocked))
+              }
+            />
+          </div>
+        }
+      />
+      {isElectron ? <OnlyAppUseSetting disabled={!on} /> : null}
+    </>
+  );
+}
+
+/** Not in a browser, which counts only its own page anyway. */
+function OnlyAppUseSetting({ disabled }: { readonly disabled: boolean }) {
+  const gt = useGT();
+  const on = useAtomValue(onlyAppUseAtom);
+  return (
     <SettingsRow
-      title={gt`Notify me when a lead needs me`}
+      title={gt`Only count this computer while I use T3 Code`}
       description={
         <T>
-          For questions and approvals under your leads, on the computer you used last. When you are
-          away from it, your phone gets them.
+          For a shared computer. Games, videos or other people using it won't bring lead
+          notifications here.
         </T>
       }
-      status={problem}
       devicePreference
       control={
-        <div className="flex items-center gap-2">
-          {on ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void run(async () => ((await testLeadNotify()) ? null : blocked))}
-            >
-              <T>Send a test notification</T>
-            </Button>
-          ) : null}
-          <Switch
-            checked={on}
-            disabled={busy}
-            aria-label={gt`Notify me when a lead needs me`}
-            onCheckedChange={(next) =>
-              void run(async () => ((await setLeadNotifyOn(next)) === next ? null : blocked))
-            }
-          />
-        </div>
+        <Switch
+          checked={on}
+          disabled={disabled}
+          aria-label={gt`Only count this computer while I use T3 Code`}
+          onCheckedChange={setOnlyAppUse}
+        />
       }
     />
   );

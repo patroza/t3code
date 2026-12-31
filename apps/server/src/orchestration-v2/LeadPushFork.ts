@@ -212,6 +212,8 @@ interface PushMessage {
 type Wake =
   | { readonly type: "asked"; readonly threadId: ThreadId }
   | { readonly type: "check" }
+  /** No phone has the app any more that it was sent to. */
+  | { readonly type: "undelivered"; readonly id: string }
   | {
       readonly type: "connected";
       readonly deviceId: string;
@@ -724,7 +726,11 @@ export const make = Effect.gen(function* () {
         if (problem === "unregistered" && token !== undefined) gone.push(token);
         else yield* Effect.logWarning("a phone notification was not delivered", { problem });
       }
-      if (gone.length > 0) yield* forget(gone);
+      if (gone.length === 0) return;
+      yield* forget(gone);
+      if (messages.every(({ token }) => gone.includes(token))) {
+        yield* Queue.offer(queue, { type: "undelivered", id });
+      }
     },
     // Only the kind of failure: the request in the cause holds the phone's address.
     Effect.catch((error) =>
@@ -1029,8 +1035,9 @@ export const make = Effect.gen(function* () {
         }
         yield* Effect.logInfo("a lead notification goes out", {
           to: shown?.deviceId ?? (hasPhone ? "phone" : "nobody"),
+          // Of several tabs in one browser the one used last decides, and it comes first.
           computersIdleMs: Object.fromEntries(
-            answering.map(({ deviceId, idleMs }) => [deviceId, idleMs]),
+            answering.toReversed().map(({ deviceId, idleMs }) => [deviceId, idleMs]),
           ),
           phoneUsedMsAgo: Number.isFinite(phoneAt) ? now - phoneAt : null,
         });
@@ -1095,6 +1102,18 @@ export const make = Effect.gen(function* () {
   /** Everything but a new question, which waits for others first. */
   const answerWake = Effect.fnUntraced(function* (wake: Exclude<Wake, { type: "asked" }>) {
     if (wake.type === "connected") return yield* reconcile(wake);
+    if (wake.type === "undelivered") {
+      return yield* updateState(({ onPhones = [], waiting = [], ...state }) => {
+        const again = onPhones
+          .filter(({ id }) => id === wake.id)
+          .map(({ threadId, keys }) => ({ threadId, keys, shown: null }));
+        return {
+          ...state,
+          onPhones: onPhones.filter(({ id }) => id !== wake.id),
+          waiting: [...waiting, ...again],
+        };
+      });
+    }
     // One answer is several events.
     yield* Effect.sleep("500 millis");
     checkQueued = false;
@@ -1303,6 +1322,11 @@ export const make = Effect.gen(function* () {
           : answerCommand(target, item.questions, watch)
         : null;
     if (command === null) return request.status === "pending" ? "refused" : "over";
+    // One that arrives again is accepted as well, but nobody used the phone for it.
+    const accepted = Effect.as(
+      request.status === "pending" ? phoneUse.note : Effect.void,
+      "accepted" as const,
+    );
     /** Null when it is taken, now or before. */
     const failureOf = (attempt: OrchestrationV2Command) =>
       dispatch(attempt).pipe(Effect.as(null), Effect.catch(Effect.succeed));
@@ -1312,7 +1336,7 @@ export const make = Effect.gen(function* () {
           ? command
           : { ...command, commandId: CommandId.make(`${command.commandId}:${tries}`) };
       const failure = yield* failureOf(attempt);
-      if (failure === null) return "accepted";
+      if (failure === null) return yield* accepted;
       // The engine repeats a refusal for good, though its reason may be gone. The next id is only
       // tried after this one was refused, and a question ends once, so two never both count.
       if (isRefusedBefore(failure)) continue;
@@ -1321,7 +1345,7 @@ export const make = Effect.gen(function* () {
       }
       // It may have been this very answer, stored before something after it failed.
       const again = yield* failureOf(attempt);
-      if (again === null) return "accepted";
+      if (again === null) return yield* accepted;
       return isRefusedBefore(again) ? "over" : yield* Effect.fail(again);
     }
     return "refused";
@@ -1391,7 +1415,6 @@ export const make = Effect.gen(function* () {
         const outcome = pending ? ("refused" as const) : ("over" as const);
         return { outcome, proof: outcomeProof(key, signature, outcome) };
       }
-      yield* phoneUse.note;
       const outcome = yield* giveAnswer(
         watch.answers !== undefined
           ? { threadId, requestId, answers: watch.answers }
@@ -1402,7 +1425,6 @@ export const make = Effect.gen(function* () {
       return { outcome, proof: outcomeProof(key, signature, outcome) };
     }
     const given = Option.getOrNull(decodeLeadAnswer(body));
-    if (given !== null) yield* phoneUse.note;
     const outcome =
       given === null || phone.asked?.includes(given.requestId) !== true
         ? "refused"
