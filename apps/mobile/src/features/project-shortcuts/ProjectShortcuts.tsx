@@ -12,8 +12,8 @@ import { LeadQuickAddButton, useHasLeads } from "../lead-threads/LeadQuickAddBut
 import { NeedsYouChip } from "../lead-threads/NeedsYouChip";
 
 /**
- * HomeScreen's hook above the thread filters: what needs the user while something does, then a
- * button per pinned project. Tap one again for all. Quick add keeps its place at the end.
+ * HomeScreen's hook above the thread filters: the way to the overview, then a button per pinned
+ * project. Tap one again for all. Quick add keeps its place at the end.
  */
 export function ProjectShortcuts(props: {
   readonly scopes: ReadonlyArray<HomeProjectScope>;
@@ -24,7 +24,6 @@ export function ProjectShortcuts(props: {
 }) {
   const gt = useGT();
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
-  const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
   const shortcuts = projectShortcuts({
     groups: props.scopes.filter((scope) => !scope.archived),
     activeKeys: props.selectedKey === null ? [] : [props.selectedKey],
@@ -32,7 +31,6 @@ export function ProjectShortcuts(props: {
     askingLeads,
   });
   const hasLeads = useHasLeads();
-  if (shortcuts.length === 0 && waiting === null && !hasLeads) return null;
   return (
     <View
       className="flex-row"
@@ -44,7 +42,7 @@ export function ProjectShortcuts(props: {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingLeft: 20, paddingRight: 8, gap: 8 }}
       >
-        {waiting === null ? null : <NeedsYouChip count={waiting} />}
+        <NeedsYouChip />
         {shortcuts.map((shortcut) => {
           const project = shortcut.representative;
           return (

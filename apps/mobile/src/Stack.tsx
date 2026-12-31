@@ -280,7 +280,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
-  NeedsYou: msg("Needs you"),
+  NeedsYou: msg("Overview"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,

@@ -10,6 +10,12 @@ it.each([
   ["../home/HomeScreen.tsx", "<ProjectShortcuts"],
   ["../threads/ThreadNavigationSidebar.tsx", "<ProjectShortcuts"],
   ["../../../../mobile-nitro/src/features/home/HomeScreen.tsx", "useProjectShortcutChips("],
+  // Android has no filter chips, but these: above the threads and above the empty list.
+  ["../../../../mobile-nitro/src/features/home/HomeScreen.tsx", "? shortcutChips : rowChips"],
+  [
+    "../../../../mobile-nitro/src/features/home/HomeScreen.tsx",
+    "<MenuChips groups={shortcutChips}",
+  ],
   ["../../../../web/src/components/Sidebar.tsx", "<SidebarProjectShortcuts"],
 ])("%s keeps %s", (file, hook) => {
   expect(readSource(file)).toContain(hook);

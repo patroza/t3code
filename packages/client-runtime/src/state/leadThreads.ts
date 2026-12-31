@@ -131,7 +131,7 @@ export {
 export {
   cardDraftsAtom,
   type NeedsYouEntry,
-  needsYouLabel,
+  overviewLabel,
   waitingSinceLabel,
 } from "./needsYou.ts";
 
@@ -163,6 +163,15 @@ export interface LeadChild {
   /** The user put it under the lead. It has a life of its own, so stopping the lead spares it. */
   readonly linked: boolean;
 }
+
+/** What a row of a lead's list draws. The overview draws its rows the same way. */
+export type LeadRowChild = Pick<LeadChild, "title" | "reason" | "receded" | "machine"> &
+  Partial<Pick<LeadChild, "question" | "readOnly">> & {
+    /** Null when there is nothing to open. */
+    readonly thread: ScopedThreadRef | null;
+    /** Null when nothing is known about what it does now. */
+    readonly mark: LeadChildMark | null;
+  };
 
 /** A lead another thread can be put under. */
 export interface LeadThreadActions {
@@ -306,19 +315,23 @@ function pullRequestStep(link: ThreadPullRequestLink, authored: boolean): OpenPu
   return reviewDecision === "approved" ? "approved" : "unknown";
 }
 
+const isAuthored = (thread: OrchestrationV2ThreadShell, link: ThreadPullRequestLink): boolean => {
+  if (link.source === "created" || link.source === "manual") return true;
+  const branch = thread.branchPullRequest && legacyThreadPullRequestKey(thread.branchPullRequest);
+  return branch != null && threadPullRequestKeysEqual(link, branch);
+};
+
 /**
  * The thread's open pull requests, most pressing first. As when the server settles it, its own go
  * before ones an agent linked in passing or that only share a stack.
  */
-function openPullRequests(thread: OrchestrationV2ThreadShell): ReadonlyArray<OpenPullRequest> {
-  const branch = thread.branchPullRequest && legacyThreadPullRequestKey(thread.branchPullRequest);
+export function openPullRequests(
+  thread: OrchestrationV2ThreadShell,
+): ReadonlyArray<OpenPullRequest> {
   const open = visibleThreadPullRequests(threadPullRequestsOf(thread))
     .filter(({ snapshot }) => snapshot === null || snapshot.state === "open")
     .map((link) => {
-      const authored =
-        link.source === "created" ||
-        link.source === "manual" ||
-        (branch != null && threadPullRequestKeysEqual(link, branch));
+      const authored = isAuthored(thread, link);
       const step = pullRequestStep(link, authored);
       // One it only reviews is its business, but not its to merge.
       return { link, step, own: authored || link.reviewTarget === true };
@@ -365,6 +378,50 @@ function pullRequestReason({ link, step }: OpenPullRequest): Msg | string {
         ? msg`${{ pullRequest }} checks passed`
         : msg`${{ pullRequest }} has no checks`;
   }
+}
+
+const STUCK_STEPS: ReadonlySet<OpenPullRequest["step"]> = new Set([
+  "conflict",
+  "failing",
+  "changes-requested",
+  "blocked",
+]);
+
+/**
+ * Why a thread that ended its turn cannot get further by itself. Null when nothing holds it. A
+ * failure holds it also once the user has seen it, unlike in the lists.
+ */
+export function leadChildBlock(
+  environmentId: EnvironmentId,
+  thread: OrchestrationV2ThreadShell,
+): LeadChildReason | null {
+  const { state, mark } = leadChildPresentation(environmentId, thread);
+  if (state !== "open" && state !== "ready") return null;
+  const stuck = openPullRequests(thread).find(
+    ({ link, step }) => STUCK_STEPS.has(step) && isAuthored(thread, link),
+  );
+  if (stuck !== undefined) return (resolve) => resolve(pullRequestReason(stuck));
+  return mark === "failed" || thread.status === "failed"
+    ? (resolve) => resolve(msg({ context: "thread status" })`Failed`)
+    : null;
+}
+
+/** The thread's last merge, once none of its own pull requests is open any more. */
+export function leadChildMerge(
+  thread: OrchestrationV2ThreadShell,
+): { readonly at: string; readonly reason: LeadChildReason } | null {
+  let last: { readonly at: string; readonly link: ThreadPullRequestLink } | null = null;
+  for (const link of visibleThreadPullRequests(threadPullRequestsOf(thread))) {
+    if (!isAuthored(thread, link)) continue;
+    const { snapshot } = link;
+    if (snapshot === null || snapshot.state === "open") return null;
+    const at = snapshot.state === "merged" ? snapshot.mergedAt : null;
+    if (at != null && (last === null || Date.parse(at) > Date.parse(last.at))) last = { at, link };
+  }
+  if (last === null) return null;
+  const { at, link } = last;
+  const pullRequest = linkedPullRequestMenuTitle(link);
+  return { at, reason: (resolve) => resolve(msg`${{ pullRequest }} merged`) };
 }
 
 /** One line for all of them: how many are ready, then what the most pressing one still needs. */
@@ -1914,6 +1971,7 @@ export function createLeadThreadAtoms<R, E>(
     quickAdd,
     briefAtom,
     enabledAtom,
+    leadIdsAtom,
     setLead,
     setStartsFresh,
     setCheckIn: checkIns.setCheckIn,

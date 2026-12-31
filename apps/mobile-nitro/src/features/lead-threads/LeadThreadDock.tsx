@@ -5,6 +5,7 @@ import {
   type LeadChild,
   type LeadCard,
   type LeadChildMark,
+  type LeadRowChild,
   leadBarSummary,
   type LeadBarPart,
 } from "@t3tools/client-runtime/state/lead-threads";
@@ -103,22 +104,31 @@ function useOpenChild(leadRef: ScopedThreadRef) {
   };
 }
 
-function ChildRow(props: {
-  readonly child: LeadChild;
-  readonly onOpen: (child: LeadChild) => void;
+export function ChildRow<Row extends LeadRowChild>(props: {
+  readonly child: Row;
+  readonly onOpen: (child: Row) => void;
+  /** What the row has in the overview. */
+  readonly overview?: {
+    readonly details: string;
+    readonly leading: ReactNode;
+    readonly trailing: ReactNode;
+  };
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { child } = props;
-  const icon = MARK_ICONS[child.mark];
-  const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+  const { child, overview } = props;
+  const icon = child.mark && MARK_ICONS[child.mark];
+  const details =
+    overview?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
   return (
     <Pressable
       accessibilityTitle={[child.title, details].filter(Boolean).join(", ")}
+      disabled={child.thread === null}
       onPress={() => props.onOpen(child)}
       layout={ROW_LAYOUT}
     >
-      <Icon name={icon.name} size={15} color={icon.color(theme)} />
+      {icon && <Icon name={icon.name} size={15} color={icon.color(theme)} />}
+      {overview?.leading}
       <View layout={{ flex: 1 }}>
         <Text
           fontSize={14}
@@ -133,7 +143,8 @@ function ChildRow(props: {
           </Text>
         ) : null}
       </View>
-      <Icon name="chevron.right" size={11} color={theme.iconMuted} />
+      {overview?.trailing}
+      {child.thread && <Icon name="chevron.right" size={11} color={theme.iconMuted} />}
     </Pressable>
   );
 }

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { needsYouLabel } from "@t3tools/client-runtime/state/lead-threads";
+import { overviewLabel } from "@t3tools/client-runtime/state/lead-threads";
 import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -14,8 +14,8 @@ import type { FilterGroup } from "../../ui/NavigationBar.tsx";
 import { useLeadQuickAddChip } from "../lead-threads/LeadQuickAdd.tsx";
 
 /**
- * HomeScreen's hook in front of its filter chips: what needs the user while something does, quick
- * add, then one per pinned project. Tap one again for all.
+ * HomeScreen's hook in front of its filter chips: the way to the overview, quick add, then one per
+ * pinned project. Tap one again for all.
  */
 export function useProjectShortcutChips(input: {
   readonly scopes: ReadonlyArray<HomeProjectScope>;
@@ -27,6 +27,8 @@ export function useProjectShortcutChips(input: {
 }): {
   readonly listChips: ReadonlyArray<FilterGroup | ChipButton>;
   readonly listChipsKey: string;
+  /** Without the filters, which Android has in its header. */
+  readonly shortcutChips: ReadonlyArray<ChipButton>;
 } {
   const { scopes, threads, selectedKey, onSelect, chips, chipsKey } = input;
   const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
@@ -47,30 +49,32 @@ export function useProjectShortcutChips(input: {
       active,
       needsYou,
     ]);
-    const needsYou = waiting === null ? null : m(needsYouLabel(waiting, onlySnoozed));
+    const overview = overviewLabel(waiting, onlySnoozed, m);
+    const shortcutChips: ReadonlyArray<ChipButton> = [
+      {
+        id: "needs-you",
+        label: overview,
+        icon:
+          waiting === null
+            ? "list.bullet.indent"
+            : waiting === 0
+              ? "clock"
+              : "questionmark.circle.fill",
+        onPress: () => openTabDetail("Chats", "NeedsYou"),
+      },
+      ...(quickAdd === null ? [] : [quickAdd]),
+      ...shortcuts.map((shortcut) => ({
+        id: `project-shortcut:${shortcut.key}`,
+        label: shortcut.title,
+        active: shortcut.active,
+        icon: shortcut.needsYou ? "questionmark.circle.fill" : "folder",
+        onPress: () => onSelect({ projectKey: shortcut.active ? null : shortcut.key }),
+      })),
+    ];
     return {
-      listChips: [
-        ...(needsYou === null
-          ? []
-          : [
-              {
-                id: "needs-you",
-                label: needsYou,
-                icon: waiting === 0 ? "clock" : "questionmark.circle.fill",
-                onPress: () => openTabDetail("Chats", "NeedsYou"),
-              },
-            ]),
-        ...(quickAdd === null ? [] : [quickAdd]),
-        ...shortcuts.map((shortcut) => ({
-          id: `project-shortcut:${shortcut.key}`,
-          label: shortcut.title,
-          active: shortcut.active,
-          icon: shortcut.needsYou ? "questionmark.circle.fill" : "folder",
-          onPress: () => onSelect({ projectKey: shortcut.active ? null : shortcut.key }),
-        })),
-        ...chips,
-      ],
-      listChipsKey: `${JSON.stringify([needsYou, quickAdd?.label, state])}${chipsKey}`,
+      shortcutChips,
+      listChips: [...shortcutChips, ...chips],
+      listChipsKey: `${JSON.stringify([overview, quickAdd?.label, state])}${chipsKey}`,
     };
   }, [
     scopes,

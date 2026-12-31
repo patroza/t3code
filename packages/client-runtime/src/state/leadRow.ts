@@ -14,6 +14,8 @@ import {
 } from "./projectGrouping.ts";
 import { shortProjectTitles } from "./projectShortcuts.ts";
 
+export * from "./overview.ts";
+
 /** The row items a lead draws itself, by layout key. */
 export const LEAD_PROJECTS_KEY = "lead-projects";
 export const LEAD_STATUS_KEY = "lead-status";

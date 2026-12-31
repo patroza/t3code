@@ -4,6 +4,7 @@ import {
   LEAD_CHILD_GROUPS,
   type LeadChild,
   type LeadChildMark,
+  type LeadRowChild,
   type LeadBarPart,
   leadBarSummary,
   stopsWithLead,
@@ -33,6 +34,7 @@ import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { textDirection } from "../../textDirection";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -51,36 +53,55 @@ const MARK_ICONS = {
 
 type OpenChild = (child: LeadChild) => void;
 
-function ChildRows({
+export function ChildRows<Row extends LeadRowChild & { readonly id?: string }>({
   label,
   rows,
   onOpen,
+  overview,
 }: {
   label: string;
-  rows: ReadonlyArray<LeadChild>;
-  onOpen: OpenChild;
+  rows: ReadonlyArray<Row>;
+  onOpen: (child: Row) => void;
+  /** What a row has in the overview, where a greyed one stays readable. */
+  overview?: (child: Row) => { details: string; leading: ReactNode; trailing: ReactNode };
 }) {
   const m = useMessages();
   return (
     <ul aria-label={label}>
       {rows.map((child) => {
         const question = questionPreview(child.question?.questions[0]?.question ?? "");
-        const details = [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+        const extra = overview?.(child);
+        const details =
+          extra?.details ?? [child.reason?.(m), child.machine].filter(Boolean).join(" · ");
+        const key = child.thread === null ? child.id : threadKey(child.thread);
         return (
-          <li key={threadKey(child.thread)}>
+          <li key={key} data-entry={key}>
             <button
               type="button"
+              disabled={child.thread === null}
               onClick={() => onOpen(child)}
               data-receded={child.receded}
               className={cn(
-                "flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-                child.receded && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
+                "flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs outline-none enabled:cursor-pointer enabled:hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                child.receded &&
+                  (extra
+                    ? "text-muted-foreground"
+                    : "opacity-60 hover:opacity-100 focus-visible:opacity-100"),
+                extra && !details && "max-sm:py-3.5",
                 child.receded && child.mark === "done" && "grayscale",
               )}
             >
-              <span className="flex h-4 shrink-0 items-center">{MARK_ICONS[child.mark]}</span>
+              {child.mark === null ? null : (
+                <span className="flex h-4 shrink-0 items-center">{MARK_ICONS[child.mark]}</span>
+              )}
+              {extra?.leading}
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm/4 font-medium">{child.title}</span>
+                <span
+                  className="block truncate text-sm/4 font-medium"
+                  dir={textDirection(child.title)}
+                >
+                  {child.title}
+                </span>
                 {details ? (
                   <span className="mt-1 block truncate text-muted-foreground">{details}</span>
                 ) : null}
@@ -88,6 +109,7 @@ function ChildRows({
                   <span className="mt-1 line-clamp-2 text-muted-foreground">{question}</span>
                 ) : null}
               </span>
+              {extra?.trailing}
             </button>
           </li>
         );
@@ -96,7 +118,7 @@ function ChildRows({
   );
 }
 
-const GROUP_HEADING_CLASS_NAME =
+export const GROUP_HEADING_CLASS_NAME =
   "flex w-full items-center gap-1.5 px-2 py-1.5 text-xs text-muted-foreground";
 
 function StopButton({

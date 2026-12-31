@@ -1,7 +1,7 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   type NeedsYouEntry,
-  needsYouLabel,
+  overviewLabel,
   waitingSinceLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { snoozedLabel, snoozedShownAtom } from "@t3tools/client-runtime/state/question-snooze";
@@ -18,6 +18,7 @@ import {
   ChevronDownIcon,
   CircleHelpIcon,
   Clock3Icon,
+  LayoutListIcon,
   WaypointsIcon,
 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
@@ -26,7 +27,7 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { rememberList } from "../../state/cardAnswerDraftsFork";
 import { cardAnswers } from "../../state/cardAnswersFork";
-import { leadThreads } from "../../state/leadThreads";
+import { leadFamiliesAtom, leadThreads, overviewAtom } from "../../state/leadThreads";
 import { textDirection } from "../../textDirection";
 import { formatChatTimestampTooltip } from "../../timestampFormat";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -39,8 +40,10 @@ import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { LateAnswers } from "./LateAnswers";
+import { GROUP_HEADING_CLASS_NAME } from "./LeadThreadPanel";
 import { QuestionCard, WaitCard } from "./LeadThreadQuestions";
 import { needsYouOpeningAtom, openNeedsYou } from "./needsYouOpening";
+import { OverviewGroup } from "./Overview";
 import { ApprovalHeading, openAtQuestion } from "./QuestionPlace";
 import { SnoozedUntil } from "./SnoozeQuestion";
 
@@ -51,14 +54,13 @@ declare module "@tanstack/react-router" {
   }
 }
 
-/** First in the row above the thread list: there only while something waits for the user, with how much. */
+/** First in the row above the thread list: the way to the overview, with how much waits for the user. */
 export function NeedsYouButton() {
   const m = useMessages();
   const count = useAtomValue(leadThreads.needsYouButtonAtom);
   const onlySnoozed = useAtomValue(leadThreads.onlySnoozedCountAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  if (count === null) return null;
-  const label = m(needsYouLabel(count, onlySnoozed));
+  const label = overviewLabel(count, onlySnoozed, m);
   return (
     <SharedTooltipTrigger
       label={label}
@@ -75,7 +77,9 @@ export function NeedsYouButton() {
         />
       }
     >
-      {count === 0 ? (
+      {count === null ? (
+        <LayoutListIcon className="text-muted-foreground" />
+      ) : count === 0 ? (
         onlySnoozed > 0 ? (
           <AlarmClockIcon className="text-muted-foreground" />
         ) : (
@@ -84,7 +88,7 @@ export function NeedsYouButton() {
       ) : (
         <CircleHelpIcon className="fill-warning text-sidebar" />
       )}
-      {count > 0 ? (
+      {count !== null && count > 0 ? (
         <span className="tabular-nums">{count}</span>
       ) : onlySnoozed > 0 ? (
         <span className="text-muted-foreground tabular-nums">{onlySnoozed}</span>
@@ -185,7 +189,7 @@ function Snoozed({ children }: { children: (entry: NeedsYouEntry) => ReactNode }
   const [shown, setShown] = useAtom(snoozedShownAtom);
   if (count === 0) return null;
   return (
-    <section data-testid="snoozed-area" className="mt-4">
+    <section data-testid="snoozed-area">
       <Button size="xs" variant="ghost" aria-expanded={shown} onClick={() => setShown(!shown)}>
         <AlarmClockIcon aria-hidden className="size-3.5 text-muted-foreground" />
         {m(snoozedLabel(count))}
@@ -207,18 +211,22 @@ function Entries({
   onLeave,
 }: {
   left: HistoryState["needsYouLeft"];
-  listRef: RefObject<HTMLUListElement | null>;
+  listRef: RefObject<HTMLDivElement | null>;
   onLeave: () => void;
 }) {
   const router = useRouter();
+  const m = useMessages();
   const { entries, loading } = useAtomValue(leadThreads.needsYouAtom);
+  useAtomMount(leadFamiliesAtom);
+  const overview = useAtomValue(overviewAtom);
+  const nothingElse = useAtomValue(leadThreads.needsYouButtonAtom) === null;
   const restoreRef = useRef(left?.scroll ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to where it was left, once its cards are there
   useEffect(() => {
-    if (loading || restoreRef.current === null) return;
+    if (loading || overview.loading || restoreRef.current === null) return;
     viewportOf(listRef.current)?.scrollTo({ top: restoreRef.current });
     restoreRef.current = null;
-  }, [loading, listRef]);
+  }, [loading, overview.loading, listRef]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser's Back brings the list up over the thread that still answers
   useEffect(cardAnswers.leaveListed, []);
   const leave = (key: string, go: () => void) => {
@@ -277,21 +285,46 @@ function Entries({
   return (
     // Several questions are open at once, so a number key could not tell which one it answers.
     <BackgroundThreadContext value>
-      {entries.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          {loading ? <T>Loading…</T> : <T>Nothing is waiting for you.</T>}
-        </p>
-      ) : (
-        <ul ref={listRef} className="flex flex-col gap-4 [&_kbd]:hidden">
-          {entries.map(row)}
-        </ul>
-      )}
-      <Snoozed>{row}</Snoozed>
+      <div ref={listRef} className="flex flex-col gap-4">
+        {entries.length > 0 ? (
+          <section>
+            <h3 className={GROUP_HEADING_CLASS_NAME}>
+              <T>Needs you</T>
+            </h3>
+            <ul className="flex flex-col gap-4 [&_kbd]:hidden">{entries.map(row)}</ul>
+          </section>
+        ) : loading || (nothingElse && overview.groups.length === 0) ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            {loading || overview.connecting ? (
+              <T>Loading…</T>
+            ) : (
+              <T>Nothing is going on right now.</T>
+            )}
+          </p>
+        ) : null}
+        <Snoozed>{row}</Snoozed>
+        {overview.groups.map((group) => (
+          <OverviewGroup
+            key={m(group.label)}
+            group={group}
+            onOpen={(thread) =>
+              leave(
+                threadKey(thread),
+                () =>
+                  void router.navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(thread),
+                  }),
+              )
+            }
+          />
+        ))}
+      </div>
     </BackgroundThreadContext>
   );
 }
 
-/** The root's hook: everything that waits for the user, over whatever is open. */
+/** The root's hook: what waits for the user and what is going on, over whatever is open. */
 export function NeedsYouDialogHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the answers that still waited on this device when the app was closed
   useEffect(cardAnswers.start, []);
@@ -302,7 +335,7 @@ export function NeedsYouDialogHost() {
   // Whatever was opened from the list, a thread, a workflow or a link in a question, is on top now.
   if (closed.pathname !== pathname) setClosed({ opening, pathname });
   const left = useLocation({ select: ({ state }) => state.needsYouLeft });
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { history } = useRouter();
   const open = opening !== closed.opening || left !== undefined;
   const leave = () => setClosed({ opening, pathname });
@@ -323,14 +356,15 @@ export function NeedsYouDialogHost() {
             : {
                 // The dialog's own choice is the first entry, which would scroll back up to it.
                 initialFocus: () =>
-                  [...(listRef.current?.children ?? [])]
+                  [...(listRef.current?.querySelectorAll("[data-entry]") ?? [])]
                     .find((item) => item.getAttribute("data-entry") === left.key)
-                    ?.querySelector<HTMLElement>("[data-testid=show-place]") ?? true,
+                    ?.querySelector<HTMLElement>("[data-testid=show-place], [data-receded]") ??
+                  true,
               })}
         >
           <DialogHeader>
             <DialogTitle>
-              <T>Needs you</T>
+              <T>Overview</T>
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>

@@ -286,7 +286,7 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="NeedsYou"
         component={NeedsYouScreen}
-        options={{ title: m(msg("Needs you")) }}
+        options={{ title: m(msg("Overview")) }}
       />
       <DetailStack.Screen
         name="Workflows"

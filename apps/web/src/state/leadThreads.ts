@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createLeadProjectsAtom, indexLeadProjects } from "@t3tools/client-runtime/state/lead-row";
+import {
+  createLeadProjectsAtom,
+  createOverviewAtoms,
+  indexLeadProjects,
+} from "@t3tools/client-runtime/state/lead-row";
 import { withOpenCards } from "@t3tools/client-runtime/state/open-card-row";
 import {
   type ProjectGroupingSettings,
@@ -25,7 +29,12 @@ import { environmentPresentations } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentProjects } from "./projects";
 import { serverEnvironment } from "./server";
-import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+  threadFamilies,
+} from "./threads";
 
 export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   serverConfigsAtom: environmentPresentations.serverConfigsAtom,
@@ -43,6 +52,13 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   structureValueAtom: environmentThreadDetails.structureValueAtom,
   linkedThreadViewAtom: peerLinkEnvironment.threadView,
   scheduledTasksLive: serverEnvironment.scheduledTasksLive,
+});
+
+export const { overviewAtom, leadFamiliesAtom } = createOverviewAtoms({
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  threadShells: environmentThreadShells,
+  threadFamilies,
+  leadThreads,
 });
 
 /** Finds where a question came up in its thread, loading history up to it if needed. */
@@ -117,6 +133,10 @@ const leadProjectsAtom = Atom.family(
   ({ ref, settings }: { ref: ScopedThreadRef; settings: ProjectGroupingSettings }) =>
     createLeadProjectsAtom(leadThreads.projectRefsAtom(ref), projectIndexAtom(settings)),
 );
+
+/** Every project's name and pictures as leads show them. */
+export const useLeadProjectIndex = () =>
+  useAtomValue(projectIndexAtom(useClientSettings(selectProjectGroupingSettings)));
 
 /** The projects a lead's row shows: its own, then those of its open threads. */
 export const useLeadProjects = (ref: ScopedThreadRef) =>

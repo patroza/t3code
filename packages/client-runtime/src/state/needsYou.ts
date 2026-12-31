@@ -10,7 +10,7 @@ import { snoozedTold, snoozedUntil } from "@t3tools/shared/questionSnooze";
 import { isUserCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
-import { msg, type Msg } from "gt-i18n";
+import { type M, msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
@@ -61,7 +61,7 @@ export interface NeedsYou {
 const NO_ENTRIES: ReadonlyArray<NeedsYouEntry> = [];
 
 /** What the list's button says, from `needsYouButtonAtom` and `onlySnoozedCountAtom`. */
-export const needsYouLabel = (count: number, onlySnoozed: number): Msg | string =>
+const needsYouLabel = (count: number, onlySnoozed: number): Msg | string =>
   count === 0
     ? onlySnoozed > 0
       ? snoozedLabel(onlySnoozed)
@@ -69,6 +69,12 @@ export const needsYouLabel = (count: number, onlySnoozed: number): Msg | string 
     : count === 1
       ? msg("1 thread needs you")
       : msg`${{ count }} threads need you`;
+
+/** The same button, which is always there and opens the overview. */
+export const overviewLabel = (count: number | null, onlySnoozed: number, resolve: M): string =>
+  [msg("Overview"), ...(count === null ? [] : [needsYouLabel(count, onlySnoozed)])]
+    .map((text) => resolve(text))
+    .join(" · ");
 
 /** The exact time, beside a row that shows only how long ago. */
 export const waitingSinceLabel = (time: string): Msg | string => msg`Waiting since ${{ time }}`;
@@ -315,6 +321,15 @@ export function createNeedsYou(input: {
           askedAt: since === null ? null : Date.parse(since),
         };
       }),
+    /** The threads that wait for the user, by thread key. */
+    askingThreadsAtom: Atom.make(
+      (get): ReadonlySet<string> =>
+        new Set(
+          get(asksAtom).map(({ ask }) =>
+            threadKey({ environmentId: ask.environmentId, threadId: ask.thread.id }),
+          ),
+        ),
+    ),
     /** How many threads wait for the user. */
     needsYouCountAtom: Atom.make((get) => get(asksAtom).length),
     /**
