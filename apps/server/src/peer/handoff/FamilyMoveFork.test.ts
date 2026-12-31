@@ -4,6 +4,7 @@ import {
   MessageId,
   NodeId,
   ProviderSessionId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -12,6 +13,7 @@ import type {
   FamilyMovePlan,
   FamilyMoveThreadState,
 } from "@t3tools/contracts/familyMoveRpc";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { OrchestrationV2Notification } from "@t3tools/contracts/orchestrationV2";
 import { familyPointer, isLeadThread, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { expect, it } from "@effect/vitest";
@@ -23,6 +25,8 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import { CarriedMessage } from "../../orchestration-v2/FamilyUpdateFork.ts";
+import { cutIds } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import {
   adopt,
   at,
@@ -39,7 +43,13 @@ import {
   say,
   settle,
 } from "./FamilyLinksFork.testkit.ts";
-import { git, layerTestHost, modelSelection, until } from "./WholeThreadMoveFork.testkit.ts";
+import {
+  cardEvents,
+  git,
+  layerTestHost,
+  modelSelection,
+  until,
+} from "./WholeThreadMoveFork.testkit.ts";
 
 interface Member {
   readonly on: Machine;
@@ -574,6 +584,40 @@ it.live("stopping the turns moves all at once, and each agent it cut off goes on
   Effect.scoped(
     Effect.gen(function* () {
       const { a, b, c, tree } = yield* atWork();
+      // Near's turn waits for an approval, and leaf has a question that waits for no turn.
+      const now = yield* DateTime.now;
+      const asking = yield* a.projections.getThreadRecords(tree.near.id, [
+        "runs",
+        "providerThreads",
+        "providerTurns",
+      ]);
+      const nodeId = asking.runs.find(({ status }) => status === "running")!.rootNodeId!;
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("seed:approval"),
+            type: "runtime-request.updated",
+            threadId: tree.near.id,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              id: RuntimeRequestId.make("request:approval"),
+              nodeId,
+              providerTurnId: asking.providerTurns.at(-1)!.id,
+              nativeRequestRef: null,
+              kind: "command",
+              status: "pending",
+              responseCapability: {
+                type: "live",
+                providerSessionId: asking.providerThreads.at(-1)!.providerSessionId!,
+              },
+              createdAt: now,
+              resolvedAt: null,
+            },
+          },
+          ...cardEvents(tree.leaf.id, RuntimeRequestId.make("card"), "Which color?", 99, now),
+        ],
+      });
       yield* Effect.flatMap(a.moves, (move) => move.stopTurns("move"));
       expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
       const places = yield* placesOf(tree, b);
@@ -584,6 +628,14 @@ it.live("stopping the turns moves all at once, and each agent it cut off goes on
       yield* finished(b, leaf);
       expect(yield* askedIn(b, near)).toEqual([CUT, "And this"]);
       expect(yield* askedIn(b, leaf)).toEqual([CUT]);
+      // The approval ended with its turn. The question came along and can still be answered.
+      const requestsAt = (id: ThreadId) =>
+        Effect.map(
+          b.projections.getThreadRecords(id, ["runtimeRequests"]),
+          ({ runtimeRequests }) => runtimeRequests,
+        );
+      expect(yield* requestsAt(near)).toEqual([]);
+      expect(yield* requestsAt(leaf)).toMatchObject([{ kind: "user_input", status: "pending" }]);
       // Who was idle was not cut off.
       expect(yield* askedIn(b, places.get("top")!.id)).not.toContainEqual(CUT);
       yield* linksFollow(a, c, b);
@@ -593,6 +645,197 @@ it.live("stopping the turns moves all at once, and each agent it cut off goes on
         subagents.every(({ result }) => result !== null),
       );
       expect(task.subagents).toMatchObject([{ status: "completed", result: "Beta replied." }]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+/** A subagent that its provider runs for the latest turn there, and the roster that names it. */
+const native = (on: Machine, id: ThreadId, status: "running" | "interrupted") =>
+  Effect.gen(function* () {
+    const { runs, providerThreads } = yield* on.projections.getThreadRecords(id, [
+      "runs",
+      "providerThreads",
+    ]);
+    const run = runs.findLast((one) => one.status !== "queued")!;
+    const own = providerThreads.at(-1)!;
+    const now = yield* DateTime.now;
+    const driver = ProviderDriverKind.make("claudeAgent");
+    const nodeId = NodeId.make(`node:native:${id}`);
+    const isDone = status !== "running";
+    yield* on.sink.write({
+      events: [
+        {
+          id: EventId.make(`seed:native:${id}:${DateTime.toEpochMillis(now)}`),
+          type: "subagent.updated",
+          threadId: id,
+          runId: run.id,
+          nodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: nodeId,
+            threadId: id,
+            runId: run.id,
+            parentNodeId: run.rootNodeId!,
+            origin: "provider_native",
+            createdBy: "agent",
+            driver,
+            providerInstanceId: own.providerInstanceId,
+            providerThreadId: own.id,
+            childThreadId: null,
+            nativeTaskRef: { driver, nativeId: "task", strength: "strong" },
+            prompt: "Look around",
+            title: null,
+            model: null,
+            status,
+            result: null,
+            startedAt: now,
+            completedAt: isDone ? now : null,
+            updatedAt: now,
+          },
+        },
+        {
+          id: EventId.make(`seed:roster:${id}:${DateTime.toEpochMillis(now)}`),
+          type: "provider-thread.updated",
+          threadId: id,
+          driver,
+          providerInstanceId: own.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...own,
+            driver,
+            pendingBackgroundTasks: isDone
+              ? []
+              : [{ taskId: "task", kind: "subagent", description: "Look around", runId: run.id }],
+          },
+        },
+      ],
+    });
+  });
+
+it.live("an agent whose subagents were stopped goes on there too, and its task with it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, c, tree } = yield* plant(true);
+      const release = yield* holdTurns(a);
+      for (const { id } of [tree.leaf, tree.near]) {
+        yield* say(a, id, "A long one");
+        yield* running(a, id);
+        yield* native(a, id, "running");
+      }
+      // The turns end, and leaf's task stays open for its subagent. Near's was done before.
+      yield* release;
+      for (const { id } of [tree.leaf, tree.near]) {
+        // The end of the turn clears the roster, which a live provider keeps.
+        yield* until(
+          a,
+          id,
+          ({ runs, providerThreads }) =>
+            runs.every(({ status }) => status === "completed") &&
+            (providerThreads.at(-1)?.pendingBackgroundTasks ?? []).length === 0,
+        );
+        yield* native(a, id, "running");
+      }
+      yield* begin(a, planOf(tree, b, ["top", "sub", "leaf", "near"], "machine"));
+      const waits = yield* jobUntil(
+        a,
+        (job) => stateOf(job, tree.leaf) === "finishing" && stateOf(job, tree.near) === "finishing",
+      );
+      expect(waits.threads.filter(({ waitsFor }) => waitsFor === "subagents")).toHaveLength(2);
+      yield* Effect.flatMap(a.moves, (move) => move.stopTurns("move"));
+      for (const { id } of [tree.leaf, tree.near]) yield* native(a, id, "interrupted");
+      expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
+      const places = yield* placesOf(tree, b);
+      yield* linksFollow(a, c, b);
+      const task = yield* until(b, places.get("sub")!.id, ({ subagents }) =>
+        subagents.every(({ result }) => result !== null),
+      );
+      expect(task.subagents).toMatchObject([{ status: "completed", result: "Beta replied." }]);
+      for (const name of ["leaf", "near"] as const) {
+        const { id } = places.get(name)!;
+        yield* finished(b, id);
+        expect(yield* askedIn(b, id)).toEqual([
+          expect.stringContaining("Your subagents were cut off"),
+        ]);
+      }
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a turn that ended by itself just before the stop keeps its answer for its parent", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, c, tree, release } = yield* atWork();
+      const { thread, runs } = yield* a.projections.getThreadRecords(tree.leaf.id, ["runs"]);
+      const source = runs.at(-1)!.id;
+      const ids = cutIds(source, "turn", "press");
+      const { forkedFrom } = thread;
+      // As `stopTurns` sends it, and then the turn is over before the stop gets there.
+      yield* a.orchestrator
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(ids.note),
+          threadId: tree.leaf.id,
+          messageId: MessageId.make(ids.message),
+          text: "Your last turn was cut off",
+          notification: {
+            source: { kind: "system" },
+            sourceRunId: source,
+            outcome: "updated",
+            summary: "Turn stopped",
+          },
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+          senderThreadId: tree.leaf.id,
+        })
+        .pipe(
+          Effect.provideService(CarriedMessage, {
+            taskId: forkedFrom?.type === "node" ? forkedFrom.nodeId : undefined,
+          }),
+        );
+      yield* release;
+      expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
+      const places = yield* placesOf(tree, b);
+      expect(yield* askedIn(b, places.get("leaf")!.id)).toEqual([]);
+      yield* linksFollow(a, c, b);
+      const task = yield* until(b, places.get("sub")!.id, ({ subagents }) =>
+        subagents.every(({ result }) => result !== null),
+      );
+      expect(task.subagents).toMatchObject([{ status: "completed", result: "Alpha replied." }]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a thread archived during the pause stays, and so does what waited in it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, tree } = yield* plant();
+      const release = yield* holdTurns(a);
+      yield* say(a, tree.top.id, "A long one");
+      yield* running(a, tree.top.id);
+      yield* begin(a, planOf(tree, b, ["top", "sub", "leaf", "near"], "machine"));
+      yield* until(a, tree.near.id, ({ thread }) => thread.handoff?.state === "pending");
+      yield* write(a, tree.near.id, "And this");
+      yield* a.orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("command:archive"),
+        threadId: tree.near.id,
+      });
+      yield* release;
+      const job = yield* jobUntil(a, isOver);
+      expect(job.threads.find(({ threadId }) => threadId === tree.near.id)).toMatchObject({
+        state: "failed",
+        error: "Unarchive the thread to move it.",
+      });
+      for (const member of [tree.top, tree.sub, tree.leaf])
+        expect(stateOf(job, member)).toBe("moved");
+      expect((yield* placesOf(tree, b)).get("near")!.on).toBe(a);
+      const { thread } = yield* a.projections.getThreadRecords(tree.near.id, []);
+      expect(thread.archivedAt).not.toBeNull();
+      expect(thread.handoff ?? null).toBeNull();
+      expect(yield* askedIn(a, tree.near.id)).toEqual(["Begin"]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
@@ -647,6 +890,7 @@ it.live("a paused thread still starts what a turn of the family may wait for, an
         more: {
           readonly messageId?: string;
           readonly senderThreadId?: ThreadId;
+          readonly creationSource?: "provider";
           readonly notification?: OrchestrationV2Notification;
         },
       ) =>
@@ -680,7 +924,13 @@ it.live("a paused thread still starts what a turn of the family may wait for, an
       yield* running(a, tree.top.id);
       expect((yield* askedIn(a, tree.top.id)).at(-1)).toBe("A question");
       // One whose turn runs may wait for the answer to what it sent.
-      yield* send(tree.leaf, "From one at work", { senderThreadId: tree.near.id });
+      yield* send(tree.sub, "From one at work", { senderThreadId: tree.near.id });
+      yield* running(a, tree.sub.id);
+      // The turn above it may wait for this thread, and so for the command it left running.
+      yield* send(tree.leaf, "A command is done", {
+        creationSource: "provider",
+        notification: { source: { kind: "command" }, outcome: "completed", summary: "Done" },
+      });
       yield* running(a, tree.leaf.id);
       yield* release;
       expect(allAre(yield* jobUntil(a, isOver), "moved")).toBe(true);
@@ -1185,4 +1435,46 @@ it.live(
         expect((yield* d.projections.getThreadRecords(low, [])).thread.handoff ?? null).toBeNull();
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a parent on another machine gets the answer of the turn that goes on, and only that", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, c, tree } = yield* plant();
+      const releaseTop = yield* holdTurns(a);
+      const releaseChild = yield* holdTurns(c);
+      yield* say(a, tree.top.id, "Ask again");
+      yield* running(a, tree.top.id);
+      const { child, taskId } = yield* delegate(a, tree.top.id, c, "extra");
+      yield* releaseTop;
+      yield* quiet(a, tree.top.id);
+      yield* running(c, child);
+      const { thread } = yield* c.projections.getThreadRecords(child, []);
+      const plan = planOf(tree, b, [], "own");
+      const moved: FamilyMovePlan["threads"][number] = {
+        ...at(c, child),
+        title: "extra",
+        machine: c.name,
+        parent: at(a, tree.top.id),
+        isLead: false,
+        pointer: familyPointer(thread),
+        moves: true,
+      };
+      yield* begin(c, { ...plan, threads: [...plan.threads, moved] });
+      yield* jobUntil(c, (job) => job.threads[0]?.state === "finishing");
+      yield* Effect.flatMap(c.moves, (move) => move.stopTurns("move"));
+      yield* jobUntil(c, isOver);
+      yield* releaseChild;
+      yield* linksFollow(a, c, b);
+      const isTold = 'Delegated task "extra"';
+      const { messages, subagents } = yield* until(a, tree.top.id, ({ messages }) =>
+        messages.some(({ text }) => text.startsWith(isTold)),
+      );
+      expect(subagents.find(({ id }) => id === taskId)).toMatchObject({
+        status: "completed",
+        result: "Beta replied.",
+      });
+      expect(messages.filter(({ text }) => text.startsWith(isTold))).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );

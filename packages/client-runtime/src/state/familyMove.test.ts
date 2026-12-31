@@ -402,6 +402,23 @@ it("says that threads pause where their server does that, and ends turns only th
   await session.cut(registry);
   expect(cut).toEqual([LAPTOP]);
   expect(view("progress").confirm).toBeNull();
+
+  // The turn ends while the user is asked. When another one starts, they are not asked by themselves.
+  session.askCut(registry, true);
+  expect(view("progress").confirm).not.toBeNull();
+  const working = registry.get(jobsAtom);
+  registry.set(jobsAtom, {
+    ...working,
+    [LAPTOP]: working[LAPTOP]!.map((job) => ({
+      ...job,
+      threads: job.threads.map((thread) => ({ ...thread, state: "waiting" as const })),
+    })),
+  });
+  expect(view("progress").confirm).toBeNull();
+  registry.set(jobsAtom, working);
+  expect(view("progress").confirm).toBeNull();
+  session.askCut(registry, true);
+  expect(view("progress").confirm).not.toBeNull();
 });
 
 /** Machines this app was never connected to. */
@@ -980,7 +997,7 @@ it("shows who still works while the others are paused, and what stopping either 
     "Payment form": "Working for 1h 12m",
   });
   expect(say(view.footnote!)).toBe(
-    "If you stop, the 5 threads that have not moved stay where they are. Messages that waited start then.",
+    "If you stop, the 5 threads that have not moved stay where they are. Messages that waited start then, except those on hold.",
   );
   expect(say(view.cut!)).toBe("Stop turns and move now");
   expect(view.confirm).toBeNull();

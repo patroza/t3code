@@ -211,7 +211,7 @@
     " threads that have not moved stay where they are."
   ],
   "29001049547e457c": ["What has moved stays on ", ["place"], " and still reports to its lead."],
-  "e98d77bf2295b34a": "Messages that waited start then.",
+  "461d39f98440aaec": "Messages that waited start then, except those on hold.",
   "107852318473379a": "What could not move works on where it is, and still reports to its lead.",
   "b43a8f6b5d8860ed": [
     "This app is not connected to ",

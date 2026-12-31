@@ -21,16 +21,17 @@ import {
   type FamilyMoveThreadState,
 } from "@t3tools/contracts/familyMoveRpc";
 import {
+  canStopNativeSubagent,
   isProviderNativeSubagentThread,
   linkOriginIsFenced,
   type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { familyPointer, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -54,7 +55,8 @@ import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import {
   cutIds,
-  cutRunOf,
+  cutOf,
+  dropCutId,
   pausesForFamilyMove,
 } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -67,6 +69,7 @@ import * as ThreadHandoff from "./ThreadHandoff.ts";
 
 const LOOK_EVERY = "2 seconds";
 const REACH_EVERY_MS = 15_000;
+const ARCHIVED = "Unarchive the thread to move it.";
 const KEPT_FOR = { days: 1 } as const;
 const INSPECTED_AT_ONCE = 8;
 
@@ -118,6 +121,8 @@ const refused = (message: string) => new FamilyMoveError({ reason: "refused", me
 
 const WAS_CUT =
   "Your last turn was cut off: the user stopped it so that this thread could move to another machine. What you were in the middle of may be incomplete, and commands and subagents you had running are gone. Check the state of your work, then carry on.";
+const LOST_SUBAGENTS =
+  "Your subagents were cut off: the user stopped them so that this thread could move to another machine. What they were in the middle of may be incomplete, and no report of them will come. Check the state of their work, then carry on.";
 
 export class FamilyMove extends Context.Service<
   FamilyMove,
@@ -157,6 +162,7 @@ const make = Effect.gen(function* () {
   const here = yield* environment.getEnvironmentId;
   const elsewhereOf = yield* makeElsewhere;
   const scope = yield* Effect.scope;
+  const random = yield* SecureRandom.SecureRandom;
   const wake = yield* Queue.sliding<void>(1);
   const oneStep = yield* Semaphore.make(1);
   const shown = yield* SubscriptionRef.make<ReadonlyArray<FamilyMoveJob>>([]);
@@ -285,15 +291,15 @@ const make = Effect.gen(function* () {
         runStatuses: ["queued"],
       });
       for (const note of runs) {
-        const cut = cutRunOf(note.userMessageId);
-        if (cut === undefined) continue;
+        const cut = cutOf(note.userMessageId);
+        if (cut?.work !== "turn") continue;
         const ended = (yield* threads.getThreadRecords(threadId, ["runs"], {
-          runIds: [cut as OrchestrationV2Run["id"]],
+          runIds: [cut.runId],
         })).runs[0];
         if (ended?.status !== "completed") continue;
         yield* threads.dispatch({
           type: "queued-run.cancel",
-          commandId: CommandId.make(cutIds(ended.id).drop),
+          commandId: CommandId.make(dropCutId(note.id)),
           threadId,
           runId: note.id,
         });
@@ -331,6 +337,11 @@ const make = Effect.gen(function* () {
         return row.state === "moving" ? undefined : yield* set(row, "moving");
       case "pending":
         if (row.state === "stopping") return yield* keep(row, handoff.handoffId);
+        // The user archived it during the pause, so it stays, and nothing starts in it.
+        if (shell.archivedAt !== null) {
+          yield* release(row, handoff.handoffId);
+          return yield* set(row, "failed", { error: ARCHIVED });
+        }
         // Nobody knows how long that machine is off, so until then it works on as before.
         if (!(yield* answers(environmentId, false))) {
           yield* release(row, handoff.handoffId);
@@ -426,8 +437,7 @@ const make = Effect.gen(function* () {
       if (row.state !== "waiting") continue;
       const shell = yield* threads.getThreadShell(row.thread_id);
       if (shell === null || shell.deletedAt !== null) yield* set(row, "gone");
-      else if (shell.archivedAt !== null)
-        yield* set(row, "failed", { error: "Unarchive the thread to move it." });
+      else if (shell.archivedAt !== null) yield* set(row, "failed", { error: ARCHIVED });
       else if (shell.handoff?.state === "departed")
         yield* set(row, "gone", {
           to: { environmentId: shell.handoff.environmentId, threadId: shell.handoff.threadId },
@@ -717,7 +727,10 @@ const make = Effect.gen(function* () {
     Effect.mapError(unavailable),
   );
 
-  /** Ends the turn of a paused thread. The word of it waits there or goes along, so it goes on. */
+  /**
+   * Ends the turn of a paused thread, or the subagents that outlived it. The word of it waits there
+   * or goes along, so the agent goes on.
+   */
   const cutTurn = Effect.fnUntraced(function* (threadId: ThreadId) {
     const { thread, runs, subagents } = yield* threads.getThreadRecords(
       threadId,
@@ -728,10 +741,18 @@ const make = Effect.gen(function* () {
       },
     );
     const run = runs[0];
-    const native = subagents.filter(({ origin }) => origin === "provider_native");
-    const source = run?.id ?? native.find(({ runId }) => runId !== null)?.runId;
+    const native = subagents.filter(canStopNativeSubagent);
+    const source = run?.id ?? native[0]?.runId;
     if (source == null) return;
-    const ids = cutIds(source);
+    const ids = cutIds(
+      source,
+      native.length > 0 ? "subagents" : "turn",
+      (yield* random.uuidV4()).replaceAll("-", ""),
+    );
+    const { runs: queued } = yield* threads.getThreadRecords(threadId, ["runs"], {
+      runStatuses: ["queued"],
+    });
+    const isTold = queued.some(({ userMessageId }) => cutOf(userMessageId)?.runId === source);
     const { forkedFrom } = asReporting(thread);
     const taskId =
       (yield* taskOfTurn(projections, threadId, source)) ??
@@ -742,12 +763,15 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(ids.note),
       threadId,
       messageId: MessageId.make(ids.message),
-      text: WAS_CUT,
+      text: run === undefined ? LOST_SUBAGENTS : WAS_CUT,
       notification: {
         source: { kind: "system" },
         sourceRunId: source,
         outcome: "updated",
-        summary: "Turn stopped to move the thread",
+        summary:
+          run === undefined
+            ? "Subagents stopped to move the thread"
+            : "Turn stopped to move the thread",
       },
       attachments: [],
       dispatchMode: { type: "queue_after_active" },
@@ -755,7 +779,7 @@ const make = Effect.gen(function* () {
       creationSource: "server",
       senderThreadId: threadId,
     });
-    yield* note.pipe(Effect.provideService(CarriedMessage, { taskId }));
+    if (!isTold) yield* note.pipe(Effect.provideService(CarriedMessage, { taskId }));
     for (const { id, runId } of native)
       if (runId !== null)
         yield* threads
@@ -782,8 +806,9 @@ const make = Effect.gen(function* () {
       for (const row of yield* rowsOf(id)) {
         if (row.state !== "moving") continue;
         const shell = yield* threads.getThreadShell(row.thread_id);
+        if (shell === null || !pausesForFamilyMove(shell)) continue;
         // One that cannot be stopped keeps no other running.
-        if (shell !== null && pausesForFamilyMove(shell))
+        if (isInTurn(shell) || waitForSubagents.has(row.thread_id))
           yield* cutTurn(row.thread_id).pipe(Effect.ignoreCause({ log: true }));
       }
       yield* show;

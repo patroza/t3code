@@ -1278,6 +1278,9 @@ const make = Effect.gen(function* () {
       return yield* settled(parentThreadId, taskId);
     }
     if (!isTerminal(waited.status)) return false;
+    // Fork: a turn stopped for a move is not the end of its task.
+    const ended = [waited.runId, waited.resultRun?.runId];
+    if (yield* family?.childGoesOn(parentThreadId, task, ended) ?? no) return false;
     // Fork: a thread that moved took what waited there along, which reads as cancelled here.
     if (waited.status === "cancelled" && (yield* family?.childMoved(parentThreadId, task) ?? no))
       return false;

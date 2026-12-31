@@ -60,6 +60,7 @@ import {
   keepsParent,
 } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
+import { CUT_MESSAGE_PREFIX, cutOf } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import { REMOTE_DELEGATED_TASK_CONDITION } from "../../orchestration-v2/remoteDelegatedTask.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -156,6 +157,15 @@ export class FamilyLinks extends Context.Service<
     readonly isLeaving: (
       as: ThreadId,
       source: FamilyThread & { readonly handoffId: string },
+    ) => Effect.Effect<boolean>;
+    /**
+     * Whether a child elsewhere had one of these turns stopped for a move, and goes on with it in
+     * another. The task then names that one, which waits there or goes along.
+     */
+    readonly childGoesOn: (
+      parentThreadId: ThreadId,
+      task: OrchestrationV2Subagent,
+      ended: ReadonlyArray<RunId | null | undefined>,
     ) => Effect.Effect<boolean>;
     /** Whether the thread of this task moved. If so, the task names its new place now. */
     readonly childMoved: (
@@ -274,8 +284,36 @@ const make = Effect.gen(function* () {
             }
           : {}),
       ...(shell.movedFrom === undefined ? {} : { carried: yield* carriedTo(threadId) }),
+      ...(handoff ? { cut: yield* cutIn(threadId, handoff.state === "departed") } : {}),
     };
     return trace;
+  });
+  /** The turns of a thread that were stopped for its move, by the run that goes on with each. */
+  const cutIn = Effect.fnUntraced(function* (threadId: ThreadId, hasLeft: boolean) {
+    const rows = yield* sql<{
+      readonly to: RunId;
+      readonly status: string;
+      readonly message: string;
+    }>`
+      SELECT run_id AS "to", status, payload_json ->> '$.userMessageId' AS message
+      FROM orchestration_v2_projection_runs
+      WHERE thread_id = ${threadId}
+        AND substr(payload_json ->> '$.userMessageId', 1, ${CUT_MESSAGE_PREFIX.length}) = ${CUT_MESSAGE_PREFIX}`.pipe(
+      NodeSqliteClient.readOnly,
+    );
+    const cuts = rows.flatMap(({ to, status, message }) => {
+      const cut = cutOf(message);
+      // What went along reads as cancelled here. Before that, somebody took it out of the queue.
+      return cut === undefined || (status === "cancelled" && !hasLeft) ? [] : [{ ...cut, to }];
+    });
+    if (cuts.length === 0) return [];
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+      runIds: cuts.map(({ runId }) => runId),
+    });
+    return cuts.flatMap(({ runId, work, to }): ReadonlyArray<CarriedRun> => {
+      const endedByItself = runs.find(({ id }) => id === runId)?.status === "completed";
+      return work === "turn" && endedByItself ? [] : [{ from: runId, to }];
+    });
   });
   /** What waited in a thread that came here, by the run it had and the one it became. */
   const carriedTo = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -1405,6 +1443,34 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
+  const childGoesOn: FamilyLinks["Service"]["childGoesOn"] = Effect.fn("FamilyLinks.childGoesOn")(
+    function* (parentThreadId, task, ended) {
+      const child = childOf(task, here);
+      if (child === null || child.environmentId === here) return false;
+      // Its place is only a claim until the machine it was on can be asked.
+      if (task.remoteChild?.claimedFrom !== undefined) return false;
+      const trace = yield* traceOf(parentThreadId, child);
+      if (trace === null || "reason" in trace) return false;
+      const next = trace.cut?.find(({ from }) => ended.includes(from));
+      if (next === undefined) return false;
+      const label = task.remoteChild?.label ?? "";
+      yield* update(parentThreadId, {
+        type: "child",
+        from: child,
+        to: { ...child, label },
+        // The other tasks it has there keep the runs they name.
+        runs: (yield* tasksOf(parentThreadId)).flatMap((other) => {
+          const at = childOf(other, here);
+          if (at === null || !sameThread(at, child)) return [];
+          const runId = other.id === task.id ? next.to : other.remoteChild?.runId;
+          return runId === undefined ? [] : [{ taskId: other.id, runId }];
+        }),
+      });
+      return true;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   const childMoved: FamilyLinks["Service"]["childMoved"] = Effect.fn("FamilyLinks.childMoved")(
     function* (parentThreadId, task) {
       const child = childOf(task, here);
@@ -1456,6 +1522,7 @@ const make = Effect.gen(function* () {
     stayed,
     receive,
     isLeaving,
+    childGoesOn,
     childMoved,
     look,
     ask,

@@ -49,6 +49,7 @@ import {
   releasesQueue,
   runsBlockingMove,
   isHeldForFamilyMove,
+  leavesTaskWhenDropped,
   modeWhileHeld,
   nextWhilePaused,
   pausesForFamilyMove,
@@ -15823,7 +15824,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : {}),
       });
     }
-    yield* emitQueuedRunCancellation({ command, events, projection, run: queuedRun, now });
+    yield* emitQueuedRunCancellation({
+      command,
+      events,
+      projection,
+      run: leavesTaskWhenDropped(command, queuedRun),
+      now,
+    });
     const emitEvent = emit(events, command);
     const guest = queuedMessage?.context?.guest;
     if (guest !== undefined) {

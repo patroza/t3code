@@ -80,23 +80,49 @@ export const pausesForFamilyMove = ({
   handoff?.state === "pending" && handoff.family !== undefined;
 
 const CUT_PREFIX = "family-move-cut:";
-/** Ids of what "Stop now" sends for a turn it ends. */
-export const cutIds = (runId: RunId) => ({
-  message: `message:${CUT_PREFIX}${runId}`,
-  note: `command:${CUT_PREFIX}note:${runId}`,
-  stop: `command:${CUT_PREFIX}stop:${runId}`,
-  drop: `command:${CUT_PREFIX}drop:${runId}`,
+export const CUT_MESSAGE_PREFIX = `message:${CUT_PREFIX}`;
+/**
+ * What "Stop now" ends: only the turn, or also subagents, which its agent has to hear of even where
+ * the turn came to its end by itself.
+ */
+export type CutWork = "turn" | "subagents";
+/**
+ * Ids of what one "Stop now" sends for a turn. Each press has its own `press`, without a colon, as a
+ * refused command is not looked at again.
+ */
+export const cutIds = (runId: RunId, work: CutWork, press: string) => ({
+  message: `${CUT_MESSAGE_PREFIX}${work}:${press}:${runId}`,
+  note: `command:${CUT_PREFIX}note:${press}:${runId}`,
+  stop: `command:${CUT_PREFIX}stop:${press}:${runId}`,
 });
-/** The turn a message says was cut off. */
-export const cutRunOf = (messageId: string): string | undefined =>
-  messageId.startsWith(`message:${CUT_PREFIX}`)
-    ? messageId.slice(`message:${CUT_PREFIX}`.length)
-    : undefined;
+const DROP_PREFIX = `command:${CUT_PREFIX}drop:`;
+export const dropCutId = (noteRunId: RunId) => `${DROP_PREFIX}${noteRunId}`;
+/** The turn a message says was cut off, and what was ended with it. */
+export const cutOf = (
+  messageId: string,
+): { readonly runId: RunId; readonly work: CutWork } | undefined => {
+  if (!messageId.startsWith(CUT_MESSAGE_PREFIX)) return undefined;
+  const [work, press, ...runId] = messageId.slice(CUT_MESSAGE_PREFIX.length).split(":");
+  if (press === undefined || (work !== "turn" && work !== "subagents")) return undefined;
+  return { runId: runId.join(":") as RunId, work };
+};
+/**
+ * A dropped word that a turn was cut off is no part of the task any more. Else its parent would take
+ * it for the end of the task, rather than the answer of the turn that ended by itself.
+ */
+export const leavesTaskWhenDropped = (
+  { commandId }: { readonly commandId: string },
+  run: OrchestrationV2Run,
+): OrchestrationV2Run => {
+  if (!commandId.startsWith(DROP_PREFIX)) return run;
+  const { delegatedTaskId: _task, ...rest } = run;
+  return rest;
+};
 /** The word that a turn was cut off comes before all else that waits. */
 export const cutFirst = (
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): ReadonlyArray<OrchestrationV2Run> => {
-  const cut = runs.find((run) => cutRunOf(run.userMessageId) !== undefined);
+  const cut = runs.find((run) => cutOf(run.userMessageId) !== undefined);
   return cut === undefined ? runs : [cut, ...runs.filter((run) => run !== cut)];
 };
 /**
@@ -192,6 +218,8 @@ const mayStartPaused = Effect.fn("ThreadMoveGuard.mayStartPaused")(function* (
   }
   const isResult =
     message.delegatedCompletion !== undefined ||
+    // A command it left running is done, and who waits for this thread waits for that too.
+    isBufferedProviderNotification(message) ||
     notification?.source.kind === "subagent" ||
     notification?.source.kind === "delegated_task";
   return isResult && (yield* isAnyAboveInTurn(reads, thread));
@@ -204,7 +232,7 @@ export const isHeldForFamilyMove = Effect.fn("ThreadMoveGuard.isHeld")(function*
   message: Waiting & { readonly messageId: string },
 ) {
   if (!pausesForFamilyMove(thread)) return false;
-  if (cutRunOf(message.messageId) !== undefined) return true;
+  if (cutOf(message.messageId) !== undefined) return true;
   return !(yield* mayStartPaused(reads, thread, message.messageId, message));
 });
 
@@ -219,7 +247,7 @@ export const modeWhileHeld = <Mode extends { readonly type: string }>(
   const waits =
     isHeld &&
     (mode.type === "start_immediately" ||
-      (joins && (!isNews || cutRunOf(message.messageId) !== undefined)));
+      (joins && (!isNews || cutOf(message.messageId) !== undefined)));
   return waits ? { type: "queue_after_active" } : mode;
 };
 
@@ -233,7 +261,7 @@ export const nextWhilePaused = Effect.fn("ThreadMoveGuard.nextWhilePaused")(func
   const messageOf = (run: OrchestrationV2Run) =>
     messages.find((message) => message.id === run.userMessageId);
   // After "Stop now" nothing starts here any more.
-  if (waiting.some((run) => cutRunOf(run.userMessageId) !== undefined)) return undefined;
+  if (waiting.some((run) => cutOf(run.userMessageId) !== undefined)) return undefined;
   for (const run of waiting) {
     const message = messageOf(run);
     if (message === undefined || run.queueHeld === true) continue;

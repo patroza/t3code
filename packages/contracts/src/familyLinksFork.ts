@@ -131,6 +131,8 @@ export const FamilyTrace = Schema.Struct({
   ),
   /** What came with it from `from`. Older versions leave it out. */
   carried: Schema.optionalKey(Schema.Array(CarriedRun)),
+  /** Turns stopped for a move, and the runs that go on with them. Older versions leave it out. */
+  cut: Schema.optionalKey(Schema.Array(CarriedRun)),
 });
 export type FamilyTrace = typeof FamilyTrace.Type;
 

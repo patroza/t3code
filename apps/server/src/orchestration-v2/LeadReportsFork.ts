@@ -29,7 +29,7 @@ import { leadReportsOn } from "./LeadThreadTurnFork.ts";
 import { restartHoldBlocksSteer, restartHoldDelaysReports } from "./RestartQueueReleaseFork.ts";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { delegatedDeliveryFailedBeforePrompt } from "./RestartBackgroundNote.ts";
-import { cutFirst, cutRunOf } from "./ThreadMoveGuardFork.ts";
+import { cutFirst, cutOf } from "./ThreadMoveGuardFork.ts";
 import { getRecordsWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
 type Lead = Parameters<typeof isLeadThread>[0];
@@ -227,7 +227,7 @@ export function leadReportRoute(
     !groupsReports(projection.thread) ||
     !isReport(command) ||
     // It says that this very turn is cut off.
-    cutRunOf(command.messageId) !== undefined ||
+    cutOf(command.messageId) !== undefined ||
     command.freshContext === true ||
     command.outputSchema !== undefined ||
     command.modelSelection !== undefined ||

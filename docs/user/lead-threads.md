@@ -303,10 +303,10 @@ The list below shows every thread with the machine it is on, where it goes or th
 - **You can close the app.** The machines go on by themselves, also after a restart. Open the same menu entry again to see how far it is.
 - **If the other machine is off,** the threads that have not moved work on, and the move goes on when it is back.
 - **If one thread cannot move,** it stays where it is and still belongs to its lead. The list says why, and **Try again** moves just that one.
-- **Stop** keeps everything that has not moved, and what waited there starts. What has moved stays at its new place.
+- **Stop** keeps everything that has not moved, and what waited there starts, except messages on hold. What has moved stays at its new place.
 - **An agent can suggest it.** Its card then has **Move with its threads…**, which opens the same dialog. You decide what goes.
 
-Archived threads stay behind.
+Archived threads stay behind, also one you archive while the others pause.
 
 ## Limits
 

@@ -550,7 +550,9 @@ export function familyProgress(input: {
             ...(moved === 0
               ? []
               : [msg`What has moved stays on ${{ place: to }} and still reports to its lead.`]),
-            ...(stoppable.some(pauses) ? [msg("Messages that waited start then.")] : []),
+            ...(stoppable.some(pauses)
+              ? [msg("Messages that waited start then, except those on hold.")]
+              : []),
           ]
         : isDone && failed > 0
           ? [msg("What could not move works on where it is, and still reports to its lead.")]
@@ -895,8 +897,8 @@ export function createFamilyMoves(
     const errorAtom = Atom.make<FamilyText | null>(null);
     const startingAtom = Atom.make(false);
     const startedAtom = Atom.make<string | null>(null);
-    /** The user is asked whether to end the running turns. */
-    const askingAtom = Atom.make(false);
+    /** The user is asked whether to end the running turns. Each time is an object of its own. */
+    const askingAtom = Atom.make<object | null>(null);
     /** Moves the user left with "Choose again", and those before them. */
     const leftAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
     /** The tree as the user first saw it. */
@@ -1411,10 +1413,14 @@ export function createFamilyMoves(
       ];
     };
 
-    const viewAtom = Atom.make((get): FamilyMoveView => {
+    /** `answered`: the question that had nothing left to ask. It does not come back by itself. */
+    type Shown = { readonly view: FamilyMoveView; readonly answered: object | null };
+    const shownAtom = Atom.make((get): Shown => {
+      const asked = get(askingAtom);
+      const answered = Option.getOrNull(get.self<Shown>())?.answered ?? null;
       for (const atom of sessionAtoms) get(atom);
       const move = get(moveAtom);
-      if (move === null) return chooseView(get);
+      if (move === null) return { view: chooseView(get), answered };
       const connected = get(connectedAtom);
       const rootState = stateIn(move, move.plan.root);
       const at = rootState?.to ?? move.plan.root;
@@ -1430,15 +1436,17 @@ export function createFamilyMoves(
           ["", { threads: planned, answered: planned.map(({ environmentId }) => environmentId) }],
         ]),
       );
-      return familyProgress({
+      const view = familyProgress({
         move,
         nodes,
         isConnected: (environmentId) => connected.has(environmentId),
         now: get(nowAtom),
         error: get(errorAtom),
-        isAsking: get(askingAtom),
+        isAsking: asked !== null && asked !== answered,
       });
+      return { view, answered: view.confirm === null ? asked : answered };
     });
+    const viewAtom = Atom.make((get): FamilyMoveView => get(shownAtom).view);
 
     /** Every machine checks first, so that none begins when another one refuses. */
     const send = async (registry: AtomRegistry.AtomRegistry, plan: FamilyMovePlan) => {
@@ -1584,9 +1592,9 @@ export function createFamilyMoves(
       stop: (registry: AtomRegistry.AtomRegistry) => tellAll(registry, server.stop, () => true),
       /** Asks whether to end the running turns, or takes that back. */
       askCut: (registry: AtomRegistry.AtomRegistry, isAsking: boolean) =>
-        registry.set(askingAtom, isAsking),
+        registry.set(askingAtom, isAsking ? {} : null),
       cut: (registry: AtomRegistry.AtomRegistry) => {
-        registry.set(askingAtom, false);
+        registry.set(askingAtom, null);
         return tellAll(registry, server.stopTurns, ({ job }) => job.pauses === true);
       },
       retry: (registry: AtomRegistry.AtomRegistry, key: string) =>
@@ -1607,7 +1615,7 @@ export function createFamilyMoves(
         const running = runningIn(jobs);
         if (running.has(plan.id)) return;
         registry.set(errorAtom, null);
-        registry.set(askingAtom, false);
+        registry.set(askingAtom, null);
         registry.set(destinationAtom, plan.destination.environmentId);
         // What it is compared with is the family as it is now.
         registry.set(openedAtom, null);
