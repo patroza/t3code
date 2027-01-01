@@ -132,6 +132,27 @@ struct QuestionDraft: Equatable {
   var customText: String = ""
 }
 
+/// What has to outlive the app: watchOS ends it soon after the wrist goes down.
+enum WatchMemory {
+  private static let overKey = "t3code.watch.over"
+  private static let unsentKey = "t3code.watch.unsent"
+
+  /// Only for when nobody can be asked. The server's word always comes first.
+  static func isOver(_ ref: String) -> Bool { refs.contains(ref) }
+  static func setOver(_ ref: String, _ over: Bool) {
+    var next = refs.filter { $0 != ref }
+    if over { next.append(ref) }
+    if next.count > 100 { next.removeFirst() }
+    UserDefaults.standard.set(next, forKey: overKey)
+  }
+  private static var refs: [String] { UserDefaults.standard.stringArray(forKey: overKey) ?? [] }
+
+  static var unsent: String? {
+    get { UserDefaults.standard.string(forKey: unsentKey) }
+    set { UserDefaults.standard.set(newValue, forKey: unsentKey) }
+  }
+}
+
 struct WatchChunkAssembler {
   let total: Int
   private var parts: [Int: Data] = [:]
@@ -217,17 +238,40 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   @Published private(set) var screen = Screen.idle
   @Published private(set) var contextState = ContextState.idle
   @Published private(set) var preview: NotificationPreview?
+  @Published private(set) var drafts: [String: QuestionDraft] = [:]
+  /// What the user said and the server did not take, to be read until they close it.
+  @Published private(set) var unsent: String? { didSet { WatchMemory.unsent = unsent } }
+  /// What was sent last, in words.
+  @Published private(set) var said: String?
+  /// The system's input covers the app. Closing the question under it would drop what is dictated.
+  var isEditing = false {
+    didSet {
+      guard !isEditing, endedWhileEditing else { return }
+      endedWhileEditing = false
+      if isAsking { ended() }
+    }
+  }
   private let transport: WatchPhoneTransport
   private var destination: Destination?
   private var generation = UUID()
   private var contextGeneration = UUID()
   private var waitingForSession = false
   private var waitingForReachability = false
+  private var card: WatchCard?
+  /// Sent, and nobody has said yet whether it counted.
+  private var unconfirmed: [String: Any]?
+  private var endedWhileEditing = false
+  private var checkStarted: Date?
+  private var checks: Timer?
 
   override init() {
     self.transport = Self.makeTransport()
     super.init()
     Self.shared = self
+    if let kept = WatchMemory.unsent {
+      unsent = kept
+      screen = .over
+    }
     UNUserNotificationCenter.current().delegate = self
     transport.configure(delegate: self)
   }
@@ -262,6 +306,15 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       self.contextGeneration = UUID()
       self.waitingForSession = false
       self.waitingForReachability = false
+      if target != self.destination {
+        self.drafts = [:]
+        self.said = nil
+        self.unconfirmed = nil
+        self.card = nil
+      }
+      self.unsent = nil
+      self.endedWhileEditing = false
+      self.checkStarted = nil
       self.destination = target
       self.preview = noticePreview
       self.contextState = .idle
@@ -280,8 +333,9 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     DispatchQueue.main.async {
       if case .loading = self.screen, self.waitingForSession {
         self.waitingForSession = false
-        if state == .activated { self.load() } else { self.screen = .unavailable }
+        if state == .activated { self.load() } else { self.screen = self.unreachable }
       }
+      self.check()
     }
   }
 
@@ -291,7 +345,108 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         self.waitingForReachability = false
         self.request([:])
       }
+      self.check()
     }
+  }
+
+  func applicationDidBecomeActive() {
+    checks?.invalidate()
+    checks = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.check() }
+    if transport.isSupported, !transport.isActivated { transport.activate() }
+    check()
+  }
+
+  func applicationWillResignActive() {
+    checks?.invalidate()
+    checks = nil
+  }
+
+  func applicationDidEnterBackground() {
+    if case .over = screen, unsent == nil { screen = .idle }
+  }
+
+  /// Shows a question, or what is left of one, whose end the server has not confirmed.
+  private var isAsking: Bool {
+    switch screen {
+    case .question, .unavailable, .uncertain, .refused, .openOnPhone: destination != nil
+    case .idle, .loading, .accepted, .over: false
+    }
+  }
+
+  private var unreachable: Screen {
+    destination.map { WatchMemory.isOver($0.ref) } == true ? .over : .unavailable
+  }
+
+  /// Nothing tells the watch that a question was answered elsewhere, so it asks while it shows one.
+  /// The message also wakes an iPhone app that is not running. Only the word "over" changes anything.
+  private func check() {
+    guard isAsking, !endedWhileEditing, let destination, transport.isActivated, transport.isReachable else {
+      return
+    }
+    if let checkStarted, Date().timeIntervalSince(checkStarted) < 15 { return }
+    checkStarted = Date()
+    let id = generation
+    transport.sendMessage(
+      ["environment": destination.environment, "ref": destination.ref],
+      replyHandler: { reply in
+        let isOver = reply["status"] as? String == "over"
+        DispatchQueue.main.async {
+          guard self.generation == id else { return }
+          self.checkStarted = nil
+          if isOver, self.isAsking { self.ended() }
+        }
+      },
+      errorHandler: {
+        DispatchQueue.main.async { if self.generation == id { self.checkStarted = nil } }
+      }
+    )
+  }
+
+  private func ended() {
+    if isEditing {
+      endedWhileEditing = true
+      return
+    }
+    if let unconfirmed {
+      // It was perhaps this answer that counted. The server takes the same one only once and says so.
+      request(unconfirmed)
+      return
+    }
+    if case .refused = screen { close(unsent: rejected) } else { close(unsent: joined(typed)) }
+  }
+
+  private func close(unsent text: String?) {
+    if let destination { WatchMemory.setOver(destination.ref, true) }
+    generation = UUID()
+    unsent = text
+    screen = .over
+  }
+
+  private var typed: [String] {
+    (card?.questions ?? []).compactMap { question -> String? in
+      let text = drafts[question.id]?.customText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return text.isEmpty ? nil : text
+    }
+  }
+
+  /// Entered after the last answer went out, so that answer does not carry it.
+  private var typedSince: [String] {
+    typed.filter { said?.contains($0) != true }
+  }
+
+  private var rejected: String? { joined((said.map { [$0] } ?? []) + typedSince) }
+
+  private func joined(_ texts: [String]) -> String? {
+    texts.isEmpty ? nil : texts.joined(separator: "\n")
+  }
+
+  func setDraft(_ draft: QuestionDraft, for question: WatchQuestion) {
+    drafts[question.id] = draft
+  }
+
+  func dismissUnsent() {
+    unsent = nil
+    screen = .idle
   }
 
   func load() {
@@ -308,7 +463,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
           return
         }
         self.waitingForSession = false
-        self.screen = .unavailable
+        self.screen = self.unreachable
       }
       return
     }
@@ -324,7 +479,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
           return
         }
         self.waitingForReachability = false
-        self.screen = .unavailable
+        self.screen = self.unreachable
       }
       return
     }
@@ -369,8 +524,27 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   }
 
   func answer(_ value: [String: Any], for target: Destination?) {
-    guard case .question = screen, target == destination else { return }
+    guard case .question(let card) = screen, target == destination else { return }
+    said = Self.words(value, in: card)
+    unconfirmed = value
     request(value)
+  }
+
+  private static func words(_ value: [String: Any], in card: WatchCard) -> String? {
+    if let choice = value["choice"] as? Int {
+      let options = card.questions.first?.options ?? []
+      return options.indices.contains(choice - 1) ? options[choice - 1].label : nil
+    }
+    if let text = value["text"] as? String { return text }
+    let answers = value["answers"] as? [String: Any] ?? [:]
+    let lines = card.questions.compactMap { question -> String? in
+      let values = answers[question.id] as? [String] ?? [answers[question.id] as? String ?? ""]
+      let labels = values.filter { !$0.isEmpty }.map { value in
+        question.options.first { $0.resolvedValue == value }?.label ?? value
+      }
+      return labels.isEmpty ? nil : labels.joined(separator: ", ")
+    }
+    return lines.isEmpty ? nil : lines.joined(separator: "\n")
   }
 
   var current: Destination? { destination }
@@ -381,10 +555,28 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     generation = id
     screen = .loading
     let sending = !value.isEmpty
-    let failure: Screen = sending ? .uncertain : .unavailable
+    let failure: Screen = sending ? .uncertain : unreachable
     let finish: (Screen) -> Void = { result in
       DispatchQueue.main.async {
         guard self.generation == id, case .loading = self.screen else { return }
+        switch result {
+        case .accepted:
+          WatchMemory.setOver(destination.ref, true)
+          self.unconfirmed = nil
+          let left = self.joined(self.typedSince)
+          self.drafts = [:]
+          if let left { return self.close(unsent: left) }
+        case .refused:
+          self.unconfirmed = nil
+        case .over where sending:
+          self.unconfirmed = nil
+          self.close(unsent: self.rejected)
+          return
+        case .question(let card):
+          WatchMemory.setOver(destination.ref, false)
+          self.card = card
+        default: break
+        }
         self.screen = result
         if case .question(let card) = result, card.hasContext {
           self.loadContext()
@@ -402,7 +594,12 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     sendChunked(message, timeoutCheck: { [weak self] in self?.generation == id }) { status, data in
       switch status {
       case "accepted" where sending: finish(.accepted)
-      case "over": finish(.over)
+      case "over" where sending: finish(.over)
+      case "over":
+        DispatchQueue.main.async {
+          guard self.generation == id, case .loading = self.screen else { return }
+          self.ended()
+        }
       case "refused" where sending: finish(.refused)
       case "refused" where !sending: finish(.openOnPhone)
       case "question" where !sending:
@@ -551,6 +748,21 @@ struct BlocksView: View {
   }
 }
 
+struct SaidView: View {
+  let text: String
+
+  var body: some View {
+    Text(verbatim: text)
+      .font(.body)
+      .multilineTextAlignment(.leading)
+      .lineLimit(nil)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(8)
+      .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+  }
+}
+
 struct ContextMessagesView: View {
   @ObservedObject var model: QuestionsDelegate
   let copy: WatchCopy
@@ -612,12 +824,12 @@ struct ContextMessagesView: View {
 struct QuestionView: View {
   @ObservedObject var model: QuestionsDelegate
   @State private var questionIndex = 0
-  @State private var drafts: [String: QuestionDraft] = [:]
+  @FocusState private var isEditing: Bool
   @Environment(\.locale) private var locale
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   private func draft(for question: WatchQuestion) -> QuestionDraft {
-    if let existing = drafts[question.id] { return existing }
+    if let existing = model.drafts[question.id] { return existing }
     if let initial = question.initialAnswer {
       return QuestionDraft(selectedValues: [], customText: initial)
     }
@@ -625,7 +837,7 @@ struct QuestionView: View {
   }
 
   private func setDraft(_ next: QuestionDraft, for question: WatchQuestion) {
-    drafts[question.id] = next
+    model.setDraft(next, for: question)
   }
 
   private func resolvedAnswer(for question: WatchQuestion) -> Any? {
@@ -859,7 +1071,7 @@ struct QuestionView: View {
                     setDraft(next, for: question)
                   }
                 )
-                TextField(copy.own, text: textBinding)
+                TextField(copy.own, text: textBinding).focused($isEditing)
                 let trimmed = draft(for: question).customText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
                   Text(verbatim: draft(for: question).customText)
@@ -921,12 +1133,16 @@ struct QuestionView: View {
               .lineLimit(nil)
               .fixedSize(horizontal: false, vertical: true)
           case .over:
-            Label(copy.over, systemImage: "info.circle")
+            Label(model.unsent == nil ? copy.over : copy.overUnsent, systemImage: "info.circle")
               .font(.body)
               .foregroundStyle(.secondary)
               .multilineTextAlignment(.leading)
               .lineLimit(nil)
               .fixedSize(horizontal: false, vertical: true)
+            if let unsent = model.unsent {
+              SaidView(text: unsent)
+              Button(copy.close) { model.dismissUnsent() }
+            }
           case .openOnPhone:
             Label(copy.openOnPhone, systemImage: "iphone")
               .font(.body)
@@ -940,6 +1156,7 @@ struct QuestionView: View {
               .multilineTextAlignment(.leading)
               .lineLimit(nil)
               .fixedSize(horizontal: false, vertical: true)
+            if let said = model.said { SaidView(text: said) }
           case .unavailable:
             if let notice = model.preview, notice.hasQuestionText {
               Label(copy.shortenedPreview, systemImage: "exclamationmark.triangle.fill")
@@ -987,6 +1204,7 @@ struct QuestionView: View {
               .multilineTextAlignment(.leading)
               .lineLimit(nil)
               .fixedSize(horizontal: false, vertical: true)
+            if let said = model.said { SaidView(text: said) }
             if target != nil { Button(copy.retry) { model.load() } }
           }
         }
@@ -996,11 +1214,10 @@ struct QuestionView: View {
       .navigationTitle("T3 Code")
       .navigationBarTitleDisplayMode(.inline)
     }
-    .id(target?.ref)
-    .onChange(of: target) {
-      questionIndex = 0
-      drafts = [:]
-    }
+    // A question that is over also closes the messages opened from it.
+    .id("\(target?.ref ?? "") \(model.screen == .over)")
+    .onChange(of: target) { questionIndex = 0 }
+    .onChange(of: isEditing) { model.isEditing = isEditing }
     .privacySensitive()
   }
 }

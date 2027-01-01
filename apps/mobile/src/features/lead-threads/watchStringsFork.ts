@@ -4,6 +4,8 @@ import { msg } from "gt-react-native";
 export const watchStrings = {
   idle: msg("Open a question notification on your watch."),
   over: msg("Already answered or withdrawn."),
+  overUnsent: msg("Not sent: this question was already answered or taken back."),
+  close: msg("Close"),
   accepted: msg("Answer received."),
   unavailable: msg("Question unavailable. Check your iPhone connection."),
   openOnPhone: msg("Open this on your iPhone."),
