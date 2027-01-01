@@ -495,6 +495,7 @@ export interface ThreadFeedProps {
   readonly activeAgentCount?: number;
   readonly workflowAgents?: ThreadFeedDisplay["workflowAgents"];
   readonly onOpenAgents?: (() => void) | undefined;
+  readonly renderMessageSender?: (messageId: MessageId) => ReactNode;
   /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
   readonly syncing?: boolean;
   readonly toolCallVisibility?: ToolCallVisibility;
@@ -2343,6 +2344,7 @@ function renderFeedEntry(
     | "threadId"
     | "workspaceRoot"
     | "worktreeSetup"
+    | "renderMessageSender"
   > & {
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
@@ -2904,6 +2906,7 @@ function renderFeedEntry(
               {m(msg("Sent by T3 Code"))}
             </Text>
           ) : null}
+          {foldRowId === null ? props.renderMessageSender?.(message.id) : null}
           {presentation.guestName !== undefined ? (
             <GuestMessageName name={presentation.guestName} />
           ) : null}
@@ -5464,6 +5467,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             canCiteInThread: props.canCiteInThread === true,
             onCiteAssistantText: props.onCiteAssistantText,
             threadId: props.threadId,
+            renderMessageSender: props.renderMessageSender,
             copiedRowId,
             expandedWorkRows,
             workRowSizing,

@@ -19,6 +19,7 @@ import {
   reconciledV2PreviewHistory,
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
+import { withForkMigrations } from "./ForkMigrations.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", () => import("./Migrations/001_OrchestrationEvents.ts")],
@@ -791,4 +792,4 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));
 
   return executedMigrations;
-});
+}, withForkMigrations);

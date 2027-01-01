@@ -1,3 +1,4 @@
+import { codexAuthorConfig } from "../../identity/gitAuthorEnv.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
   recordCodexSteers,
@@ -1972,6 +1973,7 @@ function codexMcpServerNames(config: {
 }
 
 function codexThreadRuntimeParams(input: {
+  readonly authorConfig: Readonly<Record<string, string>>;
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly mcpServerNames?: CodexMcpServerNames;
@@ -2045,6 +2047,7 @@ function codexThreadRuntimeParams(input: {
                 ([name, value]) => [`shell_environment_policy.set.${name}`, value],
               ),
             ),
+            ...input.authorConfig,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
               (input.mcpServerNames?.stdio ?? [])
@@ -4009,11 +4012,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 : { output: tracked.aggregatedOutput }),
             };
             yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node,
-            });
-            yield* emitProviderEvent({
               type: "turn_item.updated",
               driver: CODEX_PROVIDER,
               turnItem,
@@ -4160,15 +4158,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               continue;
             }
             const artifacts = yield* buildDynamicToolArtifacts(context, tracked);
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: {
-                ...artifacts.node,
-                status,
-                completedAt,
-              },
-            });
             yield* emitProviderEvent({
               type: "turn_item.updated",
               driver: CODEX_PROVIDER,
@@ -5694,11 +5683,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const artifacts = yield* buildFileChangeArtifacts(context, item, override);
           if (artifacts === null) return;
           yield* emitProviderEvent({
-            type: "node.updated",
-            driver: CODEX_PROVIDER,
-            node: artifacts.node,
-          });
-          yield* emitProviderEvent({
             type: "turn_item.updated",
             driver: CODEX_PROVIDER,
             turnItem: artifacts.turnItem,
@@ -5839,11 +5823,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ? {}
                   : { transparent_background: item.transparentBackground }),
               },
-            });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: { ...artifacts.node, ...(cancelled ? { status: "cancelled" } : {}) },
             });
             yield* emitProviderEvent({
               type: "turn_item.updated",
@@ -7176,11 +7155,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }
               const artifacts = yield* buildCommandExecutionArtifacts(context, payload.item);
               yield* emitProviderEvent({
-                type: "node.updated",
-                driver: CODEX_PROVIDER,
-                node: artifacts.node,
-              });
-              yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CODEX_PROVIDER,
                 turnItem: artifacts.turnItem,
@@ -7194,11 +7168,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 yield* trackRunningDynamicTool(payload.turnId, payload.item);
               }
               const artifacts = yield* buildDynamicToolArtifacts(context, payload.item);
-              yield* emitProviderEvent({
-                type: "node.updated",
-                driver: CODEX_PROVIDER,
-                node: artifacts.node,
-              });
               yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CODEX_PROVIDER,
@@ -7222,11 +7191,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               context,
               item: payload.item,
               status: "running",
-            });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: artifacts.node,
             });
             yield* emitProviderEvent({
               type: "turn_item.updated",
@@ -7431,11 +7395,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 status: "completed",
               });
               yield* emitProviderEvent({
-                type: "node.updated",
-                driver: CODEX_PROVIDER,
-                node: artifacts.node,
-              });
-              yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CODEX_PROVIDER,
                 turnItem: artifacts.turnItem,
@@ -7501,11 +7460,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 tool: "view_image",
                 arguments: { path: payload.item.path },
                 status: "completed",
-              });
-              yield* emitProviderEvent({
-                type: "node.updated",
-                driver: CODEX_PROVIDER,
-                node: artifacts.node,
               });
               yield* emitProviderEvent({
                 type: "turn_item.updated",
@@ -8918,11 +8872,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   updatedAt: input.completedAt,
                 });
                 yield* emitProviderEvent({
-                  type: "node.updated",
-                  driver: CODEX_PROVIDER,
-                  node: artifacts.node,
-                });
-                yield* emitProviderEvent({
                   type: "turn_item.updated",
                   driver: CODEX_PROVIDER,
                   turnItem: artifacts.turnItem,
@@ -9688,6 +9637,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
                   threadId: turnInput.threadId,
+                  authorConfig: yield* codexAuthorConfig(turnInput.threadId),
                   mcpSession: reloadedSession,
                   mcpServerNames,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
@@ -10158,19 +10108,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                 ),
                 backgroundCompactionEnabled,
+                codexAuthorConfig(providerThread.appThreadId),
               ]).pipe(
-                Effect.flatMap(([[mcpSession, mcpServerNames], backgroundCompaction]) =>
-                  resumeNativeThread(threadId, mcpServerNames, mcpSession, {
-                    excludeTurns: true,
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      lateBackgroundCompaction: supportsCompactionThreshold,
-                      mcpToolRefresh: supportsMcpToolRefresh,
-                      threadId: providerThread.appThreadId,
-                      mcpSession,
-                      mcpServerNames,
+                Effect.flatMap(
+                  ([[mcpSession, mcpServerNames], backgroundCompaction, authorConfig]) =>
+                    resumeNativeThread(threadId, mcpServerNames, mcpSession, {
+                      excludeTurns: true,
+                      ...codexThreadRuntimeParams({
+                        backgroundCompaction,
+                        lateBackgroundCompaction: supportsCompactionThreshold,
+                        mcpToolRefresh: supportsMcpToolRefresh,
+                        threadId: providerThread.appThreadId,
+                        authorConfig,
+                        mcpSession,
+                        mcpServerNames,
+                      }),
                     }),
-                  }),
                 ),
                 Effect.andThen(request),
               ),
@@ -10372,44 +10325,48 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
+                  codexAuthorConfig(threadInput.threadId),
                 ]),
               ),
-              Effect.flatMap(([[mcpSession, mcpServerNames], models, backgroundCompaction]) => {
-                const loadId = String(++loadSequence);
-                return client
-                  .request("thread/start", {
-                    ...withListenerOwner(
-                      codexThreadRuntimeParams({
-                        backgroundCompaction,
-                        lateBackgroundCompaction: supportsCompactionThreshold,
-                        mcpToolRefresh: supportsMcpToolRefresh,
-                        threadId: threadInput.threadId,
-                        mcpSession,
-                        mcpServerNames,
-                        modelSelection: threadInput.modelSelection,
-                        runtimePolicy: threadInput.runtimePolicy,
-                        reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                      }),
-                      loadId,
-                    ),
-                    threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                      ? "subagent"
-                      : "user",
-                  })
-                  .pipe(
-                    Effect.tap((response) =>
-                      Effect.sync(() => {
-                        recordLoad(
-                          response.thread.id,
-                          mcpServerNames,
+              Effect.flatMap(
+                ([[mcpSession, mcpServerNames], models, backgroundCompaction, authorConfig]) => {
+                  const loadId = String(++loadSequence);
+                  return client
+                    .request("thread/start", {
+                      ...withListenerOwner(
+                        codexThreadRuntimeParams({
                           backgroundCompaction,
+                          lateBackgroundCompaction: supportsCompactionThreshold,
+                          mcpToolRefresh: supportsMcpToolRefresh,
+                          threadId: threadInput.threadId,
+                          authorConfig,
                           mcpSession,
-                          loadId,
-                        );
-                      }),
-                    ),
-                  );
-              }),
+                          mcpServerNames,
+                          modelSelection: threadInput.modelSelection,
+                          runtimePolicy: threadInput.runtimePolicy,
+                          reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
+                        }),
+                        loadId,
+                      ),
+                      threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
+                        ? "subagent"
+                        : "user",
+                    })
+                    .pipe(
+                      Effect.tap((response) =>
+                        Effect.sync(() => {
+                          recordLoad(
+                            response.thread.id,
+                            mcpServerNames,
+                            backgroundCompaction,
+                            mcpSession,
+                            loadId,
+                          );
+                        }),
+                      ),
+                    );
+                },
+              ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
                 return reportStartupPhase().pipe(
@@ -10456,6 +10413,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
                   threadId: appThreadId,
+                  authorConfig: yield* codexAuthorConfig(appThreadId),
                   mcpSession,
                   mcpServerNames,
                   ...(threadInput.modelSelection === undefined
@@ -11866,6 +11824,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     lateBackgroundCompaction: supportsCompactionThreshold,
                     mcpToolRefresh: supportsMcpToolRefresh,
                     threadId: threadInput.providerThread.appThreadId,
+                    authorConfig: yield* codexAuthorConfig(threadInput.providerThread.appThreadId),
                     mcpSession,
                     mcpServerNames,
                   }),
@@ -11930,6 +11889,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     lateBackgroundCompaction: supportsCompactionThreshold,
                     mcpToolRefresh: supportsMcpToolRefresh,
                     threadId: threadInput.targetThreadId,
+                    authorConfig: yield* codexAuthorConfig(threadInput.targetThreadId),
                     mcpSession,
                     mcpServerNames,
                     ...(threadInput.modelSelection === undefined

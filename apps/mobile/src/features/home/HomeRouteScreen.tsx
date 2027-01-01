@@ -33,6 +33,7 @@ import {
 } from "../layout/AdaptiveWorkspaceLayout";
 import { reviewPrompt } from "../app-store/reviewPrompt";
 import { HomeScreen } from "./HomeScreen";
+import { useOwnershipThreadList } from "../identity/OwnershipFilter";
 import { useHomeListOptions } from "./home-list-options";
 import {
   runWhenHomeCovered,
@@ -84,12 +85,13 @@ export function HomeRouteScreen() {
   useThreadListOnScreen(
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
-  const threads = useLaunchingThreads(
+  const unfilteredThreads = useLaunchingThreads(
     useAtomValueWhileVisible(
       searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
   );
+  const { threads, withOwnershipFilter } = useOwnershipThreadList(unfilteredThreads);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
   const selectTab = useSelectWorkspaceTab();
@@ -221,7 +223,7 @@ export function HomeRouteScreen() {
           placeholder: gt({ context: "search field placeholder" })`Search`,
           accessibilityLabel: gt`Search threads`,
         }}
-        filter={{
+        filter={withOwnershipFilter({
           customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
           items: buildHomeListFilterMenuItems(
             {
@@ -237,7 +239,7 @@ export function HomeRouteScreen() {
             },
             m,
           ),
-        }}
+        })}
       />
 
       <HomeScreen

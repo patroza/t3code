@@ -14,6 +14,7 @@ import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
+import { SidebarOwnershipFilter } from "./SidebarOwnershipFilter";
 import {
   activeSearchResultIndex,
   searchResultElementId,

@@ -47,6 +47,7 @@ import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
+import { applyThreadGitAuthor } from "@t3tools/provider-core/server/ThreadGitAuthor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@t3tools/shared/shell";
 
@@ -3753,14 +3754,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               Effect.provideService(FileSystem.FileSystem, fileSystem),
               withShellPreparationTimeout,
             );
-            const terminalEnv = createTerminalSpawnEnv(
-              baseEnv,
-              session.runtimeEnv,
-              session.runtimeUnsetEnv,
-              platform,
-              yield* HostProcess.HomeDirectory,
+            const terminalEnv = yield* applyThreadGitAuthor(
+              createTerminalSpawnEnv(
+                baseEnv,
+                session.runtimeEnv,
+                session.runtimeUnsetEnv,
+                platform,
+                yield* HostProcess.HomeDirectory,
+                session.threadId,
+                options.browserCommand,
+              ),
               session.threadId,
-              options.browserCommand,
             );
             // Services and containers can start without a locale; shells in the C locale mismeasure non-ASCII prompts.
             if (!terminalEnv.LC_ALL && !terminalEnv.LC_CTYPE && !terminalEnv.LANG) {

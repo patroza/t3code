@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 
+import { ThreadAttributionShellWirePolicy } from "./identity.ts";
 import type { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import type {
   OrchestrationV2AppThreadLineage,
@@ -129,6 +130,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   titleRegeneration: "null",
   lastTitleRegeneration: "null",
   deletedAt: "null",
+  ...ThreadAttributionShellWirePolicy,
 } as const satisfies ShellWirePolicy<ThreadShellEncoded, ThreadShellDerivedKey>;
 
 export const PROJECT_SHELL_WIRE_POLICY = {

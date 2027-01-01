@@ -395,6 +395,7 @@ import type {
   TimelineTurnNavigation,
 } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
+import { useMessageSenderContext } from "./chat/MessageSenderCaption";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -1267,6 +1268,11 @@ export default function ChatView(props: ChatViewProps) {
   );
   const browserAvailable = isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
   const activeThreadShell = serverThread;
+  const messageSender = useMessageSenderContext({
+    environmentId: activeThread?.environmentId ?? null,
+    messages: serverProjection?.messages,
+    originSource: activeThreadShell?.source.originSource,
+  });
   const limitRecoveryRun =
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (activeThreadShell?.latestRun ?? null)
@@ -4429,6 +4435,7 @@ export default function ChatView(props: ChatViewProps) {
                   {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
                   onOpenThread={onOpenRelatedThreadStable}
                   subagentRequests={subagentRequests}
+                  messageSender={messageSender}
                   workflowAgents={workflowAgents}
                   parentThreadLink={timelineOriginLink}
                   workflowOpening={workflowOpening}
