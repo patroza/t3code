@@ -87,6 +87,7 @@ import {
   matchesImageSignature,
   repliesShowImage,
 } from "./guestAttachments.ts";
+import { isEventForGuests, isForGuests, withoutLeadPlace } from "./GuestLeadFork.ts";
 
 const SIGNING_SECRET_NAME = "guest-share-signing-key";
 const SHARE_ID_BYTES = 16;
@@ -642,14 +643,17 @@ const make = Effect.gen(function* () {
         coalesceThreadLiveStream,
         Stream.filter(
           (item): item is Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> =>
-            item.kind === "event",
+            item.kind === "event" && isEventForGuests(item.event),
         ),
         Stream.map((item) => {
           if (endsShare(item.event)) return item;
           if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
           return item.event.type === "turn-item.updated"
             ? { ...item, event: { ...item.event, payload: guestTurnItem(item.event.payload) } }
-            : item;
+            : ({
+                ...item,
+                event: { ...item.event, payload: withoutLeadPlace(item.event.payload) },
+              } as typeof item);
         }),
         // A failed read closes the response without `ended`: the browser reconnects, and
         // `authorize` decides whether the link still works.
@@ -662,8 +666,11 @@ const make = Effect.gen(function* () {
       snapshotSequence: snapshot.snapshotSequence,
       projection: projectThreadProjectionForWire({
         ...snapshot.projection,
-        turnItems: snapshot.projection.turnItems.map(guestTurnItem),
-        visibleTurnItems: snapshot.projection.visibleTurnItems.map(guestTurnItemRow),
+        thread: withoutLeadPlace(snapshot.projection.thread),
+        turnItems: snapshot.projection.turnItems.filter(isForGuests).map(guestTurnItem),
+        visibleTurnItems: snapshot.projection.visibleTurnItems
+          .filter((row) => isForGuests(row.item))
+          .map(guestTurnItemRow),
       }),
       pruneOffWindowMessages,
     });
@@ -775,7 +782,7 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
-    return item === null ? yield* unavailable : { thread, share, item };
+    return item === null || !isForGuests(item) ? yield* unavailable : { thread, share, item };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {
@@ -813,7 +820,10 @@ const make = Effect.gen(function* () {
       page.items.map((row) => row.item),
     );
     observe?.("guestHistory", page.items);
-    const stripped = { ...page, items: page.items.map(guestTurnItemRow) };
+    const stripped = {
+      ...page,
+      items: page.items.filter((row) => isForGuests(row.item)).map(guestTurnItemRow),
+    };
     return options?.compactItemBodies === true ? compactHistoryPageForWire(stripped) : stripped;
   });
 

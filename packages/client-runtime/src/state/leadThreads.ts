@@ -69,7 +69,13 @@ import {
 } from "../threadPullRequests.ts";
 import { parseThreadKey, projectRefCollectionKey, threadKey } from "./entities.ts";
 import { createLeadCatchUp } from "./leadCatchUp.ts";
-import { type LeadMove, leadFollows, type LeadPlace, startLeadFollow } from "./leadFollow.ts";
+import {
+  type LeadMove,
+  leadFollows,
+  type LeadPlace,
+  liveLeads,
+  startLeadFollow,
+} from "./leadFollow.ts";
 import { createLeadCheckIns, type LeadCheckInChoice } from "./leadCheckIn.ts";
 import { createLeadConversation, leadMessagesPersistence } from "./leadConversation.ts";
 import { createLeadQuickAdd, type QuickAddSource } from "./leadQuickAdd.ts";
@@ -1099,18 +1105,17 @@ export function createLeadThreadAtoms<R, E>(
     },
   );
 
-  // Threads the user put under a lead that still name its old place.
-  const followsAtom = Atom.make((get) =>
-    leadFollows(
-      [...get(input.serverConfigsAtom)].flatMap(([environmentId, config]): Array<LeadPlace> => {
-        const threads = get(input.snapshotAtom(environmentId))?.threads;
-        const connected = get(input.connectionPhaseAtom(environmentId)) === "connected";
-        return threads === undefined
-          ? []
-          : [{ environmentId, machine: config.environment.label, connected, threads }];
-      }),
-    ),
+  const placesAtom = Atom.make((get) =>
+    [...get(input.serverConfigsAtom)].flatMap(([environmentId, config]): Array<LeadPlace> => {
+      const threads = get(input.snapshotAtom(environmentId))?.threads;
+      const connected = get(input.connectionPhaseAtom(environmentId)) === "connected";
+      return threads === undefined
+        ? []
+        : [{ environmentId, machine: config.environment.label, connected, threads }];
+    }),
   );
+  // Threads the user put under a lead that still name its old place.
+  const followsAtom = Atom.map(placesAtom, leadFollows);
   const followMovesAtom = Atom.map(followsAtom, ({ moves }) => moves).pipe(
     Atom.withEquality<ReadonlyArray<LeadMove>>(
       (left, right) => JSON.stringify(left) === JSON.stringify(right),
@@ -1945,7 +1950,9 @@ export function createLeadThreadAtoms<R, E>(
           threadId: ref.threadId,
           tag,
           tagged: lead !== null,
-          ...(lead === null ? {} : { leadParent: { ...lead.ref, title: lead.title } }),
+          ...(lead === null
+            ? { liveLeads: liveLeads(registry.get(placesAtom), ref.threadId) }
+            : { leadParent: { ...lead.ref, title: lead.title } }),
         }),
       },
       { reportFailure: false },

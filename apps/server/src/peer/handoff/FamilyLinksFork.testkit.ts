@@ -55,6 +55,7 @@ import * as FamilyLinks from "./FamilyLinksFork.ts";
 import * as FamilyMove from "./FamilyMoveFork.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffImport from "./HandoffImport.ts";
+import * as LeadHears from "./LeadHearsFork.ts";
 import * as ThreadArrivalLayer from "./threadArrivalLayerFork.ts";
 import * as ThreadArrival from "./ThreadArrivalFork.ts";
 import * as ThreadDeparture from "./ThreadDepartureFork.ts";
@@ -259,6 +260,7 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
         }),
       );
       const family = Effect.map(now, (context) => Context.get(context, FamilyLinks.FamilyLinks));
+      const hears = Effect.map(now, (context) => Context.get(context, LeadHears.LeadHears));
       const layerUploads = Layer.succeedContext(
         yield* Layer.mergeAll(AssetSigner.layer, DocumentText.layer).pipe(
           Layer.provide(layerSecrets),
@@ -286,6 +288,7 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
               Effect.flatMap(family, (service) => service.receive(session, input)),
             isLeaving: (as, source) =>
               Effect.flatMap(family, (service) => service.isLeaving(as, source)),
+            hears: (...input) => Effect.flatMap(hears, (service) => service.receive(...input)),
           }),
         ),
         Layer.provide(ThreadImportService.layer.pipe(Layer.provide(layerArrival))),
@@ -323,6 +326,7 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
         orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
         projections: Context.get(core, ProjectionStore.ProjectionStoreV2),
         family,
+        hears,
         handoff: Effect.map(now, (context) => Context.get(context, ThreadHandoff.ThreadHandoff)),
         moves: Effect.map(now, (context) => Context.get(context, FamilyMove.FamilyMove)),
         forwarding: Effect.map(now, (context) =>

@@ -168,7 +168,7 @@ export const makeLeadAwayTags = Effect.fn("LeadCatchUp.makeLeadAwayTags")(functi
     leadAwayTags(store, writtenAfter, thread, opened, now);
 });
 
-const continues = (run: OrchestrationV2Run): RunId | undefined =>
+export const continues = (run: OrchestrationV2Run): RunId | undefined =>
   run.restartContinuationOfRunId ??
   run.manualContinuationOfRunId ??
   run.usageLimitContinuationOfRunId;

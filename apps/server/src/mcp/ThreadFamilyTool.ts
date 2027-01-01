@@ -9,13 +9,16 @@ import * as Effect from "effect/Effect";
 
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { FamilyLinks } from "../peer/handoff/FamilyLinksFork.ts";
+import type { LeadHears } from "../peer/handoff/LeadHearsFork.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 
 /** Its own key, so that the sending half can name the tool without loading the receiving one. */
 export class ThreadFamily extends Context.Service<
   ThreadFamily,
-  Pick<FamilyLinks["Service"], "receive" | "isLeaving">
+  Pick<FamilyLinks["Service"], "receive" | "isLeaving"> & {
+    readonly hears: LeadHears["Service"]["receive"];
+  }
 >()("t3/mcp/ThreadFamilyTool/ThreadFamily") {}
 
 export const ThreadFamilyTool = Tool.make("t3_thread_family", {
@@ -46,7 +49,16 @@ export const layer = McpToolAccess.toLayer(ThreadFamilyToolkit, {
             code: "capability_denied",
             message: "Only a linked environment can say that a thread moved.",
           });
-        return yield* (yield* ThreadFamily).receive(client.sessionId, input);
+        const family = yield* ThreadFamily;
+        const { threadId, change } = input;
+        if (change.type !== "said" || threadId === undefined)
+          return yield* family.receive(client.sessionId, input);
+        const isLimited = client.access !== "full-access";
+        return yield* family.hears(
+          { sessionId: client.sessionId, isLimited },
+          threadId,
+          change.said,
+        );
       }),
     "stamped",
   ),

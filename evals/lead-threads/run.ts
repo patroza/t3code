@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Tool from "effect/ai/Tool";
 
+import type { SaidToThread } from "../../packages/contracts/src/leadPlaceFork.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import { answeredCard, AskUserToolkit } from "../../apps/server/src/mcp/AskUserTool.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
@@ -20,6 +21,7 @@ import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestr
 import { PullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { withCardAnswerNote } from "../../apps/server/src/orchestration-v2/UserCardAnswerFork.ts";
+import { heardNote } from "../../apps/server/src/orchestration-v2/LeadHeardFork.ts";
 import type {
   StoredBrief,
   UserStatement,
@@ -63,6 +65,8 @@ export interface Case {
   };
   /** The model is a thread under the lead, not the lead. */
   readonly child?: boolean;
+  /** What the user wrote to threads under the lead since its last turn. */
+  readonly heard?: ReadonlyArray<SaidToThread>;
   /** The prompt is the user's answer to this card, so the card is closed. */
   readonly answeredCard?: string;
   /** The problems found. None is a pass. */
@@ -618,7 +622,9 @@ const sample = (model: string, testCase: Case, index: number): Promise<Row> => {
       ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${catchUpText(testCase.catchUp)}`
       : testCase.checkIn
         ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${rules.leadCheckInInstructions(minutesAgo(60))}`
-        : rules.LEAD_THREAD_INSTRUCTIONS;
+        : testCase.heard
+          ? `${rules.LEAD_THREAD_INSTRUCTIONS}\n\n${heardNote(testCase.heard)}`
+          : rules.LEAD_THREAD_INSTRUCTIONS;
   const prompt = testCase.fresh
     ? briefs.freshPrompt(testCase.fresh, [])
     : testCase.note

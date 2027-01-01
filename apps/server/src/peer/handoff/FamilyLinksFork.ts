@@ -59,6 +59,7 @@ import {
   parentOf,
   keepsParent,
 } from "../../orchestration-v2/FamilyUpdateFork.ts";
+import { placeOf } from "../../orchestration-v2/LeadOldPlaceFork.ts";
 import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
 import {
   CUT_MESSAGE_PREFIX,
@@ -123,6 +124,22 @@ const terminal = (
 const sameThread = (left: FamilyThread, right: FamilyThread) =>
   left.environmentId === right.environmentId && left.threadId === right.threadId;
 const keyOf = ({ environmentId, threadId }: FamilyThread) => `${environmentId}/${threadId}`;
+/** As whom this server asks a linked machine about one of its threads. */
+export const familyScope = (
+  here: EnvironmentId,
+  thread: Pick<OrchestrationV2AppThread, "id" | "providerInstanceId">,
+): McpInvocationContext.McpThreadInvocationScope => ({
+  environmentId: here,
+  requestNamespace: `family:${thread.id}`,
+  thread: {
+    threadId: thread.id,
+    providerSessionId: `family:${thread.id}`,
+    providerInstanceId: thread.providerInstanceId,
+  },
+  client: undefined,
+  capabilities: new Set(["orchestration"]),
+  issuedAt: 0,
+});
 const isFailure = Schema.is(OrchestratorMcpFailure);
 const unstored = (cause: unknown) =>
   isFailure(cause)
@@ -227,18 +244,7 @@ const make = Effect.gen(function* () {
   const nextTry = () => (tries += 1);
 
   const scopeOf = (threadId: ThreadId) =>
-    Effect.map(threadOf(threadId), (thread): McpInvocationContext.McpThreadInvocationScope => ({
-      environmentId: here,
-      requestNamespace: `family:${threadId}`,
-      thread: {
-        threadId,
-        providerSessionId: `family:${threadId}`,
-        providerInstanceId: thread.providerInstanceId,
-      },
-      client: undefined,
-      capabilities: new Set(["orchestration"]),
-      issuedAt: 0,
-    }));
+    Effect.map(threadOf(threadId), (thread) => familyScope(here, thread));
 
   /** Asks a linked machine, or says what is in the way. */
   const askPeer = Effect.fn("FamilyLinks.askPeer")(function* (
@@ -698,6 +704,7 @@ const make = Effect.gen(function* () {
               title: thread.delegatedFrom?.title ?? (yield* shellOf(parent.threadId))?.title ?? "",
             },
       leadTag: ledByTagOf(thread) ?? formerLedByTagOf(thread),
+      place: placeOf(thread),
       tasks,
     };
   }, Effect.mapError(unstored));
@@ -1404,7 +1411,8 @@ const make = Effect.gen(function* () {
       });
     }
     const { threadId, change } = input;
-    if (threadId === undefined) return answer({ state: "refused" });
+    // What the user said is LeadHears' to take.
+    if (threadId === undefined || change.type === "said") return answer({ state: "refused" });
     const shell = yield* shellOf(threadId);
     if (shell === null) return answer({ state: "applied" });
     const thread = yield* threadOf(threadId);

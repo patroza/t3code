@@ -21,6 +21,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 - You are not notified when a moved thread finishes, because it now belongs to the lead. It stays open until you or the lead settle it.
 - The lead's stop button does not stop it.
 - T3 Code removes the step details of a moved thread after 2 idle days instead of 30. Its messages stay.
+- **Take out of its lead** brings the thread back to where it was: under the lead it had before, or to its own row with its group and pin. If that lead or group is gone, it gets a plain row of its own.
 
 ## What you see
 
@@ -235,6 +236,8 @@ Reports survive a restart of the server. When a turn fails because of the agent 
 - The agent has reached its usage limit and T3 Code is not set to resume by itself, or it needs you to sign in.
 - Three tries have failed.
 
+When you write straight to a thread under a lead, the lead learns what you wrote with its next turn. Nothing starts for it, and the lead does not take it for a message or an answer to itself. The eye button shows these notes. What you send from Discord, GitHub, Jira, Slack or Teams is not passed on. On a server that several people use, whatever any of them writes in the app counts as written by you. Guests of a shared lead do not see these notes. But a guest who may write can ask the lead about anything it knows, including what you wrote to its other threads, and sees what it answers.
+
 To get every report as a turn of its own again, start the server with `lead_grouped_reports=false` in `T3CODE_FEATURE_FLAGS`.
 
 ## Long conversations
@@ -340,7 +343,7 @@ Start the server with `lead_threads=false` in `T3CODE_FEATURE_FLAGS`. The button
 
 This feature belongs to this fork. A lead is a normal thread with the tag `fork:lead`, and its threads are ordinary [subagents](./subagents.md), so removing the feature needs no data migration.
 
-1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreads,leadQuickAdd,leadQuickAddOutbox}.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork}.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,overview,leadBrief,leadCardFold,cardAnswers,cardAnswerState,cardAnswerStorage,instantAnswers,questionPlace,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool,LeadFreshLimitTool}.ts`, `evals/lead-threads/`, their tests and this page.
+1. Delete `apps/web/src/components/lead/`, `apps/{mobile,mobile-nitro}/src/features/lead-threads/`, `apps/{web,mobile,mobile-nitro}/src/state/leadThreads.ts`, `packages/client-runtime/src/state/{leadThreads,leadQuickAdd,leadQuickAddOutbox}.ts`, `packages/shared/src/{leadThreads,userCards}.ts`, `packages/contracts/src/{leadThreadRpc,mergeVerdictFork,leadPlaceFork}.ts`, `apps/server/src/peer/handoff/LeadHearsFork.ts`, `packages/source-control-github/src/server/mergeVerdictFork.ts`, `packages/client-runtime/src/state/{leadAsks,leadThreadMenu,needsYou,leadThreadUnread,leadCatchUp,leadCheckIn,leadRow,overview,leadBrief,leadCardFold,cardAnswers,cardAnswerState,cardAnswerStorage,instantAnswers,questionPlace,userCards}.ts`, `packages/client-runtime/src/work-log/agentAnswerFork.ts`, `apps/server/src/orchestration-v2/Lead*Fork.ts`, `apps/server/src/orchestration-v2/{UserCardAnswer,RepeatedQuestion}Fork.ts`, `apps/server/src/scheduledTasks/leadCheckInFork.ts`, `apps/server/src/mcp/{spawnGroupLeadFork,usersAnswerFork,AskUserTool,LeadFreshLimitTool}.ts`, `evals/lead-threads/`, their tests and this page.
 2. Search `fork-seams.txt` for `lead-threads:` and `card-answer-box:` and remove the hook it describes from each file. Drop the line when nothing else is listed for that file. In `apps/mobile` and `apps/mobile-nitro`, also take the button for the overview out of `features/project-shortcuts/`.
 3. Delete the scheduled tasks named “Check-in”, or they go on as normal tasks.
 4. Run `vp run i18n:generate` in `apps/web` and `apps/mobile` to drop the unused strings.

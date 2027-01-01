@@ -8,12 +8,14 @@ import { ThreadToolOverrides } from "./agentTools.ts";
 import { EnvironmentId, NonNegativeInt, RunId, ThreadId } from "./baseSchemas.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ThreadIssueLink } from "./issue.ts";
+import { LeadHeard } from "./leadPlaceFork.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   OrchestratorMcpImportedMessage,
   OrchestratorMcpImportedSender,
 } from "./orchestratorMcp.ts";
 import {
+  OrchestrationV2AppThread,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2Notification,
   OrchestrationV2RuntimeRequestJson,
@@ -85,6 +87,8 @@ export const MovedThreadState = Schema.Struct({
       /** The lead whose tag it has. That can be another than its parent, or the only one. */
       leadTag: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
       tasks: Schema.Array(OrchestrationV2SubagentJson),
+      /** Where it was before the user put it under that lead. */
+      place: OrchestrationV2AppThread.fields.leadPlace,
     }),
   ),
 });
@@ -92,10 +96,15 @@ export type MovedThreadState = typeof MovedThreadState.Type;
 
 const digest = Schema.String.check(Schema.isMaxLength(128));
 
-/** A message of the moved history. `said`: an agent sent it to the user with `send_to_user`. */
+/**
+ * A message of the moved history. `said`: an agent sent it to the user with `send_to_user`.
+ * `heard`: it is a note of what the user wrote to a thread of this lead. Older versions take it for
+ * a message of T3 Code's.
+ */
 export const MovedMessage = Schema.Struct({
   ...OrchestratorMcpImportedMessage.fields,
   said: Schema.optionalKey(Schema.Literal(true)),
+  heard: Schema.optionalKey(LeadHeard),
   snoozeNotice,
 });
 export type MovedMessage = typeof MovedMessage.Type;

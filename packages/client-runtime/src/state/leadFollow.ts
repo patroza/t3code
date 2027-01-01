@@ -3,8 +3,9 @@
  * thread's machine keeps such a placement, so where no machine could tell it of the move, an app
  * that knows both places renews the placement with the user's own command.
  */
-import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { LiveLead } from "@t3tools/contracts/leadPlaceFork";
 import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadShell,
@@ -61,6 +62,34 @@ const refOf = ({ environmentId, threadId }: ScopedThreadRef): ScopedThreadRef =>
   environmentId,
   threadId,
 });
+
+/** The leads a thread may go back to. Its server cannot ask other machines, and the app sees them. */
+export function liveLeads(
+  places: ReadonlyArray<LeadPlace>,
+  threadId: ThreadId,
+): ReadonlyArray<LiveLead> {
+  const fromOf = (ref: ScopedThreadRef) =>
+    places
+      .find(({ environmentId }) => environmentId === ref.environmentId)
+      ?.threads.find(({ id }) => id === ref.threadId)?.movedFrom;
+  return places.flatMap(({ connected, environmentId, threads }) =>
+    !connected
+      ? []
+      : threads.flatMap((shell) => {
+          if (!isLeadThread(shell) || !isLive(shell) || shell.id === threadId) return [];
+          // Two leads under each other would each hide where the other belongs.
+          if (ledByTagOf(shell) === ledByTag(threadId)) return [];
+          const was: Array<ScopedThreadRef> = [];
+          for (
+            let from = shell.movedFrom;
+            from !== undefined && was.length < MAX_STEPS;
+            from = fromOf(from)
+          )
+            was.push(refOf(from));
+          return [{ environmentId, threadId: shell.id, title: shell.title, was }];
+        }),
+  );
+}
 
 export function leadFollows(places: ReadonlyArray<LeadPlace>): LeadFollows {
   const placed: Array<Copy & { readonly tag: string; readonly isFormer: boolean }> = [];

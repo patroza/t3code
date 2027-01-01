@@ -2,6 +2,7 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, NodeId, RunId, RuntimeRequestId, ThreadId } from "./baseSchemas.ts";
+import { SaidToThread } from "./leadPlaceFork.ts";
 
 export const FamilyThread = Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId });
 export type FamilyThread = typeof FamilyThread.Type;
@@ -112,10 +113,13 @@ const WhereAsked = Schema.Struct({
   under: Schema.optionalKey(Schema.Array(FamilyThread).check(Schema.isMaxLength(500))),
 });
 
+/** The user wrote to a thread under this lead. Older versions refuse it. */
+const Said = Schema.Struct({ type: Schema.Literal("said"), said: SaidToThread });
+
 /** `threadId` is the thread to change. Only `where` has none. */
 export const ThreadFamilyInput = Schema.Struct({
   threadId: Schema.optionalKey(ThreadId),
-  change: Schema.Union([ParentMoved, ChildMoved, TasksReported, WhereAsked]),
+  change: Schema.Union([ParentMoved, ChildMoved, TasksReported, WhereAsked, Said]),
 });
 export type ThreadFamilyInput = typeof ThreadFamilyInput.Type;
 

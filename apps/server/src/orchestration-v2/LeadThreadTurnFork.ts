@@ -20,6 +20,7 @@ import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as EventSink from "./EventSink.ts";
 import { type freshTurnContext, makeFreshTurnContext } from "./LeadFreshTurnFork.ts";
 import { isLeadChild } from "./LeadFamilyFork.ts";
+import { readHeard } from "./LeadHeardFork.ts";
 import { joinedReports, reportsReceived, withJoinedReports } from "./LeadReportsFork.ts";
 
 type LeadTurn = Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength"> & {
@@ -34,14 +35,17 @@ export function withLeadInstructions<Input extends LeadTurn>(
   input: Input,
   state: string | null = null,
   catchUp: CatchUpPeriod | null = null,
+  heard: string | null = null,
 ): Input {
   const userText = input.message.text.slice(input.inlineContextLength ?? 0);
   if (!isLeadThread(input.appThread) || userText.startsWith("/")) return input;
-  const rules =
-    catchUp === null
-      ? LEAD_THREAD_INSTRUCTIONS
-      : `${LEAD_THREAD_INSTRUCTIONS}\n\n${leadCatchUpInstructions(catchUp)}`;
-  return withRules(input, state === null ? rules : `${rules}\n\n${state}`);
+  const rules = [
+    LEAD_THREAD_INSTRUCTIONS,
+    catchUp === null ? null : leadCatchUpInstructions(catchUp),
+    state,
+    heard,
+  ];
+  return withRules(input, rules.filter((part) => part !== null).join("\n\n"));
 }
 
 const catchUpOf = Effect.fnUntraced(function* ({ appThread, message }: ProviderAdapterTurnInput) {
@@ -172,10 +176,11 @@ export const makeLeadTurn = Effect.fn("LeadThreadTurn.make")(function* (
             ),
             freshContext(store, input, allows(input.appThread)),
             catchUpOf(input),
+            readHeard(store, eventSink, input),
           ]).pipe(
-            Effect.map(([{ turn, received }, state, catchUp]) => ({
-              turn: withLeadInstructions(turn, state, catchUp),
-              received,
+            Effect.map(([{ turn, received }, state, catchUp, heard]) => ({
+              turn: withLeadInstructions(turn, state, catchUp, heard.note),
+              received: Effect.andThen(received, heard.received),
             })),
           );
 });
