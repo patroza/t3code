@@ -57,7 +57,10 @@ export interface OwnershipFilterableThread {
   readonly participantSummaries?: ReadonlyArray<{ readonly personId: string }> | undefined;
 }
 
-/** Builds the ownership predicate once for a list pass. */
+/**
+ * Builds the ownership predicate once for a list pass. An environment missing from the claims has
+ * not said yet who this session is, so all its threads stay.
+ */
 export function buildOwnershipPredicate(input: {
   readonly claimPersonIdByEnvironment: ReadonlyMap<string, string | null | undefined> | undefined;
   readonly mode: SidebarOwnershipFilter;
@@ -65,6 +68,7 @@ export function buildOwnershipPredicate(input: {
 }): (thread: OwnershipFilterableThread) => boolean {
   const claims = input.claimPersonIdByEnvironment ?? EMPTY_CLAIMS;
   return (thread) =>
+    claims.get(thread.environmentId) === undefined ||
     threadMatchesMine({
       claimPersonId: claimPersonIdForEnvironment(claims, thread.environmentId),
       originPersonId: thread.originSource?.personId ?? null,

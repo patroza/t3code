@@ -12,34 +12,38 @@ import { identityClaimRequiredEnvironmentIdsAtom, identityEnvironment } from "..
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-/** Ask for connected remotes before the primary environment, showing one claim modal at a time. */
+/** Ask for remotes before the primary environment, showing one claim modal at a time. */
 export function IdentityClaimGate() {
   const { environments } = useEnvironments();
   const claimRequiredIds = useAtomValue(identityClaimRequiredEnvironmentIdsAtom);
   const candidates = useMemo(() => {
-    const connected = environments.filter(
-      (environment) => environment.connection.phase === "connected",
-    );
-    const secondary = connected.filter(
+    const secondary = environments.filter(
       (environment) => environment.entry.target._tag !== "PrimaryConnectionTarget",
     );
-    const primary = connected.filter(
+    const primary = environments.filter(
       (environment) => environment.entry.target._tag === "PrimaryConnectionTarget",
     );
     return [...secondary, ...primary];
   }, [environments]);
 
-  const prompted = candidates.find((environment) =>
+  const promptedId = candidates.find((environment) =>
     claimRequiredIds.includes(environment.environmentId),
-  );
-  if (prompted === undefined) {
-    return null;
-  }
+  )?.environmentId;
 
-  return <IdentityClaimGateBody key={prompted.environmentId} environment={prompted} />;
+  // One body per environment, so a half-typed name survives a reconnect.
+  return candidates.map((environment) => (
+    <IdentityClaimGateBody
+      key={environment.environmentId}
+      environment={environment}
+      prompted={environment.environmentId === promptedId}
+    />
+  ));
 }
 
-function IdentityClaimGateBody(props: { readonly environment: EnvironmentPresentation }) {
+function IdentityClaimGateBody(props: {
+  readonly environment: EnvironmentPresentation;
+  readonly prompted: boolean;
+}) {
   const translateCopy = useCopyTranslation();
 
   const environmentId = props.environment.environmentId;
@@ -62,6 +66,10 @@ function IdentityClaimGateBody(props: { readonly environment: EnvironmentPresent
       IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS,
     );
   }, [query, snapshotQuery.data]);
+
+  if (!props.prompted) {
+    return null;
+  }
 
   const submit = async (username: string) => {
     const normalized = username.trim().toLowerCase();

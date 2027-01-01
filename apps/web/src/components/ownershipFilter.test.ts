@@ -79,21 +79,31 @@ describe("buildOwnershipPredicate", () => {
   });
 
   it("reads attributed work as someone else's when the environment has no claim", () => {
-    // An environment with no identity claim (smart has no map while t3vm does)
-    // cannot match anyone, so attributed threads fall to Theirs.
+    // A session without an identity cannot match anyone, so attributed threads fall to Theirs.
+    const unclaimed = new Map([[environmentId, null]]);
     const mine = buildOwnershipPredicate({
-      claimPersonIdByEnvironment: undefined,
+      claimPersonIdByEnvironment: unclaimed,
       mode: "mine",
       relation: "both",
     });
     const theirs = buildOwnershipPredicate({
-      claimPersonIdByEnvironment: undefined,
+      claimPersonIdByEnvironment: unclaimed,
       mode: "theirs",
       relation: "both",
     });
 
     expect(mine(thread(them))).toBe(false);
     expect(theirs(thread(them))).toBe(true);
+  });
+
+  it("hides nothing until the environment said who this session is", () => {
+    const predicate = buildOwnershipPredicate({
+      claimPersonIdByEnvironment: new Map(),
+      mode: "mine-only",
+      relation: "both",
+    });
+
+    expect(predicate(thread(me))).toBe(true);
   });
 
   it("keeps fully unattributed threads under mine", () => {

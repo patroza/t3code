@@ -14,6 +14,7 @@ import { IDENTITY_WS_METHODS } from "@t3tools/contracts/identityRpc";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -116,6 +117,29 @@ export function createIdentityClaimRequiredAtom(input: {
       return identityClaimRequired(snapshot, claim);
     }),
   ).pipe(Atom.withEquality<ReadonlyArray<EnvironmentId>>(Equal.equals));
+}
+
+/**
+ * Who this session is on each environment, for ownership filters, which must key by the thread's
+ * environment. `null` is the server's answer "no identity"; an environment that has not answered
+ * yet is missing, and a filter must not hide its threads. Asking again keeps the last answer.
+ */
+export function createIdentityClaimPersonIdByEnvironmentAtom(input: {
+  readonly identity: Pick<IdentityEnvironmentAtoms, "sessionClaim">;
+  readonly catalogValueAtom: Atom.Atom<{
+    readonly entries: ReadonlyMap<EnvironmentId, unknown>;
+  }>;
+}): Atom.Atom<ReadonlyMap<string, string | null>> {
+  return Atom.make((get): ReadonlyMap<string, string | null> => {
+    const out = new Map<string, string | null>();
+    for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
+      const answer = AsyncResult.value(
+        get(input.identity.sessionClaim({ environmentId, input: {} })),
+      );
+      if (Option.isSome(answer)) out.set(environmentId, answer.value.claim?.personId ?? null);
+    }
+    return out;
+  });
 }
 
 export function filterPeopleForTypeahead(
