@@ -1,0 +1,682 @@
+{
+  "15b6b31e1bad4bbe": "1 Datei",
+  "77160d499a814870": [["count"], " Dateien"],
+  "c37cfca8e204dc7c": "Antwort nicht gesendet: Der Thread ist nicht in der Liste",
+  "c1e04ee240740d68": "Dieser Thread ist auf einen anderen Rechner umgezogen. Beantworte seine Frage dort.",
+  "c6fddc4b4b84daae": "Diese Verbindung kann keine Antworten absenden.",
+  "5ddade4fe685db07": "Die Antwort konnte nicht gesendet werden.",
+  "d5d33a49c91a61b5": "Nicht gesendet: Diese Frage wurde schon beantwortet oder zurückgezogen.",
+  "478146a89eb4dd1d": ["Nicht mehr angehängt: ", ["files"]],
+  "71ab1c31d344a13c": "Antworten nicht gesendet: Ihr Server wurde entfernt",
+  "81c6d70a53719e40": "Nicht gesendet: Die App wurde geschlossen, bevor die Bilder hochgeladen waren. Prüfe sie und antworte erneut.",
+  "72ff747e29619182": "Nicht gesendet: Bilder brauchen eine Verbindung. Deine Antwort ist noch im Nachrichtenfeld.",
+  "cd2a41f216cb3f27": "Die Bilder konnten nicht hochgeladen werden.",
+  "6fc5633eb3e02a15": "Ein Bild wird noch vorbereitet. Versuche es erneut.",
+  "22d221d53ba82d19": "Die Verbindung brach ab, bevor dies bestätigt war. Entscheide erneut.",
+  "2a4819f61d7e87ea": "Nicht gesendet: Es besteht keine Verbindung. Entscheide später erneut.",
+  "f5b2ea0e3dcc64fb": "Der Server hat dies nicht bestätigt. Entscheide erneut, falls es noch offen ist.",
+  "ade88bec7c02e984": "Sieh im Thread nach, ob deine Entscheidung zählte.",
+  "e842b6ae62f785a9": "Es war nicht mehr offen.",
+  "1ee6b37fe433061d": "Es wurde bereits abgelehnt.",
+  "2f505e8639657825": "Es wurde bereits genehmigt.",
+  "35e69a6d0e44fc20": "Dies wurde bereits entschieden oder zurückgenommen",
+  "81fccddc24520010": "Deine Entscheidung zählte nicht",
+  "649680a3f4cc0e37": "Diese Frage ist geschlossen, deshalb wurde deine Antwort nicht gesendet. Sie ist noch hier.",
+  "fde18c6f8b0427f7": "Deine Aufnahme ist noch nicht fertig. Beende sie zuerst.",
+  "d45f9093f75d8fa1": "Sein Ordner ist kein Git-Repository oder hat noch keinen Commit.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread"],
+        "other": [["count"], " Threads"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " von ", ["total"], " Threads"],
+  "9132c4a40d14f8e7": [
+    "Bleibt auf ",
+    ["machine"],
+    ": ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ältere Nachricht"],
+        "other": [["count"], " ältere Nachrichten"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Bleibt auf ", ["machine"], ": Dateien, die Git ignoriert."],
+  "0018cccbb2cfc7f4": ["Bleibt auf ", ["machine"], ": Bilder und Dateien in Nachrichten."],
+  "70dc4d4c22904743": "Thread ohne bekannten Titel",
+  "ed39677ee9239b06": "Bleibt auf einem anderen Rechner",
+  "47c47916c46c9322": "Sein Rechner hat nicht bestätigt, dass er noch hierher gehört.",
+  "72ef5cba32924076": [["machine"], " hat nicht bestätigt, dass er noch hierher gehört."],
+  "8e27feb13afa18d9": [
+    "Der Rechner von ",
+    ["title"],
+    " hat nicht bestätigt, dass dieser Thread noch hierher gehört."
+  ],
+  "94d36bbb141b8d89": [
+    ["machine"],
+    " hat nicht bestätigt, dass ",
+    ["title"],
+    " noch hierher gehört."
+  ],
+  "987ffa3c28ace030": [["machine"], " nach ", ["place"]],
+  "69c66d062b9f0648": ["Bleibt auf ", ["machine"]],
+  "dfc7a40462acfd5d": [["title"], " wird nach ", ["place"], " verschoben"],
+  "ad57a44ed43a271a": ["Nach ", ["place"], " verschoben"],
+  "f5b5396031ce2850": ["Teilweise nach ", ["place"], " verschoben"],
+  "7448849efa0aea7e": ["Umzug nach ", ["place"], " gestoppt"],
+  "61441f547b5f858c": ["Nicht nach ", ["place"], " verschoben"],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread wird nach ", ["place"], " verschoben"],
+        "other": [["count"], " Threads werden nach ", ["place"], " verschoben"]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread nach ", ["place"], " verschoben"],
+        "other": [["count"], " Threads nach ", ["place"], " verschoben"]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " von ", ["count"], " Threads nach ", ["place"], " verschoben"],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Umzug von ", ["count"], " Thread nach ", ["place"], " gestoppt"],
+        "other": ["Umzug von ", ["count"], " Threads nach ", ["place"], " gestoppt"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread nicht nach ", ["place"], " verschoben"],
+        "other": [["count"], " Threads nicht nach ", ["place"], " verschoben"]
+      }
+    ]
+  ],
+  "b2411cf5fed82fd2": "Wartet, bis seine Subagenten fertig sind",
+  "e89de3c42d10eee8": ["Nicht mehr auf ", ["machine"]],
+  "e10f6ebe7222a81b": ["Auf ", ["machine"], " nicht gestartet"],
+  "847e1063bba2c785": [["machine"], " ist nicht verbunden"],
+  "af575f62d404f2af": "Konnte nicht verschoben werden",
+  "543f899ab0683d16": ["Pausiert, bis ", ["place"], " antwortet"],
+  "239fa5c9632e1335": ["Wird nach ", ["place"], " verschoben…"],
+  "06b6618cfc2df6a5": "Wartet auf deine Antwort",
+  "f183e5ee0e30d2ad": "Der Umzug wartet, bis du in diesem Thread antwortest.",
+  "d053b2676c5ffa49": "Beendet seinen Durchgang",
+  "40f4f3d2d43ff3b3": ["Arbeitet seit ", ["time"]],
+  "dada7911584850ff": ["Arbeitet auf ", ["machine"], " weiter"],
+  "4ba6c6745f138052": "Pausiert, bis die anderen fertig sind",
+  "6e091eb76f054db7": "Ist bald dran",
+  "f25836a5ce185d11": ["Zieht nach ", ["title"], " um"],
+  "c62ab7cede6c923a": "Neu seit dem Start, gehört also nicht zu diesem Umzug.",
+  "3efe509556dc41db": [
+    ["title"],
+    " zog gerade um und ist vielleicht schon auf ",
+    ["place"],
+    ". Er wartet, damit er nie doppelt läuft."
+  ],
+  "7c96f5a62c7ca285": "Wenn du stoppst, bleibt der Thread, der noch nicht umgezogen ist, wo er ist.",
+  "2f635bb1623ced0b": [
+    "Wenn du stoppst, bleiben die ",
+    ["count"],
+    " Threads, die noch nicht umgezogen sind, wo sie sind."
+  ],
+  "29001049547e457c": [
+    "Was umgezogen ist, bleibt auf ",
+    ["place"],
+    " und berichtet weiter an seinen Lead."
+  ],
+  "461d39f98440aaec": "Nachrichten, die gewartet haben, starten dann, außer angehaltene.",
+  "107852318473379a": "Was nicht umziehen konnte, arbeitet an seinem Ort weiter und berichtet weiter an seinen Lead.",
+  "b43a8f6b5d8860ed": [
+    "Diese App ist nicht mit ",
+    ["machines"],
+    " verbunden. Threads dort können noch nach ",
+    ["place"],
+    " umziehen."
+  ],
+  "64cdfcc1588521f1": [["place"], " antwortet nicht"],
+  "03decfcac2bb43dd": ["Der Umzug geht von selbst weiter, wenn ", ["place"], " wieder da ist."],
+  "9c4dcf852beca433": [["moved"], " von ", ["total"], " verschoben"],
+  "4529d33717ce0510": ["Fertig: ", ["moved"], " von ", ["total"], " verschoben"],
+  "feac8a665223dec4": ["Wird fertig: ", ["count"], " von ", ["total"], " noch an der Arbeit"],
+  "5519f6af3b7993c9": ["Zieht um: ", ["moved"], " von ", ["total"], " verschoben"],
+  "2379eb97cd1a2d68": [
+    "Wartet, bis ",
+    ["title"],
+    " seinen Durchgang beendet. Die Threads, die umziehen, beginnen solange keinen neuen. Neue Nachrichten warten und ziehen mit um."
+  ],
+  "6fb1c5ec57f05094": [
+    "Wartet, bis ",
+    ["count"],
+    " Threads ihren Durchgang beenden. Die Threads, die umziehen, beginnen solange keinen neuen. Neue Nachrichten warten und ziehen mit um."
+  ],
+  "1a9936e5b0c38c5f": [
+    "Wartet, bis ",
+    ["title"],
+    " seinen Durchgang beendet. Neue Nachrichten an ihn warten und ziehen mit um."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Wartet, bis ",
+    ["count"],
+    " Threads ihren Durchgang beenden. Neue Nachrichten an sie warten und ziehen mit um."
+  ],
+  "fff7c923551dab70": ["Auf ", ["machines"], " starten"],
+  "2392a3aff89b00c3": ["Stoppen, ", ["count"], " auf ", ["machine"], " lassen"],
+  "08e015ea4f2d7749": ["Stoppen, ", ["count"], " lassen, wo sie sind"],
+  "29bb38800e651e89": "Durchgänge stoppen und jetzt umziehen",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " laufenden Durchgang stoppen?"],
+        "other": [["count"], " laufende Durchgänge stoppen?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": Woran der Agent gerade arbeitet, geht verloren, samt laufenden Befehlen und Subagenten. Das bisherige Gespräch und der Code ziehen mit um. Nach dem Umzug erfährt der Agent davon und macht von selbst weiter."
+  ],
+  "2a0f3a6da283f667": "Weiter warten",
+  "04a9d614c5f42031": "Stoppen und umziehen",
+  "46d2df0534a0508e": "Neu auswählen",
+  "da520b96b652f9d4": ["Jetzt auf ", ["machine"]],
+  "aa28d99a6f49bd39": "Die Threads haben sich gerade geändert, deshalb wurde nichts gestartet. Prüfe die Liste und versuche es noch einmal.",
+  "355c8660a703d88f": "Die Threads konnten nicht verschoben werden.",
+  "de0dadded2d808b3": "Neu, seit du das hier geöffnet hast.",
+  "c23cc784007ea8ac": "Arbeitet. Der Umzug wartet, bis sein Durchgang endet.",
+  "50ebef22f7c0efe5": "Wartet auf deine Antwort. Der Umzug wartet, bis sein Durchgang endet.",
+  "ebd78056abdc17e4": "Arbeitet. Zieht um, wenn sein Durchgang endet.",
+  "68509e8168607094": "Wartet auf deine Antwort. Zieht um, wenn sein Durchgang endet.",
+  "c0c5c8673e99f12f": "Darum bleibt er, außer du wählst ihn aus.",
+  "73e459cdb8fd2e4a": [
+    "Seine Verknüpfung zu ",
+    ["parent"],
+    " wird vielleicht nicht aktualisiert, weil ",
+    ["from"],
+    " auf seinem Rechner nichts ändern kann."
+  ],
+  "0c2868d1998af7ae": "Nur dieser Lead",
+  "d010c5cf3d6538c2": "Nur dieser Thread",
+  "b51f211e031f7c1b": ["Auch seine Threads auf ", ["machine"]],
+  "4e5fdbf162236fb1": "Alle seine Threads, überall",
+  "c1b5a80e24894a30": "Threads auswählen",
+  "0dbe8ea295c305b2": "Die Threads haben sich geändert, seit du das hier geöffnet hast.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ist neu."],
+        "other": [["count"], " sind neu."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Nicht mehr hier: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": [["machines"], " wird noch nach den Threads dort gefragt …"],
+  "a46ab664f242f00d": [["title"], " bleibt und berichtet weiter an ", ["parent"], "."],
+  "0d2943de40d66046": "Threads, die bleiben, berichten weiter an ihren Lead.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " ist nicht mit ",
+    ["machine"],
+    " verknüpft. Threads dort, die noch hierher gehören, können berichten, aber nur, solange ",
+    ["from"],
+    " an ist, und ihr Lead kann sie nicht steuern."
+  ],
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " ist nicht mit ",
+    ["machine"],
+    " verknüpft. Threads dort können weiter berichten, aber nur, solange ",
+    ["from"],
+    " an ist, und ihr Lead kann sie nicht steuern."
+  ],
+  "2e446a706d876978": [
+    "Nicht angezeigt: ",
+    ["titles"],
+    ". Die Verknüpfung zum übergeordneten Thread ist dort veraltet oder nennt einen Rechner, den diese App nicht sehen kann."
+  ],
+  "655417a81dda68e3": "Der verschobene Thread bekommt eine neue Thread-ID. Rechte, die andere Tools der alten ID gegeben haben, gehen nicht über.",
+  "602d4a9fcb8d72e0": "Die verschobenen Threads bekommen neue Thread-IDs. Rechte, die andere Tools den alten IDs gegeben haben, gehen nicht über.",
+  "a6dc48c5eab922b7": [
+    "Eine Nachricht an ",
+    ["title"],
+    " wartet auf diesem Gerät noch auf den Versand. Sende oder verwirf sie zuerst."
+  ],
+  "f502b95be30aac2e": "Der für diesen Umzug gewählte Rechner ist nicht verknüpft. Wähle einen anderen.",
+  "3329d8fa70ab9e51": "Threads verschieben",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " Thread nach ", ["place"], " verschieben"],
+        "other": [["count"], " Threads nach ", ["place"], " verschieben"]
+      }
+    ]
+  ],
+  "1bb7680e323a9e24": [
+    "Threads auf ",
+    ["machines"],
+    " pausieren zuerst: Jeder beendet seinen aktuellen Durchgang und beginnt keinen neuen. Sobald alle auf einer Maschine ruhig sind, ziehen sie um und machen dort weiter."
+  ],
+  "1f2af75eb913d69f": "Der Thread pausiert zuerst: Er beendet seinen aktuellen Durchgang und beginnt keinen neuen. Dann zieht er um und macht dort weiter.",
+  "000953a446b8351c": "Diese Threads pausieren zuerst: Jeder beendet seinen aktuellen Durchgang und beginnt keinen neuen. Sobald alle ruhig sind, ziehen sie um und machen dort weiter.",
+  "80d51bfa9816e393": [
+    "Auf ",
+    ["machines"],
+    " gibt es vielleicht weitere Threads, die diese App nicht sehen kann."
+  ],
+  "519e3655d9ab463c": [
+    "Auf anderen Rechnern gibt es vielleicht weitere Threads. Um sie hier zu sehen, aktualisiere T3 Code auf ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Auf anderen Rechnern gibt es vielleicht weitere Threads, die diese App nicht sehen kann.",
+  "ea0773c081002859": "Prüft, ob er umziehen kann…",
+  "b1ea3a90eef4aaa9": ["Ist schon auf ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Kann nicht umziehen. Diese App ist nicht mit seinem Rechner verbunden.",
+  "b43fb573a98a8d29": ["Kann nicht umziehen. Diese App ist nicht mit ", ["machine"], " verbunden."],
+  "fd184c881052a5c2": ["Kann nicht umziehen. Aktualisiere zuerst T3 Code auf ", ["machine"], "."],
+  "0cfc611f6d4b2b94": [
+    "Kann nicht umziehen. ",
+    ["machine"],
+    " ist nicht mit ",
+    ["destination"],
+    " verknüpft."
+  ],
+  "d916d08c3084f85b": [
+    "Kann nicht umziehen. Die Verknüpfung von ",
+    ["machine"],
+    " mit ",
+    ["destination"],
+    " ist abgelaufen."
+  ],
+  "2c5b3a6d3b73848e": [
+    "Kann nicht umziehen. Die Verknüpfung von ",
+    ["machine"],
+    " mit ",
+    ["destination"],
+    " ist schreibgeschützt."
+  ],
+  "381c4c0208c14607": [
+    "Kann gerade nicht umziehen. ",
+    ["destination"],
+    " antwortet ",
+    ["machine"],
+    " nicht."
+  ],
+  "7c42275739f4f0b4": "Kann nicht umziehen. Sein Ordner ist kein Git-Repository.",
+  "6e9df8b643621cf8": "Kann nicht umziehen. Er kam über eine eingeschränkte Verknüpfung. Mach ihn zuerst zu einem normalen Thread.",
+  "52f40813acddb906": "Kann nicht umziehen. Er ist archiviert.",
+  "e39fce1a8230c33d": ["Ist nach ", ["place"], " umgezogen."],
+  "787fc9dddb4c7fdc": "Zieht schon um.",
+  "5c7db24602b29292": "Ist nicht mehr da.",
+  "66a8acf4b6c2ef79": ["Wähle zuerst sein Projekt auf ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["Kann nicht umziehen. ", ["reason"]],
+  "b599bc1ac49dd940": "Das GitHub-Token auf diesem Gerät konnte nicht gelesen werden.",
+  "9be82608fe3bdf9e": "Aktualisiere diesen Server, um ein persönliches GitHub-Token für PR-Aktionen zu verwenden.",
+  "030bedd3e6cfd5cc": ["Vor ", ["count"], " Min. geschrieben"],
+  "dd5efdddddd6da73": ["Vor ", ["count"], " Std. geschrieben"],
+  "6481c7a6b099ae37": ["Vor ", ["count"], " T. geschrieben"],
+  "498919a0542a5d2b": "Ziel",
+  "00bbfdf5e258e2a7": "Deine Entscheidungen",
+  "78e7cccf9c0eddea": "Von anderen weitergegeben, nicht hier gesagt",
+  "abf3fdbc383aa365": "Wird zu einer Lint-Regel oder einem Test",
+  "6433592d313b2f51": "Deine Wünsche, die eine automatische Prüfung sichert",
+  "045f41f4d52165fc": "Durch eine Prüfung gesichert, dein Ja wurde von anderen weitergegeben",
+  "283503c969f382f8": "Dir versprochen",
+  "b8588ea30fd2e316": "Regeln und Grenzen",
+  "916d651290c896fc": "Fertig, wenn",
+  "205b14582f4ddf74": "Offene Fragen",
+  "c5c1bceea2ab8bc2": "Deine anderen Nachrichten",
+  "2b94a27eac058d2c": ["Deine älteren Nachrichten, die noch fehlen: ", ["count"]],
+  "2c263f1a5d684292": "Sag dem Lead, was nicht stimmt.",
+  "08fc96b31db27031": ["Du warst ", ["count"], " Std. weg"],
+  "378d2800c4358e80": ["Du warst ", ["count"], " T. weg"],
+  "013b7a823698fe85": ["Du warst zuletzt vor ", ["count"], " Std. hier"],
+  "3e8f6c6a074c87d9": ["Du warst zuletzt vor ", ["count"], " T. hier"],
+  "8ef52dfb6285131a": "Alle 30 Minuten",
+  "ea11cc4b2e5853c4": "Jede Stunde",
+  "d42125309694d44f": "Alle 4 Stunden",
+  "dacb40d170b2af7d": "Jeden Tag",
+  "5be07b7ce368da64": "Eigener Zeitplan",
+  "b8e9c11aff6bf9e7": "Schreibt eine Übergabenotiz, bevor der Lead frisch beginnt. Du kannst weiterschreiben.",
+  "63fe7c5cafde808a": "Beginnt frisch mit der Übergabenotiz",
+  "0f83bbbe1a41a5e1": ["Frisch begonnen um ", ["time"]],
+  "ea64ffa221fdca3e": "Beginnt später frisch, wenn dieses Gespräch lang ist",
+  "d0b71a6a2c291a80": "Lead beenden: in normalen Thread umwandeln",
+  "1ea942767758594d": "In Lead-Thread umwandeln",
+  "5489e8ff79b12c60": "Bei langem Gespräch nicht mehr frisch beginnen (wird gespeichert …)",
+  "0504ac1a4148444f": "Bei langem Gespräch nicht mehr frisch beginnen",
+  "38cf270e97e502eb": "Bei langem Gespräch frisch beginnen (wird gespeichert …)",
+  "05d4ff0c8f9ac0a1": "Bei langem Gespräch frisch beginnen",
+  "6fa53b4a7534e09b": "Check-ins",
+  "10fff980f40428a9": "Einem Lead unterstellen",
+  "d6f9e6e87d5d05e8": "Vom Lead lösen",
+  "453be88841fb5fbd": ["Wartet auf #", ["number"]],
+  "6a68fed1a6783ab3": [["pullRequest"], ": Konflikte"],
+  "8b0c14b20c47c840": [["pullRequest"], ": Checks fehlgeschlagen"],
+  "ebf8544aa10b522b": [["pullRequest"], ": Änderungen angefordert"],
+  "97eae7ba39be587f": [["pullRequest"], " ist ein Entwurf"],
+  "eaaa8bdac0d45eee": [["pullRequest"], ": Checks laufen"],
+  "9bfa1191cd64ef14": [["pullRequest"], " im Review"],
+  "4c92e424d61f5631": [["pullRequest"], ": Merge noch nicht möglich"],
+  "a58a43b3055ded95": [["pullRequest"], " genehmigt"],
+  "1ff182eca0e55dc3": [["pullRequest"], " offen"],
+  "a945c9e97b49e602": [["pullRequest"], ": Checks bestanden"],
+  "1a5920da8337d470": [["pullRequest"], ": keine Checks"],
+  "65044c54c94edd3a": [["pullRequest"], " gemergt"],
+  "f47ae629ff485c0e": [["count"], " Pull Requests bereit"],
+  "33c6046b170b5be7": [["ready"], " von ", ["count"], " bereit"],
+  "15e37de378f13b0f": [["count"], " weitere offen"],
+  "01506eaffa949741": "Wartet auf eine Antwort, die du zurückgestellt hast",
+  "a8f0966637fdbc4a": "Nichts mehr offen",
+  "a19759dd2f78ac85": ["Wartet auf ", ["machine"]],
+  "a18593e05f80b743": ["Nicht verknüpft mit ", ["machine"]],
+  "13392ea7d64b130b": ["T3 Code aktualisieren auf ", ["machine"]],
+  "aed395b885491bcc": [["machine"], " erlaubt die Änderung nicht"],
+  "d6796a4230d51729": "Jeder Rechner, von dem dieser Lead kam, muss anbleiben, bis das fertig ist",
+  "39828dfc6b4695f9": [["machine"], " muss anbleiben, bis das fertig ist"],
+  "f52c785a67a8acaa": ["Diese Rechner müssen anbleiben, bis das fertig ist: ", ["machines"]],
+  "bc4a8040fe52e7c0": "Kein Thread arbeitet",
+  "d15a75b3e4f823e1": "1 Thread braucht dich",
+  "0a2d2c2ed88f3a05": [["count"], " Threads brauchen dich"],
+  "4af5cfa691f2d7fc": "1 Thread arbeitet",
+  "5f93186c4e2967fe": [["count"], " Threads arbeiten"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fragt"],
+        "other": [["count"], " fragen"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arbeitet"],
+        "other": [["count"], " arbeiten"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv"],
+        "other": [["count"], " aktiv"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread aktiv"],
+        "other": [["count"], " Threads aktiv"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["insgesamt ", ["count"], " Thread"],
+        "other": ["insgesamt ", ["count"], " Threads"]
+      }
+    ]
+  ],
+  "cd5ecc149906cb2e": "Bereit zum Mergen",
+  "c52b64720ac5b154": "Aktiv",
+  "f8d9f7cd7fdae259": "Erledigt",
+  "837877995e6e6075": "Updates der Threads sind angehalten",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Update wartet seit ", ["time"]],
+        "other": [["count"], " Updates warten seit ", ["time"]]
+      }
+    ]
+  ],
+  "720f25616c25c759": "Bring mich auf Stand",
+  "ec4f6e28432c3506": "Zurückstellen bis",
+  "9b51a3499fc09585": "Benutzerdefiniert…",
+  "a3f19ba5f71bb931": "Erledigt aufheben",
+  "675a7f43fe2f3eea": "Umbenennen",
+  "90b4f7b247511d54": "Thread-ID kopieren",
+  "e94e473de6830d10": "Gruppe",
+  "56b266bf0bdd0a1c": "Zu Gruppe hinzufügen",
+  "ab1555e69ea98628": "Neuer Thread auf Branch",
+  "14d96e3d6fdce978": "Nie",
+  "338147cdb95ab166": "Auf einem anderen Rechner fortsetzen",
+  "d49a2e7210b8429e": "Archivieren",
+  "52bae2226f9ab016": "Löschen",
+  "b263624cb94bf0f4": "Antworten, die noch gesendet werden",
+  "d87f14c8d9a1e099": "Übersicht",
+  "e95cd5ecc849799f": ["Wartet seit ", ["time"]],
+  "fe50b273069d5d9e": ["Zurückgestellt bis ", ["time"]],
+  "5a9ab87ac2f84e6a": "Die Threads wurden nicht geladen",
+  "cdbbd782683c74e3": "Blockiert",
+  "7775d20679220be9": "Leads",
+  "e880d677d084e7c1": "In den letzten 24 Stunden abgeschlossen",
+  "daeb26c3751a3f38": "Nicht erreichbare Rechner",
+  "62580a33fad60aa7": [["count"], " zurückgestellt"],
+  "6939b9c7ff78839a": "Du hast diese Frage zurückgestellt. Der Thread macht ohne sie weiter.",
+  "3231c95cc113eb0d": [
+    "Du hast diese Frage bis ",
+    ["time"],
+    " zurückgestellt. Der Thread macht ohne sie weiter."
+  ],
+  "15f72dcada241494": "Bleibt auf diesem Rechner",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ältere Nachricht von Agenten"],
+        "other": [["count"], " ältere Nachrichten von Agenten"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Bilder und Dateien in Nachrichten",
+  "9145467939bfdfc8": "Dateien, die Git ignoriert",
+  "93eddcd766ccd7c7": ["Von einem Agenten beantwortet: ", ["answer"]],
+  "45e4e9049e9dc0ad": "Nicht gesendet: Ein Bild konnte nicht hochgeladen werden. Versuche es erneut oder entferne es.",
+  "a579cd1f44bbc670": [["count"], " Leads brauchen dich"],
+  "6626ccc2b62a7fcd": "Ein Lead braucht dich",
+  "0f47594a4ce02381": "Das ist eine Testmitteilung.",
+  "1fb3f603895408cb": "Die Nachricht konnte nicht kopiert werden.",
+  "8eaff608da1ee8c6": "Nachricht nicht gesendet: Ihr Thread wurde gelöscht",
+  "dda0b75fc5854fda": "Löschen",
+  "2618a283331d09d7": "Nachrichten nicht gesendet: Ihr Server wurde entfernt",
+  "5424d5138af8973e": "Nachrichten kopieren",
+  "e72fde0355deef79": "Antwort senden",
+  "0831af80e09befc9": "Mit seinen Threads verschieben…",
+  "5c78ea36b55f3eba": "Umzug zeigen",
+  "635775cc5ba36778": "Threads ziehen mit ihrem Gespräch und ihrem Code um, auch mit nicht committeten Änderungen. Die Kopien, die bleiben, werden schreibgeschützt.",
+  "b7e516bfb83821e4": "Verschieben nach",
+  "d417702e67772eb7": "Kein verknüpfter Rechner",
+  "3b76dbf2d6f2743f": "Was umzieht",
+  "fa7d3cddfedbba78": ["Projekt für die Threads auf ", ["machine"]],
+  "a9040b9c218bf5e7": "Projekt dort hinzufügen",
+  "da2273786067e5b6": "Was wohin umzieht",
+  "eef559e1fd1b2b7a": "Lead",
+  "f4597ff1649b538f": [["title"], " noch einmal versuchen"],
+  "5052e3f0a358c82a": ["Zieht bald nach ", ["machine"], " um"],
+  "ff2467a9f365a60d": "Bis dahin beginnt er keinen neuen Durchgang. Neue Nachrichten warten und ziehen mit um.",
+  "84a9d0e6db2c7bc1": "Die wartende Nachricht konnte nicht geändert werden",
+  "536f91dea2e1d4a8": "Die Nachricht wurde bereits gesendet",
+  "fc4eae88ab1f120b": "Nachrichten, die auf den Versand warten",
+  "5774c981ef9e5263": "Hat mehr als einen Tag gewartet. Jetzt senden?",
+  "cd2db73d2df078e1": "Nicht gesendet: Dieser Thread wurde gelöscht",
+  "e3ab2e2511c53475": "Wird gesendet",
+  "908d2d99ebaa76da": "Wartet auf die Nachricht darüber",
+  "f21fecfafa0f1279": "Wartet auf den Versand",
+  "c3d386bf6a480d24": ["Wartet auf ", ["server"]],
+  "723b241b812b4771": "Wartende Nachricht bearbeiten",
+  "920137d28261dc08": "Wartende Nachricht löschen",
+  "ef1957baebbff96e": "Dieses Gerät konnte die Nachricht nicht aufbewahren",
+  "c086d0c1dc1413fa": "Sie steht wieder im Eingabefeld. Gib Speicherplatz frei oder sende sie, sobald du verbunden bist.",
+  "cb95ee112325eaf6": "Gib deinen Benutzernamen ein und wähle dann einen Treffer aus der Liste.",
+  "d861d64bf98ae014": "Diese Identität steht nicht in der Identitätsliste dieses Servers. Tippe weiter, um Treffer zu sehen.",
+  "760fa78aef152ab9": "Identität konnte auf diesem Server nicht übernommen werden.",
+  "b7061cab3405f012": "Identität konnte nicht übernommen werden.",
+  "2f6e7b88f42fcc41": ["Geteilte Umgebung · ", ["environment"]],
+  "8c0a7a34047e0220": [
+    ["environment"],
+    " verwendet eine feste Identitätsliste. Gib mindestens ",
+    ["count"],
+    " Zeichen deines Benutzernamens ein und wähle dann einen Treffer. Freie Namen sind nicht erlaubt."
+  ],
+  "6a0d7e110341798c": "z. B. patroza",
+  "3b46699ed6e48d62": [
+    "Gib ",
+    ["count"],
+    "+ Zeichen ein, um die Liste zu durchsuchen (",
+    ["people"],
+    " Personen)."
+  ],
+  "6d337b48a25e58b3": "Identität speichern",
+  "3ec9e1e28f7646c9": "Wer bist du?",
+  "b0897c3d8ae3f29c": "Keine Treffer für diese Suche.",
+  "4137fb5e0d7e6b45": ["Gestartet von ", ["username"]],
+  "7684b101184554d3": ["Gestartet von ", ["username"], ", 1 weitere beteiligte Person"],
+  "f3385ce74b54d96c": [
+    "Gestartet von ",
+    ["username"],
+    ", ",
+    ["count"],
+    " weitere beteiligte Personen"
+  ],
+  "86ddee790ce50e43": [["label"], ". Du warst beteiligt"],
+  "acae86e207cfdb14": "Du warst beteiligt",
+  "3b891b88ea6b149c": ["Quelle ", ["channel"]],
+  "b6aab15c255e764e": " · Du",
+  "ee811e77a6901013": "Wartet auf den Versand",
+  "195c821293a523d6": "Zurücknehmen",
+  "87d0b7005cf0bc62": "Briefing",
+  "6e42a4e913e182a4": "Zusammenfassung ausblenden",
+  "831099352345f09e": "Bring mich auf Stand",
+  "0e0dfbd1589906d3": "Check-ins",
+  "958d31c6922f5d88": "Dein System hat sie nicht angezeigt. Erlaube Mitteilungen von T3 Code in den Systemeinstellungen. Bis dahin gehen sie an dein Telefon.",
+  "8f530b2f4d886137": "Dein Browser blockiert Mitteilungen. Erlaube sie für diese Seite und versuche es erneut. Sie brauchen HTTPS.",
+  "3686b1609d86912c": "Benachrichtigen, wenn ein Lead mich braucht",
+  "f55c88e8195db033": "Diesen Computer nur berücksichtigen, wenn ich T3 Code benutze",
+  "1f132f4031c5a49c": "Für Fragen und Freigaben unter deinen Leads, auf dem Computer, den du zuletzt benutzt hast. Bist du nicht dort, gehen sie an dein Telefon.",
+  "c1fdf6172f13b859": "Testmitteilung senden",
+  "4b96538ed2e3e69a": "Für einen gemeinsam genutzten Computer. Spiele, Videos oder andere Personen daran bringen keine Lead-Benachrichtigungen hierher.",
+  "cb30932a95bfc0cc": "Schnell zu einem Lead hinzufügen",
+  "7c367476b396a01e": "Die Bilder konnten nicht hinzugefügt werden. Versuche es erneut.",
+  "94f315f0f7536df0": "Dieses Gerät konnte die Nachricht nicht speichern. Dein Text ist noch hier.",
+  "f37cf4d4b5beb04d": ["An ", ["lead"], " gesendet"],
+  "6351989a8767a9bc": ["Für ", ["lead"], " gespeichert"],
+  "d659282c0f120590": "Wird gesendet, sobald der Rechner verbunden ist.",
+  "793faeb0698acfdc": "Nachricht an den Lead",
+  "d3b725b9ba4b87ba": "Ein Gedanke, eine Aufgabe, ein Screenshot…",
+  "4188ef53a7b02ef1": "Bilder",
+  "3187fb3e64f60ef0": "Bilder hinzufügen",
+  "2db47c7f2ef37043": "Lead auswählen",
+  "103941b9c14d282c": "Schnell hinzufügen",
+  "23d2a660fee957e4": "Senden",
+  "25454717546d2308": "Lead und seine Threads stoppen",
+  "abbb3161e8223d98": "Eigene Arbeit des Leads ausblenden",
+  "f459607f63fb4903": "Eigene Arbeit des Leads anzeigen",
+  "7c6fd55409764427": "Threads des Leads",
+  "33b272aae68c999b": "Threads, die der Lead startet, erscheinen hier.",
+  "2fdd5ce45936fe75": "Frage an dich",
+  "da5c18215568f19e": ["Frage von ", ["title"]],
+  "8c11569d8dc73d24": [["index"], " von ", ["count"]],
+  "839e60c3680e1461": [["title"], " braucht dich"],
+  "e43bcbd6c88b6a2a": ["Antwort auf: ", ["question"]],
+  "afb07ff43a8a44ab": ["Antwort mit „", ["option"], "“ auf: ", ["question"]],
+  "0c0e07de9f72217e": "Zurück zu einer normalen Nachricht",
+  "6993cc125d497918": "Selbst antworten",
+  "74a70575448e22cd": "Antworten",
+  "b21db68f074d210f": "Es wartet auf etwas, das nur du tun kannst.",
+  "5446be9ca1be05f9": "Ein Workflow auf dem zugehörigen Rechner wartet auf deine Antwort.",
+  "739de0b4be26d671": "Diese Frage ist geschlossen. Deine Antwort wurde nicht gesendet. ✕ macht daraus eine Nachricht.",
+  "16dc0a75ca7d53e2": "Diese Nachricht ist in der Unterhaltung nicht zu finden",
+  "ff1728d6a7065373": "In Arbeit",
+  "1b7c524fccf06537": "Braucht dich",
+  "355c9ec3afb1d483": "Gerade ist nichts los.",
+  "29f0824614831f53": "Übersicht",
+  "57788d155c9aa913": "Neuer Lead-Thread",
+  "80f7630ac601bc2b": "Im Gespräch zeigen",
+  "82e7fb284046b02f": "Die Frage konnte nicht zurückgestellt werden",
+  "3acf49a03e021336": "Frage zurückstellen",
+  "1b9fa2cc86bdb137": "Die Frage konnte nicht zurückgeholt werden",
+  "85ccdfc36db00153": "Frage zurückstellen",
+  "7ff0a4d9ddfdac44": "Zurückstellen und Thread informieren",
+  "6b46c763d420ac23": "Macht mit anderer Arbeit weiter; keine Antwort",
+  "e224270d31014405": "Thread informiert",
+  "f7881d53cbdad141": "Jetzt zurückholen",
+  "b998a797a70a7555": "Lead-Thread konnte nicht aktualisiert werden",
+  "92e91e900c5f4296": "Hier lassen sich nur Text und Bilder hinzufügen.",
+  "6fa5007a6d5f7dc2": "Der Lead konnte nicht gefragt werden",
+  "ac06379a44c32f70": "Richte einen Anbieter ein, um einen Lead-Thread zu starten",
+  "a15e5b4ba0192b0e": [
+    "#",
+    ["number"],
+    " als Admin mit ",
+    ["method"],
+    " zusammenführen? Dadurch können erforderliche Reviews, Prüfungen und die Merge-Warteschlange umgangen werden."
+  ],
+  "d9f2026c04e5dde9": "Als Admin zusammenführen",
+  "1ab4ee4a90a21bb3": "Lead-Threads: Schnell hinzufügen",
+  "2c062c43ede825f1": ["Identität für ", ["client"]],
+  "58b98f53ebce98d3": "Identität konnte nicht gespeichert werden.",
+  "bae6185cea3dbcb6": "Identität",
+  "f3e1b519bac6935c": "GitHub-PR-Aktionen auf diesem Gerät",
+  "b71a331e44fbecbd": "Sendet dein Token für PR-Aktionen und Berechtigungen auf GitHub.com an den ausgewählten Server. Hintergrundprüfungen verwenden das Serverkonto.",
+  "c6ccd6adb1eecab8": "Gespeichert. Gib zum Ersetzen ein neues Token ein.",
+  "93feeede8aa09e82": "Persönliches Zugriffstoken",
+  "e9475d20a782ee07": "Lokale GitHub CLI aktiv",
+  "3bd2f62f5af04e64": "Lokale GitHub CLI verwenden",
+  "ebb4217c774f2306": "Server-Anmeldedaten",
+  "55438dfcab2d85b3": "Meine + nicht zugeordnete",
+  "1050031d78f6d691": "Nur meine",
+  "87509e21a5f20a61": "Andere",
+  "2b08f4ae07f780a7": "Erstellt oder beteiligt",
+  "e99415bce01b1962": "Erstellt",
+  "9ed48a7311f97650": "Beteiligt",
+  "72938170c3291408": ["Threads nach Besitzer filtern: ", ["owner"]],
+  "5e0c0354a6c8b204": "Besitzer",
+  "882899ce03a4baa3": "Rolle",
+  "10523afeb5245e9a": "Angeheftete Projekte",
+  "38c44edd0ea80fb8": ["Nur ", ["project"], " anzeigen, braucht dich"],
+  "1cbfaef1298f4455": ["Nur ", ["project"], " anzeigen"]
+}

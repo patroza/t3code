@@ -1,0 +1,672 @@
+{
+  "da1ad3fb996c4c30": "Responder manualmente",
+  "244d40554d372410": "Esta pergunta foi encerrada. Sua resposta não foi enviada. ✕ a transforma em mensagem.",
+  "e43bcbd6c88b6a2a": ["Respondendo: ", ["question"]],
+  "afb07ff43a8a44ab": ["Respondendo com “", ["option"], "”: ", ["question"]],
+  "0c0e07de9f72217e": "Voltar a uma mensagem normal",
+  "e72fde0355deef79": "Enviar resposta",
+  "80f7630ac601bc2b": "Mostrar na conversa",
+  "8f1a2389b4177224": ["Abrir a pergunta: ", ["line"]],
+  "16dc0a75ca7d53e2": "Não foi possível encontrar esta mensagem na conversa",
+  "f21fecfafa0f1279": "Aguardando envio",
+  "edb27978bbcf0233": "Desfazer",
+  "e2db01cec7ce378d": "Resumo",
+  "720f25616c25c759": "Me atualize",
+  "6e42a4e913e182a4": "Dispensar o resumo",
+  "6fa53b4a7534e09b": "Relatos regulares",
+  "de6d53cdc666ad24": ["Relatos regulares: ", ["pace"]],
+  "643ddfd975bc9612": "Adição rápida",
+  "a92c74a00136f85a": ["Adição rápida, ", ["count"], " em espera"],
+  "94f315f0f7536df0": "Este dispositivo não conseguiu guardar a mensagem. Seu texto continua aqui.",
+  "2db47c7f2ef37043": "Escolha um thread líder",
+  "d3b725b9ba4b87ba": "Uma ideia, uma tarefa, uma captura de tela…",
+  "a74d7a68715bb43d": "Sem conexão. A mensagem é enviada quando a máquina se conectar.",
+  "3187fb3e64f60ef0": "Adicionar imagens",
+  "f9b708f6c037b2b7": ["Aguardando ", ["lead"]],
+  "3da518e295deeb0d": "Editar",
+  "518a515747ed47cb": "Os threads iniciados pelo líder aparecem aqui.",
+  "abbb3161e8223d98": "Ocultar o trabalho do próprio líder",
+  "f459607f63fb4903": "Mostrar o trabalho do próprio líder",
+  "2fdd5ce45936fe75": "Pergunta para você",
+  "cc0b43d7283a7ce9": "Aguarda algo que só você pode fazer.",
+  "06d8268516f82d24": "Um fluxo de trabalho na máquina dele aguarda sua resposta.",
+  "b81daff902d87761": "Pergunta anterior",
+  "8c11569d8dc73d24": [["index"], " de ", ["count"]],
+  "5df4ae7aee07f400": "Próxima pergunta",
+  "4b4347a583a51a97": "Precisam de você",
+  "6643fa315f3a9bb4": "Nada em andamento no momento.",
+  "57788d155c9aa913": "Novo thread líder",
+  "82e7fb284046b02f": "Não foi possível adiar a pergunta",
+  "ad5f537b2742ba1f": "Adiar e avisar a thread · Não é uma resposta",
+  "2599197bf5c7f520": "Continua com outras tarefas; não é uma resposta",
+  "3acf49a03e021336": "Adiar pergunta",
+  "1b9fa2cc86bdb137": "Não foi possível trazer a pergunta de volta",
+  "5d941e754e3b1b2f": "Adiada",
+  "67651f74df159cb7": "Thread avisada",
+  "b998a797a70a7555": "Não foi possível atualizar o thread líder",
+  "0ac30a624daf1f25": "Este thread líder não existe mais.",
+  "0c2408352fbf45df": "Falha ao enviar a mensagem.",
+  "8aad7fe2a3a2a681": ["Não foi possível enviar para ", ["lead"]],
+  "abe2ef6ea80fad54": "Sua mensagem voltou para Adição rápida.",
+  "8a04351c1c6977cb": "Esta mensagem já está sendo enviada.",
+  "b5f85ff916789856": "Para um thread líder",
+  "6fa5007a6d5f7dc2": "Não foi possível perguntar ao líder",
+  "d9f2026c04e5dde9": "Mesclar como administrador",
+  "d0bd49a7b51ea82d": "Ignorar revisões, verificações e a fila de mesclagem obrigatórias?",
+  "f3e1b519bac6935c": "Ações de PR do GitHub neste dispositivo",
+  "b71a331e44fbecbd": "Envia seu token ao servidor selecionado para ações e permissões de PR no GitHub.com. As verificações em segundo plano usam a conta do servidor.",
+  "c6ccd6adb1eecab8": "Salvo. Digite um novo token para substituí-lo",
+  "93feeede8aa09e82": "Token de acesso pessoal",
+  "f3884f4e29e50718": "Entrar com GitHub",
+  "21acacd3d18b43a5": "Copiar código e abrir GitHub",
+  "e0c923ae93cca5ea": "GitHub conectado",
+  "863b77e7fe9c78c6": "Falha ao entrar no GitHub. Tente novamente.",
+  "ebb4217c774f2306": "Credenciais do servidor",
+  "0831af80e09befc9": "Mover com os threads dele…",
+  "5c78ea36b55f3eba": "Mostrar a mudança",
+  "635775cc5ba36778": "Os threads vão com sua conversa e seu código, incluindo alterações sem commit. As cópias que ficam passam a ser somente leitura.",
+  "b7e516bfb83821e4": "Mover para",
+  "3b76dbf2d6f2743f": "O que vai",
+  "20081e4d6efb3209": [["name"], ", selecionado"],
+  "fa7d3cddfedbba78": ["Projeto para os threads de ", ["machine"]],
+  "a9040b9c218bf5e7": "Adicionar o projeto lá",
+  "eef559e1fd1b2b7a": "Líder",
+  "69c66d062b9f0648": ["Fica em ", ["machine"]],
+  "5052e3f0a358c82a": ["Será movido em breve para ", ["machine"]],
+  "ff2467a9f365a60d": "Até lá, não começa outro turno. Novas mensagens esperam e vão junto.",
+  "15b6b31e1bad4bbe": "1 arquivo",
+  "77160d499a814870": [["count"], " arquivos"],
+  "c37cfca8e204dc7c": "Resposta não enviada: a thread não está na lista",
+  "c1e04ee240740d68": "Esta conversa foi movida para outra máquina. Responda à pergunta lá.",
+  "5ddade4fe685db07": "Não foi possível enviar a resposta.",
+  "d5d33a49c91a61b5": "Não enviada: esta pergunta já foi respondida ou retirada.",
+  "478146a89eb4dd1d": ["Não está mais anexado: ", ["files"]],
+  "71ab1c31d344a13c": "Respostas não enviadas: o servidor foi removido",
+  "81c6d70a53719e40": "Não enviado: o aplicativo foi fechado antes de carregar as imagens. Verifique-as e responda novamente.",
+  "72ff747e29619182": "Não enviado: imagens precisam de conexão. Sua resposta continua na caixa de mensagem.",
+  "cd2a41f216cb3f27": "Não foi possível carregar as imagens.",
+  "6fc5633eb3e02a15": "Uma imagem ainda está sendo preparada. Tente de novo.",
+  "22d221d53ba82d19": "A conexão caiu antes da confirmação. Decida novamente.",
+  "2a4819f61d7e87ea": "Não enviado: não há conexão. Decida novamente mais tarde.",
+  "f5b2ea0e3dcc64fb": "O servidor não confirmou. Decida novamente se ainda estiver aberto.",
+  "ade88bec7c02e984": "Verifique na thread se sua decisão valeu.",
+  "e842b6ae62f785a9": "Já não estava aberto.",
+  "1ee6b37fe433061d": "Já tinha sido recusado.",
+  "2f505e8639657825": "Já tinha sido aprovado.",
+  "35e69a6d0e44fc20": "Isto já tinha sido decidido ou retirado",
+  "81fccddc24520010": "Sua decisão não valeu",
+  "649680a3f4cc0e37": "Esta pergunta foi encerrada, por isso sua resposta não foi enviada. Ela continua aqui.",
+  "fde18c6f8b0427f7": "Sua gravação ainda não terminou. Pare-a primeiro.",
+  "d45f9093f75d8fa1": "Sua pasta não é um repositório Git ou ainda não tem nenhum commit.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " de ", ["total"], " threads"],
+  "9132c4a40d14f8e7": [
+    "Fica em ",
+    ["machine"],
+    ": ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensagem antiga"],
+        "other": [["count"], " mensagens antigas"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Fica em ", ["machine"], ": arquivos que o Git ignora."],
+  "0018cccbb2cfc7f4": ["Fica em ", ["machine"], ": imagens e arquivos das mensagens."],
+  "70dc4d4c22904743": "Thread sem título conhecido",
+  "ed39677ee9239b06": "Fica em outra máquina",
+  "47c47916c46c9322": "A máquina dele não confirmou que ele ainda pertence a este lugar.",
+  "72ef5cba32924076": [["machine"], " não confirmou que ele ainda pertence a este lugar."],
+  "8e27feb13afa18d9": [
+    "A máquina de ",
+    ["title"],
+    " não confirmou que esse thread ainda pertence a este lugar."
+  ],
+  "94d36bbb141b8d89": [
+    ["machine"],
+    " não confirmou que ",
+    ["title"],
+    " ainda pertence a este lugar."
+  ],
+  "987ffa3c28ace030": ["De ", ["machine"], " para ", ["place"]],
+  "dfc7a40462acfd5d": ["Movendo ", ["title"], " para ", ["place"]],
+  "ad57a44ed43a271a": ["Movido para ", ["place"]],
+  "f5b5396031ce2850": ["Movido em parte para ", ["place"]],
+  "7448849efa0aea7e": ["Mudança para ", ["place"], " interrompida"],
+  "61441f547b5f858c": ["Não movido para ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Movendo ", ["count"], " thread para ", ["place"]],
+        "other": ["Movendo ", ["count"], " threads para ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread movida para ", ["place"]],
+        "other": [["count"], " threads movidas para ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " de ", ["count"], " threads movidas para ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Mudança de ", ["count"], " thread para ", ["place"], " interrompida"],
+        "other": ["Mudança de ", ["count"], " threads para ", ["place"], " interrompida"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " thread não movida para ", ["place"]],
+        "other": [["count"], " threads não movidas para ", ["place"]]
+      }
+    ]
+  ],
+  "b2411cf5fed82fd2": "Aguardando seus subagentes terminarem",
+  "e89de3c42d10eee8": ["Não está mais em ", ["machine"]],
+  "e10f6ebe7222a81b": ["Não iniciado em ", ["machine"]],
+  "847e1063bba2c785": [["machine"], " não está conectada"],
+  "af575f62d404f2af": "Não foi possível mover",
+  "543f899ab0683d16": ["Pausado até ", ["place"], " responder"],
+  "239fa5c9632e1335": ["Movendo para ", ["place"], "…"],
+  "06b6618cfc2df6a5": "Espera sua resposta",
+  "f183e5ee0e30d2ad": "A mudança espera até você responder nesta thread.",
+  "d053b2676c5ffa49": "Terminando seu turno",
+  "40f4f3d2d43ff3b3": ["Trabalhando há ", ["time"]],
+  "dada7911584850ff": ["Continua trabalhando em ", ["machine"]],
+  "4ba6c6745f138052": "Em pausa até as outras terminarem",
+  "6e091eb76f054db7": "Será movido em breve",
+  "f25836a5ce185d11": ["Vai depois de ", ["title"]],
+  "c62ab7cede6c923a": "Novo desde o início, então não faz parte desta mudança.",
+  "3efe509556dc41db": [
+    ["title"],
+    " estava sendo movido e talvez já esteja em ",
+    ["place"],
+    ". Ele espera, para nunca rodar duas vezes."
+  ],
+  "7c96f5a62c7ca285": "Se você parar, o thread que não foi movido fica onde está.",
+  "2f635bb1623ced0b": [
+    "Se você parar, os ",
+    ["count"],
+    " threads que não foram movidos ficam onde estão."
+  ],
+  "29001049547e457c": [
+    "O que foi movido fica em ",
+    ["place"],
+    " e continua respondendo ao seu líder."
+  ],
+  "461d39f98440aaec": "As mensagens que esperavam começam então, exceto as que estão em espera.",
+  "107852318473379a": "O que não pôde ser movido continua trabalhando onde está e respondendo ao seu líder.",
+  "b43a8f6b5d8860ed": [
+    "Este app não está conectado a ",
+    ["machines"],
+    ". As threads de lá ainda podem ser movidas para ",
+    ["place"],
+    "."
+  ],
+  "64cdfcc1588521f1": [["place"], " não está respondendo"],
+  "03decfcac2bb43dd": ["A mudança continua sozinha quando ", ["place"], " voltar."],
+  "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],
+  "4529d33717ce0510": ["Concluído: ", ["moved"], " de ", ["total"], " movidos"],
+  "feac8a665223dec4": ["Finalizando: ", ["count"], " de ", ["total"], " ainda trabalhando"],
+  "5519f6af3b7993c9": ["Movendo: ", ["moved"], " de ", ["total"], " movidos"],
+  "2379eb97cd1a2d68": [
+    "Esperando ",
+    ["title"],
+    " terminar seu turno. Enquanto isso, as threads que vão mudar não começam outro. Novas mensagens esperam e vão junto."
+  ],
+  "6fb1c5ec57f05094": [
+    "Esperando ",
+    ["count"],
+    " threads terminarem seus turnos. Enquanto isso, as threads que vão mudar não começam outro. Novas mensagens esperam e vão junto."
+  ],
+  "1a9936e5b0c38c5f": [
+    "Esperando ",
+    ["title"],
+    " terminar seu turno. Novas mensagens esperam e vão junto."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Esperando ",
+    ["count"],
+    " threads terminarem seus turnos. Novas mensagens esperam e vão junto."
+  ],
+  "fff7c923551dab70": ["Iniciar em ", ["machines"]],
+  "2392a3aff89b00c3": ["Parar, manter ", ["count"], " em ", ["machine"]],
+  "08e015ea4f2d7749": ["Parar, deixar ", ["count"], " onde estão"],
+  "29bb38800e651e89": "Parar turnos e mover agora",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Parar ", ["count"], " turno em andamento?"],
+        "other": ["Parar ", ["count"], " turnos em andamento?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": o que o agente está fazendo agora se perde, com seus comandos em execução e subagentes. A conversa e o código até aqui vão junto. Depois da mudança, o agente é avisado e continua sozinho."
+  ],
+  "2a0f3a6da283f667": "Continuar esperando",
+  "04a9d614c5f42031": "Parar e mover",
+  "46d2df0534a0508e": "Escolher de novo",
+  "da520b96b652f9d4": ["Movida para ", ["machine"]],
+  "aa28d99a6f49bd39": "Os threads acabaram de mudar, então nada foi iniciado. Confira a lista e tente novamente.",
+  "355c8660a703d88f": "Não foi possível mover os threads.",
+  "de0dadded2d808b3": "Novo desde que você abriu isto.",
+  "c23cc784007ea8ac": "Trabalhando. A mudança espera seu turno terminar.",
+  "50ebef22f7c0efe5": "Espera sua resposta. A mudança espera seu turno terminar.",
+  "ebd78056abdc17e4": "Trabalhando. Vai quando seu turno terminar.",
+  "68509e8168607094": "Espera sua resposta. Vai quando seu turno terminar.",
+  "c0c5c8673e99f12f": "Por isso ele fica, a menos que você o escolha.",
+  "73e459cdb8fd2e4a": [
+    "O vínculo dela com ",
+    ["parent"],
+    " talvez não seja atualizado, porque ",
+    ["from"],
+    " não pode alterar nada na máquina dela."
+  ],
+  "0c2868d1998af7ae": "Só este líder",
+  "d010c5cf3d6538c2": "Só este thread",
+  "b51f211e031f7c1b": ["Também os threads dele em ", ["machine"]],
+  "4e5fdbf162236fb1": "Todos os threads dele, em todo lugar",
+  "c1b5a80e24894a30": "Escolher threads",
+  "0dbe8ea295c305b2": "Os threads mudaram desde que você abriu isto.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " é novo."],
+        "other": [["count"], " são novos."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Não estão mais aqui: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Ainda consultando ", ["machines"], " sobre as threads de lá…"],
+  "a46ab664f242f00d": [["title"], " fica e continua respondendo a ", ["parent"], "."],
+  "0d2943de40d66046": "Os threads que ficam continuam respondendo ao seu líder.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " não está vinculada a ",
+    ["machine"],
+    ". Os threads de lá que ainda pertencem a este lugar podem responder, mas só enquanto ",
+    ["from"],
+    " estiver ligada, e o líder não pode dirigi-los."
+  ],
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " não está vinculada a ",
+    ["machine"],
+    ". Os threads de lá ainda podem responder, mas só enquanto ",
+    ["from"],
+    " estiver ligada, e o líder não pode dirigi-los."
+  ],
+  "2e446a706d876978": [
+    "Não exibida: ",
+    ["titles"],
+    ". Lá, o vínculo com a conversa principal está desatualizado ou indica uma máquina que este app não consegue ver."
+  ],
+  "655417a81dda68e3": "A conversa movida recebe um novo ID. Permissões que outras ferramentas deram ao ID antigo não são transferidas.",
+  "602d4a9fcb8d72e0": "As conversas movidas recebem novos IDs. Permissões que outras ferramentas deram aos IDs antigos não são transferidas.",
+  "a6dc48c5eab922b7": [
+    "Uma mensagem para ",
+    ["title"],
+    " ainda está aguardando envio neste dispositivo. Envie ou descarte primeiro."
+  ],
+  "f502b95be30aac2e": "A máquina escolhida para esta mudança não está vinculada. Escolha outra.",
+  "3329d8fa70ab9e51": "Mover threads",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Mover ", ["count"], " thread para ", ["place"]],
+        "other": ["Mover ", ["count"], " threads para ", ["place"]]
+      }
+    ]
+  ],
+  "1bb7680e323a9e24": [
+    "As threads em ",
+    ["machines"],
+    " pausam primeiro: cada uma termina seu turno atual e não começa outro. Quando todas de uma máquina estiverem paradas, elas mudam e continuam lá."
+  ],
+  "1f2af75eb913d69f": "A thread pausa primeiro: termina seu turno atual e não começa outro. Depois ela muda e continua lá.",
+  "000953a446b8351c": "Estas threads pausam primeiro: cada uma termina seu turno atual e não começa outro. Quando todas estiverem paradas, elas mudam e continuam lá.",
+  "80d51bfa9816e393": [
+    "Pode haver mais threads em ",
+    ["machines"],
+    " que este app não consegue ver."
+  ],
+  "519e3655d9ab463c": [
+    "Pode haver mais threads em outras máquinas. Para vê-las aqui, atualize o T3 Code em ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Pode haver mais threads em outras máquinas que este app não consegue ver.",
+  "ea0773c081002859": "Verificando se pode ser movido…",
+  "b1ea3a90eef4aaa9": ["Já está em ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Não pode ser movida. Este app não está conectado à máquina dela.",
+  "b43fb573a98a8d29": ["Não pode ser movido. Este app não está conectado a ", ["machine"], "."],
+  "fd184c881052a5c2": ["Não pode ser movido. Atualize primeiro o T3 Code em ", ["machine"], "."],
+  "0cfc611f6d4b2b94": [
+    "Não pode ser movido. ",
+    ["machine"],
+    " não está vinculada a ",
+    ["destination"],
+    "."
+  ],
+  "d916d08c3084f85b": [
+    "Não pode ser movido. O vínculo de ",
+    ["machine"],
+    " com ",
+    ["destination"],
+    " expirou."
+  ],
+  "2c5b3a6d3b73848e": [
+    "Não pode ser movido. O vínculo de ",
+    ["machine"],
+    " com ",
+    ["destination"],
+    " é somente leitura."
+  ],
+  "381c4c0208c14607": [
+    "Não pode ser movido agora. ",
+    ["destination"],
+    " não responde a ",
+    ["machine"],
+    "."
+  ],
+  "7c42275739f4f0b4": "Não pode ser movido. Sua pasta não é um repositório Git.",
+  "6e9df8b643621cf8": "Não pode ser movido. Ele chegou por um vínculo limitado. Torne-o primeiro um thread normal.",
+  "52f40813acddb906": "Não pode ser movido. Está arquivado.",
+  "e39fce1a8230c33d": ["Foi movido para ", ["place"], "."],
+  "787fc9dddb4c7fdc": "Já está sendo movido.",
+  "5c7db24602b29292": "Não está mais lá.",
+  "66a8acf4b6c2ef79": ["Escolha primeiro o projeto dele em ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["Não pode ser movido. ", ["reason"]],
+  "b599bc1ac49dd940": "Não foi possível ler o token do GitHub neste dispositivo.",
+  "9be82608fe3bdf9e": "Atualize este servidor para usar um token pessoal do GitHub nas ações de PR.",
+  "030bedd3e6cfd5cc": ["Escrito há ", ["count"], " min"],
+  "dd5efdddddd6da73": ["Escrito há ", ["count"], " h"],
+  "6481c7a6b099ae37": ["Escrito há ", ["count"], " d"],
+  "498919a0542a5d2b": "Objetivo",
+  "00bbfdf5e258e2a7": "Suas decisões",
+  "78e7cccf9c0eddea": "Repassado por outros, não dito aqui",
+  "abf3fdbc383aa365": "Virando regra de lint ou teste",
+  "6433592d313b2f51": "Seus desejos garantidos por uma verificação automática",
+  "045f41f4d52165fc": "Garantido por uma verificação, com seu sim repassado por outros",
+  "283503c969f382f8": "Prometido a você",
+  "b8588ea30fd2e316": "Regras e limites",
+  "916d651290c896fc": "Pronto quando",
+  "205b14582f4ddf74": "Perguntas em aberto",
+  "c5c1bceea2ab8bc2": "Suas outras mensagens",
+  "2b94a27eac058d2c": ["Suas mensagens mais antigas que ainda faltam: ", ["count"]],
+  "2c263f1a5d684292": "Para corrigir, avise o líder.",
+  "08fc96b31db27031": ["Você ficou fora por ", ["count"], " h"],
+  "378d2800c4358e80": ["Você ficou fora por ", ["count"], " d"],
+  "013b7a823698fe85": ["Sua última visita foi há ", ["count"], " h"],
+  "3e8f6c6a074c87d9": ["Sua última visita foi há ", ["count"], " d"],
+  "8ef52dfb6285131a": "A cada 30 minutos",
+  "d42125309694d44f": "A cada 4 horas",
+  "5be07b7ce368da64": "Agenda personalizada",
+  "b8e9c11aff6bf9e7": "Escrevendo uma nota de passagem antes de recomeçar. Você pode continuar escrevendo.",
+  "63fe7c5cafde808a": "Recomeçando com a nota de passagem",
+  "0f83bbbe1a41a5e1": ["Recomeçou às ", ["time"]],
+  "ea64ffa221fdca3e": "Recomeça mais tarde, quando esta conversa ficar longa",
+  "d0b71a6a2c291a80": "Parar de liderar: tornar um thread normal",
+  "1ea942767758594d": "Tornar este um thread líder",
+  "5489e8ff79b12c60": "Parar de recomeçar quando a conversa ficar longa (salvando…)",
+  "0504ac1a4148444f": "Parar de recomeçar quando a conversa ficar longa",
+  "38cf270e97e502eb": "Recomeçar quando a conversa ficar longa (salvando…)",
+  "05d4ff0c8f9ac0a1": "Recomeçar quando a conversa ficar longa",
+  "10fff980f40428a9": "Colocar sob um thread líder",
+  "d6f9e6e87d5d05e8": "Tirar do thread líder",
+  "453be88841fb5fbd": ["Aguardando #", ["number"]],
+  "6a68fed1a6783ab3": [["pullRequest"], ": conflitos"],
+  "8b0c14b20c47c840": [["pullRequest"], ": verificações falhando"],
+  "ebf8544aa10b522b": [["pullRequest"], ": alterações solicitadas"],
+  "97eae7ba39be587f": [["pullRequest"], " é um rascunho"],
+  "eaaa8bdac0d45eee": [["pullRequest"], ": verificações em execução"],
+  "9bfa1191cd64ef14": [["pullRequest"], " em revisão"],
+  "4c92e424d61f5631": [["pullRequest"], ": ainda não pode ser mesclado"],
+  "a58a43b3055ded95": [["pullRequest"], " aprovado"],
+  "1ff182eca0e55dc3": [["pullRequest"], " aberto"],
+  "a945c9e97b49e602": [["pullRequest"], ": verificações aprovadas"],
+  "1a5920da8337d470": [["pullRequest"], ": sem verificações"],
+  "65044c54c94edd3a": [["pullRequest"], " mesclado"],
+  "f47ae629ff485c0e": [["count"], " pull requests prontos"],
+  "33c6046b170b5be7": [["ready"], " de ", ["count"], " prontos"],
+  "15e37de378f13b0f": ["mais ", ["count"], " em aberto"],
+  "01506eaffa949741": "Aguarda uma resposta que você adiou",
+  "a8f0966637fdbc4a": "Nada em aberto",
+  "a19759dd2f78ac85": ["Aguardando ", ["machine"]],
+  "a18593e05f80b743": ["Sem vínculo com ", ["machine"]],
+  "13392ea7d64b130b": ["Atualize o T3 Code em ", ["machine"]],
+  "aed395b885491bcc": [["machine"], " não permite a alteração"],
+  "d6796a4230d51729": "Todas as máquinas de onde este líder veio precisam ficar ligadas até isto terminar",
+  "39828dfc6b4695f9": [["machine"], " precisa ficar ligada até isto terminar"],
+  "f52c785a67a8acaa": ["Estas máquinas precisam ficar ligadas até isto terminar: ", ["machines"]],
+  "bc4a8040fe52e7c0": "Nenhum thread trabalhando",
+  "d15a75b3e4f823e1": "1 thread precisa de você",
+  "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],
+  "4af5cfa691f2d7fc": "1 thread trabalhando",
+  "5f93186c4e2967fe": [["count"], " threads trabalhando"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " p/ você"],
+        "other": [["count"], " p/ você"]
+      }
+    ]
+  ],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " em curso"],
+        "other": [["count"], " em curso"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ativo"],
+        "other": [["count"], " ativos"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread ativo"],
+        "other": [["count"], " threads ativos"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread no total"],
+        "other": [["count"], " threads no total"]
+      }
+    ]
+  ],
+  "cd5ecc149906cb2e": "Pronto para mesclar",
+  "c52b64720ac5b154": "Ativos",
+  "837877995e6e6075": "As atualizações dos threads estão em pausa",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " atualização aguardando desde ", ["time"]],
+        "other": [["count"], " atualizações aguardando desde ", ["time"]]
+      }
+    ]
+  ],
+  "e33e526a47f7ef55": "Branch",
+  "c5fc2d75a8e09dbd": "Caminho",
+  "6a8b89b94e69fc3b": "Copiar",
+  "b263624cb94bf0f4": "Respostas aguardando envio",
+  "e95cd5ecc849799f": ["Aguardando desde: ", ["time"]],
+  "fe50b273069d5d9e": ["Adiada até ", ["time"]],
+  "5a9ab87ac2f84e6a": "Não foi possível carregar os threads dele",
+  "cdbbd782683c74e3": "Bloqueadas",
+  "7775d20679220be9": "Threads líderes",
+  "e880d677d084e7c1": "Concluídas nas últimas 24 horas",
+  "daeb26c3751a3f38": "Máquinas inacessíveis",
+  "62580a33fad60aa7": ["Adiadas: ", ["count"]],
+  "6939b9c7ff78839a": "Você adiou esta pergunta. A thread continua sem ela.",
+  "3231c95cc113eb0d": ["Você adiou esta pergunta até ", ["time"], ". A thread continua sem ela."],
+  "15f72dcada241494": "Fica nesta máquina",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensagem antiga de agentes"],
+        "other": [["count"], " mensagens antigas de agentes"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Imagens e arquivos nas mensagens",
+  "9145467939bfdfc8": "Arquivos que o Git ignora",
+  "93eddcd766ccd7c7": ["Respondido por um agente: ", ["answer"]],
+  "d0658380bc59b404": "Propriedade",
+  "54e490eb92751d43": "Meus inclui",
+  "1d76513f510afdad": "Deles inclui",
+  "7f60478938b920bb": "Escolha um nome de usuário do mapa do servidor.",
+  "37f3edd173d440af": "Falha ao reivindicar",
+  "6a0d7e110341798c": "ex.: patroza",
+  "06c4a175a54bbe95": "Ambiente compartilhado · ",
+  "3ec9e1e28f7646c9": "Quem é você?",
+  "89f28d23d9cb23cf": " usa um mapa de identidades fechado. Digite pelo menos",
+  "7cc99e1be2995f9a": " caracteres e escolha uma correspondência.",
+  "9fc78ddbc999bdc4": "Salvar identidade",
+  "47641ec82e8ea4e8": "Filtrar threads por propriedade",
+  "acae86e207cfdb14": "Você participou",
+  "bf26161b2ba060c9": ["Origem ", ["value0"]],
+  "3979310f441ddd5c": "Qualquer pessoa",
+  "55438dfcab2d85b3": "Meus + sem atribuição",
+  "1050031d78f6d691": "Somente meus",
+  "87509e21a5f20a61": "Deles",
+  "2b08f4ae07f780a7": "Criados ou com participação",
+  "e99415bce01b1962": "Criados",
+  "9ed48a7311f97650": "Com participação",
+  "739de0b4be26d671": "Esta pergunta foi encerrada. Sua resposta não foi enviada. ✕ a transforma em mensagem.",
+  "ee811e77a6901013": "Aguardando envio",
+  "87d0b7005cf0bc62": "Resumo",
+  "831099352345f09e": "Me atualize",
+  "0e0dfbd1589906d3": "Relatos regulares",
+  "562fe6e0296eb650": "Nenhum servidor está conectado. As notificações vêm dos seus servidores, então conecte-se a um primeiro.",
+  "d5a2930edcdb210a": [
+    "Ainda não podem avisar você: ",
+    ["servers"],
+    ". Para mudar isso, adicione lead_push a T3CODE_FEATURE_FLAGS nele e reinicie o servidor."
+  ],
+  "923c72977cebba85": "Não foi possível registrar este telefone. Verifique sua conexão e tente novamente.",
+  "2ae936d54b1a1b06": "o projeto Expo do app ainda não tem uma chave push da Apple",
+  "ddb589b76697da2b": "este telefone não está registrado; desligue e ligue a opção",
+  "7a22c57e6a7c79f6": "não foi possível acessar o Expo",
+  "efb358f01c583be2": "o Expo não a aceitou",
+  "abcbce8f98300f68": "o servidor não respondeu",
+  "dfcb3c61087f8f3d": "enviada",
+  "949a1fa50635b19b": "Notificação de teste",
+  "fd7819bbd3b873ad": "Nenhum servidor que envia notificações está conectado.",
+  "be27c667135b625c": "Uma vez para cada pergunta ou aprovação nos seus threads líderes.",
+  "0a84570707e92b85": [
+    "Ainda não atualizado em ",
+    ["servers"],
+    ". Será atualizado quando o app conseguir acessá-lo."
+  ],
+  "d222e8732b8215cc": [
+    "Ainda ativado em ",
+    ["servers"],
+    ", inacessível agora. Será desativado quando o app conseguir acessá-lo."
+  ],
+  "3686b1609d86912c": "Avisar quando um thread líder precisar de mim",
+  "e7797d8e462ec976": "Mostrar a pergunta",
+  "6d3d42362c36c662": "Assim você pode responder na própria notificação, também em um Apple Watch. O texto passa pelo Expo e pela Apple.",
+  "e11605f0602dcc0f": "O texto dela passa então pelo Expo e pela Apple. Caso contrário, só o nome do thread líder.",
+  "a37f38535c1cb889": "Enviar uma notificação de teste",
+  "cb30932a95bfc0cc": "Adição rápida a um thread líder",
+  "839e60c3680e1461": [["title"], " precisa de você"],
+  "da5c18215568f19e": ["Pergunta de ", ["title"]],
+  "33b272aae68c999b": "Os threads iniciados pelo líder aparecem aqui.",
+  "47ec85ca745f85a0": "Ocultar o trabalho do próprio líder",
+  "1ea3b1694c2f2528": "Mostrar o trabalho do próprio líder",
+  "85dce58cc95211df": "Show",
+  "7ba7c1447d41ae5e": "Perguntas e aprovações dos seus threads aparecem aqui.",
+  "6bc7d41e095831d3": "Mostrar tudo",
+  "f31784c61ddfecd0": "Adiar e avisar a thread",
+  "e224270d31014405": "Thread told",
+  "f7881d53cbdad141": "Trazer de volta agora",
+  "030e370a1667e1cb": [
+    "Não foi possível confirmar que sua resposta chegou: ",
+    ["answer"],
+    ". Responda de novo ou confira no app."
+  ],
+  "b351a6e19f4449f1": [
+    "O servidor não aceitou sua resposta: ",
+    ["answer"],
+    ". Responda novamente ou abra o app."
+  ],
+  "9a726dafca1759f6": "Responder",
+  "2809aeaf6482b9b8": "Sua resposta",
+  "f58ff73750aa6f7f": ["Opção ", ["number"]],
+  "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
+  "456391911a213df0": "Abra uma notificação de pergunta no relógio.",
+  "e760329c0e9dbb9c": "Pergunta já respondida ou retirada.",
+  "4c83162efcd1b256": "Resposta recebida.",
+  "1ddfed2822bafe43": "Pergunta indisponível. Verifique a conexão com o iPhone.",
+  "202fa9f9f96f2462": "Abra isto no seu iPhone.",
+  "b6da199eb8d94a0c": "Não foi possível enviar essa resposta. Abra no seu iPhone.",
+  "572194cf9563f720": "Resposta não confirmada. Confira no iPhone.",
+  "35a8e5fe2c173d70": "Carregando cartão completo…",
+  "378900e654104cae": "Apenas prévia resumida. Conecte o iPhone para carregar o cartão completo.",
+  "3a0b3810dc9cb962": "Mensagens anteriores",
+  "200717d7b03faca4": "Não foi possível carregar as mensagens. Verifique a conexão com o iPhone.",
+  "0ae32ae5b49bc042": "Inclui uma imagem. Abra no iPhone para visualizar.",
+  "466831d08dffd01e": "Inclui imagens. Abra no iPhone para visualizar.",
+  "38c44edd0ea80fb8": ["Mostrar só ", ["project"], ", precisa de você"],
+  "1cbfaef1298f4455": ["Mostrar só ", ["project"]],
+  "da2273786067e5b6": "O que vai para onde",
+  "f4597ff1649b538f": ["Tentar ", ["title"], " novamente"]
+}
