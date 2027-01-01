@@ -1,9 +1,7 @@
 import { T } from "gt-react";
 import { useGT as useCopyTranslation } from "gt-react";
-import {
-  filterPeopleForTypeahead,
-  identityClaimRequired,
-} from "@t3tools/client-runtime/state/identity";
+import { useAtomValue } from "@effect/atom-react";
+import { filterPeopleForTypeahead } from "@t3tools/client-runtime/state/identity";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   IDENTITY_CLAIM_TYPEAHEAD_MIN_CHARS,
@@ -13,7 +11,7 @@ import {
 import { useState } from "react";
 
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { identityEnvironment } from "../../state/identity";
+import { identityClaimRequiredEnvironmentIdsAtom, identityEnvironment } from "../../state/identity";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -30,6 +28,7 @@ import { IdentityAvatar } from "./IdentityAvatar";
 export function IdentityClaimGate() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
+  const claimRequiredIds = useAtomValue(identityClaimRequiredEnvironmentIdsAtom);
 
   const orderedEnvironmentIds = (() => {
     const ids: EnvironmentId[] = [];
@@ -49,8 +48,10 @@ export function IdentityClaimGate() {
     return null;
   }
 
-  // One gate body per env (hooks). Only the first that needs a claim
-  // renders a modal (others return null).
+  const promptedId = orderedEnvironmentIds.find((id) => claimRequiredIds.includes(id));
+
+  // One gate body per env, so a half-typed name survives a reconnect. Only the
+  // first that needs a claim renders a modal (others return null).
   return (
     <>
       {orderedEnvironmentIds.map((environmentId) => {
@@ -61,6 +62,7 @@ export function IdentityClaimGate() {
             key={environmentId}
             environmentId={environmentId}
             environmentLabel={label}
+            prompted={environmentId === promptedId}
           />
         );
       })}
@@ -71,6 +73,7 @@ export function IdentityClaimGate() {
 function IdentityClaimGateForEnvironment(props: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string | null;
+  readonly prompted: boolean;
 }) {
   const translateCopy = useCopyTranslation();
 
@@ -82,7 +85,6 @@ function IdentityClaimGateForEnvironment(props: {
     reportFailure: true,
   });
 
-  const needsClaim = identityClaimRequired(snapshotQuery.data, claimQuery.data);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -97,8 +99,7 @@ function IdentityClaimGateForEnvironment(props: {
   })();
 
   const snapshot = snapshotQuery.data;
-  // A map with people requires a claim; a missing map or an existing claim shows nothing.
-  if (!needsClaim || !snapshot?.enabled) {
+  if (!props.prompted || snapshot === null) {
     return null;
   }
 

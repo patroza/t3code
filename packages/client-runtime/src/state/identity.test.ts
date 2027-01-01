@@ -1,8 +1,10 @@
 import {
+  type IdentitySessionClaimResult,
   IdentityUsername,
   PersonId,
   type ThreadParticipantSummary,
 } from "@t3tools/contracts/identity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -14,29 +16,21 @@ import {
 } from "./identity.ts";
 
 describe("identityClaimRequired", () => {
-  it("is false when identity is off", () => {
-    expect(
-      identityClaimRequired({ enabled: false, claimRequired: false, people: [] }, { claim: null }),
-    ).toBe(false);
+  const snapshot = AsyncResult.success({ enabled: true, claimRequired: true, people: [] });
+  const unclaimed = AsyncResult.success({ claim: null });
+
+  it("asks once the server answered that the session has no identity", () => {
+    expect(identityClaimRequired(snapshot, unclaimed)).toBe(true);
+    const off = AsyncResult.success({ enabled: false, claimRequired: false, people: [] });
+    expect(identityClaimRequired(off, unclaimed)).toBe(false);
   });
 
-  it("is true when map enabled and no claim", () => {
-    expect(
-      identityClaimRequired(
-        {
-          enabled: true,
-          claimRequired: true,
-          people: [
-            {
-              personId: "patroza" as never,
-              username: "patroza" as never,
-              links: {},
-            },
-          ],
-        },
-        { claim: null },
-      ),
-    ).toBe(true);
+  it.each([
+    ["no answer yet", AsyncResult.initial<IdentitySessionClaimResult>(true)],
+    ["a failed request", AsyncResult.fail("offline")],
+    ["an old answer that is being asked for again", AsyncResult.waiting(unclaimed)],
+  ])("does not ask on %s", (_name, claim) => {
+    expect(identityClaimRequired(snapshot, claim)).toBe(false);
   });
 });
 

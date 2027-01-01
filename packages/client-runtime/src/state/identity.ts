@@ -1,17 +1,36 @@
 /**
  * Per-environment session identity (closed-set claim against the server map).
  */
-import type {
-  IdentityClaimInput,
-  IdentitySnapshot,
-  IdentitySessionClaimResult,
-  SessionIdentityClaim,
-  ThreadParticipantSummary,
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  type IdentityClaimInput,
+  IdentityError,
+  type IdentitySnapshot,
+  type IdentitySessionClaimResult,
+  type SessionIdentityClaim,
+  type ThreadParticipantSummary,
 } from "@t3tools/contracts/identity";
 import { IDENTITY_WS_METHODS } from "@t3tools/contracts/identityRpc";
-import type { EnvironmentRegistry } from "../connection/registry.ts";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { request } from "../rpc/client.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
+
+const isIdentityError = Schema.is(IdentityError);
+
+const CLAIM_RETRY_SCHEDULE = Schedule.exponential("1 second").pipe(
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.min(duration, Duration.seconds(30))),
+  ),
+);
 
 export function createIdentityEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -26,6 +45,11 @@ export function createIdentityEnvironmentAtoms<R, E>(
   const sessionClaim = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "identity-session-claim",
     tag: IDENTITY_WS_METHODS.identityGetSessionClaim,
+    // The prompt waits for this answer, so one failed read must not leave it unasked.
+    execute: (input) =>
+      request(IDENTITY_WS_METHODS.identityGetSessionClaim, input).pipe(
+        Effect.retry({ schedule: CLAIM_RETRY_SCHEDULE, times: 10, while: isIdentityError }),
+      ),
     staleTimeMs: 5_000,
     idleTtlMs: 60_000,
   });
@@ -64,13 +88,58 @@ export function createIdentityEnvironmentAtoms<R, E>(
 
 export type IdentityEnvironmentAtoms = ReturnType<typeof createIdentityEnvironmentAtoms>;
 
+/**
+ * True only once the server has said that this session has no identity. An answer that is missing,
+ * failed, or being asked for again (`waiting`, also after a reconnect) says nothing yet.
+ */
 export function identityClaimRequired(
-  snapshot: IdentitySnapshot | null | undefined,
-  claimResult: IdentitySessionClaimResult | null | undefined,
+  snapshot: AsyncResult.AsyncResult<IdentitySnapshot, unknown>,
+  claim: AsyncResult.AsyncResult<IdentitySessionClaimResult, unknown>,
 ): boolean {
-  if (snapshot === null || snapshot === undefined) return false;
-  if (!snapshot.enabled || !snapshot.claimRequired) return false;
-  return claimResult?.claim == null;
+  if (snapshot._tag !== "Success" || snapshot.waiting) return false;
+  if (!snapshot.value.enabled || !snapshot.value.claimRequired) return false;
+  return claim._tag === "Success" && !claim.waiting && claim.value.claim === null;
+}
+
+/** The environments whose server asks this session who it is. */
+export function createIdentityClaimRequiredAtom(input: {
+  readonly identity: Pick<IdentityEnvironmentAtoms, "snapshot" | "sessionClaim">;
+  readonly catalogValueAtom: Atom.Atom<{
+    readonly entries: ReadonlyMap<EnvironmentId, unknown>;
+  }>;
+}): Atom.Atom<ReadonlyArray<EnvironmentId>> {
+  return Atom.make((get): ReadonlyArray<EnvironmentId> =>
+    [...get(input.catalogValueAtom).entries.keys()].filter((environmentId) => {
+      const target = { environmentId, input: {} };
+      // Read both, so the claim is not asked for only after the snapshot arrived.
+      const snapshot = get(input.identity.snapshot(target));
+      const claim = get(input.identity.sessionClaim(target));
+      return identityClaimRequired(snapshot, claim);
+    }),
+  ).pipe(Atom.withEquality<ReadonlyArray<EnvironmentId>>(Equal.equals));
+}
+
+/**
+ * Who this session is on each environment, for ownership filters, which must key by the thread's
+ * environment. `null` is the server's answer "no identity"; an environment that has not answered
+ * yet is missing, and a filter must not hide its threads. Asking again keeps the last answer.
+ */
+export function createIdentityClaimPersonIdByEnvironmentAtom(input: {
+  readonly identity: Pick<IdentityEnvironmentAtoms, "sessionClaim">;
+  readonly catalogValueAtom: Atom.Atom<{
+    readonly entries: ReadonlyMap<EnvironmentId, unknown>;
+  }>;
+}): Atom.Atom<ReadonlyMap<string, string | null>> {
+  return Atom.make((get): ReadonlyMap<string, string | null> => {
+    const out = new Map<string, string | null>();
+    for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
+      const answer = AsyncResult.value(
+        get(input.identity.sessionClaim({ environmentId, input: {} })),
+      );
+      if (Option.isSome(answer)) out.set(environmentId, answer.value.claim?.personId ?? null);
+    }
+    return out;
+  });
 }
 
 export function filterPeopleForTypeahead(
