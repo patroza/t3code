@@ -107,6 +107,8 @@ const CLEAR_AFTER_MS = 2_000;
 /** A silent message may overtake the notification it is about, so it does not leave sooner. */
 const ARRIVES_WITHIN_MS = 10_000;
 const CLEAR_FOR_SECONDS = 24 * 60 * 60;
+/** Each costs 39 of the 4,096 bytes Apple allows, beside the question. */
+const MAX_HANDLED = 10;
 const MAX_QUESTION_LENGTH = 160;
 
 const isFlagOn = (env: NodeJS.ProcessEnv): boolean =>
@@ -171,6 +173,8 @@ const PushState = Schema.Struct({
       }),
     ),
   ),
+  /** Taken off the phones, as far as Apple delivered that. The next notification says it again. */
+  handled: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String, at: Schema.Number }))),
 });
 type PushState = typeof PushState.Type;
 const PushStateJson = Schema.fromJsonString(PushState);
@@ -206,6 +210,8 @@ interface PushMessage {
   readonly id?: string;
   /** No sound and no banner: it only corrects one the user has seen. */
   readonly quiet?: boolean;
+  /** Notifications that are over. It wakes the app, which takes them off. */
+  readonly handled?: ReadonlyArray<string>;
   /** What its buttons answer. */
   readonly watch?: typeof WatchReference.Type;
   readonly answerable?:
@@ -649,12 +655,18 @@ export const make = Effect.gen(function* () {
       ? null
       : { entry: { ...entry, keys }, ask: { ...ask, keys } };
   });
-  const isOver = Effect.fnUntraced(function* (id: string) {
-    for (const entry of (yield* readState).onPhones ?? []) {
-      if (entry.id === id && (yield* stillWaiting(entry)) !== null) return false;
-    }
-    return true;
+  const allStillWaiting = <Entry extends Parameters<typeof stillWaiting>[0]>(
+    entries: ReadonlyArray<Entry>,
+  ) =>
+    Effect.forEach(entries, (entry) => stillWaiting(entry)).pipe(
+      Effect.map((all) => all.filter((one) => one !== null)),
+    );
+  /** What still waits of a notification on the phones. */
+  const openOnPhones = Effect.fnUntraced(function* (id: string) {
+    const { onPhones = [] } = yield* readState;
+    return yield* allStillWaiting(onPhones.filter((entry) => entry.id === id));
   });
+  const isOver = (id: string) => Effect.map(openOnPhones(id), (open) => open.length === 0);
 
   const allAsking = Effect.gen(function* () {
     const { threads } = yield* projections.getShellSnapshot({ location: "active" });
@@ -683,7 +695,10 @@ export const make = Effect.gen(function* () {
   ) =>
     postMessages(
       messages.map(
-        ({ token, message: { title, subtitle, body, path, id, quiet, answerable, watch } }) => ({
+        ({
+          token,
+          message: { title, subtitle, body, path, id, quiet, handled = [], answerable, watch },
+        }) => ({
           to: token,
           title,
           ...(subtitle === undefined ? {} : { subtitle }),
@@ -692,8 +707,10 @@ export const make = Effect.gen(function* () {
           priority: "high",
           ...(id === undefined ? {} : { collapseId: id }),
           ...(answerable === undefined ? {} : { categoryId: answerable.category }),
+          ...(handled.length === 0 ? {} : { contentAvailable: true }),
           data: {
             deepLink: path,
+            ...(handled.length === 0 ? {} : { leadHandled: handled }),
             ...(watch ? { leadWatch: watch.ref } : {}),
             ...(id === undefined ? {} : { leadNotify: { id, environmentId } }),
             ...(answerable === undefined
@@ -749,11 +766,14 @@ export const make = Effect.gen(function* () {
 
   /** Expo's answer comes in two parts: whether it took the message, and later what Apple said. */
   const deliver = Effect.fn("LeadPush.deliver")(
-    function* (id: string, messages: Parameters<typeof send>[0]) {
-      const isCorrection = messages.some(({ message }) => message.quiet === true);
+    function* (id: string, phones: PushState["phones"], isCorrection: boolean) {
       const tickets = yield* Effect.gen(function* () {
-        // It may have been answered since, above all while Expo could not be reached.
-        return (yield* isOver(id)) ? null : yield* send(messages);
+        // Some or all may have been answered since, above all while Expo could not be reached.
+        const open = yield* openOnPhones(id);
+        if (open.length === 0) return null;
+        const asks = open.map(({ ask }) => ask);
+        const quiet = isCorrection ? { quiet: true } : {};
+        return yield* send(yield* messagesFor(phones, asks, { id, ...quiet }));
       }).pipe(
         retrying,
         Effect.ensuring(Effect.sync(() => leaving.delete(id))),
@@ -778,7 +798,7 @@ export const make = Effect.gen(function* () {
           ticket.id === undefined ? ticket : (receipts[ticket.id] ?? ticket),
         );
         if (problem === null) continue;
-        const token = messages[index]?.token;
+        const token = phones[index]?.token;
         if (problem === "unregistered" && token !== undefined) gone.push(token);
         else {
           refused += 1;
@@ -786,7 +806,7 @@ export const make = Effect.gen(function* () {
         }
       }
       if (gone.length > 0) yield* forget(gone);
-      if (gone.length + refused < messages.length || (isCorrection && refused > 0)) return;
+      if (gone.length + refused < phones.length || (isCorrection && refused > 0)) return;
       yield* Queue.offer(queue, { type: "undelivered", id, isRefused: refused > 0 });
     },
     // Only the kind of failure: the request in the cause holds the phone's address.
@@ -864,9 +884,13 @@ export const make = Effect.gen(function* () {
     asks: ReadonlyArray<WaitingAsk>,
     over: Pick<PushMessage, "id" | "quiet">,
   ) {
+    const since = (yield* Clock.currentTimeMillis) - CLEAR_FOR_SECONDS * 1_000;
+    const handled = ((yield* readState).handled ?? [])
+      .filter(({ at }) => at > since)
+      .map(({ id }) => id);
     const messages = phones.map((phone) => ({
       token: phone.token,
-      message: { ...pushMessage(asks, phone), ...over },
+      message: { ...pushMessage(asks, phone), ...over, handled },
     }));
     const asked = new Map(
       messages.flatMap(({ token, message }) =>
@@ -925,7 +949,12 @@ export const make = Effect.gen(function* () {
           })),
         ).pipe(retrying);
       }
-      yield* dropFromPhones(ids);
+      const at = yield* Clock.currentTimeMillis;
+      yield* updateState((state) => ({
+        ...state,
+        onPhones: (state.onPhones ?? []).filter(({ id }) => !ids.includes(id)),
+        handled: [...(state.handled ?? []), ...ids.map((id) => ({ id, at }))].slice(-MAX_HANDLED),
+      }));
     },
     Effect.catch((error) =>
       Effect.logWarning("taking a notification off the phone failed", { reason: error._tag }),
@@ -939,7 +968,7 @@ export const make = Effect.gen(function* () {
     const over: Array<{ readonly id: string; readonly at: number }> = [];
     for (const [id, entries] of byId(state.onPhones ?? [])) {
       const [{ at, leads }] = entries as [(typeof entries)[number]];
-      const open = (yield* Effect.forEach(entries, stillWaiting)).filter((one) => one !== null);
+      const open = yield* allStillWaiting(entries);
       chains.push(...entries.map(({ threadId }) => threadId));
       chains.push(...open.flatMap(({ ask }) => ask.chain));
       if (leaving.has(id)) continue;
@@ -961,9 +990,8 @@ export const make = Effect.gen(function* () {
       }));
       const phones = yield* allowedPhones(yield* readState);
       if (phones.length === 0) continue;
-      const messages = yield* messagesFor(phones, asks, { id, quiet: true });
       leaving.add(id);
-      yield* deliver(id, messages).pipe(Effect.forkIn(scope));
+      yield* deliver(id, phones, true).pipe(Effect.forkIn(scope));
     }
     if (over.length > 0) {
       const ids = over.map(({ id }) => id);
@@ -1085,14 +1113,23 @@ export const make = Effect.gen(function* () {
     wentOver = wentOverNow;
     const kept: Array<(typeof before)[number]> = [];
     const staying = open.filter((one) => !next.has(one) && stays(one));
-    for (const [id, group] of Map.groupBy(staying, ({ entry }) => entry.shown?.id)) {
-      const shown = group[0]?.entry.shown;
-      const asks = group.map(({ ask }) => ask);
-      const leads = leadsOf(asks);
-      if (id === undefined || shown == null || leads === (shown.leads ?? leads)) {
-        kept.push(...group.map(({ entry }) => entry));
+    for (const [id, known] of Map.groupBy(staying, ({ entry }) => entry.shown?.id)) {
+      const shown = known[0]?.entry.shown;
+      if (
+        id === undefined ||
+        shown == null ||
+        shown.leads === undefined ||
+        shown.leads === leadsOf(known.map(({ ask }) => ask))
+      ) {
+        kept.push(...known.map(({ entry }) => entry));
         continue;
       }
+      // Asking the computers took a while, and what was answered since is not shown again.
+      const group = yield* allStillWaiting(known.map(({ entry }) => entry));
+      if (group.length < known.length) changed = true;
+      if (group.length === 0) continue;
+      const asks = group.map(({ ask }) => ask);
+      const leads = leadsOf(asks);
       const corrected = yield* devices.correct(shown.deviceId, id, shownLead(environmentId, asks));
       if (corrected !== null) changed = true;
       const after = corrected === null ? shown : corrected ? { ...shown, leads } : null;
@@ -1132,12 +1169,17 @@ export const make = Effect.gen(function* () {
       if (move !== undefined) moves.push({ group, ...move });
     }
 
-    for (const [index, { group, targets, toPhone }] of moves.entries()) {
+    for (const [index, { group: found, targets, toPhone }] of moves.entries()) {
       changed = true;
-      const asks = group.map(({ ask }) => ask);
-      const leads = leadsOf(asks);
+      const isUsedElsewhere = found.some((one) => next.has(one));
+      let group = found;
       let shown: NonNullable<(typeof before)[number]["shown"]> | null = null;
       for (const device of targets) {
+        // Each computer before took a while to answer, and so may the user have.
+        group = yield* allStillWaiting(group.map(({ entry }) => entry));
+        if (group.length === 0) break;
+        const asks = group.map(({ ask }) => ask);
+        const leads = leadsOf(asks);
         const id = yield* random.uuidV4();
         if (yield* devices.show(device, id, shownLead(environmentId, asks))) {
           shown = { id, deviceId: device.deviceId, leads };
@@ -1148,7 +1190,8 @@ export const make = Effect.gen(function* () {
         // It may be there all the same, when only the answer is late or lost.
         yield* devices.close(id);
       }
-      const isUsedElsewhere = group.some((one) => next.has(one));
+      if (shown === null) group = yield* allStillWaiting(group.map(({ entry }) => entry));
+      if (group.length === 0) continue;
       yield* Effect.logInfo("a lead notification goes out", {
         to: shown?.deviceId ?? (toPhone ? "phone" : isUsedElsewhere ? "stays" : "nobody"),
         from: [...new Set(group.flatMap(({ entry }) => entry.shown?.deviceId ?? []))],
@@ -1164,10 +1207,11 @@ export const make = Effect.gen(function* () {
         for (const { entry } of group) kept.push({ ...entry, shown: there });
       } else if (toPhone) {
         const id = yield* random.uuidV4();
+        const asks = group.map(({ ask }) => ask);
         const onPhones = asks.map(({ threadId, keys }) => ({
           id,
           at: now,
-          leads,
+          leads: leadsOf(asks),
           threadId,
           keys,
         }));
@@ -1178,9 +1222,8 @@ export const make = Effect.gen(function* () {
           waiting: [...kept, ...later.map(({ entry }) => entry)],
           onPhones: [...(current.onPhones ?? []), ...onPhones].slice(-MAX_ON_PHONES),
         }));
-        const messages = yield* messagesFor(phones, asks, { id });
         leaving.add(id);
-        yield* deliver(id, messages).pipe(Effect.forkIn(scope));
+        yield* deliver(id, phones, false).pipe(Effect.forkIn(scope));
       } else {
         for (const { entry } of group) {
           // It could not show it there, and is not asked again every few seconds.

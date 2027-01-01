@@ -1244,6 +1244,97 @@ it.effect("an answer that overtakes the notification keeps it off the phone", ()
   ),
 );
 
+it.effect("what is answered while the computers are asked is shown nowhere anymore", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      // It never answers, which takes the server 3 seconds to find out.
+      const asleep = yield* makeComputer("asleep");
+      yield* asleep.connect(server);
+      asleep.vanish();
+      const laptop = yield* makeComputer("laptop");
+      yield* laptop.connect(server);
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("8 seconds");
+      yield* server.change(quietUnder("a"));
+      yield* TestClock.adjust("10 minutes");
+      assert.deepEqual(laptop.shown, []);
+      assert.lengthOf(server.sent, 0);
+
+      // Of two, the open one is still shown, and named as the only one.
+      server.put(lead("second"));
+      yield* laptop.use;
+      yield* server.ask(
+        childAsks("b"),
+        thread("c", { tags: [ledByTag("second")], ...asking("c") }),
+      );
+      yield* TestClock.adjust("8 seconds");
+      yield* server.change(quietUnder("b"));
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(
+        laptop.shown.map(({ leadCount, lead: about }) => [leadCount, about?.title]),
+        [[1, "Lead second"]],
+      );
+    }),
+  ),
+);
+
+it.effect("what left late speaks only of what is still open", () =>
+  run(
+    Effect.gen(function* () {
+      let offline = true;
+      const server = yield* makeServer({ isOffline: () => offline });
+      yield* server.turnOn();
+      server.put(lead("second"));
+      yield* server.ask(
+        childAsks("a"),
+        thread("b", { tags: [ledByTag("second")], ...asking("b") }),
+      );
+      yield* TestClock.adjust("10 seconds");
+      yield* server.change(quietUnder("a"));
+      yield* TestClock.adjust("1 second");
+      offline = false;
+      yield* TestClock.adjust("1 minute");
+      const texts = onPhone(server);
+      assert.isNotEmpty(texts);
+      assert.isTrue(texts.every((text) => text === "Lead second: Needs you"));
+    }),
+  ),
+);
+
+it.effect("the next notification takes off what Apple did not, also after a restart", () =>
+  run(
+    Effect.gen(function* () {
+      const secrets = new Map<string, Uint8Array>();
+      const server = yield* makeServer({ secrets });
+      yield* server.turnOn();
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("1 minute");
+      const first = server.sent[0]![0]!;
+      assert.isUndefined(first.contentAvailable);
+      assert.isUndefined(first.data.leadHandled);
+      yield* server.change(quietUnder("a"));
+      yield* TestClock.adjust("1 minute");
+
+      const restarted = yield* makeServer({ secrets });
+      yield* restarted.ask(childAsks("b"));
+      yield* TestClock.adjust("1 minute");
+      const next = restarted.sent[0]![0]!;
+      assert.strictEqual(next.body, "Needs you");
+      assert.strictEqual(next.priority, "high");
+      assert.isTrue(next.contentAvailable);
+      assert.deepEqual(next.data.leadHandled, [first.collapseId!]);
+
+      yield* TestClock.adjust("25 hours");
+      restarted.sent.length = 0;
+      yield* restarted.ask(childAsks("c"));
+      yield* TestClock.adjust("1 minute");
+      assert.isUndefined(restarted.sent[0]![0]!.data.leadHandled);
+    }),
+  ),
+);
+
 it.effect("an app that comes back closes what ended meanwhile, and shows again what it lost", () =>
   run(
     Effect.gen(function* () {
@@ -1522,7 +1613,7 @@ it.effect("only an answer that ends a question counts as use of the phone", () =
       // Without the silent ones that take a question off the phone.
       const onEach = () => [
         desktop.shown.length,
-        server.sent.filter(([one]) => one?.data.leadHandled === undefined).length,
+        server.sent.filter(([one]) => one?.title !== undefined).length,
       ];
 
       state.isDisabled = true;
@@ -2452,7 +2543,7 @@ it.effect("a snoozed question goes off the phone and notifies again once, when i
         tags: [snoozeTag("later", minutes * 60_000, "once")],
       });
       const news = (from: { readonly sent: ReadonlyArray<ReadonlyArray<Sent>> }) =>
-        from.sent.filter(([message]) => message!.data.leadHandled === undefined).length;
+        from.sent.filter(([message]) => message!.title !== undefined).length;
       yield* server.ask(childAsks("later"));
       yield* TestClock.adjust("1 minute");
       assert.strictEqual(news(server), 1);
@@ -2470,7 +2561,7 @@ it.effect("a snoozed question goes off the phone and notifies again once, when i
       assert.strictEqual(news(server), 2);
       // It says what the first one said.
       const texts = server.sent
-        .filter(([message]) => message!.data.leadHandled === undefined)
+        .filter(([message]) => message!.title !== undefined)
         .map(([message]) => [message!.title, message!.subtitle, message!.body]);
       assert.include(texts[0]!.join(), "Ship the secret plan?");
       assert.deepEqual(texts[1], texts[0]);
