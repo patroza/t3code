@@ -2902,6 +2902,8 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
   open: Schema.optional(
     openRequests(OrchestrationV2RuntimeRequest.fields, OrchestrationV2UserInputQuestion),
   ),
+  /** Fork: the ids of the open requests that get a card, while `open` is absent. */
+  openIds: Schema.optional(Schema.Array(RuntimeRequestId)),
 });
 export type OrchestrationV2PendingRuntimeRequestSummary =
   typeof OrchestrationV2PendingRuntimeRequestSummary.Type;

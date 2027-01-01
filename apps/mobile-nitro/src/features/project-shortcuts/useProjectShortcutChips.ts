@@ -31,7 +31,7 @@ export function useProjectShortcutChips(input: {
   readonly shortcutChips: ReadonlyArray<ChipButton>;
 } {
   const { scopes, threads, selectedKey, onSelect, chips, chipsKey } = input;
-  const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
+  const askingRows = useAtomValue(leadThreads.askingRowsAtom);
   const waiting = useAtomValue(leadThreads.needsYouButtonAtom);
   const onlySnoozed = useAtomValue(leadThreads.onlySnoozedCountAtom);
   const m = useMessages();
@@ -41,7 +41,7 @@ export function useProjectShortcutChips(input: {
       groups: scopes,
       activeKeys: [selectedKey],
       threads,
-      askingLeads,
+      askingRows,
     });
     const state = shortcuts.map(({ key, title, active, needsYou }) => [
       key,
@@ -83,7 +83,7 @@ export function useProjectShortcutChips(input: {
     onSelect,
     chips,
     chipsKey,
-    askingLeads,
+    askingRows,
     waiting,
     onlySnoozed,
     m,

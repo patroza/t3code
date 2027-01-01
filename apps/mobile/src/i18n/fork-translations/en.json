@@ -77,10 +77,10 @@
   "15b6b31e1bad4bbe": "1 file",
   "77160d499a814870": [["count"], " files"],
   "77c66060c64338f3": "Your answer was not sent",
+  "d5d33a49c91a61b5": "Not sent: this question was already answered or taken back.",
   "c37cfca8e204dc7c": "Answer not sent: its thread is not in the list",
   "c1e04ee240740d68": "This thread moved to another machine. Answer its question there.",
   "5ddade4fe685db07": "The answer could not be sent.",
-  "d5d33a49c91a61b5": "Not sent: this question was already answered or taken back.",
   "478146a89eb4dd1d": ["No longer attached: ", ["files"]],
   "9562adf61ceedeec": "No connection to its server. It is sent once that is back.",
   "2d6e452047110e7f": "Its images are still being uploaded.",
@@ -459,8 +459,6 @@
   "39828dfc6b4695f9": [["machine"], " must stay on until this is done"],
   "f52c785a67a8acaa": ["These machines must stay on until this is done: ", ["machines"]],
   "bc4a8040fe52e7c0": "No threads working",
-  "d15a75b3e4f823e1": "1 thread needs you",
-  "0a2d2c2ed88f3a05": [["count"], " threads need you"],
   "4af5cfa691f2d7fc": "1 thread working",
   "5f93186c4e2967fe": [["count"], " threads working"],
   "06e971d5c7ca32ef": [
@@ -473,6 +471,8 @@
       }
     ]
   ],
+  "d15a75b3e4f823e1": "1 thread needs you",
+  "0a2d2c2ed88f3a05": [["count"], " threads need you"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -529,6 +529,7 @@
   "e33e526a47f7ef55": "Branch",
   "c5fc2d75a8e09dbd": "Path",
   "6a8b89b94e69fc3b": "Copy",
+  "98dcbd6627771439": [["count"], " waiting for you"],
   "b263624cb94bf0f4": "Answers waiting to be sent",
   "e95cd5ecc849799f": ["Waiting since ", ["time"]],
   "fe50b273069d5d9e": ["Snoozed until ", ["time"]],

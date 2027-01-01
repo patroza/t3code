@@ -27,12 +27,12 @@ export function ProjectShortcuts(props: {
   readonly gutter: number;
 }) {
   const gt = useGT();
-  const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
+  const askingRows = useAtomValue(leadThreads.askingRowsAtom);
   const shortcuts = projectShortcuts({
     groups: props.scopes.filter((scope) => !scope.archived),
     activeKeys: props.selectedKey === null ? [] : [props.selectedKey],
     threads: props.threads,
-    askingLeads,
+    askingRows,
   });
   const hasLeads = useHasLeads();
   const [startsAt] = useState(() => ({ x: scrolledTo, y: 0 }));
