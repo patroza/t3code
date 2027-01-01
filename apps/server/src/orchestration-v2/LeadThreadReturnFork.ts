@@ -15,8 +15,10 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import { followCatchUp } from "./LeadThreadCatchUpFork.ts";
+import { repairLeadLinks } from "./LeadLinkRepairFork.ts";
 import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import { showsUser } from "./LeadThreadShellFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -262,6 +264,15 @@ export const make = Effect.gen(function* () {
       ),
     );
     yield* forkParked(catchUp);
+    yield* forkParked(
+      ServerEnvironment.ServerEnvironment.pipe(
+        Effect.flatMap((environment) => environment.getEnvironmentId),
+        Effect.flatMap(repairLeadLinks),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("looking for threads that lost their lead failed", { cause }),
+        ),
+      ),
+    );
     yield* forkParked(snoozes.run);
   });
 

@@ -105,6 +105,23 @@ export const ledByTagOf = (thread: TaggedThread): string | null =>
   ownTags(thread).find(isLedByTag) ?? null;
 
 /**
+ * The lead's tag of a thread that should name its lead in `delegatedFrom` as well, but does not. A
+ * lead under a lead has only the tag on purpose. So has a fork, which copied it, unless the server
+ * took its parent and noted that (`launchedFrom`, which a fork never copies).
+ */
+export const unlinkedLedByTagOf = (
+  thread: TaggedThread & {
+    readonly delegatedFrom?: object | null | undefined;
+    readonly launchedFrom?: object | null | undefined;
+  },
+): string | null =>
+  thread.delegatedFrom != null ||
+  isLeadThread(thread) ||
+  (thread.lineage.relationshipToParent === "fork" && thread.launchedFrom == null)
+    ? null
+    : ledByTagOf(thread);
+
+/**
  * Names the lead a thread was under: on the copy a move left behind, and on a moved thread whose
  * lead this machine could not confirm. An app that knows both then puts it back.
  */
