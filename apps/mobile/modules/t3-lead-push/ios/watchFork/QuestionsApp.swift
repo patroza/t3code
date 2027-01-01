@@ -252,6 +252,8 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   /// The question shown last. Its text field stays in the view when the question is over: watchOS
   /// closes the system's input with the field, and what is being dictated would be lost.
   @Published private(set) var card: WatchCard?
+  /// Opened while the unsent text was shown. It follows when the user closes that.
+  private var next: (destination: Destination?, preview: NotificationPreview)?
   /// The answer that the server did not take, once the question is over.
   private var turnedDown: String?
   /// Sent, and nobody has said yet whether it counted.
@@ -297,6 +299,11 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
 
   func open(destination target: Destination?, preview noticePreview: NotificationPreview, completion: (() -> Void)? = nil) {
     DispatchQueue.main.async {
+      if self.unsent != nil {
+        self.next = target == self.destination ? nil : (target, noticePreview)
+        completion?()
+        return
+      }
       self.generation = UUID()
       self.contextGeneration = UUID()
       self.waitingForSession = false
@@ -307,7 +314,6 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         self.unconfirmed = nil
         self.card = nil
       }
-      self.unsent = nil
       self.turnedDown = nil
       self.checkStarted = nil
       self.destination = target
@@ -436,6 +442,10 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     card = nil
     drafts = [:]
     screen = .idle
+    if let next {
+      self.next = nil
+      open(destination: next.destination, preview: next.preview)
+    }
   }
 
   func load() {
