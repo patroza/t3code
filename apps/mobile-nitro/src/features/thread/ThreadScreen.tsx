@@ -78,6 +78,7 @@ import { videoMimeType } from "@t3tools/shared/video";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, part, plural } from "gt-i18n";
 import {
   memo,
@@ -196,13 +197,9 @@ import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
 import { threadLinkStep } from "./messageLinks.ts";
 import { ProviderSubagentBar } from "./ProviderSubagentBar.tsx";
+import { QueuedPill } from "./QueueSheet.tsx";
 import { PendingApprovalCard } from "./RequestCards.tsx";
-import {
-  ThreadAgentsScreen,
-  ThreadInlineWorkflowCards,
-  ThreadStatusPills,
-  useThreadHasSubagents,
-} from "./ThreadAgentsScreen.tsx";
+import { ThreadAgentsScreen, useThreadHasSubagents } from "./ThreadAgentsScreen.tsx";
 import {
   ThreadInspectorPreviewContext,
   type ThreadInspectorPreviewTarget,
@@ -1299,10 +1296,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         : navigation.push("ThreadReview", { environmentId, threadId }),
     [canUseInspectorColumn, environmentId, navigation, openInspectorMode, threadId],
   );
-  const toggleAgentsInspector = useCallback(
-    () => toggleInspectorMode("agents"),
-    [toggleInspectorMode],
-  );
   const runHandlersRef = useRef({ stop, resume });
   useLayoutEffect(() => {
     runHandlersRef.current = { stop, resume };
@@ -1365,13 +1358,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             onClose={accessory === "background" ? hideAccessory : null}
           />
         ) : null}
-        <ThreadInlineWorkflowCards threadRef={threadRef} />
-        <ThreadStatusPills
-          threadRef={threadRef}
-          queuedCount={shownQueuedCount}
-          hasSubagents={hasSubagents}
-          onOpenAgents={canUseInspectorColumn ? toggleAgentsInspector : undefined}
-        />
+        <QueuedPill target={threadRef} count={shownQueuedCount} />
         <PendingReviewComments threadRef={threadRef} onOpenReview={openThreadReview} />
         {approval ? (
           <PendingApprovalCard
@@ -1388,10 +1375,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       approval,
       backgroundTasks.length,
       canOperate,
-      canUseInspectorColumn,
       environmentId,
       guestShare,
-      hasSubagents,
       hideAccessory,
       missingWorkspace,
       openThreadReview,
@@ -1399,7 +1384,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       shell,
       sideChatsShown,
       threadRef,
-      toggleAgentsInspector,
     ],
   );
 
@@ -1584,6 +1568,8 @@ interface ThreadTimelinePaneProps {
   readonly contentSidesRight: number;
 }
 
+const NOT_CATCHING_UP_ATOM = Atom.make(false);
+
 /**
  * Isolated timeline sibling so tool updates and fold/row toggles never re-render
  * ThreadScreen's NavigationBar, inspector pane closures, or Composer. Streamed assistant
@@ -1611,6 +1597,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef))?.projection ?? null;
   const { environmentId, threadId } = threadRef;
   const activeAgentCount = useAtomValue(threadActiveAgentCountAtom(threadRef));
+  const workflowAgents = useAtomValue(environmentThreadDetails.workflowAgentCountsAtom(threadRef));
   const theme = useTheme();
   const m = useMessages();
   const locale = useLocale();
@@ -1685,6 +1672,10 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const threadKey = scopedThreadKey(threadRef);
   const jumpId = useSyncExternalStore(subscribeThreadMessageJump, () =>
     pendingThreadMessageJump(threadKey),
+  );
+  // Read only for a jump, so a plain open does not rebuild the rows when its sync answers.
+  const catchingUp = useAtomValue(
+    jumpId === null ? NOT_CATCHING_UP_ATOM : environmentThreadDetails.catchingUpAtom(threadRef),
   );
   const [jumpAnchor, setJumpAnchor] = useState<JumpAnchor | null>(null);
   const revealedMessageId = jumpId ?? jumpAnchor?.sourceId ?? null;
@@ -1824,6 +1815,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         cutOffRun: cutOffRun(hasMoreHistory ? items[0]?.item : undefined, projection?.runs ?? []),
         hasSubagents,
         activeAgentCount,
+        workflowAgents,
         environmentId,
         childThreadInputs,
       },
@@ -2013,6 +2005,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           environmentId,
           input: { threadId, throughEntryId: jumpId },
         });
+      } else if (step._tag === "load" && catchingUp) {
+        // The message can be newer than the saved copy on screen, so let the thread catch up first.
       } else {
         finishThreadMessageJump(threadKey);
       }
@@ -2135,6 +2129,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     };
   }, [
     activeWorkStartedAt,
+    catchingUp,
     embedWidth,
     environmentId,
     expandedGroups,
@@ -2148,6 +2143,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     childThreadInputs,
     hasSubagents,
     activeAgentCount,
+    workflowAgents,
     historyError,
     historyLoading,
     items,

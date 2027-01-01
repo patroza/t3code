@@ -29,7 +29,7 @@ export const openRequestRows = (sql: SqlClient.SqlClient) => sql`(
     SELECT payload_json, node_id, runtime_request_id
     FROM orchestration_v2_projection_runtime_requests
     WHERE thread_id = t.thread_id AND status = 'pending'
-    ORDER BY created_at, runtime_request_id LIMIT ${MAX_REQUESTS + 1}
+    ORDER BY created_at, runtime_request_id LIMIT ${sql.literal(String(MAX_REQUESTS + 1))}
   ) asked
 )`;
 

@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { appAtomRegistry } from "../state/atom-registry";
+import { dropStartupShells } from "../state/startup-shells";
 import { clearThreadComposerErrorsForEnvironment } from "../state/thread-composer-error";
 import { clearThreadOutboxEnvironment } from "../state/thread-outbox-removal";
 import { clearComposerDraftsEnvironment } from "../state/use-composer-drafts";
@@ -41,6 +42,7 @@ export const layer = Layer.succeed(
         );
       return Effect.all(
         [
+          Effect.sync(() => dropStartupShells(environmentId)),
           settle("outbox", clearThreadOutboxEnvironment),
           settle("outbox", forgetCardAnswers),
           settle("drafts", clearComposerDraftsEnvironment),
