@@ -728,15 +728,11 @@ it.live("an agent whose subagents were stopped goes on there too, and its task w
       // The turns end, and leaf's task stays open for its subagent. Near's was done before.
       yield* release;
       for (const { id } of [tree.leaf, tree.near]) {
-        // The end of the turn clears the roster, which a live provider keeps.
-        yield* until(
-          a,
-          id,
-          ({ runs, providerThreads }) =>
-            runs.every(({ status }) => status === "completed") &&
-            (providerThreads.at(-1)?.pendingBackgroundTasks ?? []).length === 0,
+        // The roster outlives the turn, so the subagent still counts as running.
+        const { providerThreads } = yield* until(a, id, ({ runs }) =>
+          runs.every(({ status }) => status === "completed"),
         );
-        yield* native(a, id, "running");
+        expect(providerThreads.at(-1)?.pendingBackgroundTasks).toHaveLength(1);
       }
       yield* begin(a, planOf(tree, b, ["top", "sub", "leaf", "near"], "machine"));
       const waits = yield* jobUntil(
