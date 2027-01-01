@@ -205,9 +205,10 @@ export function withOpenRequests<
       if (row === undefined || updatedAt === null) return null;
       if (!DateTime.isLessThan(updatedAt, row.updatedAt)) return null;
       const asked = everyRequestOf(row);
-      // A long list is left out of the row.
-      if (asked !== null && asked.open === undefined) return null;
-      return asked?.open?.map(({ id }) => id) ?? [];
+      if (asked === null) return [];
+      if (asked.open !== undefined) return asked.open.map(({ id }) => id);
+      // A long list is left out of the row, which then has only its ids. An older server has none.
+      return asked.openIds === undefined ? null : [asked.id, ...asked.openIds];
     }).pipe(
       Atom.withEquality<ReadonlyArray<string> | null>(
         (left, right) => left === right || (left !== null && left.join() === right?.join()),

@@ -3,7 +3,6 @@ import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 
 import { threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { resolveThreadRequest } from "./threadStatus.ts";
 
 interface ShortcutGroup {
   readonly key: string;
@@ -43,8 +42,8 @@ export function projectShortcuts<Group extends ShortcutGroup>(input: {
   readonly groups: ReadonlyArray<Group>;
   readonly activeKeys: ReadonlyArray<string>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  /** Leads whose threads ask something, by thread key. */
-  readonly askingLeads: ReadonlySet<string>;
+  /** `askingRowsAtom`: the threads behind the number beside these buttons, by thread key. */
+  readonly askingRows: ReadonlySet<string>;
 }): ReadonlyArray<ProjectShortcut<Group>> {
   const pinned = input.groups.flatMap((group) => {
     const since = pinnedSince(group);
@@ -55,7 +54,7 @@ export function projectShortcuts<Group extends ShortcutGroup>(input: {
   for (const thread of input.threads) {
     if (thread.archivedAt !== null) continue;
     const key = threadKey({ environmentId: thread.environmentId, threadId: thread.id });
-    if (resolveThreadRequest(thread) !== null || input.askingLeads.has(key)) {
+    if (input.askingRows.has(key)) {
       asking.add(projectKey(thread));
     }
   }

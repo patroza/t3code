@@ -77,10 +77,10 @@
   "15b6b31e1bad4bbe": "1 fil",
   "77160d499a814870": [["count"], " filer"],
   "77c66060c64338f3": "Ditt svar skickades inte",
+  "d5d33a49c91a61b5": "Inte skickat: frågan har redan besvarats eller dragits tillbaka.",
   "c37cfca8e204dc7c": "Svaret skickades inte: tråden finns inte i listan",
   "c1e04ee240740d68": "Den här tråden har flyttat till en annan dator. Svara på frågan där.",
   "5ddade4fe685db07": "Svaret kunde inte skickas.",
-  "d5d33a49c91a61b5": "Inte skickat: frågan har redan besvarats eller dragits tillbaka.",
   "478146a89eb4dd1d": ["Inte längre bifogat: ", ["files"]],
   "9562adf61ceedeec": "Ingen anslutning till servern. Svaret skickas så snart den är tillbaka.",
   "2d6e452047110e7f": "Bilderna laddas fortfarande upp.",
@@ -469,8 +469,6 @@
   "39828dfc6b4695f9": [["machine"], " måste vara på tills det här är klart"],
   "f52c785a67a8acaa": ["De här datorerna måste vara på tills det här är klart: ", ["machines"]],
   "bc4a8040fe52e7c0": "Inga trådar arbetar",
-  "d15a75b3e4f823e1": "1 tråd behöver dig",
-  "0a2d2c2ed88f3a05": [["count"], " trådar behöver dig"],
   "4af5cfa691f2d7fc": "1 tråd arbetar",
   "5f93186c4e2967fe": [["count"], " trådar arbetar"],
   "06e971d5c7ca32ef": [
@@ -483,6 +481,8 @@
       }
     ]
   ],
+  "d15a75b3e4f823e1": "1 tråd behöver dig",
+  "0a2d2c2ed88f3a05": [["count"], " trådar behöver dig"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -539,6 +539,7 @@
   "e33e526a47f7ef55": "Gren",
   "c5fc2d75a8e09dbd": "Sökväg",
   "6a8b89b94e69fc3b": "Kopiera",
+  "98dcbd6627771439": [["count"], " väntar på dig"],
   "b263624cb94bf0f4": "Svar som väntar på att skickas",
   "e95cd5ecc849799f": ["Väntar sedan ", ["time"]],
   "fe50b273069d5d9e": ["Snoozad till ", ["time"]],

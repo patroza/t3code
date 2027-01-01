@@ -77,10 +77,10 @@
   "15b6b31e1bad4bbe": "1 fichier",
   "77160d499a814870": [["count"], " fichiers"],
   "77c66060c64338f3": "Votre réponse n’a pas été envoyée",
+  "d5d33a49c91a61b5": "Non envoyée : cette question a déjà reçu une réponse ou a été retirée.",
   "c37cfca8e204dc7c": "Réponse non envoyée : son fil n’est pas dans la liste",
   "c1e04ee240740d68": "Ce fil a été déplacé vers une autre machine. Répondez à sa question là-bas.",
   "5ddade4fe685db07": "La réponse n'a pas pu être envoyée.",
-  "d5d33a49c91a61b5": "Non envoyée : cette question a déjà reçu une réponse ou a été retirée.",
   "478146a89eb4dd1d": ["N’est plus joint : ", ["files"]],
   "9562adf61ceedeec": "Pas de connexion à son serveur. Elle sera envoyée dès son retour.",
   "2d6e452047110e7f": "Ses images sont encore en cours d’envoi.",
@@ -483,8 +483,6 @@
   "39828dfc6b4695f9": [["machine"], " doit rester allumée jusqu’à la fin"],
   "f52c785a67a8acaa": ["Ces machines doivent rester allumées jusqu’à la fin : ", ["machines"]],
   "bc4a8040fe52e7c0": "Aucun fil en cours",
-  "d15a75b3e4f823e1": "1 fil a besoin de vous",
-  "0a2d2c2ed88f3a05": [["count"], " fils ont besoin de vous"],
   "4af5cfa691f2d7fc": "1 fil en cours",
   "5f93186c4e2967fe": [["count"], " fils en cours"],
   "06e971d5c7ca32ef": [
@@ -497,6 +495,8 @@
       }
     ]
   ],
+  "d15a75b3e4f823e1": "1 fil a besoin de vous",
+  "0a2d2c2ed88f3a05": [["count"], " fils ont besoin de vous"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -553,6 +553,7 @@
   "e33e526a47f7ef55": "Branche",
   "c5fc2d75a8e09dbd": "Chemin",
   "6a8b89b94e69fc3b": "Copier",
+  "98dcbd6627771439": ["En attente de votre part : ", ["count"]],
   "b263624cb94bf0f4": "Réponses en attente d’envoi",
   "e95cd5ecc849799f": ["En attente depuis : ", ["time"]],
   "fe50b273069d5d9e": ["Reporté jusqu’au ", ["time"]],

@@ -77,10 +77,10 @@
   "15b6b31e1bad4bbe": "1 plik",
   "77160d499a814870": [["count"], " plików"],
   "77c66060c64338f3": "Twoja odpowiedź nie została wysłana",
+  "d5d33a49c91a61b5": "Nie wysłano: na to pytanie już odpowiedziano albo je wycofano.",
   "c37cfca8e204dc7c": "Odpowiedź niewysłana: jej wątku nie ma na liście",
   "c1e04ee240740d68": "Ten wątek został przeniesiony na inny komputer. Odpowiedz na jego pytanie tam.",
   "5ddade4fe685db07": "Nie udało się wysłać odpowiedzi.",
-  "d5d33a49c91a61b5": "Nie wysłano: na to pytanie już odpowiedziano albo je wycofano.",
   "478146a89eb4dd1d": ["Już niezałączone: ", ["files"]],
   "9562adf61ceedeec": "Brak połączenia z serwerem. Odpowiedź zostanie wysłana, gdy wróci.",
   "2d6e452047110e7f": "Obrazy są jeszcze przesyłane.",
@@ -493,8 +493,6 @@
   "39828dfc6b4695f9": [["machine"], " musi pozostać włączony, aż to się skończy"],
   "f52c785a67a8acaa": ["Te komputery muszą pozostać włączone, aż to się skończy: ", ["machines"]],
   "bc4a8040fe52e7c0": "Żaden wątek nie pracuje",
-  "d15a75b3e4f823e1": "1 wątek czeka na ciebie",
-  "0a2d2c2ed88f3a05": ["Wątki czekające na ciebie: ", ["count"]],
   "4af5cfa691f2d7fc": "1 wątek pracuje",
   "5f93186c4e2967fe": ["Pracujące wątki: ", ["count"]],
   "06e971d5c7ca32ef": [
@@ -509,6 +507,8 @@
       }
     ]
   ],
+  "d15a75b3e4f823e1": "1 wątek czeka na ciebie",
+  "0a2d2c2ed88f3a05": ["Wątki czekające na ciebie: ", ["count"]],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -575,6 +575,7 @@
   "e33e526a47f7ef55": "Gałąź",
   "c5fc2d75a8e09dbd": "Ścieżka",
   "6a8b89b94e69fc3b": "Kopiuj",
+  "98dcbd6627771439": ["Czeka na ciebie: ", ["count"]],
   "b263624cb94bf0f4": "Odpowiedzi oczekujące na wysłanie",
   "e95cd5ecc849799f": ["Czeka od: ", ["time"]],
   "fe50b273069d5d9e": ["Uśpiony do ", ["time"]],

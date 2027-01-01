@@ -161,6 +161,11 @@ export function NeedsYouScreen() {
         {entries.map((entry) => (
           <Entry key={entry.key} entry={entry} />
         ))}
+        {loading && entries.length > 0 ? (
+          <Text key="loading" fontSize={14} color={theme.muted}>
+            {m(msg("Loading…"))}
+          </Text>
+        ) : null}
         {snoozedCount === 0 ? null : (
           <SnoozedRow
             key="snoozed"

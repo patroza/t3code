@@ -22,7 +22,7 @@ export function SidebarProjectShortcuts(props: {
   onSelect: (keys: readonly string[]) => void;
 }) {
   const gt = useGT();
-  const askingLeads = useAtomValue(leadThreads.askingLeadsAtom);
+  const askingRows = useAtomValue(leadThreads.askingRowsAtom);
   const shortcuts = projectShortcuts({
     groups: props.groups.map((group) => ({
       key: group.projectKey,
@@ -33,7 +33,7 @@ export function SidebarProjectShortcuts(props: {
     })),
     activeKeys: props.selectedKeys,
     threads: props.threads,
-    askingLeads,
+    askingRows,
   });
   return (
     <div className="mt-1 flex items-start gap-1 px-2">

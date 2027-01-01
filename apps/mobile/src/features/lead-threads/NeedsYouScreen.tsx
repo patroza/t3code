@@ -185,6 +185,9 @@ export function NeedsYouScreen() {
             {entries.map((entry) => (
               <Entry key={entry.key} entry={entry} />
             ))}
+            {loading ? (
+              <Text className="px-1 text-sm text-foreground-muted">{gt`Loading…`}</Text>
+            ) : null}
           </View>
         ) : loading || nothingElse ? (
           <EmptyState

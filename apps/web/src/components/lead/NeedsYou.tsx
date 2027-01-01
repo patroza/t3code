@@ -292,6 +292,11 @@ function Entries({
               <T>Needs you</T>
             </h3>
             <ul className="flex flex-col gap-4 [&_kbd]:hidden">{entries.map(row)}</ul>
+            {loading ? (
+              <p className="pt-4 text-sm text-muted-foreground">
+                <T>Loading…</T>
+              </p>
+            ) : null}
           </section>
         ) : loading || (nothingElse && overview.groups.length === 0) ? (
           <p className="py-6 text-center text-sm text-muted-foreground">

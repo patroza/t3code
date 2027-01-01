@@ -103,7 +103,7 @@ import { snoozedCount, snoozedRequestOf } from "./questionSnooze.ts";
 import { type LeadFreshStart, leadFreshStartAt, selectLeadFreshRuns } from "./leadFreshStart.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { cardAnswersAtom } from "./cardAnswerState.ts";
-import { createNeedsYou } from "./needsYou.ts";
+import { createNeedsYou, sameKeys, waitingCount, waitingLabel } from "./needsYou.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import { holdsSmallViewAtom, workShownAtom } from "./leadView.ts";
 import {
@@ -224,9 +224,6 @@ const noChildren = (): Record<LeadChildState, number> => ({
   open: 0,
   settled: 0,
 });
-
-const sameKeys = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
-  left.size === right.size && [...left].every((key) => right.has(key));
 
 const NO_PROJECT_REFS: ReadonlyArray<ScopedProjectRef> = [];
 const EMPTY_CHILDREN: ReadonlyArray<LeadChild> = [];
@@ -642,12 +639,7 @@ export function leadStatus(
   if (row !== null && resolveThreadRequest(row) !== null) {
     return {
       needsYou: true,
-      label:
-        needsYou === 0
-          ? msg("Needs you")
-          : needsYou === 1
-            ? msg("1 thread needs you")
-            : msg`${{ count: needsYou }} threads need you`,
+      label: needsYou === 0 ? msg("Needs you") : waitingLabel(needsYou),
     };
   }
   return {
@@ -806,8 +798,11 @@ const waitingWorkflows = (
 const selectRuntimeRequests = (structure: LeadThreadStructure | null) =>
   structure?.runtimeRequests ?? null;
 
-const firstQuestion = (requests: PendingThreadRequests | null) =>
-  requests?.userCards?.[0] ?? requests?.userInputs[0] ?? null;
+const questionsOf = (requests: PendingThreadRequests | null) => [
+  ...(requests?.userCards ?? []),
+  ...(requests?.userInputs ?? []),
+];
+const firstQuestion = (requests: PendingThreadRequests | null) => questionsOf(requests)[0] ?? null;
 
 const leadTagCommand = (
   input: Omit<Extract<OrchestrationV2Command, { readonly type: "thread.tag.set" }>, "type">,
@@ -1491,9 +1486,11 @@ export function createLeadThreadAtoms<R, E>(
           const requests = ask.kind === "question" ? get(input.pendingRequestsAtom(thread)) : null;
           // Its detail is on the way, and a moment without a card beats one that changes.
           if (ask.kind === "question" && requests === null) continue;
-          const question = firstQuestion(requests);
-          if (question === null && isAnswered(get, ask)) continue;
-          cards.push(askCard(get, ask, question, lead.environmentId));
+          const questions = questionsOf(requests);
+          if (questions.length === 0 && isAnswered(get, ask)) continue;
+          for (const question of questions.length === 0 ? [null] : questions) {
+            cards.push(askCard(get, ask, question, lead.environmentId));
+          }
         }
       }
       return cards.length === 0 ? NO_CARDS : cards;
@@ -1597,6 +1594,18 @@ export function createLeadThreadAtoms<R, E>(
     ),
   );
 
+  /** What waits at a lead, as the list of all that waits has it: its own, and all below it. */
+  const asksAt = (get: Atom.AtomContext, lead: ScopedThreadRef) => {
+    const own = rowOf(get, lead);
+    const kind = own === undefined ? null : leadAskKind(own);
+    return [
+      ...(own === undefined || kind === null
+        ? []
+        : [{ environmentId: lead.environmentId, thread: own, kind }]),
+      ...get(input.leadAsksAtom(lead)),
+    ];
+  };
+
   const countsFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
     // Sidebar rows read this, so it stays off the lead's and the children's details, which are all
@@ -1607,8 +1616,7 @@ export function createLeadThreadAtoms<R, E>(
       for (const { presentation } of listedThreads(get, lead).listed) {
         counts[presentation.state] += 1;
       }
-      // One per card, so a thread that asks for two of its own counts as two.
-      counts["needs-you"] = get(input.leadAsksAtom(lead)).length;
+      counts["needs-you"] = asksAt(get, lead).reduce((sum, ask) => sum + waitingCount(get, ask), 0);
       return counts;
     }).pipe(
       Atom.withEquality<Record<LeadChildState, number>>(
@@ -1652,18 +1660,6 @@ export function createLeadThreadAtoms<R, E>(
     );
   });
 
-  // Leads whose threads ask something, by thread key.
-  const askingLeadsAtom = Atom.make((get): ReadonlySet<string> => {
-    const asking = new Set<string>();
-    for (const environmentId of get(input.serverConfigsAtom).keys()) {
-      for (const threadId of get(leadIdsAtom(environmentId))) {
-        const key = threadKey({ environmentId, threadId });
-        if (get(countsFamily(key))["needs-you"] > 0) asking.add(key);
-      }
-    }
-    return asking;
-  }).pipe(Atom.withEquality<ReadonlySet<string>>(sameKeys));
-
   const news = new Map<string, string>();
   const placementsAtom = Atom.make((get): LeadPlacements => {
     const working = new Set<string>();
@@ -1676,18 +1672,15 @@ export function createLeadThreadAtoms<R, E>(
         const ref = { environmentId, threadId: shell.id };
         const key = scopedThreadKey(ref);
         const counts = get(countsFamily(threadKey(ref)));
+        // Also what the number still holds back, so that no lead changes its place meanwhile.
+        const asks = asksAt(get, ref).length > 0;
         if (shell.settledOverride !== "settled") {
-          if (
-            counts["needs-you"] === 0 &&
-            counts.working > 0 &&
-            shell.pendingRuntimeRequest === null
-          )
-            working.add(key);
+          if (!asks && counts.working > 0 && shell.pendingRuntimeRequest === null) working.add(key);
           continue;
         }
         // The server brings a lead back for its own machine's threads; only a client sees the rest.
         const { settledAt } = shell;
-        if (counts["needs-you"] === 0 || settledAt === null) continue;
+        if (!asks || settledAt === null) continue;
         const asksSince = get(input.leadAsksAtom(ref)).some(({ thread }) => {
           const request = thread.pendingRuntimeRequest;
           if (request === null) return false;
@@ -2050,7 +2043,6 @@ export function createLeadThreadAtoms<R, E>(
       canTellSnoozedFamily(threadKey(ref))(requestId),
     snoozedCountOfAtom: (ref: ScopedThreadRef) => snoozedCountFamily(threadKey(ref)),
     deliverUpdates,
-    askingLeadsAtom,
     placementsAtom,
     placementAtom: (ref: ScopedThreadRef) => placementFamily(threadKey(ref)),
     actionsAtom: (ref: ScopedThreadRef) => actionsFamily(threadKey(ref)),

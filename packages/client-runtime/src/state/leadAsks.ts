@@ -13,6 +13,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { threadKey } from "./entities.ts";
 import type { PendingSubagentRequest } from "./models.ts";
 import { snoozedRow } from "./questionSnooze.ts";
+import { steadyPhaseAtom } from "./storedQuestions.ts";
 
 export interface LeadAsk {
   readonly environmentId: EnvironmentId;
@@ -123,6 +124,7 @@ export function createLeadAsks(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
 }) {
+  const phaseAtom = steadyPhaseAtom(input.connectionPhaseAtom);
   // Threads stream updates all the time and rarely ask, so this keeps the tree unbuilt until then.
   const createAsks = (rowOf: AskingRow) => {
     const anyAsksAtom = Atom.make((get) => {
@@ -140,7 +142,7 @@ export function createLeadAsks(input: {
         ? leadAsks(
             lead,
             get(input.childrenByParentKeyAtom()),
-            (environmentId) => get(input.connectionPhaseAtom(environmentId)) === "connected",
+            (environmentId) => get(phaseAtom(environmentId)) === "connected",
             rowOf,
             ({ environmentId, threadId }) =>
               get(input.threadIndexAtom(environmentId)).get(threadId),

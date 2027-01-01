@@ -77,10 +77,10 @@
   "15b6b31e1bad4bbe": "1 arquivo",
   "77160d499a814870": [["count"], " arquivos"],
   "77c66060c64338f3": "Sua resposta não foi enviada",
+  "d5d33a49c91a61b5": "Não enviada: esta pergunta já foi respondida ou retirada.",
   "c37cfca8e204dc7c": "Resposta não enviada: a thread não está na lista",
   "c1e04ee240740d68": "Esta conversa foi movida para outra máquina. Responda à pergunta lá.",
   "5ddade4fe685db07": "Não foi possível enviar a resposta.",
-  "d5d33a49c91a61b5": "Não enviada: esta pergunta já foi respondida ou retirada.",
   "478146a89eb4dd1d": ["Não está mais anexado: ", ["files"]],
   "9562adf61ceedeec": "Sem conexão com o servidor. Ela será enviada assim que ele voltar.",
   "2d6e452047110e7f": "As imagens ainda estão sendo enviadas.",
@@ -480,8 +480,6 @@
   "39828dfc6b4695f9": [["machine"], " precisa ficar ligada até isto terminar"],
   "f52c785a67a8acaa": ["Estas máquinas precisam ficar ligadas até isto terminar: ", ["machines"]],
   "bc4a8040fe52e7c0": "Nenhum thread trabalhando",
-  "d15a75b3e4f823e1": "1 thread precisa de você",
-  "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],
   "4af5cfa691f2d7fc": "1 thread trabalhando",
   "5f93186c4e2967fe": [["count"], " threads trabalhando"],
   "06e971d5c7ca32ef": [
@@ -494,6 +492,8 @@
       }
     ]
   ],
+  "d15a75b3e4f823e1": "1 thread precisa de você",
+  "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -550,6 +550,7 @@
   "e33e526a47f7ef55": "Branch",
   "c5fc2d75a8e09dbd": "Caminho",
   "6a8b89b94e69fc3b": "Copiar",
+  "98dcbd6627771439": ["Aguardando você: ", ["count"]],
   "b263624cb94bf0f4": "Respostas aguardando envio",
   "e95cd5ecc849799f": ["Aguardando desde: ", ["time"]],
   "fe50b273069d5d9e": ["Adiada até ", ["time"]],

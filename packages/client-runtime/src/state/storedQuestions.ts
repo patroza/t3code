@@ -55,6 +55,8 @@ interface StoredQuestions {
   /** Whether a question may show. One that did stays until the server has the word on it. */
   readonly mayShow: (requestId: string) => boolean;
   readonly hasShown: () => boolean;
+  /** The user has seen this machine's numbers since the app started, so a return keeps them. */
+  readonly wasKnown: boolean;
 }
 
 /**
@@ -69,12 +71,14 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
   let since: number | null = null;
   /** Shown once, it stays: a connection that comes and goes must not hide it again. */
   let isOverdue = false;
+  let wasKnown = false;
   // By question: one that was not on screen yet still waits for the server.
   const answersFor = (ids: Set<string>) => ({
     stored: {
       isStored: true,
       mayShow: (id: string) => ids.has(id),
       hasShown: () => ids.size > 0,
+      wasKnown,
     },
     known: {
       isStored: false,
@@ -83,6 +87,7 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
         return true;
       },
       hasShown: () => ids.size > 0,
+      wasKnown: true,
     },
   });
   let answers = answersFor(new Set());
@@ -112,7 +117,10 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
     }
     if (!isLive) liveAtReturn = null;
     if (isLive && (liveAtReturn === null || answered > liveAtReturn)) isConfirmed = true;
-    if (isConfirmed || isOverdue) return false;
+    if (isConfirmed || isOverdue) {
+      wasKnown ||= connected;
+      return false;
+    }
     const isAway = phase === "offline" || phase === "error" || phase === "unsupported";
     const limit = isAway ? AWAY_MS : connected && !isLive ? LOADING_MS : CONNECTING_MS;
     const left = since + limit - now();
@@ -134,24 +142,32 @@ export const isBegunAtom = Atom.map(
   (connections) => connections?.isBegun ?? (() => false),
 );
 
-/** The connection as the lists of questions see it: a short break changes nothing in them. */
+/**
+ * The connection as the lists of questions see it: a short break changes nothing in them, nor does
+ * one that is found at a return, for as long as the server is waited for.
+ */
 export const steadyPhaseAtom = (phaseAtom: PhaseAtom): PhaseAtom =>
   Atom.family((environmentId: EnvironmentId) => {
     let connectedUntil: number | null = null;
     let isConnected = false;
     return Atom.make((get) => {
       const phase = get(phaseAtom(environmentId));
+      const atReturn = () => {
+        const { isStored, wasKnown } = get(storedQuestionsAtom(environmentId));
+        return isStored && wasKnown ? "connected" : phase;
+      };
       if (phase !== "connecting" && phase !== "reconnecting") {
         isConnected = phase === "connected";
         connectedUntil = null;
-        return phase;
+        // A phone may say so for a moment when it wakes.
+        return phase === "offline" ? atReturn() : phase;
       }
       if (isConnected) {
         connectedUntil = now() + SHORT_BREAK_MS;
         isConnected = false;
       }
       const left = (connectedUntil ?? 0) - now();
-      if (left <= 0) return phase;
+      if (left <= 0) return atReturn();
       refreshIn(get, left);
       return "connected";
     }).pipe(Atom.keepAlive);

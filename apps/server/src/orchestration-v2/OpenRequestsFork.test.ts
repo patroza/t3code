@@ -15,7 +15,7 @@ const summary = (id: string) => ({
   blocking: false,
 });
 
-it.effect("a row carries what the thread asks, all of it or nothing", () =>
+it.effect("a row carries what the thread asks, or at least how much", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const ask = Effect.fnUntraced(function* (thread: string, id: string, question: string) {
@@ -62,9 +62,14 @@ it.effect("a row carries what the thread asks, all of it or nothing", () =>
       ],
     );
     // A secret card is what the row names then, which these are not.
-    assert.isUndefined(withOpenRequests(summary("secret"), yield* row("small"))?.open);
-    assert.isUndefined(withOpenRequests(summary("c"), yield* row("large"))?.open);
-    assert.isUndefined(withOpenRequests(summary("m8"), yield* row("many"))?.open);
+    const idsOnly = (id: string, json: string) => {
+      const row = withOpenRequests(summary(id), json);
+      assert.isUndefined(row?.open);
+      return row?.openIds?.map(String);
+    };
+    assert.deepEqual(idsOnly("secret", yield* row("small")), ["a", "b"]);
+    assert.deepEqual(idsOnly("c", yield* row("large")), ["c"]);
+    assert.lengthOf(idsOnly("m8", yield* row("many")) ?? [], 9);
     assert.isNull(withOpenRequests(null, yield* row("quiet")));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

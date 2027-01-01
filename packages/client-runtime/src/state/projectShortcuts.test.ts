@@ -1,14 +1,9 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
 import { presentThreadShell } from "./models.ts";
-import { v2Now, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { projectShortcuts } from "./projectShortcuts.ts";
 
 const environmentId = EnvironmentId.make("env");
@@ -27,14 +22,6 @@ const thread = (id: string, project: string, over = {}) =>
   });
 
 it("offers pinned projects in pin order and marks the ones that need the user", () => {
-  const asks = {
-    status: "waiting",
-    pendingRuntimeRequest: {
-      id: RuntimeRequestId.make("request"),
-      kind: "user_input",
-      createdAt: v2Now,
-    },
-  };
   const shortcuts = projectShortcuts({
     groups: [
       group("t3", "2026-12-25T00:00:00.000Z"),
@@ -44,12 +31,16 @@ it("offers pinned projects in pin order and marks the ones that need the user", 
     ],
     activeKeys: ["ops"],
     threads: [
-      thread("question", "shop", asks),
+      thread("question", "shop"),
       thread("lead", "t3"),
       thread("quiet", "ops"),
-      thread("hidden", "scanner", asks),
+      thread("hidden", "scanner"),
     ],
-    askingLeads: new Set([threadKey({ environmentId, threadId: ThreadId.make("lead") })]),
+    askingRows: new Set(
+      ["question", "lead", "hidden"].map((id) =>
+        threadKey({ environmentId, threadId: ThreadId.make(id) }),
+      ),
+    ),
   });
   expect(shortcuts.map(({ key, active, needsYou }) => [key, active, needsYou])).toEqual([
     ["shop", false, true],
@@ -68,7 +59,7 @@ it("names a project without its owner, unless two would read the same", () => {
     ],
     activeKeys: [],
     threads: [],
-    askingLeads: new Set(),
+    askingRows: new Set(),
   }).map(({ title }) => title);
   expect(titles).toEqual(["shop", "acme/docs", "other/docs", "ops"]);
 });

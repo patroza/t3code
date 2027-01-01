@@ -1,4 +1,5 @@
 import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
@@ -20,10 +21,13 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
-import { requestsFromRow } from "./openRequests.ts";
+import { openRequestsOf, requestsFromRow, withOpenRequests } from "./openRequests.ts";
 import { questionSnoozes, snoozedRequestOf, withSnoozedQuestions } from "./questionSnooze.ts";
+import { storedQuestionsSource } from "./storedQuestions.ts";
 import { ThreadCommandQueue } from "./threadCommandQueue.ts";
 import { createLeadThreadAtoms } from "./leadThreads.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
@@ -84,6 +88,7 @@ const NOTHING: PendingThreadRequests = { approvals: [], userInputs: [] };
 /** What the thread's detail holds when it agrees with its row. */
 const detailOf = ({ pendingRuntimeRequest: request }: Shell): PendingThreadRequests => {
   if (request === null) return NOTHING;
+  if (request.open !== undefined) return requestsFromRow(request.open);
   const createdAt = DateTime.formatIso(request.createdAt);
   return request.kind === "user_input"
     ? { ...NOTHING, userCards: [{ ...card(request.id, 0), createdAt }] }
@@ -122,7 +127,9 @@ const open = (
     ),
   );
   const connectionPhaseAtom = Atom.family((id: EnvironmentId) =>
-    Atom.make(options.offline === true && id === smart ? undefined : ("connected" as const)),
+    Atom.make<EnvironmentConnectionPhase | undefined>(
+      options.offline === true && id === smart ? undefined : "connected",
+    ).pipe(Atom.keepAlive),
   );
   type ShellInput = Parameters<typeof createEnvironmentThreadShellAtoms>[0];
   const shells = createEnvironmentThreadShellAtoms({
@@ -138,6 +145,23 @@ const open = (
     threadGroupsEnabledAtom: () => Atom.make(true),
   });
   const read = new Set<string>();
+  const details = withOpenRequests(
+    {
+      pendingRequestsAtom: (ref: ScopedThreadRef) =>
+        Atom.make((get) => {
+          read.add(ref.threadId);
+          const detail = options.details?.[ref.threadId];
+          if (detail !== undefined) return detail;
+          const shell = get(snapshotAtom(ref.environmentId))?.threads.find(
+            ({ id }) => id === ref.threadId,
+          );
+          return shell === undefined ? null : detailOf(shell);
+        }),
+      updatedAtAtom: () => Atom.make(null),
+      structureValueAtom: () => Atom.make(null),
+    },
+    snapshotAtom,
+  );
   type LeadInput = Parameters<typeof createLeadThreadAtoms>[1];
   const leads = createLeadThreadAtoms(
     Atom.runtime(
@@ -173,16 +197,7 @@ const open = (
           return snoozed?.open === undefined ? null : requestsFromRow(snoozed.open);
         }),
       workflowsLiveAcross: () => Atom.make([]),
-      pendingRequestsAtom: (ref) =>
-        Atom.make((get) => {
-          read.add(ref.threadId);
-          const detail = options.details?.[ref.threadId];
-          if (detail !== undefined) return detail;
-          const shell = get(snapshotAtom(ref.environmentId))?.threads.find(
-            ({ id }) => id === ref.threadId,
-          );
-          return shell === undefined ? null : detailOf(shell);
-        }),
+      pendingRequestsAtom: openRequestsOf(details).askedRequestsAtom,
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) =>
         Atom.make(
@@ -200,6 +215,16 @@ const open = (
   const registry = AtomRegistry.make();
   const list = () => registry.get(leads.needsYouAtom);
   return {
+    registry,
+    phaseAtom: connectionPhaseAtom,
+    /** As on screen, where a state is read from before it changes. */
+    mount: () => {
+      const checkout = { environmentId: here, threadId: ThreadId.make("Checkout") };
+      registry.mount(leads.needsYouButtonAtom);
+      registry.mount(leads.askingRowsAtom);
+      registry.mount(leads.needsYouAtom);
+      registry.mount(leads.countsAtom(checkout));
+    },
     read,
     list,
     snoozed: () =>
@@ -233,6 +258,7 @@ const open = (
       );
     },
     count: () => registry.get(leads.needsYouCountAtom),
+    askingRows: () => [...registry.get(leads.askingRowsAtom)].sort(),
     place: (...about: Parameters<typeof leads.onlyPlaceAtom>) =>
       registry.get(leads.onlyPlaceAtom(...about)),
     onlyPlace: (id: string) =>
@@ -462,8 +488,156 @@ it("a snoozed question leaves the lead and the list, stays findable, and comes b
   expect(app.leadCards("Checkout").map(({ id }) => id)).toEqual([second]);
 
   vi.advanceTimersByTime(21 * 60_000);
-  expect(app.leadCount("Checkout")).toEqual({ needsYou: 1, snoozed: 0 });
+  expect(app.leadCount("Checkout")).toEqual({ needsYou: 2, snoozed: 0 });
   expect(app.snoozed()).toEqual([]);
+});
+
+it("counts exactly what the list shows, for threads that ask several things", () => {
+  const [a, b, c, secret] = ["a", "b", "c", "secret"].map(userCardId) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const tooLong = (named: string): Partial<Shell> => ({
+    pendingRuntimeRequest: {
+      ...listed([named]).pendingRuntimeRequest,
+      open: undefined,
+      openIds: [b, c].map((id) => RuntimeRequestId.make(id)),
+    },
+  });
+  const details = {
+    Long: { ...NOTHING, userCards: [card(b, 2), card(c, 3)] },
+    Secret: { ...NOTHING, userCards: [card(b, 2), card(c, 3)] },
+  };
+  const app = open(
+    {
+      here: [
+        lead("Checkout", { ...listed([secret]), tags: [LEAD_THREAD_TAG] }),
+        thread("Rates", { ...under("Checkout"), ...listed([a, b]) }),
+        thread("Long", tooLong(b)),
+      ],
+      smart: [thread("Far", listed([a, c])), thread("Secret", tooLong(secret))],
+    },
+    { details },
+  );
+  expect(app.button()).toBe(10);
+  expect([...app.read]).toEqual([]);
+  expect(app.list().entries).toHaveLength(10);
+  expect(app.leadCount("Checkout").needsYou).toBe(3);
+  expect(app.leadCards("Checkout")).toHaveLength(3);
+  expect(app.askingRows()).toHaveLength(5);
+});
+
+it("keeps the number over a return, while the list waits for the server", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const [a, b, c] = ["a", "b", "c"].map(userCardId) as [string, string, string];
+  const behind = {
+    pendingRuntimeRequest: {
+      ...listed([b]).pendingRuntimeRequest,
+      open: undefined,
+      openIds: [b, c].map((id) => RuntimeRequestId.make(id)),
+    },
+  } as Partial<Shell>;
+  const far = {
+    delegatedFrom: { environmentId: here, threadId: ThreadId.make("Checkout"), title: "Checkout" },
+  };
+  // Its thread has not heard of the newest question yet.
+  const app = open(
+    {
+      here: [lead("Checkout"), thread("Rates", { ...under("Checkout"), ...listed([a]) })],
+      smart: [thread("Long", { ...far, ...behind })],
+    },
+    { details: { Long: { ...NOTHING, userCards: [card(b, 2)] } } },
+  );
+  const returns = Atom.make(0).pipe(Atom.keepAlive);
+  const resumes = Atom.make(0).pipe(Atom.keepAlive);
+  const shellStatus = Atom.make<"cached" | "live">("cached").pipe(Atom.keepAlive);
+  app.registry.set(storedQuestionsSource, {
+    phaseAtom: app.phaseAtom,
+    shellStatusAtom: () => shellStatus,
+    returnsAtom: returns,
+    connectionStateAtom: () =>
+      Atom.make((get) =>
+        AsyncResult.success({
+          ...AVAILABLE_CONNECTION_STATE,
+          confirmedResumes: get(resumes),
+        }),
+      ),
+    isBegun: () => false,
+  });
+  app.mount();
+  const state = () => ({
+    button: app.button(),
+    lead: app.leadCount("Checkout").needsYou,
+    rows: app.askingRows().length,
+    listed: app.list().entries.length,
+    loading: app.list().loading,
+  });
+  const answer = (answered: ReadonlyArray<string>, refused: ReadonlyArray<string> = []) =>
+    app.registry.set(cardAnswersAtom, {
+      ...app.registry.get(cardAnswersAtom),
+      answered: new Set(answered),
+      refused: new Map(refused.map((id) => [id, {} as CardAnswer])),
+    });
+
+  // A fresh start: nothing was on screen yet, so nothing unconfirmed is counted.
+  expect(state()).toEqual({ button: null, lead: 0, rows: 0, listed: 0, loading: true });
+  app.registry.set(shellStatus, "live");
+  const all = { button: 3, lead: 3, rows: 3 };
+  expect(state()).toEqual({ ...all, listed: 2, loading: true });
+  answer([c]);
+  expect(state()).toEqual({ button: 2, lead: 2, rows: 3, listed: 2, loading: false });
+  answer([], [c]);
+  expect(state()).toEqual({ ...all, listed: 2, loading: true });
+
+  // Back on screen, with a connection that only looks alive.
+  app.registry.set(returns, 1);
+  expect(state()).toEqual({ ...all, listed: 0, loading: true });
+  // An answer given meanwhile counts at once.
+  answer([a]);
+  expect(state()).toEqual({ button: 2, lead: 2, rows: 2, listed: 0, loading: true });
+  app.registry.set(resumes, 1);
+  expect(state()).toEqual({ button: 2, lead: 2, rows: 2, listed: 1, loading: true });
+
+  // Back after the connection was lost for long, as on a phone.
+  answer([]);
+  app.registry.set(app.phaseAtom(smart), "reconnecting");
+  vi.advanceTimersByTime(60_000);
+  expect(state()).toEqual({ button: 1, lead: 1, rows: 2, listed: 1, loading: false });
+  app.registry.set(returns, 2);
+  expect(state()).toEqual({ ...all, listed: 0, loading: true });
+  app.registry.set(app.phaseAtom(smart), "connected");
+  app.registry.set(resumes, 2);
+  expect(state()).toEqual({ ...all, listed: 2, loading: true });
+
+  // A phone that still says offline for a moment when it wakes.
+  const phases = (phase: "offline" | "connecting" | "connected") => {
+    for (const machine of [here, smart]) app.registry.set(app.phaseAtom(machine), phase);
+  };
+  phases("offline");
+  app.registry.set(shellStatus, "cached");
+  expect(state().button).toBeNull();
+  app.registry.set(returns, 3);
+  for (const [next, ms] of [
+    ["connecting", 100],
+    ["connected", 300],
+    ["connected", 1_500],
+  ] as const) {
+    expect(state()).toEqual({ ...all, listed: 0, loading: true });
+    vi.advanceTimersByTime(ms);
+    expect(state()).toEqual({ ...all, listed: 0, loading: true });
+    phases(next);
+  }
+  app.registry.set(shellStatus, "live");
+  expect(state()).toEqual({ ...all, listed: 2, loading: true });
+  // One that stays offline is believed after a second.
+  phases("offline");
+  app.registry.set(returns, 4);
+  expect(state().button).toBe(3);
+  vi.advanceTimersByTime(1_000);
+  expect(state().button).toBeNull();
 });
 
 it("offers short snoozes first, once each, counted from the press", () => {

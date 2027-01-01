@@ -267,3 +267,27 @@ it("does not know whether a question is over while the row leaves its long list 
   registry.set(updatedAt, at(10));
   assert.isUndefined(registry.get(open)?.isIncomplete);
 });
+
+it("drops what is over from a thread that is behind a row with only the ids", () => {
+  const { open: _leftOut, ...long } = asks("second", 10);
+  const openIds = [long.id];
+  const stored = requestsFromRow([...asks("first", 1).open, ...asks("second", 2).open]);
+  const details = withOpenRequests(
+    {
+      pendingRequestsAtom: (_ref: typeof ref) => Atom.make(stored),
+      updatedAtAtom: () => Atom.make(at(5)),
+      structureValueAtom: () => Atom.make(null),
+    },
+    () =>
+      Atom.make({
+        threads: [
+          { id: ref.threadId, updatedAt: at(10), pendingRuntimeRequest: { ...long, openIds } },
+        ],
+      } as unknown as OrchestrationV2ShellSnapshot),
+  );
+  const listed = AtomRegistry.make().get(openRequestsOf(details).askedRequestsAtom(ref));
+  assert.deepEqual(
+    listed?.userInputs.map(({ requestId }) => String(requestId)),
+    ["second"],
+  );
+});

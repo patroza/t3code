@@ -77,10 +77,10 @@
   "15b6b31e1bad4bbe": "1 archivo",
   "77160d499a814870": [["count"], " archivos"],
   "77c66060c64338f3": "Tu respuesta no se envió",
+  "d5d33a49c91a61b5": "No enviada: esta pregunta ya se respondió o se retiró.",
   "c37cfca8e204dc7c": "Respuesta no enviada: su hilo no está en la lista",
   "c1e04ee240740d68": "Este hilo se movió a otro equipo. Responde a su pregunta allí.",
   "5ddade4fe685db07": "No se pudo enviar la respuesta.",
-  "d5d33a49c91a61b5": "No enviada: esta pregunta ya se respondió o se retiró.",
   "478146a89eb4dd1d": ["Ya no está adjunto: ", ["files"]],
   "9562adf61ceedeec": "Sin conexión con su servidor. Se enviará en cuanto vuelva.",
   "2d6e452047110e7f": "Sus imágenes aún se están subiendo.",
@@ -479,8 +479,6 @@
     ["machines"]
   ],
   "bc4a8040fe52e7c0": "Ningún hilo trabajando",
-  "d15a75b3e4f823e1": "1 hilo te necesita",
-  "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],
   "4af5cfa691f2d7fc": "1 hilo trabajando",
   "5f93186c4e2967fe": [["count"], " hilos trabajando"],
   "06e971d5c7ca32ef": [
@@ -493,6 +491,8 @@
       }
     ]
   ],
+  "d15a75b3e4f823e1": "1 hilo te necesita",
+  "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -549,6 +549,7 @@
   "e33e526a47f7ef55": "Rama",
   "c5fc2d75a8e09dbd": "Ruta",
   "6a8b89b94e69fc3b": "Copiar",
+  "98dcbd6627771439": ["Esperan tu respuesta: ", ["count"]],
   "b263624cb94bf0f4": "Respuestas pendientes de envío",
   "e95cd5ecc849799f": ["En espera desde: ", ["time"]],
   "fe50b273069d5d9e": ["Pospuesto hasta ", ["time"]],

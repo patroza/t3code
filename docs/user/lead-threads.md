@@ -59,7 +59,7 @@ Choose **Put under a lead** and pick the lead. **Take out of its lead** puts it 
 
   Threads with nothing new are greyed out. A finished thread on a machine this app is not connected to shows as settled. Select one to open it, or use the stop button to stop the lead and everything still running. Threads that only wait keep waiting. The line above the list sums it up, such as “1 needs you · 8 working · 3 active / 193”. Active threads are those under **Ready to merge** and **Active**. The last number is all threads, also settled ones. On mobile, this line is above the composer: tap it to open the list.
 
-- **Sidebar.** The lead's row says how many threads need you, or how many are working or waiting. See below for the section it is in. A lead's row is laid out like your other rows, with two differences: the project's place shows the icon of the lead's own project and how many more its open threads are in, such as +2 (point at it for the names), and the machine's place says what its threads are doing.
+- **Sidebar.** The lead's row says how many questions and approvals wait for you, or how many are working or waiting. See below for the section it is in. A lead's row is laid out like your other rows, with two differences: the project's place shows the icon of the lead's own project and how many more its open threads are in, such as +2 (point at it for the names), and the machine's place says what its threads are doing.
 
 ## Who can answer a card
 
@@ -97,7 +97,7 @@ The overview begins with every open question and approval, the oldest first.
 - **How long it waits.** At the right above each card, such as 5m or 3h. On the web and desktop, point at it for the exact time.
 - **Leave and come back.** An answer you typed but did not send is still there, in the list and in the lead, until you reload or close the app. Selecting an option replaces what you typed.
 - Questions from threads without a lead are in the list too. When an agent started such a thread, that agent gets its questions first, as before.
-- The number counts threads. A thread with two open cards counts once, and the list shows both.
+- The number counts what the list shows, one for each question or approval. A thread with two open questions counts as two.
 - A pull request that is ready to merge does not count as waiting for you.
 
 ## Snooze a question
