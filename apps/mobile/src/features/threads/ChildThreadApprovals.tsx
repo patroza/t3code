@@ -83,7 +83,7 @@ export function ChildThreadApprovals({
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
   const leadHeading = useApprovalHeading(threadRef);
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(280, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">
