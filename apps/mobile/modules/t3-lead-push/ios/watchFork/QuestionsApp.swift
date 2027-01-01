@@ -243,22 +243,19 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   @Published private(set) var unsent: String? { didSet { WatchMemory.unsent = unsent } }
   /// What was sent last, in words.
   @Published private(set) var said: String?
-  /// The system's input covers the app. Closing the question under it would drop what is dictated.
-  var isEditing = false {
-    didSet {
-      if !isEditing, endedWhileEditing != nil, isAsking { ended() }
-    }
-  }
   private let transport: WatchPhoneTransport
   private var destination: Destination?
   private var generation = UUID()
   private var contextGeneration = UUID()
   private var waitingForSession = false
   private var waitingForReachability = false
-  private var card: WatchCard?
+  /// The question shown last. Its text field stays in the view when the question is over: watchOS
+  /// closes the system's input with the field, and what is being dictated would be lost.
+  @Published private(set) var card: WatchCard?
+  /// The answer that the server did not take, once the question is over.
+  private var turnedDown: String?
   /// Sent, and nobody has said yet whether it counted.
   private var unconfirmed: [String: Any]?
-  private var endedWhileEditing: Date?
   private var checkStarted: Date?
   private var checks: Timer?
 
@@ -311,7 +308,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         self.card = nil
       }
       self.unsent = nil
-      self.endedWhileEditing = nil
+      self.turnedDown = nil
       self.checkStarted = nil
       self.destination = target
       self.preview = noticePreview
@@ -379,7 +376,6 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   /// The message also wakes an iPhone app that is not running. Only the word "over" changes anything.
   private func check() {
     guard isAsking else { return }
-    if endedWhileEditing != nil { return ended() }
     guard let destination, transport.isActivated, transport.isReachable else { return }
     if let checkStarted, Date().timeIntervalSince(checkStarted) < 15 { return }
     checkStarted = Date()
@@ -401,52 +397,44 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   }
 
   private func ended() {
-    let since = endedWhileEditing ?? Date()
-    // Not for ever, in case the system does not say that the input was closed.
-    if isEditing, Date().timeIntervalSince(since) < 60 {
-      endedWhileEditing = since
-      return
-    }
-    endedWhileEditing = nil
     if let unconfirmed {
       // It was perhaps this answer that counted. The server takes the same one only once and says so.
       request(unconfirmed)
       return
     }
-    if case .refused = screen { close(unsent: rejected) } else { close(unsent: joined(typed)) }
+    if case .refused = screen { close(turnedDown: said) } else { close() }
   }
 
-  private func close(unsent text: String?) {
+  private func close(turnedDown answer: String? = nil) {
     if let destination { WatchMemory.setOver(destination.ref, true) }
     generation = UUID()
-    unsent = text
+    turnedDown = answer
+    let texts = (answer.map { [$0] } ?? []) + typed(besides: answer)
+    unsent = texts.isEmpty ? nil : texts.joined(separator: "\n")
     screen = .over
   }
 
-  private var typed: [String] {
+  private func typed(besides answer: String?) -> [String] {
     (card?.questions ?? []).compactMap { question -> String? in
       let text = drafts[question.id]?.customText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      return text.isEmpty ? nil : text
+      return text.isEmpty || answer?.contains(text) == true ? nil : text
     }
-  }
-
-  /// Entered after the last answer went out, so that answer does not carry it.
-  private var typedSince: [String] {
-    typed.filter { said?.contains($0) != true }
-  }
-
-  private var rejected: String? { joined((said.map { [$0] } ?? []) + typedSince) }
-
-  private func joined(_ texts: [String]) -> String? {
-    texts.isEmpty ? nil : texts.joined(separator: "\n")
   }
 
   func setDraft(_ draft: QuestionDraft, for question: WatchQuestion) {
     drafts[question.id] = draft
+    switch screen {
+    // The input was still open when the question ended.
+    case .over, .idle, .accepted:
+      if !typed(besides: turnedDown).isEmpty { close(turnedDown: turnedDown) }
+    default: break
+    }
   }
 
   func dismissUnsent() {
     unsent = nil
+    card = nil
+    drafts = [:]
     screen = .idle
   }
 
@@ -564,14 +552,15 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         case .accepted:
           WatchMemory.setOver(destination.ref, true)
           self.unconfirmed = nil
-          let left = self.joined(self.typedSince)
-          self.drafts = [:]
-          if let left { return self.close(unsent: left) }
+          // Entered after that answer went out, so it does not carry it.
+          let left = self.typed(besides: self.said)
+          self.drafts = self.drafts.filter { left.contains($0.value.customText.trimmingCharacters(in: .whitespacesAndNewlines)) }
+          if !left.isEmpty { return self.close() }
         case .refused:
           self.unconfirmed = nil
         case .over where sending:
           self.unconfirmed = nil
-          self.close(unsent: self.rejected)
+          self.close(turnedDown: self.said)
           return
         case .question(let card):
           WatchMemory.setOver(destination.ref, false)
@@ -767,6 +756,7 @@ struct SaidView: View {
 struct ContextMessagesView: View {
   @ObservedObject var model: QuestionsDelegate
   let copy: WatchCopy
+  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     ScrollView {
@@ -814,6 +804,11 @@ struct ContextMessagesView: View {
     }
     .navigationTitle(copy.messagesBefore)
     .navigationBarTitleDisplayMode(.inline)
+    // watchOS keeps this view open when the link that opened it is gone.
+    .onChange(of: model.screen) {
+      if case .question = model.screen { return }
+      dismiss()
+    }
     .onAppear {
       if case .idle = model.contextState {
         model.loadContext()
@@ -825,7 +820,6 @@ struct ContextMessagesView: View {
 struct QuestionView: View {
   @ObservedObject var model: QuestionsDelegate
   @State private var questionIndex = 0
-  @FocusState private var isEditing: Bool
   @Environment(\.locale) private var locale
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -920,212 +914,7 @@ struct QuestionView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 20)
-          case .question(let card):
-            let safeIndex = min(questionIndex, max(0, card.questions.count - 1))
-            if let question = card.questions.indices.contains(safeIndex) ? card.questions[safeIndex] : nil {
-              if card.questions.count > 1 {
-                HStack(spacing: 6) {
-                  Text(verbatim: "\(safeIndex + 1)/\(card.questions.count)")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.blue)
-                  if let header = question.header, !header.isEmpty {
-                    Text(verbatim: header)
-                      .font(.caption2)
-                      .foregroundStyle(.secondary)
-                      .lineLimit(nil)
-                      .fixedSize(horizontal: false, vertical: true)
-                  }
-                }
-              }
-              BlocksView(
-                blocks: question.blocks,
-                fallback: question.question,
-                imageCount: question.imageCount,
-                proseFont: .body,
-                proseStyle: .primary,
-                copy: copy
-              )
-              .padding(.bottom, 4)
-
-              if card.hasContext {
-                NavigationLink {
-                  ContextMessagesView(model: model, copy: copy)
-                } label: {
-                  HStack(spacing: 6) {
-                    if dynamicTypeSize < .xxLarge {
-                      Image(systemName: "text.bubble")
-                        .foregroundStyle(.secondary)
-                    }
-                    Text(verbatim: "\(copy.messagesBefore) (\(card.contextCount))")
-                      .font(.footnote)
-                      .multilineTextAlignment(.leading)
-                      .lineLimit(nil)
-                      .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                      .font(.caption2)
-                      .foregroundStyle(.secondary)
-                  }
-                  .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                  .padding(.horizontal, 10)
-                  .padding(.vertical, 8)
-                  .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
-              }
-
-              if question.isMultiSelect {
-                Text(copy.selectAll)
-                  .font(.footnote)
-                  .foregroundStyle(.secondary)
-                  .multilineTextAlignment(.leading)
-                  .lineLimit(nil)
-                  .fixedSize(horizontal: false, vertical: true)
-              }
-              if question.isOptional {
-                Text(copy.optional)
-                  .font(.footnote)
-                  .foregroundStyle(.secondary)
-                  .lineLimit(nil)
-                  .fixedSize(horizontal: false, vertical: true)
-              }
-
-              ForEach(question.options.indices, id: \.self) { index in
-                let option = question.options[index]
-                let selected = isSelected(option, in: question)
-                Button {
-                  if card.isSimpleSingleChoice {
-                    if card.version >= 2 {
-                      model.answer(["answers": [question.id: option.resolvedValue]], for: target)
-                    } else {
-                      model.answer(["choice": index + 1], for: target)
-                    }
-                  } else {
-                    toggleOption(option, in: question)
-                  }
-                } label: {
-                  HStack(alignment: .top, spacing: 6) {
-                    if !card.isSimpleSingleChoice {
-                      Image(
-                        systemName: question.isMultiSelect
-                          ? (selected ? "checkmark.square.fill" : "square")
-                          : (selected ? "checkmark.circle.fill" : "circle")
-                      )
-                      .foregroundStyle(selected ? .blue : .secondary)
-                      .padding(.top, 2)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                      Text(verbatim: option.label)
-                        .font(.body.bold())
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                      if let detail = option.description, detail != option.label, !detail.isEmpty {
-                        BlocksView(
-                          blocks: option.descriptionBlocks,
-                          fallback: detail,
-                          imageCount: nil,
-                          proseFont: .footnote,
-                          proseStyle: .secondary,
-                          copy: copy
-                        )
-                      }
-                      if let preview = option.preview, !preview.isEmpty {
-                        BlocksView(
-                          blocks: option.previewBlocks,
-                          fallback: preview,
-                          imageCount: nil,
-                          proseFont: .caption2,
-                          proseStyle: .secondary,
-                          copy: copy
-                        )
-                      }
-                      if let count = option.imageCount, count > 0 {
-                        Label(count == 1 ? copy.hasImage : copy.hasImages, systemImage: "photo")
-                          .font(.caption2)
-                          .foregroundStyle(.secondary)
-                          .multilineTextAlignment(.leading)
-                          .lineLimit(nil)
-                          .fixedSize(horizontal: false, vertical: true)
-                      }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                  }
-                  .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                  .padding(10)
-                  .background(
-                    selected ? Color.blue.opacity(0.42) : Color.blue.opacity(0.23),
-                    in: RoundedRectangle(cornerRadius: 14)
-                  )
-                }.buttonStyle(.plain)
-              }
-
-              if question.allowsCustomAnswer && !question.selectionsRequired {
-                let textBinding = Binding<String>(
-                  get: { draft(for: question).customText },
-                  set: { newValue in
-                    var next = draft(for: question)
-                    next.customText = newValue
-                    if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                      next.selectedValues = []
-                    }
-                    setDraft(next, for: question)
-                  }
-                )
-                TextField(copy.own, text: textBinding).focused($isEditing)
-                let trimmed = draft(for: question).customText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                  Text(verbatim: draft(for: question).customText)
-                    .font(.footnote)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                  if card.isSimpleSingleChoice {
-                    Button(copy.send) {
-                      if card.version >= 2 {
-                        model.answer(["answers": [question.id: trimmed]], for: target)
-                      } else {
-                        model.answer(["text": trimmed], for: target)
-                      }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.blue)
-                  }
-                }
-              }
-
-              if !card.isSimpleSingleChoice {
-                let isLast = safeIndex == card.questions.count - 1
-                let currentReady = resolvedAnswer(for: question) != nil
-                let allAnswers = isLast ? buildAnswers(for: card) : nil
-                VStack(spacing: 8) {
-                  if isLast {
-                    Button(copy.send) {
-                      if let answers = allAnswers {
-                        model.answer(["answers": answers], for: target)
-                      }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.blue)
-                    .disabled(allAnswers == nil)
-                  } else {
-                    Button(copy.next) {
-                      questionIndex = safeIndex + 1
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.blue)
-                    .disabled(!currentReady)
-                  }
-                  if safeIndex > 0 {
-                    Button(copy.previous) {
-                      questionIndex = safeIndex - 1
-                    }
-                    .buttonStyle(.bordered)
-                  }
-                }
-                .padding(.top, 4)
-              }
-            }
+          case .question: EmptyView()
           case .accepted:
             Label(copy.accepted, systemImage: "checkmark.circle.fill")
               .font(.body)
@@ -1208,6 +997,221 @@ struct QuestionView: View {
             if let said = model.said { SaidView(text: said) }
             if target != nil { Button(copy.retry) { model.load() } }
           }
+          if let card = model.card {
+            let isAsked = model.screen == .question(card)
+            let safeIndex = min(questionIndex, max(0, card.questions.count - 1))
+            if let question = card.questions.indices.contains(safeIndex) ? card.questions[safeIndex] : nil {
+              if isAsked {
+                if card.questions.count > 1 {
+                  HStack(spacing: 6) {
+                    Text(verbatim: "\(safeIndex + 1)/\(card.questions.count)")
+                      .font(.caption2.bold())
+                      .foregroundStyle(.blue)
+                    if let header = question.header, !header.isEmpty {
+                      Text(verbatim: header)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                  }
+                }
+                BlocksView(
+                  blocks: question.blocks,
+                  fallback: question.question,
+                  imageCount: question.imageCount,
+                  proseFont: .body,
+                  proseStyle: .primary,
+                  copy: copy
+                )
+                .padding(.bottom, 4)
+
+                if card.hasContext {
+                  NavigationLink {
+                    ContextMessagesView(model: model, copy: copy)
+                  } label: {
+                    HStack(spacing: 6) {
+                      if dynamicTypeSize < .xxLarge {
+                        Image(systemName: "text.bubble")
+                          .foregroundStyle(.secondary)
+                      }
+                      Text(verbatim: "\(copy.messagesBefore) (\(card.contextCount))")
+                        .font(.footnote)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                      Spacer(minLength: 4)
+                      Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                  }
+                  .buttonStyle(.plain)
+                }
+
+                if question.isMultiSelect {
+                  Text(copy.selectAll)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if question.isOptional {
+                  Text(copy.optional)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+
+                ForEach(question.options.indices, id: \.self) { index in
+                  let option = question.options[index]
+                  let selected = isSelected(option, in: question)
+                  Button {
+                    if card.isSimpleSingleChoice {
+                      if card.version >= 2 {
+                        model.answer(["answers": [question.id: option.resolvedValue]], for: target)
+                      } else {
+                        model.answer(["choice": index + 1], for: target)
+                      }
+                    } else {
+                      toggleOption(option, in: question)
+                    }
+                  } label: {
+                    HStack(alignment: .top, spacing: 6) {
+                      if !card.isSimpleSingleChoice {
+                        Image(
+                          systemName: question.isMultiSelect
+                            ? (selected ? "checkmark.square.fill" : "square")
+                            : (selected ? "checkmark.circle.fill" : "circle")
+                        )
+                        .foregroundStyle(selected ? .blue : .secondary)
+                        .padding(.top, 2)
+                      }
+                      VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: option.label)
+                          .font(.body.bold())
+                          .multilineTextAlignment(.leading)
+                          .lineLimit(nil)
+                          .fixedSize(horizontal: false, vertical: true)
+                        if let detail = option.description, detail != option.label, !detail.isEmpty {
+                          BlocksView(
+                            blocks: option.descriptionBlocks,
+                            fallback: detail,
+                            imageCount: nil,
+                            proseFont: .footnote,
+                            proseStyle: .secondary,
+                            copy: copy
+                          )
+                        }
+                        if let preview = option.preview, !preview.isEmpty {
+                          BlocksView(
+                            blocks: option.previewBlocks,
+                            fallback: preview,
+                            imageCount: nil,
+                            proseFont: .caption2,
+                            proseStyle: .secondary,
+                            copy: copy
+                          )
+                        }
+                        if let count = option.imageCount, count > 0 {
+                          Label(count == 1 ? copy.hasImage : copy.hasImages, systemImage: "photo")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                      }
+                      .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(10)
+                    .background(
+                      selected ? Color.blue.opacity(0.42) : Color.blue.opacity(0.23),
+                      in: RoundedRectangle(cornerRadius: 14)
+                    )
+                  }.buttonStyle(.plain)
+                }
+              }
+
+              if question.allowsCustomAnswer && !question.selectionsRequired {
+                let textBinding = Binding<String>(
+                  get: { draft(for: question).customText },
+                  set: { newValue in
+                    var next = draft(for: question)
+                    next.customText = newValue
+                    if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                      next.selectedValues = []
+                    }
+                    setDraft(next, for: question)
+                  }
+                )
+                TextField(copy.own, text: textBinding)
+                  .opacity(isAsked ? 1 : 0)
+                  .allowsHitTesting(isAsked)
+                  .accessibilityHidden(!isAsked)
+                let trimmed = draft(for: question).customText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if isAsked, !trimmed.isEmpty {
+                  Text(verbatim: draft(for: question).customText)
+                    .font(.footnote)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                  if card.isSimpleSingleChoice {
+                    Button(copy.send) {
+                      if card.version >= 2 {
+                        model.answer(["answers": [question.id: trimmed]], for: target)
+                      } else {
+                        model.answer(["text": trimmed], for: target)
+                      }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.blue)
+                  }
+                }
+              }
+
+              if isAsked {
+                if !card.isSimpleSingleChoice {
+                  let isLast = safeIndex == card.questions.count - 1
+                  let currentReady = resolvedAnswer(for: question) != nil
+                  let allAnswers = isLast ? buildAnswers(for: card) : nil
+                  VStack(spacing: 8) {
+                    if isLast {
+                      Button(copy.send) {
+                        if let answers = allAnswers {
+                          model.answer(["answers": answers], for: target)
+                        }
+                      }
+                      .buttonStyle(.borderedProminent)
+                      .tint(.blue)
+                      .disabled(allAnswers == nil)
+                    } else {
+                      Button(copy.next) {
+                        questionIndex = safeIndex + 1
+                      }
+                      .buttonStyle(.borderedProminent)
+                      .tint(.blue)
+                      .disabled(!currentReady)
+                    }
+                    if safeIndex > 0 {
+                      Button(copy.previous) {
+                        questionIndex = safeIndex - 1
+                      }
+                      .buttonStyle(.bordered)
+                    }
+                  }
+                  .padding(.top, 4)
+                }
+              }
+            }
+          }
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 16)
@@ -1215,10 +1219,8 @@ struct QuestionView: View {
       .navigationTitle("T3 Code")
       .navigationBarTitleDisplayMode(.inline)
     }
-    // A question that is over also closes the messages opened from it.
-    .id("\(target?.ref ?? "") \(model.screen == .over)")
+    .id(target?.ref)
     .onChange(of: target) { questionIndex = 0 }
-    .onChange(of: isEditing) { model.isEditing = isEditing }
     .privacySensitive()
   }
 }
