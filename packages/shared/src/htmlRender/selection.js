@@ -1,5 +1,4 @@
 import { SELECTION_METHOD } from "./protocol.ts";
-import { isDismissedSelection, rememberDismissedSelection } from "./selectionDismissFork.js";
 
 if (window.parent !== window || window.ReactNativeWebView) {
   let pending = false;
@@ -8,7 +7,6 @@ if (window.parent !== window || window.ReactNativeWebView) {
     pending = false;
     const selection = document.getSelection();
     const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
-    if (isDismissedSelection(range)) return;
     const text =
       range &&
       !document.activeElement?.matches("input,textarea") &&
@@ -46,10 +44,7 @@ if (window.parent !== window || window.ReactNativeWebView) {
   window.addEventListener(
     "keydown",
     (event) => {
-      if (event.key === "Escape" && !event.isComposing) {
-        rememberDismissedSelection();
-        dismiss(false);
-      }
+      if (event.key === "Escape" && !event.isComposing) dismiss(false);
     },
     true,
   );
