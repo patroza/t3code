@@ -19,6 +19,7 @@ import {
   waitsForMoreReports,
   waitsForRestart,
 } from "./LeadReportsFork.ts";
+import { readOldPlace } from "./LeadOldPlaceFork.ts";
 import { withLeadParent } from "./LeadThreadParentFork.ts";
 import {
   isAlreadyOpen,
@@ -6885,6 +6886,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestResultAt, { milliseconds: 1 });
     }
+    const leadOldPlace = yield* readOldPlace(projectionStore, thread, command);
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -7057,7 +7059,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : [...current, command.tag]
               : current.filter((tag) => tag !== command.tag),
           };
-          return withLeadParent(thread, tagged, command, now);
+          return withLeadParent(thread, tagged, command, now, leadOldPlace);
         }
         case "thread.mark-unread": {
           // Retire the wake before rewinding the visit, preserving its settlement timer.

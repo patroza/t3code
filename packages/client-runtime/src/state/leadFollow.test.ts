@@ -10,7 +10,13 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { leadFollows, type LeadMove, type LeadPlace, startLeadFollow } from "./leadFollow.ts";
+import {
+  leadFollows,
+  type LeadMove,
+  type LeadPlace,
+  liveLeads,
+  startLeadFollow,
+} from "./leadFollow.ts";
 
 const ref = (environment: string, id: string) => ({
   environmentId: EnvironmentId.make(environment),
@@ -176,4 +182,24 @@ it("sends one change from several open apps, and tries a failed one again", asyn
   expect(sent).toHaveLength(4);
   await vi.advanceTimersByTimeAsync(120_000);
   expect(sent).toHaveLength(4);
+});
+
+it("names the leads a thread can go back to, with the places each came from", () => {
+  const places = [
+    old,
+    now,
+    place("here", [
+      lead("settled"),
+      shell("no lead"),
+      shell("archived", { tags: [LEAD_THREAD_TAG], archivedAt: v2ThreadShell.createdAt }),
+      // It is under the thread itself.
+      shell("below", { tags: [LEAD_THREAD_TAG, ledByTag("child")] }),
+      lead("child"),
+    ]),
+    place("off", [lead("unseen")], false),
+  ];
+  expect(liveLeads(places, ThreadId.make("child"))).toEqual([
+    { ...ref("new", "lead 2"), title: "lead 2", was: [ref("old", "lead")] },
+    { ...ref("here", "settled"), title: "settled", was: [] },
+  ]);
 });

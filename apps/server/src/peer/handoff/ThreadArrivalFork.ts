@@ -66,6 +66,7 @@ import { DispatchModeLimit } from "../../orchestration-v2/DispatchModeLimit.ts";
 import { asReporting, CarriedMessage } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
+import { heardEvent, heardItem } from "../../orchestration-v2/LeadHeardFork.ts";
 import { encodeMovedLead } from "../../orchestration-v2/MovedLeadFork.ts";
 import { DELETED_THREAD_CONTENT_TABLES } from "../../orchestration-v2/ProjectionMaintenance.ts";
 import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
@@ -533,6 +534,9 @@ const make = Effect.gen(function* () {
       },
       events: (checkout: { readonly branch: string | null } | undefined) => [
         ...cards,
+        ...(state.lead?.heard ?? []).map((said) =>
+          heardEvent(heardItem(threadId, said, occurredAt), occurredAt),
+        ),
         ...family.events(occurredAt),
         ...(bundle?.branch == null || checkout === undefined || checkout.branch !== null
           ? []

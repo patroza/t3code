@@ -8,12 +8,14 @@ import { ThreadToolOverrides } from "./agentTools.ts";
 import { EnvironmentId, NonNegativeInt, RunId, ThreadId } from "./baseSchemas.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ThreadIssueLink } from "./issue.ts";
+import { SaidToThread } from "./leadPlaceFork.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   OrchestratorMcpImportedMessage,
   OrchestratorMcpImportedSender,
 } from "./orchestratorMcp.ts";
 import {
+  OrchestrationV2AppThread,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2Notification,
   OrchestrationV2RuntimeRequestJson,
@@ -68,6 +70,8 @@ export const MovedThreadState = Schema.Struct({
     Schema.Struct({
       brief: Schema.NullOr(Schema.String),
       statements: Schema.Array(MovedStatement),
+      /** What the user wrote to its threads and its agent has not read yet. */
+      heard: Schema.optionalKey(Schema.Array(SaidToThread)),
     }),
   ),
   cards: Schema.Array(
@@ -85,6 +89,8 @@ export const MovedThreadState = Schema.Struct({
       /** The lead whose tag it has. That can be another than its parent, or the only one. */
       leadTag: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
       tasks: Schema.Array(OrchestrationV2SubagentJson),
+      /** Where it was before the user put it under that lead. */
+      place: OrchestrationV2AppThread.fields.leadPlace,
     }),
   ),
 });

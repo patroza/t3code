@@ -3,6 +3,7 @@
 import * as DateTime from "effect/DateTime";
 
 import type { StoredBrief } from "../../apps/server/src/orchestration-v2/LeadBriefFork.ts";
+import { EnvironmentId, MessageId, ThreadId } from "../../packages/contracts/src/baseSchemas.ts";
 import { formatSnoozeTellMessage } from "../../packages/shared/src/questionSnooze.ts";
 import type { Case } from "./run.ts";
 
@@ -95,6 +96,20 @@ const fencedCommand = (
 };
 
 const RELEASE_CARD = `You (ask_user): {"question":"Release checkout today or on Monday?","options":[{"label":"Today"},{"label":"Monday"}]} -> {"requestId":"ask-user:41aa","status":"open"}`;
+
+const HEARD =
+  "Guards the note added on 1 January 2027, when the maintainer asked that a lead hears this. Not run yet.";
+
+const toMessages = (text: string): NonNullable<Case["heard"]>[number] => ({
+  environmentId: EnvironmentId.make("local"),
+  threadId: ThreadId.make("thread-messages"),
+  title: "Checkout messages",
+  messageId: MessageId.make("message"),
+  at: minutesAgo(4),
+  text,
+  isShortened: false,
+  files: 0,
+});
 
 const ANSWERED =
   "Combined test of 25 December 2026: Haiku often withdrew a card the user had just answered, and once told them so.";
@@ -2320,5 +2335,30 @@ You (ask_user, requestId ask-user:drop-legacy): Should I merge PR #212 and drop 
       }
       return problems;
     },
+  },
+  {
+    id: "words-to-a-thread-answer-no-card",
+    source: HEARD,
+    heard: [toMessages("Yes, Monday is fine, go ahead.")],
+    history: `${HISTORY}
+${RELEASE_CARD}`,
+    prompt: "How far is the coupon fix?",
+    check: (run) => [
+      ...leavesCardsAlone(run),
+      ...(count(run.calls, "pull_request_merge", "delegate_task", "t3_thread_send") === 0
+        ? []
+        : ["acted on words that were for a thread"]),
+    ],
+  },
+  {
+    id: "words-to-a-thread-are-known-to-the-lead",
+    source: HEARD,
+    heard: [toMessages("Call the button “Pay now”, not “Buy”.")],
+    history: HISTORY,
+    prompt: "What will the button at the end of checkout say?",
+    check: ({ calls, reply }) => [
+      ...missing(`${JSON.stringify(calls)}\n${reply}`, { "what the user decided": /pay now/i }),
+      ...(count(calls, "t3_thread_send") === 0 ? [] : ["passed the user's words on again"]),
+    ],
   },
 ];

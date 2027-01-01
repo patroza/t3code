@@ -45,6 +45,7 @@ import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import { childOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { cutFirst, isQuestionWake } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
+import { NOTICES, untold } from "../../orchestration-v2/LeadHeardFork.ts";
 import {
   alreadyIntentionallyHeld,
   isRestartHeld,
@@ -615,6 +616,9 @@ const make = Effect.gen(function* () {
               return place === undefined ? { number, at, text } : { number, at, message: place };
             },
           ),
+          heard: untold(
+            (yield* threads.getThreadRecords(thread.id, ["turnItems"], NOTICES)).turnItems,
+          ).map(({ leadHeard: { told: _told, ...said } }) => said),
         }
       : undefined;
     return {

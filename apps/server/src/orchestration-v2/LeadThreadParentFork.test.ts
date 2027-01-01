@@ -4,6 +4,7 @@ import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV
 import { LEAD_THREAD_TAG, ledByTag } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 
+import { withOldPlace } from "./LeadOldPlaceFork.ts";
 import { withLeadParent } from "./LeadThreadParentFork.ts";
 
 const now = DateTime.makeUnsafe("2026-12-25T10:00:00.000Z");
@@ -87,4 +88,43 @@ it("keeps when the thread became a lead, through later tags", () => {
   assert.deepEqual(lead(first, true, later).leadSince, now);
   assert.isNull(lead(first, false, later).leadSince);
   assert.deepEqual(lead(lead(first, false, later), true, later).leadSince, later);
+});
+
+it("remembers the place a thread had, and only its own", () => {
+  const pinned = thread({ pinnedAt: now, pinOrderKey: "a1" });
+  const moved = setTag(pinned, ledByTag(leadId), true, parent(leadId));
+  assert.equal(moved.leadPlace?.own?.pinnedAt, "2026-12-25T10:00:00.000Z");
+  const again = setTag(moved, ledByTag(otherId), true, parent(otherId));
+  assert.deepEqual(again.leadPlace?.leads, [parent(leadId)]);
+  assert.deepEqual(again.leadPlace?.own, moved.leadPlace?.own);
+
+  // An app follows a lead that moved, which is no new choice of the user.
+  const followed = withLeadParent(
+    moved,
+    { ...moved, tags: ["mine", ledByTag(otherId)] },
+    {
+      tag: ledByTag(otherId),
+      tagged: true,
+      leadParent: parent(otherId),
+      leadBefore: ledByTag(leadId),
+    },
+    now,
+  );
+  assert.deepEqual(followed.leadPlace, { ...moved.leadPlace!, lead: parent(otherId) });
+
+  // A fork starts as a copy. What the original was under is not where the fork was.
+  const copy = { ...again, id: ThreadId.make("fork"), tags: [] };
+  const { delegatedFrom: _lead, ...fork } = copy;
+  const put = setTag(fork as never, ledByTag(leadId), true, parent(leadId));
+  assert.deepEqual(put.leadPlace?.leads, []);
+});
+
+it("does not wake a settled or snoozed thread by giving its pin back", () => {
+  const before = thread({ pinnedAt: now, pinOrderKey: "a1" });
+  const place = setTag(before, ledByTag(leadId), true, parent(leadId)).leadPlace!;
+  const out = (over: Partial<OrchestrationV2AppThread>) =>
+    withOldPlace(thread(over), { place, lead: null, group: null }).pinnedAt;
+  assert.isNotNull(out({}));
+  assert.isNull(out({ settledOverride: "settled" }));
+  assert.isNull(out({ snoozedUntil: now }));
 });

@@ -43,6 +43,7 @@
     "./identityRpc": "./src/identityRpc.ts",
     "./leadThreadRpc": "./src/leadThreadRpc.ts",
     "./threadMoveFork": "./src/threadMoveFork.ts",
+    "./leadPlaceFork": "./src/leadPlaceFork.ts",
     "./familyLinksFork": "./src/familyLinksFork.ts",
     "./familyMoveRpc": "./src/familyMoveRpc.ts",
     "./ipc": "./src/ipc.ts",

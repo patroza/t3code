@@ -8,7 +8,7 @@ without news, and that the brief for a fresh context keeps the user's lasting wi
 passed on and what was promised, and leaves out finished jobs, and that a lasting
 wish about code is collected first, and gets a card for a rule only with evidence. Run it when
 `LEAD_THREAD_INSTRUCTIONS`, `LEAD_CHILD_INSTRUCTIONS`, `leadCatchUpInstructions` or `leadCheckInInstructions` in `packages/shared/src/leadThreads.ts`
-changes, the cases with a card when the description in `apps/server/src/mcp/AskUserTool.ts` does, and the `brief-` cases when `notePrompt` or `LeadNote` in
+changes, the `words-to-a-thread-` cases when `heardNote` in `apps/server/src/orchestration-v2/LeadHeardFork.ts` does, the cases with a card when the description in `apps/server/src/mcp/AskUserTool.ts` does, and the `brief-` cases when `notePrompt` or `LeadNote` in
 `apps/server/src/orchestration-v2/LeadBriefFork.ts` does. This eval belongs to the fork.
 
 Each sample is one real turn of the installed `claude` CLI, with its own login. The model gets the

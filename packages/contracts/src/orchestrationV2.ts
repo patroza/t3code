@@ -62,6 +62,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
+import { LeadHeard, leadPlaceOf, LiveLead } from "./leadPlaceFork.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
@@ -705,6 +706,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   tags: Schema.optional(StoredThreadTags),
   /** Fork: when the thread became a lead. */
   leadSince: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** Fork: where the thread was before the user put it under a lead. */
+  leadPlace: Schema.optional(leadPlaceOf(ThreadGroup)),
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
@@ -2509,6 +2512,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+      /** Fork: what the user wrote to a thread under this lead. */
+      leadHeard: Schema.optional(LeadHeard),
     }),
     Schema.Struct({
       ...base,
@@ -3930,6 +3935,8 @@ export const OrchestrationV2Command = Schema.Union([
     leadBefore: Schema.optional(ThreadTag),
     /** Fork: when a thread that already is a lead became one, for leads tagged before that was kept. */
     leadSince: Schema.optional(Schema.DateTimeUtc),
+    /** Fork: the leads a thread that is taken out of its lead can go back to, as the app sees them. */
+    liveLeads: Schema.optional(Schema.Array(LiveLead)),
   }),
   Schema.Struct({
     /** Joins a group (object) or leaves it (null). Rejected when the thread is not in `expectedGroup`. */

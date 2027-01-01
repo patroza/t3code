@@ -115,7 +115,21 @@ const withParent = <Thread extends OrchestrationV2AppThread>(
   const isTask = thread.lineage.relationshipToParent === "subagent" || !led;
   const wasNamed = parentOf(thread, here) !== null;
   const free = withoutFamily(thread);
-  const tagged = led ? { ...free, tags: [...(free.tags ?? []), ledByTag(parent.threadId)] } : free;
+  const { environmentId: at, threadId: parentId, title: parentTitle } = parent;
+  const tagged = led
+    ? {
+        ...free,
+        tags: [...(free.tags ?? []), ledByTag(parentId)],
+        ...(free.leadPlace === undefined
+          ? {}
+          : {
+              leadPlace: {
+                ...free.leadPlace,
+                lead: { environmentId: at, threadId: parentId, title: parentTitle },
+              },
+            }),
+      }
+    : free;
   // A lead under a lead has only the tag, or it would leave the list.
   if (!wasNamed) return tagged;
   // The lead tags of a subagent do not count, so one that is a lead itself does not become one.

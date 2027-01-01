@@ -106,8 +106,16 @@ export const landFamily = Effect.fn("FamilyLinks.land")(function* (
     (isParentTrue || record === undefined || parentHere === undefined
       ? null
       : ledByTag(parentHere));
+  const place = family?.place;
   return {
-    thread,
+    thread:
+      place === undefined
+        ? thread
+        : {
+            ...thread,
+            // Over a limited link it must not name a lead here that the way out would lead to.
+            leadPlace: { ...place, of: threadId, ...(fenced ? { leads: [] } : {}) },
+          },
     /** The parent's tasks that wait in the thread. An old copy of the parent follows the others. */
     waiting: (isParentTrue ? (underParent?.open ?? []) : []).flatMap(({ id, remoteChild }) =>
       remoteChild?.runId === undefined || remoteChild.relayed === true
