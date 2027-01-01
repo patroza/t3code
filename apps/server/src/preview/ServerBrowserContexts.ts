@@ -86,6 +86,8 @@ interface Options {
   readonly onContextClose?: (context: BrowserContext) => void;
   readonly browserType?: Launcher;
   readonly fs?: Pick<typeof NodeFSP, "mkdir" | "rm">;
+  /** Runs before a profile or isolated context is handed out. */
+  readonly prepareContext?: (context: BrowserContext) => Promise<void>;
 }
 
 const UA_PLATFORMS: Partial<Record<NodeJS.Platform, string>> = {
@@ -375,6 +377,7 @@ export class ServerBrowserContexts {
           throw new Error("The preview browser is closed.");
         }
         await context.addInitScript(PASSKEYS_SCRIPT);
+        await this.options.prepareContext?.(context);
         return context;
       });
     this.contexts.set(key, pending);

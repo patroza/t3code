@@ -25,6 +25,7 @@ import {
   releaseAudioSession,
 } from "../../lib/audioSession";
 import { usePlaybackAudioPlayer } from "../voice-input/usePlaybackAudioPlayer";
+import { withForkDownloadButton } from "./fileDownloadFork";
 
 type PreviewProps = {
   readonly source: FilePreviewSource;
@@ -34,9 +35,12 @@ type PreviewProps = {
   readonly onOpen?: () => void;
   readonly onPlaybackStart?: () => void;
   readonly onLongPress?: () => void;
+  readonly onDownload?: () => void;
 };
 
-function FileCardHeader(props: PreviewProps) {
+const FileCardHeader = withForkDownloadButton(UpstreamFileCardHeader);
+
+function UpstreamFileCardHeader(props: PreviewProps) {
   const gt = useGT();
   const messages = useMessages();
   const locale = useFormattingLocale();

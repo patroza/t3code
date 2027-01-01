@@ -36,7 +36,25 @@ describe("file chip downloads", () => {
     expect(fileChipShareSource(target, threadId)).toEqual({
       name: path.split("/").at(-1),
       mimeType,
-      resource: { _tag: "media-file", threadId, path },
+      resource: { _tag: "media-file", threadId, path, disposition: "attachment" },
+    });
+  });
+
+  it.each([
+    ["src/app.ts", "/repo/src/app.ts", "app.ts"],
+    ["/tmp/archive.7z", "/tmp/archive.7z", "archive.7z"],
+    ["/tmp/clip.mp4.txt", "/tmp/clip.mp4.txt", "clip.mp4.txt"],
+    ["exports/close-list.csv", "/repo/exports/close-list.csv", "close-list.csv"],
+  ])("offers a download for %s, which the preview endpoint will not inline", (href, path, name) => {
+    const target = resolveFileChipTarget(href, "/repo")!;
+    expect(fileChipMenu(target).actions).toContainEqual({
+      id: "save",
+      title: "Save or share",
+    });
+    expect(fileChipShareSource(target, threadId)).toEqual({
+      name,
+      mimeType: "application/octet-stream",
+      resource: { _tag: "media-file", threadId, path, disposition: "attachment" },
     });
   });
 });

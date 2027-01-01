@@ -217,6 +217,7 @@ import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./mar
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
 import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
+import { FORK_FILE_ATTACHMENTS_DOWNLOAD } from "./fileDownloadFork";
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
@@ -971,6 +972,7 @@ function MessageAttachmentFile(props: {
           voiceDuration={voiceMessageDuration(attachment)}
           onOpen={openAttachment}
           onPlaybackStart={props.onPlaybackStart}
+          onDownload={() => shareFile(sourceIdentifier)}
           onLongPress={() => shareFile(sourceIdentifier)}
         />
       </PresentationSource>
@@ -1028,7 +1030,7 @@ function MessageAttachmentFile(props: {
             type="monochrome"
           />
         </Pressable>
-        {props.standaloneFile ? (
+        {props.standaloneFile || FORK_FILE_ATTACHMENTS_DOWNLOAD ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Download ${{ name: attachment.name }}`}
