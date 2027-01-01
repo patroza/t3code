@@ -44,6 +44,8 @@ const DATE_KEYS = keysOf<KeysWith<Thread, DateTime.Utc>>({
   lastResultAt: true,
   lastVisitedAt: true,
   deletedAt: true,
+  leadSince: true,
+  leadSpokeAt: true,
 });
 
 /** What `typeof` gives for the stored field, or whether it can be null. */
