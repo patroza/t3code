@@ -159,7 +159,7 @@ If the iPhone is signed in through T3 Connect, its access lasts an hour and is r
 Once what a notification asks for no longer waits, it disappears from every device that shows it, without a sound. It does not matter where or how it ended: answered on another device or by an agent, taken back, or its thread settled, deleted or taken out of the lead. Opening a lead alone does not end it.
 
 - **On a computer** it goes away at once while T3 Code runs there. After sleep or a lost connection, it goes away when the app is connected again. When you close the app, its notifications close too. What still waits comes back without a sound the next time you start it.
-- **On your iPhone** T3 Code sends a silent message that takes it away. Apple may delay such messages or drop them, above all when you closed the app by swiping it away, in Low Power Mode, or after many in an hour. So the app also clears old ones each time you open it and it reaches the server.
+- **On your iPhone** T3 Code sends a silent message that takes it away. Apple may delay such messages or drop them, above all when you closed the app by swiping it away, in Low Power Mode, or after many in an hour. So the next notification from the same server takes old ones away too, and the app clears them each time you open it and it reaches the server.
 - **“2 leads need you”** changes to the one that is left.
 
 ### What to expect
