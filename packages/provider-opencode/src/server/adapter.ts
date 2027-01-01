@@ -1,3 +1,4 @@
+import { resolveCurrentProviderEnvironment } from "@t3tools/provider-core/server/DirenvEnvironment";
 import type {
   Event as OpenCodeEvent,
   Message as OpenCodeMessage,
@@ -1325,7 +1326,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const environment = {
-          ...options.environment,
+          ...(yield* resolveCurrentProviderEnvironment(cwd, options.environment, input.threadId)),
           ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
         };
         const connection = yield* runtime.connectToOpenCodeServer({
@@ -2396,10 +2397,6 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               startedAt,
               completedAt,
             },
-          });
-          yield* emitProviderEvent({
-            type: "turn_item.updated",
-            driver: OPENCODE_PROVIDER,
             turnItem,
           });
         });

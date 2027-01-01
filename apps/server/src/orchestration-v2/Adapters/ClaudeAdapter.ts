@@ -1,3 +1,4 @@
+import { resolveCurrentProviderEnvironment } from "@t3tools/provider-core/server/DirenvEnvironment";
 import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -17720,7 +17721,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               {
-                ...adapterOptions.environment,
+                ...(yield* resolveCurrentProviderEnvironment(
+                  turnInput.runtimePolicy.cwd ?? process.cwd(),
+                  adapterOptions.environment,
+                  turnInput.appThread.id,
+                )),
                 ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
               },
               turnInput.appThread,

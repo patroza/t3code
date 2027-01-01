@@ -44,6 +44,7 @@ import {
 } from "./lib/cli-external-packages.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
+import { resolveForkUpdateFeed } from "./lib/desktop-update-feed-fork.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
@@ -3084,7 +3085,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
   if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
+    const publishConfig =
+      (yield* resolveForkUpdateFeed(updateChannel)) ??
+      (yield* resolveGitHubPublishConfig(updateChannel));
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {
@@ -3625,6 +3628,7 @@ function collectUnpackedAsarFiles(
 const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const compileCacheDir = path.join(root, "resources", "server-compile-cache");
   const pendingDirectories = [root];
   let count = 0;
 
@@ -3634,6 +3638,8 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
     const entries = yield* fs.readDirectoryEntries(directory);
     for (const { name, type } of entries) {
       const entryPath = path.join(directory, name);
+      // Native Windows builds generate one V8 bytecode cache file per server chunk here.
+      if (entryPath === compileCacheDir) continue;
       const kind = yield* resolveEntryType(fs, entryPath, type);
       if (kind === "Directory") {
         pendingDirectories.push(entryPath);
@@ -4689,7 +4695,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
     stageDistDir,
     options.outputDir,
-    options.target === "dir",
+    // Fork: Windows keeps win-unpacked beside the installer for the directory deploy's swaps.
+    options.target === "dir" || options.platform === "win",
   );
 
   if (copiedArtifacts.length === 0) {
