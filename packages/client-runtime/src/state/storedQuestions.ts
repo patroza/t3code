@@ -145,22 +145,26 @@ export const isBegunAtom = Atom.map(
 /**
  * The connection as the lists of questions see it: a short break changes nothing in them, nor does
  * one that is found at a return, for as long as the server is waited for.
+ *
+ * It reads the questions' state each time, so that a machine without any at the return does not
+ * start to wait only once one comes.
  */
 export const steadyPhaseAtom = (phaseAtom: PhaseAtom): PhaseAtom =>
   Atom.family((environmentId: EnvironmentId) => {
     let connectedUntil: number | null = null;
     let isConnected = false;
-    return Atom.make((get) => {
+    let wasShown = false;
+    const steady = (get: Atom.AtomContext): EnvironmentConnectionPhase | undefined => {
       const phase = get(phaseAtom(environmentId));
-      const atReturn = () => {
-        const { isStored, wasKnown } = get(storedQuestionsAtom(environmentId));
-        return isStored && wasKnown ? "connected" : phase;
-      };
+      const { isStored, wasKnown } = get(storedQuestionsAtom(environmentId));
+      const atReturn = () => (isStored && wasKnown ? "connected" : phase);
       if (phase !== "connecting" && phase !== "reconnecting") {
         isConnected = phase === "connected";
         connectedUntil = null;
         // A phone may say so for a moment when it wakes.
-        return phase === "offline" ? atReturn() : phase;
+        if (phase === "offline") return atReturn();
+        // A failure that was there before the return hid the questions already.
+        return wasShown && (phase === "error" || phase === "unsupported") ? atReturn() : phase;
       }
       if (isConnected) {
         connectedUntil = now() + SHORT_BREAK_MS;
@@ -170,5 +174,10 @@ export const steadyPhaseAtom = (phaseAtom: PhaseAtom): PhaseAtom =>
       if (left <= 0) return atReturn();
       refreshIn(get, left);
       return "connected";
+    };
+    return Atom.make((get) => {
+      const phase = steady(get);
+      wasShown = phase === "connected";
+      return phase;
     }).pipe(Atom.keepAlive);
   });

@@ -421,8 +421,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 thread precisa de você",
-  "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -450,6 +448,16 @@
       {
         "one": [["count"], " thread ativo"],
         "other": [["count"], " threads ativos"]
+      }
+    ]
+  ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -490,6 +498,26 @@
   "338147cdb95ab166": "Continuar em outra máquina",
   "d49a2e7210b8429e": "Arquivar",
   "52bae2226f9ab016": "Excluir",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Não foi possível carregar a pergunta.",
+        "other": ["Não foi possível carregar as ", ["count"], " perguntas."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "A pergunta só pode ser exibida na própria thread.",
+        "other": [["count"], " das perguntas só podem ser exibidas na própria thread."]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["Aguardando você: ", ["count"]],
   "b263624cb94bf0f4": "Respostas aguardando envio",
   "d87f14c8d9a1e099": "Visão geral",
@@ -623,6 +651,7 @@
   "74a70575448e22cd": "Responder",
   "b21db68f074d210f": "Aguarda algo que só você pode fazer.",
   "5446be9ca1be05f9": "Um fluxo de trabalho na máquina dele aguarda sua resposta.",
+  "ded43a280aed9f20": "Abrir thread",
   "739de0b4be26d671": "Esta pergunta foi encerrada. Sua resposta não foi enviada. ✕ a transforma em mensagem.",
   "16dc0a75ca7d53e2": "Não foi possível encontrar esta mensagem na conversa",
   "ff1728d6a7065373": "Trabalhando",

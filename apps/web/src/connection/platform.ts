@@ -66,6 +66,7 @@ import { discardWebThreadOutboxEnvironment } from "../state/threadOutboxNoticesF
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { randomUUID } from "../lib/utils";
+import { machineReturns } from "./machineSleepFork";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   desktopLocalConnectionId,
@@ -179,6 +180,7 @@ const layerWakeups = Layer.effect(
       ),
       managedRelayCredentialWakeups(appAtomRegistry),
       networkPathChanges,
+      machineReturns,
     ],
     { concurrency: "unbounded" },
   ).pipe(

@@ -1596,6 +1596,11 @@ export const make = Effect.gen(function* () {
       const match = phone.watch?.find((one) => one.ref === watch.watch);
       if (!match || !phone.includeQuestion) return null;
       const { threadId, requestId } = match;
+      // Set only once the other machine has the thread, which asks the question from then on.
+      const shell = yield* projections.getThreadShell(threadId);
+      if (shell?.handoff?.state === "departed") {
+        return { outcome: "over" as const, proof: outcomeProof(key, signature, "over") };
+      }
       if (watch.action === "messages") {
         if (!mayReadContext(session)) return null;
         const { request, item } = yield* projections.getRuntimeResponseContext(threadId, requestId);

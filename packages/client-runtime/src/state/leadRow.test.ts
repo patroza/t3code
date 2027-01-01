@@ -91,6 +91,7 @@ const leadRow = (
       ),
       snapshotAtom: (id) => (id === here ? hereAtom : vpsAtom),
       descendantSubagentsAtom: () => Atom.make([]),
+      threadStateAtom: () => Atom.make(AsyncResult.initial()),
       pendingRequestsAtom: () => Atom.make(null),
       connectionPhaseAtom: () => Atom.make("connected" as const),
       visibleTurnItemsAtom: () => Atom.make([]),

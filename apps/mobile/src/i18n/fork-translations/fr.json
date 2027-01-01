@@ -494,8 +494,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 fil a besoin de vous",
-  "0a2d2c2ed88f3a05": [["count"], " fils ont besoin de vous"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -526,6 +524,16 @@
       }
     ]
   ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
+      }
+    ]
+  ],
   "cff2d287a922d380": [
     [
       "count",
@@ -552,6 +560,29 @@
   "e33e526a47f7ef55": "Branche",
   "c5fc2d75a8e09dbd": "Chemin",
   "6a8b89b94e69fc3b": "Copier",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Impossible de charger sa question.",
+        "other": ["Impossible de charger ses ", ["count"], " questions."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sa question ne peut être affichée que dans le fil lui-même.",
+        "other": [
+          ["count"],
+          " de ses questions ne peuvent être affichées que dans le fil lui-même."
+        ]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["En attente de votre part : ", ["count"]],
   "b263624cb94bf0f4": "Réponses en attente d’envoi",
   "e95cd5ecc849799f": ["En attente depuis : ", ["time"]],

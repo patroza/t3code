@@ -104,7 +104,14 @@ import { snoozedCount, snoozedRequestOf } from "./questionSnooze.ts";
 import { type LeadFreshStart, leadFreshStartAt, selectLeadFreshRuns } from "./leadFreshStart.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import { cardAnswersAtom } from "./cardAnswerState.ts";
-import { createNeedsYou, sameKeys, waitingCount, waitingLabel } from "./needsYou.ts";
+import {
+  createNeedsYou,
+  sameKeys,
+  type ThreadStateAtom,
+  type UnshownQuestions,
+  waitingCount,
+  waitingLabel,
+} from "./needsYou.ts";
 import { leadSpokeUnseen } from "./leadThreadUnread.ts";
 import { holdsSmallViewAtom, workShownAtom } from "./leadView.ts";
 import {
@@ -140,6 +147,7 @@ export {
   cardDraftsAtom,
   type NeedsYouEntry,
   overviewLabel,
+  unshownLabel,
   waitingSinceLabel,
 } from "./needsYou.ts";
 
@@ -661,18 +669,20 @@ export interface LeadBarPart {
 }
 
 /**
- * The bar over a lead's list, counted from the rows the list shows so they cannot contradict.
- * A child that asks counts only there, and settled ones only in the total. `spoken` says the same
- * to a screen reader.
+ * The bar over a lead's list. What needs the user counts questions, like the lead's row and the
+ * list of all that waits. The rest counts the rows below, settled ones only in the total. `spoken`
+ * says the same to a screen reader.
  */
 export function leadBarSummary(
   rows: ReadonlyArray<Pick<LeadChild, "state">>,
+  /** From `countsAtom`. */
+  needsYou: number,
   lead: EnvironmentThreadShell | null,
   m: M,
 ): { readonly parts: ReadonlyArray<LeadBarPart>; readonly spoken: string } {
   const counts = noChildren();
   for (const { state } of rows) counts[state] += 1;
-  const { "needs-you": needsYou, working } = counts;
+  const { working } = counts;
   const active = counts.ready + counts.open;
   const total = rows.length;
   const said: Array<LeadBarPart & { readonly spoken: string }> = [];
@@ -690,7 +700,7 @@ export function leadBarSummary(
       msg({
         context: "lead bar on a narrow phone, keep it short",
       })`${plural({ count: needsYou }, { one: part`${{ count: needsYou }} needs you`, other: part`${{ count: needsYou }} need you` })}`,
-      needsYou === 1 ? msg("1 thread needs you") : msg`${{ count: needsYou }} threads need you`,
+      waitingLabel(needsYou),
     );
   } else if (lead !== null && resolveThreadRequest(lead) !== null) {
     say("needs-you", msg("Needs you"));
@@ -718,7 +728,11 @@ export function leadBarSummary(
   if (total > 0) {
     said.push({
       key: "total",
-      text: ` / ${total}`,
+      // After a number of questions, "/ 2" would read as the whole of them.
+      text:
+        needsYou > 0
+          ? ` · ${m(msg`${plural({ count: total }, { one: part`${{ count: total }} thread`, other: part`${{ count: total }} threads` })}`)}`
+          : ` / ${total}`,
       spoken: m(
         msg`${plural({ count: total }, { one: part`${{ count: total }} thread in total`, other: part`${{ count: total }} threads in total` })}`,
       ),
@@ -752,6 +766,8 @@ export interface LeadCard {
   readonly waitsFor: string | null;
   /** The runs on that machine that wait for the user, newest first. */
   readonly workflows: ReadonlyArray<{ readonly runId: string; readonly title: string }>;
+  /** Questions of the thread that cannot be shown here, and why. */
+  readonly unshown?: UnshownQuestions | undefined;
 }
 
 const NO_CARDS: ReadonlyArray<LeadCard> = [];
@@ -764,10 +780,16 @@ export function leadCardPage(cards: ReadonlyArray<LeadCard>, selectedId: string 
     cards.findIndex((card) => card.id === selectedId),
   );
   const at = (offset: number) => cards[(index + offset + cards.length) % cards.length]!.id;
+  // One card can stand for several questions, and the bar above counts those.
+  const questionsIn = (some: ReadonlyArray<LeadCard>) =>
+    some.reduce((sum, { unshown }) => sum + (unshown?.count ?? 1), 0);
+  const first = questionsIn(cards.slice(0, index)) + 1;
+  const last = questionsIn(cards.slice(0, index + 1));
   return {
     card: cards[index]!,
-    position: index + 1,
-    count: cards.length,
+    position: first === last ? first : `${first}–${last}`,
+    count: questionsIn(cards),
+    hasOthers: cards.length > 1,
     previousId: at(-1),
     nextId: at(1),
   };
@@ -995,6 +1017,8 @@ export function createLeadThreadAtoms<R, E>(
       ref: ScopedThreadRef,
     ) => Atom.Atom<ReadonlyArray<OrchestrationV2ThreadShell>>;
     readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+    /** The load of a thread, which starts over when this is refreshed. */
+    readonly threadStateAtom: ThreadStateAtom;
     readonly connectionPhaseAtom: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
@@ -1464,14 +1488,23 @@ export function createLeadThreadAtoms<R, E>(
     };
   };
 
-  /** Its detail can say so a moment before its row does. */
-  const isAnswered = (get: Atom.AtomContext, ask: Pick<LeadAsk, "environmentId" | "thread">) => {
-    const requestId = ask.thread.pendingRuntimeRequest?.id;
-    if (requestId !== undefined && get(cardAnswersAtom).answered.has(requestId)) return true;
+  const requestState = (
+    get: Atom.AtomContext,
+    ask: Pick<LeadAsk, "environmentId" | "thread">,
+    requestId: string,
+  ) => {
     const request = get(input.structureValueAtom(askRef(ask), selectRuntimeRequests))?.find(
       ({ id }) => id === requestId,
     );
-    return request !== undefined && request.status !== "pending";
+    return request === undefined ? null : request.status === "pending" ? "pending" : "over";
+  };
+  /** Its detail can say so a moment before its row does. */
+  const isAnswered = (get: Atom.AtomContext, ask: Pick<LeadAsk, "environmentId" | "thread">) => {
+    const requestId = ask.thread.pendingRuntimeRequest?.id;
+    if (requestId === undefined) return false;
+    return (
+      get(cardAnswersAtom).answered.has(requestId) || requestState(get, ask, requestId) === "over"
+    );
   };
 
   /** The cards above a thread's composer: its own, and on a lead those of everything under it. */
@@ -1494,15 +1527,20 @@ export function createLeadThreadAtoms<R, E>(
         for (const ask of get(input.leadAsksAtom(lead))) {
           // Approvals have cards of their own above the composer, except past another lead.
           if (ask.kind === "approval" && !ask.pastLead) continue;
-          const thread = askRef(ask);
-          const requests = ask.kind === "question" ? get(input.pendingRequestsAtom(thread)) : null;
-          // Its detail is on the way, and a moment without a card beats one that changes.
-          if (ask.kind === "question" && requests === null) continue;
-          const questions = questionsOf(requests);
-          if (questions.length === 0 && isAnswered(get, ask)) continue;
-          for (const question of questions.length === 0 ? [null] : questions) {
+          if (!needsYou.isReached(get, ask.environmentId)) continue;
+          const wait = askCard(get, ask, null, lead.environmentId);
+          if (ask.kind !== "question") {
+            if (!isAnswered(get, ask)) cards.push(wait);
+            continue;
+          }
+          const requests = get(input.pendingRequestsAtom(askRef(ask)));
+          for (const question of questionsOf(requests)) {
             cards.push(askCard(get, ask, question, lead.environmentId));
           }
+          // While some are on the way, a moment without a card beats one that changes.
+          const { unshown, waits } = needsYou.missingOf(get, ask, requests);
+          if (unshown !== null) cards.push({ ...wait, id: `unshown:${wait.id}`, unshown });
+          if (waits) cards.push(wait);
         }
       }
       return cards.length === 0 ? NO_CARDS : cards;
@@ -1518,6 +1556,8 @@ export function createLeadThreadAtoms<R, E>(
               card.title === other.title &&
               card.machine === other.machine &&
               card.waitsFor === other.waitsFor &&
+              card.unshown?.reason === other.unshown?.reason &&
+              card.unshown?.count === other.unshown?.count &&
               card.workflows.length === other.workflows.length &&
               card.workflows.every(
                 ({ runId, title }, at) =>
@@ -1535,6 +1575,7 @@ export function createLeadThreadAtoms<R, E>(
     snapshotAtom: input.snapshotAtom,
     threadShellAtom: input.threadShellAtom,
     pendingRequestsAtom: input.pendingRequestsAtom,
+    threadStateAtom: input.threadStateAtom,
     leadAsksAtom: input.leadAsksAtom,
     snoozedRequestsAtom: input.snoozedRequestsAtom,
     snoozedLeadAsksAtom: input.snoozedLeadAsksAtom,
@@ -1542,6 +1583,7 @@ export function createLeadThreadAtoms<R, E>(
     leadIdsAtom,
     askCard,
     isAnswered,
+    requestState,
   });
 
   const rowOf = (read: <A>(atom: Atom.Atom<A>) => A, ref: ScopedThreadRef) =>
@@ -1628,7 +1670,9 @@ export function createLeadThreadAtoms<R, E>(
       for (const { presentation } of listedThreads(get, lead).listed) {
         counts[presentation.state] += 1;
       }
-      counts["needs-you"] = asksAt(get, lead).reduce((sum, ask) => sum + waitingCount(get, ask), 0);
+      counts["needs-you"] = asksAt(get, lead)
+        .filter(({ environmentId }) => needsYou.isReached(get, environmentId))
+        .reduce((sum, ask) => sum + waitingCount(get, ask), 0);
       return counts;
     }).pipe(
       Atom.withEquality<Record<LeadChildState, number>>(

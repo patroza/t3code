@@ -506,8 +506,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 wątek czeka na ciebie",
-  "0a2d2c2ed88f3a05": ["Wątki czekające na ciebie: ", ["count"]],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -544,6 +542,18 @@
       }
     ]
   ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wątek"],
+        "few": [["count"], " wątki"],
+        "many": [["count"], " wątków"],
+        "other": [["count"], " wątku"]
+      }
+    ]
+  ],
   "cff2d287a922d380": [
     [
       "count",
@@ -574,6 +584,30 @@
   "e33e526a47f7ef55": "Gałąź",
   "c5fc2d75a8e09dbd": "Ścieżka",
   "6a8b89b94e69fc3b": "Kopiuj",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Nie udało się wczytać pytania.",
+        "few": ["Nie udało się wczytać ", ["count"], " pytań."],
+        "many": ["Nie udało się wczytać ", ["count"], " pytań."],
+        "other": ["Nie udało się wczytać ", ["count"], " pytania."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Pytanie można wyświetlić tylko w samym wątku.",
+        "few": [["count"], " pytania można wyświetlić tylko w samym wątku."],
+        "many": [["count"], " pytań można wyświetlić tylko w samym wątku."],
+        "other": [["count"], " pytania można wyświetlić tylko w samym wątku."]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["Czeka na ciebie: ", ["count"]],
   "b263624cb94bf0f4": "Odpowiedzi oczekujące na wysłanie",
   "e95cd5ecc849799f": ["Czeka od: ", ["time"]],

@@ -491,8 +491,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 thread precisa de você",
-  "0a2d2c2ed88f3a05": [["count"], " threads precisam de você"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -523,6 +521,16 @@
       }
     ]
   ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
   "cff2d287a922d380": [
     [
       "count",
@@ -549,6 +557,26 @@
   "e33e526a47f7ef55": "Branch",
   "c5fc2d75a8e09dbd": "Caminho",
   "6a8b89b94e69fc3b": "Copiar",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Não foi possível carregar a pergunta.",
+        "other": ["Não foi possível carregar as ", ["count"], " perguntas."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "A pergunta só pode ser exibida na própria thread.",
+        "other": [["count"], " das perguntas só podem ser exibidas na própria thread."]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["Aguardando você: ", ["count"]],
   "b263624cb94bf0f4": "Respostas aguardando envio",
   "e95cd5ecc849799f": ["Aguardando desde: ", ["time"]],

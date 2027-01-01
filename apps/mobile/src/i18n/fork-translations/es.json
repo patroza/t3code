@@ -490,8 +490,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 hilo te necesita",
-  "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -522,6 +520,16 @@
       }
     ]
   ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo"],
+        "other": [["count"], " hilos"]
+      }
+    ]
+  ],
   "cff2d287a922d380": [
     [
       "count",
@@ -548,6 +556,26 @@
   "e33e526a47f7ef55": "Rama",
   "c5fc2d75a8e09dbd": "Ruta",
   "6a8b89b94e69fc3b": "Copiar",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "No se pudo cargar su pregunta.",
+        "other": ["No se pudieron cargar sus ", ["count"], " preguntas."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Su pregunta solo se puede mostrar en el propio hilo.",
+        "other": [["count"], " de sus preguntas solo se pueden mostrar en el propio hilo."]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["Esperan tu respuesta: ", ["count"]],
   "b263624cb94bf0f4": "Respuestas pendientes de envío",
   "e95cd5ecc849799f": ["En espera desde: ", ["time"]],

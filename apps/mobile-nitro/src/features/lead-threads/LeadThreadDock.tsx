@@ -8,6 +8,7 @@ import {
   type LeadRowChild,
   leadBarSummary,
   type LeadBarPart,
+  unshownLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -19,6 +20,7 @@ import { type ReactNode, useState } from "react";
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { cardAnswers } from "../../state/cardAnswers.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
 import { leadThreads } from "../../state/leadThreads.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -251,7 +253,7 @@ export function LeadCardView(props: {
       openThread(card.thread, card.title);
     });
   const canOperate = useEnvironmentScope(card.thread.environmentId, AuthOrchestrationOperateScope);
-  const { own, question, workflows } = card;
+  const { own, question, workflows, unshown } = card;
   // Why the card is back: it closes at the press, before the server has the answer.
   const refusal = useAtomValue(cardRefusalAtom(card.id));
   return (
@@ -274,14 +276,30 @@ export function LeadCardView(props: {
           style={{ background: theme.cardAlt, cornerRadius: 16 }}
         >
           <Text fontSize={14} color={theme.foreground}>
-            {workflows.length === 0
-              ? m(msg("It waits for something only you can do."))
-              : m(msg("A workflow on its machine waits for your answer."))}
+            {unshown !== undefined
+              ? m(unshownLabel(unshown))
+              : workflows.length === 0
+                ? m(msg("It waits for something only you can do."))
+                : m(msg("A workflow on its machine waits for your answer."))}
           </Text>
           {card.waitsFor === null ? null : (
             <Text fontSize={12} color={theme.muted}>
               {card.waitsFor}
             </Text>
+          )}
+          {unshown?.reason === "unloaded" ? (
+            <Button
+              label={m(msg("Try again"))}
+              tone="primary"
+              onPress={() => leadThreads.retryUnshown(appAtomRegistry, card.thread)}
+            />
+          ) : null}
+          {unshown === undefined ? null : (
+            <Button
+              label={m(msg("Open thread"))}
+              tone={unshown.reason === "unloaded" ? "secondary" : "primary"}
+              onPress={showPlace}
+            />
           )}
           {workflows.map(({ runId, title }) => (
             <Button
@@ -346,7 +364,7 @@ function Questions(props: {
         fold();
       }}
       pager={
-        page.count > 1 ? (
+        page.hasOthers ? (
           <>
             <Pressable
               accessibilityTitle={m(msg("Previous question"))}
@@ -415,7 +433,8 @@ function Dock(props: { readonly threadRef: ScopedThreadRef }) {
   const [listShown, setListShown] = useState(false);
   const cardFold = useCardFold(props.threadRef);
   const isFolded = cardFold.page?.isFolded === true && !composerAsks && !listShown;
-  const summary = leadBarSummary(rows, lead, m);
+  const needsYou = useAtomValue(leadThreads.countsAtom(props.threadRef))["needs-you"];
+  const summary = leadBarSummary(rows, needsYou, lead, m);
   return (
     <View layout={{ gap: 6 }}>
       <OnTyping

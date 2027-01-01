@@ -491,8 +491,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 Thread braucht dich",
-  "0a2d2c2ed88f3a05": [["count"], " Threads brauchen dich"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -523,6 +521,16 @@
       }
     ]
   ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread"],
+        "other": [["count"], " Threads"]
+      }
+    ]
+  ],
   "cff2d287a922d380": [
     [
       "count",
@@ -549,6 +557,26 @@
   "e33e526a47f7ef55": "Branch",
   "c5fc2d75a8e09dbd": "Pfad",
   "6a8b89b94e69fc3b": "Kopieren",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Die Frage konnte nicht geladen werden.",
+        "other": ["Die ", ["count"], " Fragen konnten nicht geladen werden."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Die Frage kann nur im Thread selbst angezeigt werden.",
+        "other": [["count"], " Fragen können nur im Thread selbst angezeigt werden."]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["Wartet auf dich: ", ["count"]],
   "b263624cb94bf0f4": "Antworten, die noch gesendet werden",
   "e95cd5ecc849799f": ["Wartet seit ", ["time"]],

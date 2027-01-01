@@ -144,7 +144,8 @@ to `paths` in the app's `tsconfig.json`, for tests use `undeclaredImports()`
   `mobile-eas-production`, `mobile-dev-client`, `mobile-android-apk`, `mobile-eas-preview`,
   `mobile-eas-preview-fork`, `mobile-showcase-screenshots`, `web-preview`, `relay-preview`,
   `relay-preview-cleanup`, `desktop-macos-preview`, `desktop-macos-preview-publish`,
-  `windows-tests`, `issue-vouch`, `issue-labels`, `stale-needs-more-info`, `publish-aur`.
+  `windows-tests`, `issue-vouch`, `issue-labels`, `stale-needs-more-info`, `publish-aur`,
+  `pr-limits`.
   **Do not re-enable them.** After an accidental re-enable, run
   `gh workflow disable .github/workflows/<file>.yml --repo patroza/t3code`. When an upstream merge
   adds a workflow, decide the same way: disable it unless it runs on GitHub-hosted runners and

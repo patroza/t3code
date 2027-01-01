@@ -400,8 +400,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 thread needs you",
-  "0a2d2c2ed88f3a05": [["count"], " threads need you"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -429,6 +427,16 @@
       {
         "one": [["count"], " thread active"],
         "other": [["count"], " threads active"]
+      }
+    ]
+  ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -469,6 +477,26 @@
   "338147cdb95ab166": "Continue on another machine",
   "d49a2e7210b8429e": "Archive",
   "52bae2226f9ab016": "Delete",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Its question could not be loaded.",
+        "other": ["Its ", ["count"], " questions could not be loaded."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Its question can only be shown in the thread itself.",
+        "other": [["count"], " of its questions can only be shown in the thread itself."]
+      }
+    ]
+  ],
   "98dcbd6627771439": [["count"], " waiting for you"],
   "b263624cb94bf0f4": "Answers waiting to be sent",
   "d87f14c8d9a1e099": "Overview",
@@ -606,6 +634,7 @@
   "74a70575448e22cd": "Answer",
   "b21db68f074d210f": "It waits for something only you can do.",
   "5446be9ca1be05f9": "A workflow on its machine waits for your answer.",
+  "ded43a280aed9f20": "Open thread",
   "739de0b4be26d671": "This question is closed. Your answer was not sent. ✕ makes it a message.",
   "16dc0a75ca7d53e2": "Couldn't find this message in the conversation",
   "ff1728d6a7065373": "Working",

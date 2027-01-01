@@ -470,8 +470,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 thread needs you",
-  "0a2d2c2ed88f3a05": [["count"], " threads need you"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -502,6 +500,16 @@
       }
     ]
   ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
   "cff2d287a922d380": [
     [
       "count",
@@ -528,6 +536,26 @@
   "e33e526a47f7ef55": "Branch",
   "c5fc2d75a8e09dbd": "Path",
   "6a8b89b94e69fc3b": "Copy",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Its question could not be loaded.",
+        "other": ["Its ", ["count"], " questions could not be loaded."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Its question can only be shown in the thread itself.",
+        "other": [["count"], " of its questions can only be shown in the thread itself."]
+      }
+    ]
+  ],
   "98dcbd6627771439": [["count"], " waiting for you"],
   "b263624cb94bf0f4": "Answers waiting to be sent",
   "e95cd5ecc849799f": ["Waiting since ", ["time"]],

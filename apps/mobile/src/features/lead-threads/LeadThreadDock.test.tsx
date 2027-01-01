@@ -242,7 +242,7 @@ it("shows a lead's threads and answers a question in the thread that asked", () 
   expect(markup).toContain("Catch me up");
   expect(markup).toContain("5 updates waiting since 15:43");
   expect(markup).toContain("2 threads");
-  expect(markup).toContain("1 thread needs you");
+  expect(markup).toContain("1 waiting for you");
   expect(markup).toContain("Which one for Free shipping?");
   expect(markup).toContain("Snooze question");
   expect(markup).toContain("Snooze and tell thread");

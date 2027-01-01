@@ -1993,6 +1993,19 @@ it.effect(
         assert.isTrue(parsedHuge.question.endsWith("…"));
         assert.isTrue(parsedHuge.options.every((opt) => opt.description?.endsWith("…")));
 
+        // The copy of a thread that moved away keeps its question, which is asked there by now.
+        // While the move is still under way, it is open here.
+        const moving = thread("watch", {
+          ...under("lead"),
+          ...asksCard("huge-watch", { options }),
+        });
+        const handoff = { environmentId: "other", threadId: "watch", label: "Other" };
+        yield* server.change({ ...moving, handoff: { ...handoff, state: "departing" } } as never);
+        assert.strictEqual((yield* send(hugeRef!)).result?.outcome, "question");
+        yield* server.change({ ...moving, handoff: { ...handoff, state: "departed" } } as never);
+        for (const answer of [undefined, { choice: 1 }])
+          assert.strictEqual((yield* send(hugeRef!, answer)).result?.outcome, "over");
+
         yield* server.push.set("session", {
           token: PHONE,
           on: true,
