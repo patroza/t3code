@@ -1,3 +1,4 @@
+import { cardAnswersAtom } from "@t3tools/client-runtime/state/card-answer-state";
 import {
   buildPendingUserInputAnswers,
   type PendingUserInputDraftAnswer,
@@ -65,6 +66,10 @@ onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unanswer
   if (pruned !== drafts) appAtomRegistry.set(userInputDraftsAtom, pruned);
 });
 
+// Fork: a refused answer keeps its text after the server has closed the request.
+const refusedDrafts = (requestId: RuntimeRequestId) =>
+  appAtomRegistry.get(cardAnswersAtom).refused.get(requestId)?.drafts ?? {};
+
 /** The question drafts the card shows: edits over the provider's suggested answers. */
 export function userInputDrafts(
   drafts: Record<string, Record<string, PendingUserInputDraftAnswer>>,
@@ -73,7 +78,8 @@ export function userInputDrafts(
 ): Record<string, PendingUserInputDraftAnswer> {
   return seedUserInputDraftAnswers(
     request.questions,
-    drafts[userInputDraftKey(ref.environmentId, ref.threadId, request.requestId)] ?? {},
+    drafts[userInputDraftKey(ref.environmentId, ref.threadId, request.requestId)] ??
+      refusedDrafts(request.requestId),
   );
 }
 
@@ -88,7 +94,10 @@ function updateDraft(
   const seeded = userInputDrafts(all, ref, request)[question.id];
   appAtomRegistry.set(userInputDraftsAtom, {
     ...all,
-    [key]: { ...all[key], [question.id]: change(seeded) },
+    [key]: {
+      ...(all[key] ?? refusedDrafts(request.requestId)),
+      [question.id]: change(seeded),
+    },
   });
 }
 

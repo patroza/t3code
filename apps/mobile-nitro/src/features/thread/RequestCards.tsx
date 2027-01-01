@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { approvalReasonAtom } from "@t3tools/client-runtime/state/card-answers";
 import { isPendingUserInputOptionSelected } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   approvalTextParts,
@@ -23,6 +24,7 @@ import {
   ScrollViewContent,
   Text,
   TextInput,
+  useKeyboardInset,
   View,
   type ViewRef,
 } from "nitro-ui-renderer";
@@ -50,6 +52,8 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { AnswerManually } from "../lead-threads/AnswerManually.tsx";
+import { cardOptionMenu, copyCardOption } from "../lead-threads/cardOptionMenu.ts";
 import { useScreenSize } from "./embedWidth.ts";
 import { MarkdownImageLayoutContext, MessageMarkdown } from "./MessageMarkdown.tsx";
 
@@ -308,6 +312,7 @@ export function PendingApprovalCard(props: {
           {warning}
         </Text>
       ) : null}
+      <RequestError message={useAtomValue(approvalReasonAtom(approval.requestId))} />
       <View layout={{ gap: 8 }}>
         {options
           .filter((option) => option.scope !== "project" || canRememberApproval)
@@ -378,10 +383,19 @@ export function PendingUserInputCard(props: {
   readonly canOperate: boolean;
   readonly onStop: (() => void) | null;
   readonly composerShowsStop: boolean;
+  /** Fork: the height of what is docked above this card. */
+  readonly reserve?: number;
+  /** Fork: takes the answer, or null to dismiss, instead of waiting for the server with it. */
+  readonly onAnswer?: (
+    answers: ReturnType<typeof buildPendingUserInputAnswers>,
+    drafts: ReturnType<typeof userInputDrafts>,
+  ) => void;
+  /** Fork: in place of the text field, answers a question in the message box. */
+  readonly onAnswerManually?: (questionId: string) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { request } = props;
+  const { request, onAnswer } = props;
   const [collapsed, setCollapsed] = useState(false);
   const footer = useRef<ViewRef>(null);
   const drafts = userInputDrafts(useAtomValue(userInputDraftsAtom), props.threadRef, request);
@@ -450,7 +464,7 @@ export function PendingUserInputCard(props: {
   }
 
   return (
-    <ScreenBoundCard>
+    <ScreenBoundCard reserve={props.reserve}>
       {canRespond ? null : (
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
           {m(NO_LONGER_AVAILABLE)}
@@ -470,6 +484,7 @@ export function PendingUserInputCard(props: {
                 key={question.id}
                 footer={footer}
                 hasNext={index < request.questions.length - 1}
+                whole={onAnswer !== undefined}
                 text={<MessageMarkdown threadRef={props.threadRef} text={question.question} />}
               >
                 {question.header.trim() && question.header.trim() !== question.question.trim() ? (
@@ -512,14 +527,9 @@ export function PendingUserInputCard(props: {
                               {option.label}
                             </Text>
                             {description ? (
-                              <Text
-                                fontSize={14}
-                                lineHeight={20}
-                                color={theme.secondary}
-                                numberOfLines={0}
-                              >
-                                {description}
-                              </Text>
+                              <View style={{ opacity: 0.75 }}>
+                                <MessageMarkdown threadRef={props.threadRef} text={description} />
+                              </View>
                             ) : null}
                           </View>
                           <View layout={{ width: 24, alignItems: "center" }}>
@@ -529,8 +539,9 @@ export function PendingUserInputCard(props: {
                           </View>
                           {disabled ? null : (
                             <MenuOverlay
-                              items={[]}
-                              onSelect={NOOP_SELECT}
+                              // Fork: the overlay takes every touch, so a long press copies the text.
+                              items={cardOptionMenu(m)}
+                              onSelect={() => copyCardOption(option.label, description)}
                               accessibilityTitle={hint ? [selection, hint].join(". ") : selection}
                               onPress={() =>
                                 selectUserInputOption(props.threadRef, request, question, value)
@@ -547,7 +558,15 @@ export function PendingUserInputCard(props: {
                     );
                   })}
                 </GroupedSection>
-                {question.allowCustomAnswer !== false ? (
+                {props.onAnswerManually ? (
+                  <AnswerManually
+                    question={question}
+                    requestId={request.requestId}
+                    draft={draft}
+                    disabled={disabled || !props.canOperate}
+                    onPress={props.onAnswerManually}
+                  />
+                ) : question.allowCustomAnswer !== false ? (
                   <TextInput
                     multiline
                     defaultValue={draft?.customAnswer ?? ""}
@@ -582,6 +601,10 @@ export function PendingUserInputCard(props: {
         </ScrollViewContent>
       </ScrollView>
       <View ref={footer} layout={{ gap: 10 }}>
+        {/* Fork: where a lead's long question goes on under the fixed row. */}
+        {props.reserve === undefined ? null : (
+          <View layout={{ height: 1, flexShrink: 0 }} style={{ background: theme.border }} />
+        )}
         <View layout={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <View
             layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
@@ -603,7 +626,11 @@ export function PendingUserInputCard(props: {
               fullWidth
               tone={answers ? "primary" : "secondary"}
               disabled={!props.canOperate || disabled || answers === null}
-              onPress={() => void submitUserInput(props.threadRef, request)}
+              onPress={() =>
+                onAnswer
+                  ? onAnswer(answers, drafts)
+                  : void submitUserInput(props.threadRef, request)
+              }
             />
           </View>
           {stop}
@@ -614,7 +641,9 @@ export function PendingUserInputCard(props: {
             tone="text"
             fullWidth
             disabled={responding}
-            onPress={() => void dismissUserInput(props.threadRef, request)}
+            onPress={() =>
+              onAnswer ? onAnswer(null, drafts) : void dismissUserInput(props.threadRef, request)
+            }
           />
         ) : null}
         {props.canOperate ? null : (
@@ -642,12 +671,16 @@ function QuestionLayout(props: {
   readonly text: React.ReactNode;
   readonly footer: React.RefObject<ViewRef | null>;
   readonly hasNext: boolean;
+  /** Fork: never scrolls the question by itself. */
+  readonly whole: boolean;
   readonly children: React.ReactNode;
 }) {
   const { footer } = props;
   const cardMaxHeight = useContext(CardMaxHeightContext);
   const answers = useRef<ViewRef>(null);
   const [reserved, setReserved] = useState(0);
+  const room =
+    cardMaxHeight - reserved - QUESTION_CARD_SPACING - (props.hasNext ? NEXT_QUESTION_PEEK : 0);
   // Nitro views report no layout events, so read the native frames after each commit.
   const measure = useCallback(() => {
     const frame = requestAnimationFrame(() => {
@@ -664,13 +697,8 @@ function QuestionLayout(props: {
         isNestedScrollingEnabled
         layout={{
           flex: undefined,
-          maxHeight: Math.max(
-            QUESTION_TEXT_MIN_HEIGHT,
-            cardMaxHeight -
-              reserved -
-              QUESTION_CARD_SPACING -
-              (props.hasNext ? NEXT_QUESTION_PEEK : 0),
-          ),
+          // Fork: whole where the answers leave few lines for it. The card itself scrolls.
+          maxHeight: props.whole || room < 2 * QUESTION_TEXT_MIN_HEIGHT ? undefined : room,
         }}
       >
         <ScrollViewContent>{props.text}</ScrollViewContent>
@@ -686,12 +714,16 @@ function QuestionLayout(props: {
  * A Card that stops below the navigation bar instead of growing under it. Reads the top inset
  * here so the nav bar's per-frame minimize animation re-renders only this wrapper.
  */
-function ScreenBoundCard(props: { readonly children: React.ReactNode }) {
+function ScreenBoundCard(props: {
+  readonly children: React.ReactNode;
+  readonly reserve?: number | undefined;
+}) {
   const theme = useTheme();
   const { height } = useScreenSize();
   const insets = useSafeArea("top");
-  const bottomInset = useBottomInset();
-  const maxHeight = Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - COMPOSER_RESERVE);
+  const bottomInset = Math.max(useBottomInset(), useKeyboardInset());
+  const reserve = COMPOSER_RESERVE + (props.reserve ?? 0);
+  const maxHeight = Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - reserve);
   return (
     <View
       layout={{ gap: 10, padding: 16, borderWidth: 1, maxHeight }}

@@ -1,3 +1,5 @@
+import { withInstantAnswers } from "@t3tools/client-runtime/state/instant-answers";
+import { openRequestsOf, withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount } from "@effect/atom-react";
 import {
@@ -40,14 +42,17 @@ export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
-export const threadEnvironment = createThreadEnvironmentAtoms(
-  connectionAtomRuntime,
-  threadFamilies.snapshotAtom,
-  environmentShell.commandHistoryAtom,
+export const threadEnvironment = withInstantAnswers(
+  createThreadEnvironmentAtoms(
+    connectionAtomRuntime,
+    threadFamilies.snapshotAtom,
+    environmentShell.commandHistoryAtom,
+  ),
 );
 export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
-  environmentThreads.stateAtom,
+export const environmentThreadDetails = withOpenRequests(
+  createEnvironmentThreadDetailAtoms(environmentThreads.stateAtom),
+  (environmentId) => threadEnvironment.snapshotAtom(environmentId),
 );
 /** When the app was last opened: null in the background, 0 since its launch. `App.tsx` sets it. */
 export const appOpenedAtAtom = Atom.make<number | null>(0).pipe(
@@ -154,7 +159,7 @@ export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigatio
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).awakeRequestsAtom,
 });
 export const threadActiveAgentCountAtom = createThreadActiveAgentCountAtom({
   subagentsSourceAtom: environmentThreadDetails.subagentsSourceAtom,

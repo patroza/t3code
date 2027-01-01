@@ -23,6 +23,7 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
+import { splitUserCards } from "./userCards.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -368,6 +369,8 @@ export function questionAnswerModel(
 export interface PendingThreadRequests {
   readonly approvals: ReadonlyArray<ThreadPendingApproval>;
   readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
+  /** Fork: `ask_user` cards, shown above the composer so that it stays free. */
+  readonly userCards?: ReadonlyArray<ThreadPendingUserInput>;
 }
 
 export function seedUserInputDraftAnswers<Draft extends { readonly customAnswer?: string }>(
@@ -600,7 +603,7 @@ export function derivePendingThreadRequests(
     });
   }
 
-  return { approvals, userInputs };
+  return { approvals, ...splitUserCards(userInputs) };
 }
 
 export function createQuestionHistoryProjector<

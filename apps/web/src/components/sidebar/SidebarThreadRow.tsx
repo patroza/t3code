@@ -167,6 +167,7 @@ import {
 } from "./sidebarRowLayout";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { SidebarThreadIdentityMark } from "../identity/ParticipantStack";
+import { leadRowItem, useLeadRowProps } from "../lead/LeadRow";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
@@ -1052,7 +1053,8 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
-export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: SidebarThreadRowProps) {
+  const props = useLeadRowProps(rowProps);
   const gt = useGT();
   const messages = useMessages();
   const {

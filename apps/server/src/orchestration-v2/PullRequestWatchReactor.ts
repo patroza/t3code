@@ -50,8 +50,10 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
+import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { PullRequestCommentsFork } from "./PullRequestCommentsFork.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import {
   combinePullRequestWatchWakes,
@@ -326,6 +328,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const random = yield* SecureRandom.SecureRandom;
+  const people = Option.getOrUndefined(yield* Effect.serviceOption(PullRequestCommentsFork));
   const bootedAt = yield* Clock.currentTimeMillis;
   const lives = new Map<string, WatchLife>();
 
@@ -672,7 +675,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const endsWithoutRead = ({ thread }: WatchTarget): WatchEndReason | undefined =>
     thread.handoff?.state === "departed"
       ? "moved"
-      : thread.settledOverride === "settled" || thread.settledAt !== null
+      : !worksWhileSettled(thread) &&
+          (thread.settledOverride === "settled" || thread.settledAt !== null)
         ? "settled"
         : thread.lineage.relationshipToParent === "subagent"
           ? "subagent"
@@ -883,6 +887,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
           pending = undefined;
         }
       }
+    }
+    if (people && remarks) {
+      remarks = yield* people.sift(reference, group.targets[0]!.link, remarks);
     }
     // A fresh host read can still show the commit before the push. Leave those watches
     // unread so the next pass also fetches any remarks they missed.
@@ -1108,6 +1115,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         ),
       { concurrency: "unbounded", discard: true },
     );
+    if (people && trigger === "sweep") yield* people.sweep;
   }, runPass);
 
   const sweepPass = pass("sweep").pipe(

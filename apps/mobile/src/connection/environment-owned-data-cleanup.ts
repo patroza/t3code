@@ -1,5 +1,6 @@
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { Persistence } from "@t3tools/client-runtime/platform";
+import { forgetCardAnswers } from "@t3tools/client-runtime/state/card-answer-state";
 import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/state/issues";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
@@ -43,6 +44,7 @@ export const layer = Layer.succeed(
         [
           Effect.sync(() => dropStartupShells(environmentId)),
           settle("outbox", clearThreadOutboxEnvironment),
+          settle("outbox", forgetCardAnswers),
           settle("drafts", clearComposerDraftsEnvironment),
           Effect.sync(() => clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId)),
           Effect.sync(() => clearThreadComposerErrorsForEnvironment(environmentId)),

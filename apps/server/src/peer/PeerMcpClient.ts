@@ -18,6 +18,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ToolFailures from "../mcp/ToolFailures.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { SENDER_LEAD_HEADER } from "../orchestration-v2/LeadFamilyFork.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
 /** The only MCP protocol version a T3 Code `/mcp` registers. */
@@ -48,7 +49,7 @@ export class PeerMcpClient extends Context.Service<
       readonly limits: PeerCallLimits;
       readonly questionCursor?: string | undefined;
       /** The thread here the call is made for, sent as `T3-Sender-Thread`. */
-      readonly sender?: OrchestrationV2LinkedSender;
+      readonly sender?: OrchestrationV2LinkedSender & { readonly lead?: boolean };
       readonly success: S;
     }) => Effect.Effect<S["Type"], OrchestratorMcpFailure>;
   }
@@ -319,6 +320,7 @@ const make = Effect.gen(function* () {
         input.sender === undefined
           ? {}
           : {
+              [SENDER_LEAD_HEADER]: input.sender.lead === true ? "1" : "0",
               [McpInvocationContext.SENDER_THREAD_HEADER]: [
                 input.sender.environmentId,
                 input.sender.threadId,

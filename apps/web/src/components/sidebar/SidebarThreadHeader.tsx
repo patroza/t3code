@@ -14,6 +14,7 @@ import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
+import { NewLeadThreadButton } from "../lead/NewLeadThreadButton";
 import { SidebarOwnershipFilter } from "./SidebarOwnershipFilter";
 import {
   activeSearchResultIndex,
@@ -94,7 +95,13 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        {hasProjects ? projectScope : null}
+        {hasProjects ? (
+          <>
+            <SidebarOwnershipFilter />
+            {projectScope}
+            <NewLeadThreadButton />
+          </>
+        ) : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={

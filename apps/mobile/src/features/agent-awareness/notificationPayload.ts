@@ -83,6 +83,8 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
+  const leadPath = leadPushPath(data);
+  if (leadPath !== null) return leadPath;
   const deepLink = data?.deepLink;
   if (typeof deepLink === "string") {
     const normalizedDeepLink = normalizeThreadDeepLink(deepLink);

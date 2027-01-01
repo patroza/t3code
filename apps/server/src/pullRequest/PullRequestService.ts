@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { mergeVerdictOf } from "@t3tools/contracts/mergeVerdictFork";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   PullRequestOperationError,
@@ -101,6 +102,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import type { SourceControlProviderContext } from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
+  type CheckedRemark,
   type ProviderArtifacts,
   type ProviderChangeRequest,
   type ProviderChangeRequestDetail,
@@ -116,6 +118,7 @@ import {
   type ProviderChangeRequestWatchFingerprint,
   type PullRequestProviderApi,
   type ProviderRepositoryRef,
+  type ReadRemarks,
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
@@ -298,6 +301,11 @@ export class PullRequestService extends Context.Service<
     readonly watchFingerprint: (
       input: PullRequestRef,
     ) => Effect.Effect<ProviderChangeRequestWatchFingerprint | null, PullRequestError>;
+    /** Fork: null where the host cannot say whose words a remark holds. */
+    readonly readRemarks?: (
+      input: PullRequestRef,
+      asks: Parameters<ReadRemarks>[1],
+    ) => Effect.Effect<ReadonlyArray<CheckedRemark> | null, PullRequestError>;
     readonly activity: (
       input: PullRequestRef,
       mode?: "conversation" | ProviderRemarkCursor,
@@ -776,6 +784,7 @@ function withRateLimitBackoff(
             api.getChangeRequestWatchFingerprint,
           ),
         }),
+    ...(api.readRemarks === undefined ? {} : { readRemarks: wrap("readRemarks", api.readRemarks) }),
     // A long-lived feed, not a read: the quota guard would hold its lease for hours.
     ...(api.changeRequestEvents === undefined
       ? {}
@@ -2445,6 +2454,7 @@ const make = Effect.gen(function* () {
     ...(changeRequest.rebaseRequired === undefined
       ? {}
       : { rebaseRequired: changeRequest.rebaseRequired }),
+    ...mergeVerdictOf(changeRequest),
     ...(changeRequest.stack === undefined ? {} : { stack: changeRequest.stack }),
     ...(changeRequest.headSha?.trim() ? { headSha: changeRequest.headSha.trim() } : {}),
     ...(changeRequest.autoMergeEnabled === undefined
@@ -3279,6 +3289,16 @@ const make = Effect.gen(function* () {
       onFailure: (resolutionError) => ({ resolutionError }),
       onSuccess: () => ({}),
     });
+  });
+
+  const readRemarks: NonNullable<PullRequestService["Service"]["readRemarks"]> = Effect.fn(
+    "PullRequestService.readRemarks",
+  )(function* (input, asks) {
+    const { api, project, repository, host } = yield* requireProject(input);
+    if (api.readRemarks === undefined) return null;
+    return yield* api
+      .readRemarks({ cwd: project.workspaceRoot, repository, host, number: input.number }, asks)
+      .pipe(Effect.mapError(toPullRequestError("readRemarks")));
   });
 
   // Hosts permit reactions from any reader; reading the PR already checks access.
@@ -5421,6 +5441,7 @@ const make = Effect.gen(function* () {
             api.changeRequestEvents === undefined &&
             api.getChangeRequestChecks !== undefined,
         ),
+    readRemarks,
     watchFingerprint: credentialCached((input) =>
       Cache.get(watchFingerprintCache, refCacheKey(input)),
     ),

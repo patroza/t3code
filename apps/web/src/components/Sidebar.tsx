@@ -17,6 +17,10 @@ import {
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
+import {
+  type LeadPlacements,
+  withLeadPlacements,
+} from "@t3tools/client-runtime/state/lead-threads";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
@@ -158,6 +162,7 @@ import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { useOwnedThreads } from "./ownershipFilter";
 import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
@@ -173,6 +178,7 @@ import {
   useQuietThreadShells,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
+import { leadThreads } from "../state/leadThreads";
 import { usePagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -209,6 +215,7 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import { leadThreadMenu } from "./lead/leadThreadMenu";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
@@ -283,6 +290,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { SidebarProjectShortcuts } from "./sidebar/SidebarProjectShortcuts";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -460,6 +468,7 @@ interface SidebarThreadPartitionInput {
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly renamingRow: SidebarRenamingRow | null;
   readonly workingShelfEnabled: boolean;
+  readonly leadPlacements: LeadPlacements;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes and the Working shelf's exit grace depend on the clock, so the
@@ -630,6 +639,7 @@ function useSidebarThreads(input: {
     optimisticDrop,
     renamingRow,
     workingShelfEnabled,
+    leadPlacements: useAtomValue(leadThreads.placementsAtom),
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
@@ -781,7 +791,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
-  const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
+  const inboxObservation = withLeadPlacements(
+    input.leadPlacements,
+    inboxReturns.observe(workingShelfEnabled ? threads : null),
+  );
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
     threads,
@@ -791,6 +804,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     workingShelfEnabled,
     sortActiveBySend,
     isWorking: inboxObservation.isWorking,
+    queuedThreadKeys: inboxObservation.queuedThreadKeys,
     inboxReturnAt: inboxObservation.returnedAt,
     sortSettled,
     heldRow: renamingRow,
@@ -1259,7 +1273,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
+  const allThreads = useOwnedThreads(useQuietThreadShells(isSearchingThreads));
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -3516,6 +3530,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
+                leadItems: leadThreadMenu.items(threadRef, messages),
                 branch: thread.branch ?? null,
                 isPinned,
                 isSettled,
@@ -3562,6 +3577,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
         )
           return;
+        if (leadThreadMenu.run(threadRef, clicked.value, messages)) return;
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
             clicked.value === "snooze:custom"
@@ -3932,6 +3948,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultKeys={searchResultKeys}
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
+            />
+            <SidebarProjectShortcuts
+              groups={scopeGroups}
+              threads={threads}
+              selectedKeys={projectScopeKeys}
+              onSelect={setProjectScopeKeys}
             />
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">

@@ -112,7 +112,9 @@ import {
   withLiteralBareMarkers,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
+import { withSnoozeTellNotice } from "@t3tools/client-runtime/state/question-snooze";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { roomAbove } from "@t3tools/client-runtime/state/open-card-row";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
@@ -430,6 +432,7 @@ import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
 import { setReviewSelectedSectionIdForThread } from "../review/reviewState";
 import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
+import { PlaceMark } from "../lead-threads/PlaceMark";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useOpenThreadLink } from "./useOpenThreadLink";
 import {
@@ -2706,7 +2709,11 @@ function renderFeedEntry(
   if (entry.type === "message") {
     const { message } = entry;
     const isUser = message.role === "user";
-    const presentation = resolveUserMessagePresentation(message);
+    const presentation = withSnoozeTellNotice(
+      message.id,
+      resolveUserMessagePresentation(message),
+      m,
+    );
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const attachments = message.attachments ?? [];
     const pendingAttachments = entry.pendingMessage?.attachments ?? [];
@@ -4799,7 +4806,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                     (usesNativeAutomaticInsets ? 0 : anchorTopInset) + CHAT_LIST_ANCHOR_OFFSET,
                   animated: false,
                 }
-              : { index, viewPosition: 0.2, animated: false },
+              : { index, viewPosition: roomAbove(jumpToMessageId, 0.2), animated: false },
           );
     void Promise.resolve(positioning).then(() => {
       if (cancelled || listRef.current !== list) return;
@@ -5438,6 +5445,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         workspaceRoot={props.workspaceRoot}
       >
         <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
+          <PlaceMark row={info.item} />
           {gapControls(info.item.id)}
           {info.item.type === "message" &&
           info.item.message.projectedItem?.item.type === "user_message" &&

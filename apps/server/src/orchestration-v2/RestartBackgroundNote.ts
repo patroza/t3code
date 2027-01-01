@@ -22,6 +22,8 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import * as DateTime from "effect/DateTime";
 import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 
+import { worksWhileSettled } from "./LeadThreadSettledFork.ts";
+
 type Work = OrchestrationV2RestartCancelledBackgroundWork;
 type Attempt = Pick<OrchestrationV2RunAttempt, "id" | "runId">;
 
@@ -774,7 +776,7 @@ export function restartContinuationBlockReason(
   projection: {
     readonly thread: Pick<
       OrchestrationV2AppThread,
-      "archivedAt" | "deletedAt" | "settledOverride" | "snoozedUntil"
+      "archivedAt" | "deletedAt" | "settledOverride" | "snoozedUntil" | "tags" | "lineage"
     >;
     readonly runtimeRequests: ReadonlyArray<
       Pick<
@@ -797,7 +799,7 @@ export function restartContinuationBlockReason(
   const { thread } = projection;
   if (thread.archivedAt !== null) return "archived";
   if (thread.deletedAt !== null) return "deleted";
-  if (thread.settledOverride === "settled") return "settled";
+  if (thread.settledOverride === "settled" && !worksWhileSettled(thread)) return "settled";
   if (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
     return "snoozed";
   const turn = latestProviderTurnForAttempt(projection.providerTurns, source.activeAttemptId);

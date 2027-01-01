@@ -23,6 +23,11 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import {
+  type LeadPlacements,
+  NO_LEAD_PLACEMENTS,
+  withLeadPlacements,
+} from "@t3tools/client-runtime/state/lead-threads";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
@@ -175,6 +180,7 @@ export function useThreadList(input: {
   readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
+  readonly leadPlacements?: LeadPlacements;
   readonly settledLimit: number;
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
@@ -200,10 +206,19 @@ export function useThreadList(input: {
     threadListInboxReturns.subscribe,
     threadListInboxReturns.getSnapshot,
   );
-  const inbox = useMemo(
+  const observedInbox = useMemo(
     () =>
       observeInbox(workingShelfEnabled && projectFolders === null ? threads : null, inboxVersion),
     [threads, workingShelfEnabled, projectFolders, inboxVersion],
+  );
+  const inbox = useMemo(
+    () =>
+      withLeadPlacements(
+        input.leadPlacements ?? NO_LEAD_PLACEMENTS,
+        observedInbox,
+        input.queuedThreadKeys,
+      ),
+    [input.leadPlacements, observedInbox, input.queuedThreadKeys],
   );
   // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
   const orderedReorderSections = useMemo(
@@ -299,7 +314,9 @@ export function useThreadList(input: {
         ...(input.environmentLabelById === undefined
           ? {}
           : { environmentLabelById: input.environmentLabelById }),
-        queuedThreadKeys: input.queuedThreadKeys,
+        ...(inbox.queuedThreadKeys === undefined
+          ? {}
+          : { queuedThreadKeys: inbox.queuedThreadKeys }),
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
@@ -333,7 +350,7 @@ export function useThreadList(input: {
       input.searchMatches,
       input.projectTitleByKey,
       input.environmentLabelById,
-      input.queuedThreadKeys,
+      inbox.queuedThreadKeys,
       input.settledLimit,
       layoutTime,
       workingShelfEnabled,

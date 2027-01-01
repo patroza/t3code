@@ -23,6 +23,7 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { isCardAnswerDraft } from "../../state/cardAnswerDraftsFork";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -391,6 +392,7 @@ import {
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { TimelineScrollKey } from "./pageScrollController";
 import { usePanelAnimationSettings } from "../../panelAnimations";
+import { useOutboxOpen } from "./useComposerOutboxFork";
 import { readHostEnvironmentId } from "../../state/primaryEnvironment";
 import {
   readEnvironmentScope,
@@ -2491,7 +2493,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     persistentDraft: questionAttachmentTarget
       ? questionVoicePersistentDraft
       : {
-          readStoredText: () => readComposerDraftPrompt(composerDraftTarget),
+          readStoredText: () =>
+            readComposerDraftPrompt(composerDraftTarget) ??
+            (isCardAnswerDraft(composerDraftTarget) ? "" : null),
           attachStoredAudio: (wav, addition) => {
             // The original editor may be gone, so read the limit now instead of from its last render.
             const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
@@ -2509,7 +2513,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             if (!attached) throw new Error(gt`Could not finish voice recording.`);
           },
           commitStoredText: (text) => {
-            const live = resolveLiveComposerDraftTarget(composerDraftTarget);
+            const live = isCardAnswerDraft(composerDraftTarget)
+              ? composerDraftTarget
+              : resolveLiveComposerDraftTarget(composerDraftTarget);
             if (live !== null) setComposerDraftPrompt(live, text);
           },
           // The route, not the draft target: a queued-message edit has a draft id but no route.
@@ -2585,12 +2591,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         : null;
   });
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
+  // Fork: an answer waits on the device until the server can be reached (state/cardAnswersFork.ts).
+  const sendNeedsConnection =
+    environmentUnavailable !== null &&
+    !activePendingProgress &&
+    !isCardAnswerDraft(composerDraftTarget);
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
     noProviderAvailable,
     sendDisabledReason,
     attachmentBlockReason,
-    environmentUnavailable: environmentUnavailable !== null,
+    environmentUnavailable: sendNeedsConnection,
   });
   const submitAfterPreparingImages = useSubmitAfterPreparingImages(
     attachmentTargetKey,
@@ -2606,8 +2617,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
-    environmentUnavailable !== null ||
+    sendNeedsConnection ||
     (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+  const outboxOpen = useOutboxOpen(
+    environmentId,
+    routeKind === "server" && !isEditingQueuedMessage && !activePendingProgress,
+  );
+  const outboxAccepts =
+    outboxOpen && hasMessageToSend && !noProviderAvailable && !projectSelectionRequired;
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const micDisabled = dictationDisabled && !speechInput.destinationDisconnected;
@@ -3170,7 +3187,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
       submissionBlocked ||
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+      (!outboxOpen && !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
     ) {
       event?.preventDefault();
       return false;
@@ -5530,7 +5547,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : isCardAnswerDraft(composerDraftTarget)
+                                ? gt`Type your answer`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     offerId={offer?.runId ?? null}
                     placeholderSuffix={
@@ -5677,7 +5696,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     compact={isComposerPrimaryActionsCompact}
-                    canOperateThread={canOperateThread}
+                    canOperateThread={canOperateThread || outboxAccepts}
                     pendingAction={pendingPrimaryAction}
                     isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
                     canInterrupt={canInterrupt}
@@ -5687,15 +5706,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     stopShortcutLabel={stopShortcutLabel}
                     voiceInputActive={voiceInputActive}
-                    isSendBusy={isSendBusy}
+                    isSendBusy={isSendBusy && !outboxAccepts}
                     isSendHeld={composerSendHeld}
                     sendDisabledReason={primaryActionSendDisabledReason}
-                    isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
+                    isEnvironmentUnavailable={primaryActionEnvironmentUnavailable && !outboxAccepts}
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={hasMessageToSend || voiceInputActive}
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
+                    isAnsweringCard={isCardAnswerDraft(composerDraftTarget)}
                     onSubmitMessage={handleSubmitMessageStable}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}

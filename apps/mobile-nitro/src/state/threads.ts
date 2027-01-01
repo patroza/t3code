@@ -1,3 +1,5 @@
+import { withInstantAnswers } from "@t3tools/client-runtime/state/instant-answers";
+import { openRequestsOf, withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
@@ -105,16 +107,21 @@ const deliveredThreadStateAtom = Atom.family((key: string) => {
 export const threadStateAtom = (environmentId: EnvironmentId, threadId: ThreadId) =>
   deliveredThreadStateAtom(scopedThreadKey({ environmentId, threadId }));
 
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom);
+export const environmentThreadDetails = withOpenRequests(
+  createEnvironmentThreadDetailAtoms(threadStateAtom),
+  (environmentId) => threadEnvironment.snapshotAtom(environmentId),
+);
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
-export const threadEnvironment = createThreadEnvironmentAtoms(
-  connectionAtomRuntime,
-  threadFamilies.snapshotAtom,
-  environmentShell.commandHistoryAtom,
+export const threadEnvironment = withInstantAnswers(
+  createThreadEnvironmentAtoms(
+    connectionAtomRuntime,
+    threadFamilies.snapshotAtom,
+    environmentShell.commandHistoryAtom,
+  ),
 );
 
 /** When the app was last opened: null in the background, 0 since its launch. */
@@ -278,7 +285,7 @@ export const environmentProjects = createEnvironmentProjectAtoms({
 
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).awakeRequestsAtom,
 });
 export const threadActiveAgentCountAtom = createThreadActiveAgentCountAtom({
   subagentsSourceAtom: environmentThreadDetails.subagentsSourceAtom,

@@ -225,6 +225,9 @@ import {
 import { resolveComposerSendPresentation } from "./sendPresentation.ts";
 import { m as mNow, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
+import { isCardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
+import { useAnsweringComposer } from "../lead-threads/AnsweringCard.tsx";
+import { voiceDraftKey } from "../../state/cardAnswerDrafts.ts";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
 import { useBarLineBeside } from "../../ui/bottomInsets.ts";
 
@@ -979,6 +982,7 @@ export const Composer = memo(function Composer(props: {
   useLayoutEffect(() => {
     if (shownDraftKey.current === draftKey) return;
     shownDraftKey.current = draftKey;
+    setError(null);
     latestReplaceDraft.current(readComposerDraft(draftKey).text);
   }, [draftKey]);
   const environmentId = props.threadRef.environmentId;
@@ -1097,14 +1101,15 @@ export const Composer = memo(function Composer(props: {
   const acceptsAudio =
     dictationEnabled && maxAudioBytes !== undefined && picks.current?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
+  const voiceKey = voiceDraftKey(draftKey, composerKey) === draftKey ? draftKey : composerKey;
   const dictation = useDictation({
     disabled: !canEdit,
-    ownerKey: composerKey,
+    ownerKey: voiceKey,
     recordingHandler:
       acceptsAudio && rawAudioEnabled
         ? (path, { signal, durationMillis }) =>
             addVoiceRecording({
-              key: composerDraftKey(props.threadRef),
+              key: voiceDraftKey(draftKey, composerDraftKey(props.threadRef)),
               environmentId,
               path,
               driver: picks.current?.driver,
@@ -1119,11 +1124,13 @@ export const Composer = memo(function Composer(props: {
         : null,
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
     readDraft: () => {
-      const loader = draftLoaders.get(composerKey);
+      const key = voiceDraftKey(draftKey, composerDraftKey(props.threadRef));
+      const shown = draftLoaders.get(composerKey);
+      const loader = shown?.draftKey === key ? shown : undefined;
       const live = loader?.editor.current?.readDocument();
-      const text = live?.text ?? readComposerDraft(composerDraftKey(props.threadRef)).text;
+      const text = live?.text ?? readComposerDraft(key).text;
       return {
-        ownerKey: composerKey,
+        ownerKey: voiceKey,
         text,
         selection: live
           ? { start: live.selectionStart, end: live.selectionEnd }
@@ -1134,11 +1141,12 @@ export const Composer = memo(function Composer(props: {
       };
     },
     commitDraft: (text, nextSelection) => {
+      const key = voiceDraftKey(draftKey, composerDraftKey(props.threadRef));
       const loader = draftLoaders.get(composerKey);
-      if (loader) {
+      if (loader?.draftKey === key) {
         loader.replace(text, nextSelection.start, nextSelection.end);
       } else {
-        setComposerDraftText(composerDraftKey(props.threadRef), text);
+        setComposerDraftText(key, text);
       }
     },
   });
@@ -1287,15 +1295,19 @@ export const Composer = memo(function Composer(props: {
     fork: local.handlesFork,
     freshSession: local.offersFreshSession && !redirectsApproval,
   });
-  const presentation = resolveComposerSendPresentation(
-    {
-      editingQueuedMessage: queuedEdit !== null,
-      running: controls?.busy === true && !draftRunsLocally,
-      canSteer: controls?.canSteer === true,
-      followUpBehavior: redirectsApproval ? "steer" : followUpBehavior,
-      deliveryDeferred: !draftRunsLocally && (!connected || (controls?.queuedCount ?? 0) > 0),
-    },
-    m,
+  const { presentation, placeholder: answerPlaceholder } = useAnsweringComposer(
+    queuedEdit?.runId ?? null,
+    editor,
+    resolveComposerSendPresentation(
+      {
+        editingQueuedMessage: queuedEdit !== null,
+        running: controls?.busy === true && !draftRunsLocally,
+        canSteer: controls?.canSteer === true,
+        followUpBehavior: redirectsApproval ? "steer" : followUpBehavior,
+        deliveryDeferred: !draftRunsLocally && (!connected || (controls?.queuedCount ?? 0) > 0),
+      },
+      m,
+    ),
   );
   const empty = !hasContent;
   const onStop = props.run?.controls.interruptibleRunId != null ? props.run.onStop : null;
@@ -1656,9 +1668,9 @@ export const Composer = memo(function Composer(props: {
   useEffect(() => {
     if (dictation.sendQueued && sendBlocked) {
       queuedFollowUp.current = null;
-      globalVoiceSession.cancelPendingSend(composerKey);
+      globalVoiceSession.cancelPendingSend(voiceKey);
     }
-  }, [dictation.sendQueued, sendBlocked, composerKey]);
+  }, [dictation.sendQueued, sendBlocked, voiceKey]);
   const sendAfterDictation = useEffectEvent(() => {
     if (!sendOpen || sendInFlightRef.current || !attachmentsCurrent()) return;
     const queued = queuedFollowUp.current;
@@ -1690,7 +1702,7 @@ export const Composer = memo(function Composer(props: {
     ? props.run?.approvals[0]?.supportsFeedback
       ? m(msg("Send feedback to decline this request"))
       : m(msg("Send a message to decline and redirect the agent"))
-    : (props.placeholder ?? m(msg("Ask anything")));
+    : (answerPlaceholder ?? props.placeholder ?? m(msg("Ask anything")));
   // What blocks sending comes before the notice, which only a send clears.
   const message = error ?? attachmentBlock ?? editExitNotice;
   const compatibility = local.provider?.compatibilityAdvisory;
@@ -2064,7 +2076,7 @@ export const Composer = memo(function Composer(props: {
           composerShowsStop={showStop}
         />
       ) : null}
-      {queuedEdit === null ? null : (
+      {queuedEdit === null || isCardAnswerRunId(queuedEdit.runId) ? null : (
         <View
           layout={{
             flexDirection: "row",
@@ -2269,7 +2281,7 @@ export const Composer = memo(function Composer(props: {
                       existingCount: keptAttachments.length,
                       fileURLs,
                       providerFailed,
-                      onFailure: () => globalVoiceSession.cancelPendingSend(composerKey),
+                      onFailure: () => globalVoiceSession.cancelPendingSend(voiceKey),
                     });
                   }
                   loadingPasteRef.current = loading;

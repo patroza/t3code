@@ -16,6 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { createLeadAsks } from "./leadAsks.ts";
 import { sameData, sameDataIgnoring } from "./sameData.ts";
 import { getShellArrayReplacementIndex } from "./shellReducer.ts";
 
@@ -843,9 +844,12 @@ export function createEnvironmentThreadShellAtoms(input: {
   const pendingSubagentRequestsAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: ReadonlyMap<ThreadId, PendingSubagentRequest> = EMPTY_SUBAGENT_REQUESTS;
     return Atom.make((get) => {
-      const rolledUp =
+      const rolledUp = leadAsks.rollUp(
+        get,
+        environmentId,
         get(delegatedSubagentRequestsAtom).get(environmentId) ??
-        get(localSubagentRequestsAtom(environmentId));
+          get(localSubagentRequestsAtom(environmentId)),
+      );
       if (rolledUp.size === 0) {
         previous = EMPTY_SUBAGENT_REQUESTS;
         return previous;
@@ -1037,6 +1041,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         } else if (thread.delegatedFrom !== undefined) {
           addChild(thread.delegatedFrom, environmentId, thread);
         }
+        leadAsks.addLed(children, environmentId, thread);
       }
     }
     return children;
@@ -1533,6 +1538,8 @@ export function createEnvironmentThreadShellAtoms(input: {
     listedThreadGroupsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
+    leadAsksAtom: leadAsks.asksAtom,
+    snoozedLeadAsksAtom: leadAsks.snoozedAsksAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),

@@ -14,6 +14,7 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { RecentSearchList } from "./RecentSearchList";
+import { useLeadPlacements } from "../../state/leadThreads";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
@@ -130,6 +131,7 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { ProjectShortcuts } from "../project-shortcuts/ProjectShortcuts";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
@@ -562,6 +564,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    leadPlacements: useLeadPlacements(),
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
@@ -973,6 +976,30 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
+  const projectShortcuts = (
+    <ProjectShortcuts
+      gutter={sidebarSurface ? 8 : 0}
+      scopes={projectScopes}
+      threads={props.threads}
+      selectedKey={props.selectedProjectKey}
+      onSelect={props.onProjectChange}
+    />
+  );
+
+  const emptyShortcuts = (
+    <View
+      className="absolute inset-x-0"
+      style={{
+        top: Platform.OS === "ios" ? contentTopInset : ANDROID_LIST_TOP_SPACER_HEIGHT,
+        paddingLeft: (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+        paddingRight:
+          (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+      }}
+    >
+      {projectShortcuts}
+    </View>
+  );
+
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
@@ -1017,6 +1044,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 ) : null}
               </View>
             </View>
+            {emptyShortcuts}
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
@@ -1030,6 +1058,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
+      {projectShortcuts}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -1110,6 +1139,7 @@ export function HomeScreen(props: HomeScreenProps) {
             >
               {listEmpty}
             </View>
+            {hasSearchQuery ? null : emptyShortcuts}
             {recentSearchesOverlay}
           </View>
         </ScreenContent>
