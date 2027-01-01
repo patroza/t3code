@@ -85,6 +85,8 @@ const only = (
         userCards: userCards.filter(isKept),
       };
 };
+const isEmpty = ({ approvals, userInputs, userCards = [] }: PendingThreadRequests) =>
+  approvals.length + userInputs.length + userCards.length === 0;
 const AS_IS: StillAsked = { of: (requests) => requests };
 
 // Beside the details, so that these keep upstream's type.
@@ -279,7 +281,9 @@ export function withOpenRequests<
     const stored = get(storedQuestionsAtom(parseThreadKey(key).environmentId));
     if (stored.isStored && !stored.hasShown()) return null;
     const requests = read() ?? null;
-    return requests && only(requests, ({ requestId }) => stored.mayShow(requestId));
+    const shown = requests && only(requests, ({ requestId }) => stored.mayShow(requestId));
+    // The lists take an empty answer for a request without a card. Null says that it is not known yet.
+    return stored.isStored && shown !== null && isEmpty(shown) ? null : shown;
   };
   const askedFamily = Atom.family((key: string) =>
     Atom.make((get) =>

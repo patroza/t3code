@@ -14,6 +14,8 @@ import type { EnvironmentShellStatus } from "./environmentShells.ts";
 // Both count from the start or the last return, whatever the connection does meanwhile.
 /** A server that cannot be reached must not hide for long what may well be open. */
 const CONNECTING_MS = 5_000;
+/** A phone may still report the connection it had while it slept. */
+const AWAY_MS = 1_000;
 /** The same for a list that does not arrive although the server is there. */
 const LOADING_MS = 30_000;
 /** How long a dropped connection leaves the lists of a machine as they are. */
@@ -111,11 +113,11 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
     if (!isLive) liveAtReturn = null;
     if (isLive && (liveAtReturn === null || answered > liveAtReturn)) isConfirmed = true;
     if (isConfirmed || isOverdue) return false;
-    if (phase === "offline" || phase === "error" || phase === "unsupported") return false;
-    const limit = connected && !isLive ? LOADING_MS : CONNECTING_MS;
+    const isAway = phase === "offline" || phase === "error" || phase === "unsupported";
+    const limit = isAway ? AWAY_MS : connected && !isLive ? LOADING_MS : CONNECTING_MS;
     const left = since + limit - now();
     if (left <= 0) {
-      isOverdue = true;
+      if (!isAway) isOverdue = true;
       return false;
     }
     refreshIn(get, left);

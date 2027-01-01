@@ -190,6 +190,7 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     // Opened without a connection, twice: what was on screen stays while the list loads slowly.
     registry.set(phase, "offline");
     registry.set(returns, 5);
+    vi.advanceTimersByTime(1_000);
     assert.deepEqual(isShown(), both);
     registry.set(returns, 6);
     vi.advanceTimersByTime(3_000);
@@ -207,6 +208,7 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
         (atom) => (registry.get(atom)?.userInputs.length ?? 0) > 0,
       );
     assert.deepEqual(isOtherShown(), none);
+    assert.isNull(registry.get(other), "an empty one reads as a request without a card");
     // Answered elsewhere, it goes with the list and never returns.
     registry.set(isAnswered, true);
     registry.set(status, "live");
@@ -221,6 +223,23 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     // Confirmed and seen before, it still waits after the next return.
     registry.set(isAnswered, false);
     registry.set(returns, 7);
+    assert.deepEqual(isShown(), none);
+
+    // A phone that still says offline for a moment on its return shows nothing that may be over.
+    registry.set(status, "cached");
+    registry.set(phase, "offline");
+    registry.set(returns, 8);
+    for (const [next, ms] of [
+      ["connecting", 100],
+      ["connected", 300],
+      ["connected", 1_500],
+    ] as const) {
+      assert.deepEqual(isShown(), none);
+      vi.advanceTimersByTime(ms);
+      registry.set(phase, next);
+    }
+    registry.set(isAnswered, true);
+    registry.set(status, "live");
     assert.deepEqual(isShown(), none);
   } finally {
     vi.useRealTimers();
