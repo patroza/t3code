@@ -170,6 +170,7 @@ describe("local gate covers the jobs a proof skips", () => {
   const coveredElsewhere = [
     "vpr check",
     "sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config",
+    "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0",
   ];
   const quote = (arg) => (arg.startsWith("!") ? `'${arg}'` : arg);
   const parity = new Set(
