@@ -21,6 +21,7 @@ export const watchStrings = {
   selectAll: msg("Select all that apply"),
   next: msg("Next"),
   previous: msg("Previous"),
+  previousQuestion: msg("Previous question"),
   optional: msg("Optional"),
   you: msg("You"),
   hasImage: msg("Includes an image. Open on iPhone to view."),
