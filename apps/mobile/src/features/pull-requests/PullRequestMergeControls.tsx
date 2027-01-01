@@ -1,3 +1,4 @@
+import { useAdminMerge } from "./useAdminMerge";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
@@ -187,6 +188,7 @@ export function PullRequestMergeControls(props: {
   const perform = async (
     action: "merge" | "enable-auto-merge" | "disable-auto-merge",
     shownHeadSha: string | undefined,
+    adminMerge = false,
   ) => {
     if (
       pending.current ||
@@ -201,6 +203,7 @@ export function PullRequestMergeControls(props: {
       input: {
         ...target.input,
         action,
+        ...(adminMerge ? { adminMerge: true } : {}),
         // A merge lands the head on screen and refuses one that moved; a stack pins its other layers.
         ...(action !== "disable-auto-merge" && shownHeadSha
           ? { expectedHeadSha: shownHeadSha }
@@ -261,6 +264,12 @@ export function PullRequestMergeControls(props: {
       );
     }
   };
+  const admin = useAdminMerge(
+    pr,
+    canMerge && !scope,
+    label,
+    (head) => void perform("merge", head, true),
+  );
   const confirm = (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
     // The overview refreshes on focus, so the alert merges the head it was opened on.
     const shownHeadSha = pr.headSha;
@@ -387,6 +396,7 @@ export function PullRequestMergeControls(props: {
                   state: id === method ? ("on" as const) : ("off" as const),
                   attributes: { disabled: !canMerge && !canAutoMerge },
                 })),
+                ...admin.items,
                 ...(canAutoMerge
                   ? [
                       {
@@ -403,7 +413,8 @@ export function PullRequestMergeControls(props: {
           if (selected) {
             setSelectedMethod(selected);
             void savePreferences({ pullRequestMergeMethod: selected });
-          } else if (id === autoAction && canAutoMerge) confirm(autoAction);
+          } else if (id === admin.id) admin.confirm();
+          else if (id === autoAction && canAutoMerge) confirm(autoAction);
         }}
       />
       {permissions.connected && !status && reason ? (

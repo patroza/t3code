@@ -526,6 +526,11 @@ export interface PullRequestProviderApi {
     readonly number?: number;
   }) => Effect.Effect<void>;
 
+  /** Head commit SHA alone, for pinning writes without reading checks or workflow runs. */
+  readonly getChangeRequestHeadSha?: (
+    input: ProviderRepositoryRef & { readonly number: number },
+  ) => Effect.Effect<string | null, PullRequestProviderError>;
+
   readonly getChangeRequestPreview?: (
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<
@@ -667,6 +672,7 @@ export interface PullRequestProviderApi {
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
       /** Hosts that can pin a merge to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
+      readonly adminMerge?: boolean;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
       readonly updateMethod?: PullRequestUpdateMethod;

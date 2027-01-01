@@ -1,4 +1,6 @@
 import {
+  GitHubActionToken,
+  makeGitHubActionToken,
   lastConnectedRoutesFromCatalog,
   markDpopTunnelFailedInCatalog,
   putRemoteDpopTokenInCatalog,
@@ -215,6 +217,7 @@ export const layer = Layer.effectContext(
         })),
     });
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
+      Context.add(GitHubActionToken, makeGitHubActionToken(catalog)),
       Context.add(HeaderAddressStore, {
         load: catalog.read.pipe(
           Effect.map((document) => document.headerAddresses ?? []),

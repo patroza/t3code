@@ -41,6 +41,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../../config.ts";
 import * as GitManager from "../../../git/GitManager.ts";
+import * as GitHubAgentPrRouting from "../../../github/GitHubAgentPrRouting.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import { PULL_REQUEST_ENDED_CLOSING } from "../../../orchestration-v2/pullRequestWatch.ts";
@@ -714,6 +715,15 @@ const make = Effect.gen(function* () {
       detail: error.message,
       ...forgeFailureReason(error),
       cause: error,
+    });
+
+  const annotateAppForgeError = (
+    error: PullRequestForgeError,
+    app: GitHubAgentPrRouting.GitHubAgentWriteAppInfo,
+  ) =>
+    new PullRequestForgeError({
+      detail: GitHubAgentPrRouting.formatAppWriteErrorDetail(error, app),
+      cause: error.cause ?? error,
     });
 
   // Layers below the target are pinned to the heads read here; the host refuses if any moved.
@@ -1436,13 +1446,16 @@ const make = Effect.gen(function* () {
             : input.includeResolved === true;
         return {
           ...identityOf(target),
-          ...(yield* readSections(
-            ref,
-            thread.worktreePath ?? project.workspaceRoot,
-            sections,
-            includeResolved,
-            cursor,
-            cursor === undefined ? input.artifact : undefined,
+          ...(yield* GitHubAgentPrRouting.withGitHubAgentRead(
+            target,
+            readSections(
+              ref,
+              thread.worktreePath ?? project.workspaceRoot,
+              sections,
+              includeResolved,
+              cursor,
+              cursor === undefined ? input.artifact : undefined,
+            ),
           )),
         };
       }).pipe(pullRequests.withSharedProjectReads),
@@ -1450,20 +1463,26 @@ const make = Effect.gen(function* () {
     pull_request_list: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestForgeError, undefined, false);
-        const listed = yield* pullRequests
-          .list({
-            projectId: thread.projectId,
-            state: input.state ?? "open",
-            involvement: input.involvement ?? "all",
-            limit: input.limit ?? 30,
-            cutToLimit: true,
-            brief: true,
-            ...(input.query === undefined ? {} : { query: input.query }),
-            ...(input.cursor === undefined
-              ? {}
-              : { cursors: yield* listCursors.decode(input.cursor) }),
-          })
-          .pipe(Effect.mapError(forgeFailure));
+        const project = yield* projectOf(thread, PullRequestForgeError).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        const listed = yield* GitHubAgentPrRouting.withGitHubAgentRead(
+          GitHubAgentPrRouting.projectGitHubTarget(project),
+          pullRequests
+            .list({
+              projectId: thread.projectId,
+              state: input.state ?? "open",
+              involvement: input.involvement ?? "all",
+              limit: input.limit ?? 30,
+              cutToLimit: true,
+              brief: true,
+              ...(input.query === undefined ? {} : { query: input.query }),
+              ...(input.cursor === undefined
+                ? {}
+                : { cursors: yield* listCursors.decode(input.cursor) }),
+            })
+            .pipe(Effect.mapError(forgeFailure)),
+        );
         const failure = listed.errors[0];
         if (listed.entries.length === 0 && failure !== undefined) {
           return yield* new PullRequestForgeError({
@@ -1610,9 +1629,18 @@ const make = Effect.gen(function* () {
               : pushHooksRefused(answer);
           }
         });
-        const created = yield* fullAccess
-          ? create().pipe(Effect.catchTags({ GitPushHooksUnapprovedError: createFailure }))
-          : createOnceApproved;
+        const { value: created, actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
+          GitHubAgentPrRouting.projectGitHubTarget(project),
+          {
+            cwd,
+            mapAuthError: createFailure,
+            mapAppError: (error, app) =>
+              error._tag === "PullRequestForgeError" ? annotateAppForgeError(error, app) : error,
+          },
+          fullAccess
+            ? create().pipe(Effect.catchTags({ GitPushHooksUnapprovedError: createFailure }))
+            : createOnceApproved,
+        );
         if (created.url === undefined) {
           return yield* new PullRequestForgeError({
             detail: `The host accepted the PR but does not list it yet. Find it with pull_request_list.${created.notDrafted === undefined ? "" : " It was not made a draft."}`,
@@ -1650,6 +1678,7 @@ const make = Effect.gen(function* () {
         return {
           ...identityOf(target),
           headBranch: created.headBranch,
+          ...(actor === undefined ? {} : { actor }),
           created: created.status === "created",
           ...(stack === null
             ? {}
@@ -1683,45 +1712,55 @@ const make = Effect.gen(function* () {
             detail: "Pass title, body, ready, state, addLabels, removeLabels, or requestReviewers.",
           });
         }
-        const { target, ref } = yield* locate(input);
-        if (input.title !== undefined || input.body !== undefined) {
-          yield* pullRequests
-            .update({
-              ...ref,
-              ...(input.title === undefined ? {} : { title: input.title }),
-              ...(input.body === undefined ? {} : { body: input.body }),
-            })
-            .pipe(Effect.mapError(forgeFailure));
-        }
-        for (const [labels, applied] of [
-          [input.addLabels, true],
-          [input.removeLabels, false],
-        ] as const) {
-          if (labels !== undefined) {
-            yield* pullRequests
-              .setLabels({ ...ref, labels, applied })
-              .pipe(Effect.mapError(forgeFailure));
-          }
-        }
-        if (input.requestReviewers !== undefined) {
-          const reviewers = yield* Effect.forEach(input.requestReviewers, (name) =>
-            reviewerNamed(ref, name),
-          );
-          yield* pullRequests
-            .requestReviewers({ ...ref, reviewers, requested: true })
-            .pipe(Effect.mapError(forgeFailure));
-        }
-        if (input.ready !== undefined) {
-          yield* pullRequests
-            .runAction({ ...ref, action: input.ready ? "ready" : "draft" })
-            .pipe(Effect.mapError(forgeFailure));
-        }
-        if (input.state !== undefined) {
-          yield* pullRequests
-            .runAction({ ...ref, action: input.state === "closed" ? "close" : "reopen" })
-            .pipe(Effect.mapError(forgeFailure));
-        }
-        return identityOf(target);
+        const { project, target, ref } = yield* locate(input);
+        const { actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
+          target,
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
+          Effect.gen(function* () {
+            if (input.title !== undefined || input.body !== undefined) {
+              yield* pullRequests
+                .update({
+                  ...ref,
+                  ...(input.title === undefined ? {} : { title: input.title }),
+                  ...(input.body === undefined ? {} : { body: input.body }),
+                })
+                .pipe(Effect.mapError(forgeFailure));
+            }
+            for (const [labels, applied] of [
+              [input.addLabels, true],
+              [input.removeLabels, false],
+            ] as const) {
+              if (labels !== undefined) {
+                yield* pullRequests
+                  .setLabels({ ...ref, labels, applied })
+                  .pipe(Effect.mapError(forgeFailure));
+              }
+            }
+            if (input.requestReviewers !== undefined) {
+              const reviewers = yield* Effect.forEach(input.requestReviewers, (name) =>
+                reviewerNamed(ref, name),
+              );
+              yield* pullRequests
+                .requestReviewers({ ...ref, reviewers, requested: true })
+                .pipe(Effect.mapError(forgeFailure));
+            }
+            if (input.ready !== undefined) {
+              yield* pullRequests
+                .runAction({ ...ref, action: input.ready ? "ready" : "draft" })
+                .pipe(Effect.mapError(forgeFailure));
+            }
+            if (input.state !== undefined) {
+              yield* pullRequests
+                .runAction({ ...ref, action: input.state === "closed" ? "close" : "reopen" })
+                .pipe(Effect.mapError(forgeFailure));
+            }
+          }),
+        );
+        return { ...identityOf(target), ...(actor === undefined ? {} : { actor }) };
       }),
     ),
     pull_request_respond: McpToolAccess.writesWithCapability((input) =>
@@ -1739,30 +1778,41 @@ const make = Effect.gen(function* () {
             detail: "resolved needs reviewThreadId.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { project, target, ref } = yield* locate(input);
         const { body, resolved, reviewThreadId } = input;
-        if (reviewThreadId !== undefined) {
-          const { resolutionError } = yield* pullRequests
-            .respondToThread({
-              ...ref,
-              threadId: reviewThreadId,
-              ...(body === undefined ? {} : { body }),
-              ...(resolved === undefined ? {} : { resolved }),
-            })
-            .pipe(Effect.mapError(forgeFailure));
-          if (resolutionError !== undefined) {
-            return yield* new PullRequestForgeError({
-              // A retry with the body would post the reply twice.
-              detail: `The reply was posted, but setting resolved failed: ${resolutionError.message} Retry without body.`,
-              ...forgeFailureReason(resolutionError),
-              cause: resolutionError,
-            });
-          }
-        } else if (body !== undefined) {
-          yield* pullRequests.comment({ ...ref, body }).pipe(Effect.mapError(forgeFailure));
-        }
+        const { actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
+          target,
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
+          Effect.gen(function* () {
+            if (reviewThreadId !== undefined) {
+              const { resolutionError } = yield* pullRequests
+                .respondToThread({
+                  ...ref,
+                  threadId: reviewThreadId,
+                  ...(body === undefined ? {} : { body }),
+                  ...(resolved === undefined ? {} : { resolved }),
+                })
+                .pipe(Effect.mapError(forgeFailure));
+              if (resolutionError !== undefined) {
+                return yield* new PullRequestForgeError({
+                  // A retry with the body would post the reply twice.
+                  detail: `The reply was posted, but setting resolved failed: ${resolutionError.message} Retry without body.`,
+                  ...forgeFailureReason(resolutionError),
+                  cause: resolutionError,
+                });
+              }
+            } else if (body !== undefined) {
+              yield* pullRequests.comment({ ...ref, body }).pipe(Effect.mapError(forgeFailure));
+            }
+          }),
+        );
         return {
           ...identityOf(target),
+          ...(actor === undefined ? {} : { actor }),
           replied: body !== undefined,
           resolved: resolved ?? null,
         };
@@ -1776,140 +1826,174 @@ const make = Effect.gen(function* () {
               "Approving needs expectedHeadSha: the headSha pull_request_read reported for the commits you reviewed.",
           });
         }
-        const { target, ref } = yield* locate(input);
-        const comments = yield* reviewComments(ref, input.comments ?? []);
-        yield* pullRequests
-          .submitReview({
-            ...ref,
-            verdict: input.verdict,
-            body: input.body ?? "",
-            comments,
-            ...(input.expectedHeadSha === undefined
-              ? {}
-              : { expectedHeadSha: input.expectedHeadSha }),
-          })
-          .pipe(Effect.mapError(forgeFailure));
-        return identityOf(target);
+        const { project, target, ref } = yield* locate(input);
+        const { actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
+          target,
+          {
+            cwd: project.workspaceRoot,
+            role: "reviewer",
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
+          Effect.gen(function* () {
+            const comments = yield* reviewComments(ref, input.comments ?? []);
+            yield* pullRequests
+              .submitReview({
+                ...ref,
+                verdict: input.verdict,
+                body: input.body ?? "",
+                comments,
+                ...(input.expectedHeadSha === undefined
+                  ? {}
+                  : { expectedHeadSha: input.expectedHeadSha }),
+              })
+              .pipe(Effect.mapError(forgeFailure));
+          }),
+        );
+        return { ...identityOf(target), ...(actor === undefined ? {} : { actor }) };
       }),
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { thread, target, ref } = yield* locate(input);
-        const landsStack = yield* pullRequests.mergeLandsStack(ref);
-        const stack =
-          input.stack === true && !landsStack ? yield* stackMergeScope(ref, input) : undefined;
-        // Some hosts merge lower layers implicitly and remove them from the stack as they land.
-        let layers: ReadonlyArray<{ readonly number: number }> = stack?.expectedStackHeads ?? [
+        const { project, thread, target, ref } = yield* locate(input);
+        const { value: after, actor } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
           target,
-        ];
-        if (landsStack) {
-          // Without a choice, a failed read must not refuse the merge.
-          const implicit = yield* pullRequests
-            .stack(ref, { bypassCache: true, includeDetails: false })
-            .pipe(
-              Effect.catch((error) =>
-                input.settleThread === undefined
-                  ? Effect.succeed(null)
-                  : Effect.fail(forgeFailure(error)),
-              ),
-            );
-          const end = implicit?.layers.findIndex((layer) => layer.number === target.number) ?? -1;
-          if (implicit && end > 0) {
-            layers = [
-              ...implicit.layers.slice(0, end).filter((layer) => layer.state === "open"),
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
+          Effect.gen(function* () {
+            const landsStack = yield* pullRequests.mergeLandsStack(ref);
+            const stack =
+              input.stack === true && !landsStack ? yield* stackMergeScope(ref, input) : undefined;
+            // Some hosts merge lower layers implicitly and remove them from the stack as they land.
+            let layers: ReadonlyArray<{ readonly number: number }> = stack?.expectedStackHeads ?? [
               target,
             ];
-          }
-        }
-        const summary = yield* pullRequests
-          .runAction({
-            replyWithSummary: true,
-            ...ref,
-            action: input.auto === true ? "enable-auto-merge" : "merge",
-            expectedHeadSha: input.expectedHeadSha,
-            ...(input.method === undefined ? {} : { mergeMethod: input.method }),
-            ...stack,
-          })
-          .pipe(Effect.mapError(forgeFailure));
-        // Save the choice even when the host queued the merge or its read-back fails.
-        // A local error after acceptance must never invite another merge.
-        const { settleThread } = input;
-        const saved = yield* commandId("merge-settlement", thread.id).pipe(
-          Effect.flatMap((id) =>
-            engine.dispatch({
-              type: "thread.pull-request.merge-settlement",
-              commandId: id,
-              threadId: thread.id,
-              pullRequests: layers.map(({ number }) => ({
-                host: target.host,
-                repository: target.repository,
-                number,
-              })),
-              settleThread: settleThread ?? null,
-            }),
-          ),
-          Effect.as(true),
-          Effect.catchCause((cause) =>
-            Effect.logWarning(
-              "Failed to save the thread preference after the host accepted the merge request",
-              { threadId: thread.id, ...identityOf(target), settleThread },
-              cause,
-            ).pipe(Effect.as(settleThread === undefined)),
-          ),
-        );
-        const identity = {
-          ...identityOf(target),
-          ...(!saved
-            ? {
-                next:
-                  "The host accepted the merge request but the thread preference was not saved. Do not merge again. " +
-                  (settleThread === false
-                    ? "Use t3_thread_organize unsettle to keep the thread open."
-                    : "This thread may stay open."),
+            if (landsStack) {
+              // Without a choice, a failed read must not refuse the merge.
+              const implicit = yield* pullRequests
+                .stack(ref, { bypassCache: true, includeDetails: false })
+                .pipe(
+                  Effect.catch((error) =>
+                    input.settleThread === undefined
+                      ? Effect.succeed(null)
+                      : Effect.fail(forgeFailure(error)),
+                  ),
+                );
+              const end =
+                implicit?.layers.findIndex((layer) => layer.number === target.number) ?? -1;
+              if (implicit && end > 0) {
+                layers = [
+                  ...implicit.layers.slice(0, end).filter((layer) => layer.state === "open"),
+                  target,
+                ];
               }
-            : {}),
-        };
-        const mergeResult = (state: PullRequestState) => ({
-          ...identity,
-          state,
-          ...(saved && settleThread !== false && state === "merged"
-            ? { next: PULL_REQUEST_ENDED_CLOSING }
-            : {}),
-        });
-        if (summary?.state === "merged") return mergeResult(summary.state);
-        // The host has acted by now, so a failed read is not a failed merge: an error here
-        // would invite a second merge.
-        return yield* pullRequests.summary({ ...ref, allowStale: false }).pipe(
-          Effect.match({
-            onSuccess: ({ state }) => mergeResult(state),
-            onFailure: (error) => ({
+            }
+            const summary = yield* pullRequests
+              .runAction({
+                replyWithSummary: true,
+                ...ref,
+                action: input.auto === true ? "enable-auto-merge" : "merge",
+                expectedHeadSha: input.expectedHeadSha,
+                ...(input.method === undefined ? {} : { mergeMethod: input.method }),
+                ...stack,
+              })
+              .pipe(Effect.mapError(forgeFailure));
+            // Save the choice even when the host queued the merge or its read-back fails.
+            // A local error after acceptance must never invite another merge.
+            const { settleThread } = input;
+            const saved = yield* commandId("merge-settlement", thread.id).pipe(
+              Effect.flatMap((id) =>
+                engine.dispatch({
+                  type: "thread.pull-request.merge-settlement",
+                  commandId: id,
+                  threadId: thread.id,
+                  pullRequests: layers.map(({ number }) => ({
+                    host: target.host,
+                    repository: target.repository,
+                    number,
+                  })),
+                  settleThread: settleThread ?? null,
+                }),
+              ),
+              Effect.as(true),
+              Effect.catchCause((cause) =>
+                Effect.logWarning(
+                  "Failed to save the thread preference after the host accepted the merge request",
+                  { threadId: thread.id, ...identityOf(target), settleThread },
+                  cause,
+                ).pipe(Effect.as(settleThread === undefined)),
+              ),
+            );
+            const identity = {
+              ...identityOf(target),
+              ...(!saved
+                ? {
+                    next:
+                      "The host accepted the merge request but the thread preference was not saved. Do not merge again. " +
+                      (settleThread === false
+                        ? "Use t3_thread_organize unsettle to keep the thread open."
+                        : "This thread may stay open."),
+                  }
+                : {}),
+            };
+            const mergeResult = (state: PullRequestState) => ({
               ...identity,
-              state: null,
-              note: `${input.auto === true ? "Auto-merge is on" : "The host accepted the merge"}, but reading the PR afterwards failed: ${error.message} Do not ${input.auto === true ? "enable it" : "merge"} again. pull_request_read shows its state.`,
-            }),
+              state,
+              ...(saved && settleThread !== false && state === "merged"
+                ? { next: PULL_REQUEST_ENDED_CLOSING }
+                : {}),
+            });
+            if (summary?.state === "merged") return mergeResult(summary.state);
+            // The host has acted by now, so a failed read is not a failed merge: an error here
+            // would invite a second merge.
+            return yield* pullRequests.summary({ ...ref, allowStale: false }).pipe(
+              Effect.match({
+                onSuccess: ({ state }) => mergeResult(state),
+                onFailure: (error) => ({
+                  ...identity,
+                  state: null,
+                  note: `${input.auto === true ? "Auto-merge is on" : "The host accepted the merge"}, but reading the PR afterwards failed: ${error.message} Do not ${input.auto === true ? "enable it" : "merge"} again. pull_request_read shows its state.`,
+                }),
+              }),
+            );
           }),
         );
+        return { ...after, ...(actor === undefined ? {} : { actor }) };
       }),
     ),
     ci_logs: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const { target, ref } = yield* locate(input);
-        const checks = yield* pullRequests
-          .checkLogs({
-            ...ref,
-            tailLines: input.tailLines ?? 200,
-            ...(input.check === undefined ? {} : { check: input.check }),
-          })
-          .pipe(Effect.mapError(forgeFailure));
+        const checks = yield* GitHubAgentPrRouting.withGitHubAgentRead(
+          target,
+          pullRequests
+            .checkLogs({
+              ...ref,
+              tailLines: input.tailLines ?? 200,
+              ...(input.check === undefined ? {} : { check: input.check }),
+            })
+            .pipe(Effect.mapError(forgeFailure)),
+        );
         return { ...identityOf(target), checks };
       }),
     ),
     ci_rerun: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { thread, target, ref } = yield* locate(input);
-        const checks = yield* pullRequests
-          .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
-          .pipe(Effect.mapError(forgeFailure));
+        const { thread, project, target, ref } = yield* locate(input);
+        const { value: checks } = yield* GitHubAgentPrRouting.withGitHubAgentWrite(
+          target,
+          {
+            cwd: project.workspaceRoot,
+            mapAuthError: forgeFailure,
+            mapAppError: annotateAppForgeError,
+          },
+          pullRequests
+            .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
+            .pipe(Effect.mapError(forgeFailure)),
+        );
         // Like a push, a rerun makes a watch's finished checks stale, so the thread keeps working
         // until a read sees them run. The rerun already happened, so a failed reopen only logs.
         if (
