@@ -117,6 +117,11 @@ struct Destination: Equatable {
   let environment: String
   let ref: String
 
+  init(environment: String, ref: String) {
+    self.environment = environment
+    self.ref = ref
+  }
+
   init?(_ info: [AnyHashable: Any]) {
     guard let body = info["body"] as? [String: Any],
       let notice = body["leadNotify"] as? [String: Any],
@@ -132,8 +137,19 @@ struct QuestionDraft: Equatable {
   var customText: String = ""
 }
 
+/// The question on the screen, and what the user entered for it.
+struct OpenQuestion {
+  let destination: Destination
+  var drafts: [String: QuestionDraft] = [:]
+  /// Sent, and nobody has said yet whether it counted.
+  var unconfirmed: [String: Any]?
+  /// That answer in words.
+  var said: String?
+}
+
 /// What has to outlive the app: watchOS ends it soon after the wrist goes down.
 enum WatchMemory {
+  private static let openKey = "t3code.watch.open"
   private static let overKey = "t3code.watch.over"
   private static let unsentKey = "t3code.watch.unsent"
 
@@ -150,6 +166,34 @@ enum WatchMemory {
   static var unsent: String? {
     get { UserDefaults.standard.string(forKey: unsentKey) }
     set { UserDefaults.standard.set(newValue, forKey: unsentKey) }
+  }
+
+  static var open: OpenQuestion? {
+    get {
+      guard let kept = UserDefaults.standard.dictionary(forKey: openKey),
+        let environment = kept["environment"] as? String, let ref = kept["ref"] as? String else { return nil }
+      let drafts = kept["drafts"] as? [String: [String: Any]] ?? [:]
+      return OpenQuestion(
+        destination: Destination(environment: environment, ref: ref),
+        drafts: drafts.mapValues {
+          QuestionDraft(
+            selectedValues: $0["selected"] as? [String] ?? [], customText: $0["text"] as? String ?? "")
+        },
+        unconfirmed: kept["unconfirmed"] as? [String: Any],
+        said: kept["said"] as? String
+      )
+    }
+    set {
+      guard let newValue else { return UserDefaults.standard.removeObject(forKey: openKey) }
+      var kept: [String: Any] = [
+        "environment": newValue.destination.environment,
+        "ref": newValue.destination.ref,
+        "drafts": newValue.drafts.mapValues { ["selected": $0.selectedValues, "text": $0.customText] as [String: Any] },
+      ]
+      kept["unconfirmed"] = newValue.unconfirmed
+      kept["said"] = newValue.said
+      UserDefaults.standard.set(kept, forKey: openKey)
+    }
   }
 }
 
@@ -265,12 +309,32 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     self.transport = Self.makeTransport()
     super.init()
     Self.shared = self
+    UNUserNotificationCenter.current().delegate = self
+    transport.configure(delegate: self)
+    let open = WatchMemory.open.flatMap { WatchMemory.isOver($0.destination.ref) ? nil : $0 }
     if let kept = WatchMemory.unsent {
       unsent = kept
       screen = .over
+      next = open.map { ($0.destination, NotificationPreview(title: "", subtitle: "", body: "")) }
+    } else if let open {
+      destination = open.destination
+      drafts = open.drafts
+      unconfirmed = open.unconfirmed
+      said = open.said
+      // The server is asked first, so a question that is over does not come back.
+      load()
     }
-    UNUserNotificationCenter.current().delegate = self
-    transport.configure(delegate: self)
+  }
+
+  private func keep(isOpen: Bool = true) {
+    if let next {
+      WatchMemory.open = next.destination.map { OpenQuestion(destination: $0) }
+    } else {
+      WatchMemory.open = !isOpen ? nil : destination.map {
+        OpenQuestion(
+          destination: $0, drafts: drafts, unconfirmed: unconfirmed, said: unconfirmed == nil ? nil : said)
+      }
+    }
   }
 
   func userNotificationCenter(
@@ -301,6 +365,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     DispatchQueue.main.async {
       if self.unsent != nil {
         self.next = target == self.destination ? nil : (target, noticePreview)
+        self.keep(isOpen: false)
         completion?()
         return
       }
@@ -319,6 +384,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
       self.destination = target
       self.preview = noticePreview
       self.contextState = .idle
+      self.keep()
       guard target != nil else {
         self.screen = .openOnPhone
         completion?()
@@ -375,7 +441,8 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   }
 
   private var unreachable: Screen {
-    destination.map { WatchMemory.isOver($0.ref) } == true ? .over : .unavailable
+    if unconfirmed != nil { return .uncertain }
+    return destination.map { WatchMemory.isOver($0.ref) } == true ? .over : .unavailable
   }
 
   /// Nothing tells the watch that a question was answered elsewhere, so it asks while it shows one.
@@ -417,12 +484,15 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     turnedDown = answer
     let texts = (answer.map { [$0] } ?? []) + typed(besides: answer)
     unsent = texts.isEmpty ? nil : texts.joined(separator: "\n")
+    unconfirmed = nil
+    keep(isOpen: false)
     screen = .over
   }
 
   private func typed(besides answer: String?) -> [String] {
-    (card?.questions ?? []).compactMap { question -> String? in
-      let text = drafts[question.id]?.customText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    // After a restart there is no card yet.
+    (card?.questions.map(\.id) ?? drafts.keys.sorted()).compactMap { id -> String? in
+      let text = drafts[id]?.customText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       return text.isEmpty || answer?.contains(text) == true ? nil : text
     }
   }
@@ -431,9 +501,12 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     drafts[question.id] = draft
     switch screen {
     // The input was still open when the question ended.
-    case .over, .idle, .accepted:
+    case .over, .idle:
       if !typed(besides: turnedDown).isEmpty { close(turnedDown: turnedDown) }
-    default: break
+    case .accepted:
+      // The system may hand in once more what the accepted answer already carried.
+      if typed(besides: said).isEmpty { drafts = [:] } else { close() }
+    default: keep()
     }
   }
 
@@ -526,6 +599,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
     guard case .question(let card) = screen, target == destination else { return }
     said = Self.words(value, in: card)
     unconfirmed = value
+    keep()
     request(value)
   }
 
@@ -566,8 +640,10 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
           let left = self.typed(besides: self.said)
           self.drafts = self.drafts.filter { left.contains($0.value.customText.trimmingCharacters(in: .whitespacesAndNewlines)) }
           if !left.isEmpty { return self.close() }
+          self.keep(isOpen: false)
         case .refused:
           self.unconfirmed = nil
+          self.keep()
         case .over where sending:
           self.unconfirmed = nil
           self.close(turnedDown: self.said)
@@ -1083,14 +1159,14 @@ struct QuestionView: View {
                   let option = question.options[index]
                   let selected = isSelected(option, in: question)
                   Button {
+                    // Also drops text typed before, as the option replaces it.
+                    toggleOption(option, in: question)
                     if card.isSimpleSingleChoice {
                       if card.version >= 2 {
                         model.answer(["answers": [question.id: option.resolvedValue]], for: target)
                       } else {
                         model.answer(["choice": index + 1], for: target)
                       }
-                    } else {
-                      toggleOption(option, in: question)
                     }
                   } label: {
                     HStack(alignment: .top, spacing: 6) {
