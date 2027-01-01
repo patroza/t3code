@@ -14,6 +14,7 @@ import {
 import { isLeadThread, isLedByTag, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { getThreadWithoutLinks } from "./ThreadWithoutLinksFork.ts";
@@ -28,19 +29,33 @@ const same = (
 ) => left.environmentId === right.environmentId && left.threadId === right.threadId;
 
 const iso = (at: DateTime.Utc | null | undefined) => (at == null ? null : DateTime.formatIso(at));
-const time = (at: string | null) => (at === null ? null : DateTime.makeUnsafe(at));
+/** A place can come from another machine, so its times may be anything. */
+const time = (at: string | null) =>
+  at === null ? null : Option.getOrNull(Option.map(DateTime.make(at), DateTime.toUtc));
 
 /** A copy that a fork or a subagent starts with says nothing about that thread. */
 export const placeOf = (
   thread: Pick<OrchestrationV2AppThread, "id" | "leadPlace">,
 ): LeadPlace | undefined => (thread.leadPlace?.of === thread.id ? thread.leadPlace : undefined);
 
-/** The lead the thread is under now, or the parent on another machine that started it. */
-const currentLead = (thread: OrchestrationV2AppThread): LeadRef | null => {
-  if (thread.delegatedFrom != null) return thread.delegatedFrom;
-  const lead = placeOf(thread)?.lead;
-  return lead !== undefined && ledByTag(lead.threadId) === ledByTagOf(thread) ? lead : null;
+/**
+ * The lead the thread's tag names, as far as the thread itself knows it. A thread that a lead on
+ * another machine started keeps that one in `delegatedFrom`, whatever lead the user chose.
+ */
+export const chosenLead = (
+  thread: Pick<OrchestrationV2AppThread, "id" | "leadPlace" | "delegatedFrom" | "tags" | "lineage">,
+): LeadRef | null => {
+  const tag = ledByTagOf(thread);
+  return (
+    [placeOf(thread)?.lead, thread.delegatedFrom].find(
+      (lead) => lead != null && ledByTag(lead.threadId) === tag,
+    ) ?? null
+  );
 };
+
+/** The lead the thread is under now, or the parent on another machine that started it. */
+const currentLead = (thread: OrchestrationV2AppThread): LeadRef | null =>
+  ledByTagOf(thread) === null ? (thread.delegatedFrom ?? null) : chosenLead(thread);
 
 /** What to remember when the thread goes under a lead. Undefined leaves what it has. */
 export function placeUnder(
@@ -51,6 +66,7 @@ export function placeUnder(
     readonly leadParent?: OrchestrationV2DelegatedFrom | undefined;
     readonly leadBefore?: string | undefined;
   },
+  now: DateTime.Utc,
 ): LeadPlace | undefined {
   const { leadParent: lead } = command;
   if (!isLedByTag(command.tag) || !command.tagged || lead === undefined) return undefined;
@@ -60,10 +76,12 @@ export function placeUnder(
   if (command.leadBefore !== undefined || ledByTagOf(before) === command.tag)
     return known === undefined ? undefined : { ...known, lead };
   const last = currentLead(before);
+  const since = DateTime.formatIso(now);
   if (ledByTagOf(before) === null && last === null) {
     return {
       of: before.id,
       lead,
+      since,
       leads: [],
       // One that is a lead itself keeps its row, so the user sees what changes there meanwhile.
       ...(isLeadThread(before)
@@ -81,6 +99,7 @@ export function placeUnder(
   return {
     of: before.id,
     lead,
+    since,
     // Each once, or going back and forth would make the way out longer each time.
     leads: [...(known?.leads ?? []), ...(last === null ? [] : [last])]
       .filter(
@@ -162,20 +181,26 @@ export const readOldPlace = Effect.fn("LeadOldPlace.read")(function* (
   return { place, lead, group: members.threads[0]?.group ?? null } satisfies OldPlace;
 });
 
-/** Puts a thread that was just taken out of its lead back where it was. */
+/**
+ * Puts a thread that was just taken out of its lead back where it was. `keepsParent`: its
+ * `delegatedFrom` is not that lead but the one on another machine that started it.
+ */
 export function withOldPlace<Thread extends OrchestrationV2AppThread>(
   thread: Thread,
   { place, lead, group }: OldPlace,
+  now: DateTime.Utc,
+  keepsParent: boolean,
 ): Thread {
   const { leadPlace: _place, ...rest } = thread;
   if (lead !== null) {
-    const isStillIts = thread.delegatedFrom != null && same(thread.delegatedFrom, lead);
+    const since = DateTime.formatIso(now);
+    const isStillIts = keepsParent && thread.delegatedFrom?.threadId === lead.threadId;
     return {
       ...rest,
-      leadPlace: { ...place, lead, leads: place.leads.slice(0, -1) },
+      leadPlace: { ...place, lead, since, leads: place.leads.slice(0, -1) },
       // A thread its lead on another machine started never lost that parent, and needs no tag.
       ...(isStillIts ? {} : { tags: [...(thread.tags ?? []), ledByTag(lead.threadId)] }),
-      ...(isStillIts || isLeadThread(thread) ? {} : { delegatedFrom: lead }),
+      ...(keepsParent || isLeadThread(thread) ? {} : { delegatedFrom: lead }),
     } as unknown as Thread;
   }
   const { own } = place;

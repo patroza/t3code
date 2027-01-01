@@ -119,11 +119,30 @@ it("remembers the place a thread had, and only its own", () => {
   assert.deepEqual(put.leadPlace?.leads, []);
 });
 
+it("keeps the lead on another machine that started the thread", () => {
+  // P started it, then the user put it under B1 and C.
+  const [p, b1, c] = [parent(leadId), parent(otherId), parent(ThreadId.make("third"))];
+  const first = setTag(thread({ delegatedFrom: p }), ledByTag(b1.threadId), true, b1);
+  const second = setTag(first, ledByTag(c.threadId), true, c);
+  assert.deepEqual(second.leadPlace?.leads, [p, b1]);
+  const out = (before: OrchestrationV2AppThread, tag: string, lead: typeof p | null) =>
+    withLeadParent(before, { ...before, tags: ["mine"] }, { tag, tagged: false }, now, {
+      place: before.leadPlace!,
+      lead,
+      group: null,
+    });
+  const back = out(second, ledByTag(c.threadId), b1);
+  assert.deepEqual([back.tags, back.delegatedFrom], [["mine", ledByTag(b1.threadId)], p]);
+  // P is off, so nobody can say that it is still a lead. It is its parent all the same.
+  const own = out(back, ledByTag(b1.threadId), null);
+  assert.deepEqual([own.tags, own.delegatedFrom, own.leadPlace], [["mine"], p, undefined]);
+});
+
 it("does not wake a settled or snoozed thread by giving its pin back", () => {
   const before = thread({ pinnedAt: now, pinOrderKey: "a1" });
   const place = setTag(before, ledByTag(leadId), true, parent(leadId)).leadPlace!;
   const out = (over: Partial<OrchestrationV2AppThread>) =>
-    withOldPlace(thread(over), { place, lead: null, group: null }).pinnedAt;
+    withOldPlace(thread(over), { place, lead: null, group: null }, now, false).pinnedAt;
   assert.isNotNull(out({}));
   assert.isNull(out({ settledOverride: "settled" }));
   assert.isNull(out({ snoozedUntil: now }));

@@ -17,6 +17,8 @@ export const leadPlaceOf = <Group extends Schema.Top>(group: Group) =>
     of: ThreadId,
     /** The lead it is under now. One that is a lead itself has no other record of its machine. */
     lead: LeadRef,
+    /** Since when, as an ISO string. What the user wrote before that is not for this lead. */
+    since: Schema.optionalKey(Schema.String),
     /** The leads it was under before that one, the latest last. */
     leads: Schema.Array(LeadRef),
     /** How its own row was, if it had one of its own that was hidden. Times are ISO strings. */
@@ -40,13 +42,18 @@ export const LiveLead = Schema.Struct({
 });
 export type LiveLead = typeof LiveLead.Type;
 
-/** What the user wrote to a thread under a lead, for that lead. */
+export const MAX_SAID_TITLE = 300;
+
+/**
+ * What the user wrote to a thread under a lead, for that lead. It can come from another machine and
+ * goes into a prompt, so nothing in it may be free text without a limit.
+ */
 export const SaidToThread = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
-  title: Schema.String,
+  title: Schema.String.check(Schema.isMaxLength(MAX_SAID_TITLE)),
   messageId: MessageId,
-  at: Schema.String,
+  at: Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/)),
   text: Schema.String.check(Schema.isMaxLength(600)),
   /** `text` is only the start of it. */
   isShortened: Schema.Boolean,

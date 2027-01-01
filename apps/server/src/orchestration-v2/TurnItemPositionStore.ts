@@ -6,6 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { isLeadNote } from "./LeadHeardFork.ts";
+
 export class TurnItemPositionStoreError extends Schema.TaggedError<TurnItemPositionStoreError>()(
   "TurnItemPositionStoreError",
   {
@@ -116,6 +118,7 @@ export const positionInput = (
     item.type === "error")
     ? { placement: "newest_run" as const }
     : {}),
+  ...(isLeadNote(item) ? { placement: "newest_run" as const } : {}),
 });
 
 export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlClient> = Layer.effect(

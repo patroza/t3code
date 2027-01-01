@@ -45,7 +45,7 @@ import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import { childOf } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import { cutFirst, isQuestionWake } from "../../orchestration-v2/ThreadMoveGuardFork.ts";
 import { latestBriefText, userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
-import { NOTICES, untold } from "../../orchestration-v2/LeadHeardFork.ts";
+import { isLeadNote, NOTICES } from "../../orchestration-v2/LeadHeardFork.ts";
 import {
   alreadyIntentionallyHeld,
   isRestartHeld,
@@ -482,6 +482,20 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** The notes of what the user wrote to threads of this lead, at the time each came in. */
+  const heard = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], NOTICES);
+    return turnItems
+      .filter(isLeadNote)
+      .map(({ message, leadHeard, startedAt, updatedAt }): MovedMessage => ({
+        role: "user",
+        text: message,
+        createdAt: DateTime.formatIso(startedAt ?? updatedAt),
+        sender: { createdBy: "agent", creationSource: "server" },
+        heard: leadHeard,
+      }));
+  });
+
   /**
    * All the user typed and was told, and the newest of everything else, oldest first and without
    * a message going twice.
@@ -510,7 +524,9 @@ const make = Effect.gen(function* () {
     const tail = input.recent.filter((message) => isReport(message) || kept.has(message));
     const newestAt = all.at(-1)?.message.createdAt;
     const entries: Array<{ readonly messageId?: string; readonly message: MovedMessage }> = [];
-    const said = (yield* saidToUser(input.threadId)).values();
+    const said = [...(yield* saidToUser(input.threadId)), ...(yield* heard(input.threadId))]
+      .toSorted((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
+      .values();
     let nextSaid = said.next();
     const sayUntil = (at: string | undefined) => {
       while (nextSaid.done !== true && (at === undefined || nextSaid.value.createdAt <= at)) {
@@ -616,9 +632,6 @@ const make = Effect.gen(function* () {
               return place === undefined ? { number, at, text } : { number, at, message: place };
             },
           ),
-          heard: untold(
-            (yield* threads.getThreadRecords(thread.id, ["turnItems"], NOTICES)).turnItems,
-          ).map(({ leadHeard: { told: _told, ...said } }) => said),
         }
       : undefined;
     return {

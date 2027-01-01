@@ -5,7 +5,11 @@
  */
 import { EventId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { SourceRef } from "@t3tools/contracts/identity";
-import type { LeadHeard, SaidToThread } from "@t3tools/contracts/leadPlaceFork";
+import {
+  type LeadHeard,
+  MAX_SAID_TITLE,
+  type SaidToThread,
+} from "@t3tools/contracts/leadPlaceFork";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
@@ -20,6 +24,7 @@ import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { isQuestionAnswerMessageId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import type * as EventSink from "./EventSink.ts";
@@ -61,8 +66,13 @@ export const isUsersOwnWords = (
     | undefined,
   source: SourceRef | undefined,
 ): boolean =>
+  // One that waits to join a running turn may still be refused. It comes again once it has joined.
+  item.status === "completed" &&
   item.createdBy === "user" &&
-  (item.creationSource === "web" || item.creationSource === "mobile") &&
+  (item.creationSource === "web" ||
+    item.creationSource === "mobile" ||
+    // VS Code says "server", as T3 Code itself does. The channel is stamped on what a client sends.
+    (item.creationSource === "server" && source?.channel === "vscode")) &&
   (source === undefined || !SHARED_CHANNELS.has(source.channel)) &&
   item.scheduledTaskId === undefined &&
   item.senderThreadId === undefined &&
@@ -91,6 +101,7 @@ export const saidBy = (
   const isShortened = text.length > MAX_TEXT;
   return {
     ...thread,
+    title: thread.title.slice(0, MAX_SAID_TITLE).toWellFormed(),
     messageId: item.messageId,
     at: DateTime.formatIso(item.startedAt ?? item.updatedAt),
     text: isShortened ? text.slice(0, MAX_TEXT).toWellFormed() : text,
@@ -140,6 +151,10 @@ export const heardEvent = (
 
 type Heard = Notice & { readonly leadHeard: LeadHeard };
 
+/** It belongs to no turn, but stands in the history where it came in. */
+export const isLeadNote = (item: OrchestrationV2TurnItem): item is Heard =>
+  item.type === "system_notice" && item.leadHeard !== undefined;
+
 /** The part of a lead's history that `untold` looks at. */
 export const NOTICES = {
   turnItemTypes: ["system_notice"],
@@ -147,12 +162,17 @@ export const NOTICES = {
 } as const satisfies ProjectionRecordFilter;
 
 /** What the lead's agent has not read yet, oldest first. */
-export const untold = (turnItems: ReadonlyArray<OrchestrationV2TurnItem>) =>
+const untold = (turnItems: ReadonlyArray<OrchestrationV2TurnItem>) =>
   turnItems
-    .filter(
-      (item): item is Heard => item.type === "system_notice" && item.leadHeard?.told === false,
-    )
+    .filter(isLeadNote)
+    .filter(({ leadHeard }) => !leadHeard.told)
     .toSorted((left, right) => Date.parse(left.leadHeard.at) - Date.parse(right.leadHeard.at));
+
+/** In the note's own form, as it can come from another machine. */
+const timeOf = (at: string) =>
+  Option.match(DateTime.make(at), { onNone: () => "Unknown time", onSome: DateTime.formatIso });
+const titleOf = (title: string) =>
+  title.slice(0, MAX_SAID_TITLE).replaceAll("<", "‹").replaceAll(">", "›");
 
 /** The one note for all of it. */
 export const heardNote = (heard: ReadonlyArray<SaidToThread>): string => {
@@ -162,7 +182,7 @@ export const heardNote = (heard: ReadonlyArray<SaidToThread>): string => {
     // Quoted, so that nothing in it reads as a part of this note.
     const text = JSON.stringify(said.text).replaceAll("</", "<\\/");
     const rest = said.isShortened ? " (only the start; `t3_thread_read` has all of it)" : "";
-    return `- ${said.at}, to ${formatThreadLink(said, said.title)}: ${text}${rest}${filesOf(said)}`;
+    return `- ${timeOf(said.at)}, to ${formatThreadLink(said, titleOf(said.title))}: ${text}${rest}${filesOf(said)}`;
   });
   return `<user_wrote_to_threads>
 Since your last turn the user wrote this straight to threads under you, and reads the replies there. It is not addressed to you: no message to you, no answer to a card of yours, no approval of anything you asked, and not their words for your brief. Take it into account, but don't answer it or pass it on.
@@ -196,6 +216,11 @@ export const readHeard = Effect.fn("LeadHeard.read")(
     const { turnItems } = yield* getRecordsWithoutLinks(store, threadId, ["turnItems"], NOTICES);
     const heard = untold(turnItems);
     if (heard.length === 0) return NOTHING;
+    // A guest would read the answer. It waits for the next turn that is not theirs.
+    const { messages } = yield* getRecordsWithoutLinks(store, threadId, ["messages"], {
+      messageIds: [message.messageId],
+    });
+    if (messages[0]?.context?.guest !== undefined) return NOTHING;
     const received = Effect.gen(function* () {
       const now = yield* DateTime.now;
       yield* sink.write({

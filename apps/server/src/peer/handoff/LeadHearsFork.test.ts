@@ -1,4 +1,10 @@
-import { CommandId, EventId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EventId,
+  GuestMessageId,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { LiveLead } from "@t3tools/contracts/leadPlaceFork";
 import { formerLedByTagOf, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { filterLeadTurnItems } from "@t3tools/shared/leadView";
@@ -9,6 +15,7 @@ import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
+import { readHeard } from "../../orchestration-v2/LeadHeardFork.ts";
 import { placeOf } from "../../orchestration-v2/LeadOldPlaceFork.ts";
 import {
   adopt,
@@ -22,6 +29,11 @@ import {
   say,
   settle,
 } from "./FamilyLinksFork.testkit.ts";
+import {
+  buildBoundedThreadProjection,
+  THREAD_HISTORY_PAGE_POLICY,
+  THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+} from "../../orchestration-v2/threadHistoryPaging.ts";
 import { layerTestHost, until } from "./WholeThreadMoveFork.testkit.ts";
 
 const setLead = (
@@ -338,6 +350,202 @@ it.live("a group and a pin come back, unless the group is gone", () =>
       yield* join(other, null);
       yield* putUnder(child, false);
       expect((yield* threadAt(a, child)).group ?? null).toBeNull();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("what the user wrote while nobody listened is told later, and old words never", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const first = yield* createLead(a, "thread:first");
+      const second = yield* createLead(a, "thread:second");
+      const child = yield* create(a, "thread:child");
+      yield* setLead(a, child, { on: a, id: first }, true);
+      yield* a.turnOff;
+      yield* say(a, child, "While you were off");
+      yield* finished(a, child);
+      yield* a.turnOn;
+      yield* heard(a, first, 1);
+
+      // The same message comes by again when its thread is under another lead.
+      yield* setLead(a, child, { on: a, id: second }, true);
+      const { turnItems } = yield* a.projections.getThreadRecords(child, ["turnItems"]);
+      const item = turnItems.find(({ type }) => type === "user_message")!;
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("seed:again"),
+            type: "turn-item.updated",
+            threadId: child,
+            occurredAt: yield* DateTime.now,
+            payload: item,
+          },
+        ],
+      });
+      yield* say(a, child, "New");
+      yield* heard(a, second, 1);
+      expect((yield* heardBy(a, second)).map(({ text }) => text)).toEqual(["New"]);
+      expect(yield* heardBy(a, first)).toHaveLength(1);
+
+      // A guest would read the answer to their message.
+      const guestMessage = {
+        messageId: MessageId.make("message:guest"),
+        text: "From a guest",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+      } as const;
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("seed:guest"),
+            type: "message.updated",
+            threadId: second,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...guestMessage,
+              id: guestMessage.messageId,
+              threadId: second,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              streaming: false,
+              context: {
+                version: 1,
+                guest: {
+                  guestMessageId: GuestMessageId.make("guest-message"),
+                  name: "Sam",
+                  text: "From a guest",
+                },
+                records: [],
+              },
+              createdAt: yield* DateTime.now,
+              updatedAt: yield* DateTime.now,
+            },
+          },
+        ],
+      });
+      const { note } = yield* readHeard(a.projections, a.sink, {
+        threadId: second,
+        message: guestMessage,
+      });
+      expect(note).toBeNull();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("the lead the user chose hears it, not the one elsewhere that started the thread", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(b, a);
+      const starter = yield* createLead(a, "thread:starter");
+      const chosen = yield* createLead(b, "thread:chosen");
+      const child = yield* create(b, "thread:child");
+      yield* b.sink.write({
+        events: [
+          {
+            id: EventId.make("seed:started-elsewhere"),
+            type: "thread.metadata-updated",
+            threadId: child,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...(yield* threadAt(b, child)),
+              delegatedFrom: { ...at(a, starter), title: "Starter" },
+            },
+          },
+        ],
+      });
+      yield* setLead(b, child, { on: b, id: chosen }, true);
+      yield* say(b, child, "Use the blue button");
+      yield* heard(b, chosen, 1);
+      yield* finished(b, child);
+      yield* retry(b);
+      expect(yield* heardBy(a, starter)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("the lead above a thread on another machine hears it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(b, a);
+      const lead = yield* createLead(a, "thread:lead");
+      const middle = yield* create(a, "thread:middle");
+      yield* setLead(a, middle, { on: a, id: lead }, true);
+      const child = yield* create(b, "thread:child");
+      yield* setLead(b, child, { on: a, id: middle }, true);
+      yield* say(b, child, "Use the blue button");
+      yield* finished(b, child);
+      yield* retry(b);
+      expect(yield* heardBy(a, lead)).toMatchObject([{ text: "Use the blue button" }]);
+      expect(yield* waiting(b)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a note stands where it came in, also after a move", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const b = yield* net.machine("Beta");
+      yield* net.link(a, b);
+      const lead = yield* createLead(a, "thread:lead");
+      const child = yield* create(a, "thread:child");
+      yield* setLead(a, child, { on: a, id: lead }, true);
+      const order = (on: Machine, id: ThreadId) =>
+        Effect.map(on.orchestrator.getThreadProjection(id), ({ visibleTurnItems }) =>
+          visibleTurnItems.flatMap(({ item }) =>
+            item.type === "user_message"
+              ? [item.text]
+              : item.type === "system_notice" && item.leadHeard !== undefined
+                ? [`note: ${item.leadHeard.text}`]
+                : [],
+          ),
+        );
+      yield* say(a, lead, "One");
+      yield* finished(a, lead);
+      yield* say(a, child, "First");
+      yield* heard(a, lead, 1);
+      yield* finished(a, child);
+      expect(yield* order(a, lead)).toEqual(["One", "note: First"]);
+
+      // More turns than one page has.
+      const more = Array.from({ length: 12 }, (_, index) => `Turn ${index}`);
+      for (const text of more) {
+        yield* say(a, lead, text);
+        yield* finished(a, lead);
+      }
+      yield* say(a, child, "Second");
+      yield* heard(a, lead, 2);
+      yield* finished(a, child);
+      const all = ["One", "note: First", ...more, "note: Second"];
+      expect(yield* order(a, lead)).toEqual(all);
+
+      // The newest page has the newest note, and no older one.
+      const { projection, snapshotSequence } = yield* a.orchestrator.getThreadSnapshotWindow(lead, {
+        rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+        userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+      });
+      const page = buildBoundedThreadProjection({ snapshotSequence, projection });
+      const shown = JSON.stringify(page.projection.visibleTurnItems);
+      expect([shown.includes("Second"), shown.includes("First")]).toEqual([true, false]);
+
+      const there = yield* move(a, lead, b);
+      expect((yield* order(b, there)).filter((text) => all.includes(text))).toEqual(all);
+      // What its agent knew already it is not told again.
+      yield* say(b, there, "Three");
+      yield* finished(b, there);
+      const prompts = (yield* Ref.get(b.turns)).map(({ text }) => text).join("\n");
+      expect([prompts.includes('"First"'), prompts.includes('"Second"')]).toEqual([false, true]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

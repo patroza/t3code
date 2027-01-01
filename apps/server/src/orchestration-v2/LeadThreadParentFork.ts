@@ -7,6 +7,7 @@ import {
   isLeadThread,
   isLedByTag,
   isWasLedByTag,
+  ledByTag,
   LEAD_THREAD_TAG,
   ledByTagOf,
   PLACED_HERE_TAG,
@@ -66,7 +67,10 @@ export function withLeadParent<Thread extends OrchestrationV2AppThread>(
   const after =
     command.tag === LEAD_THREAD_TAG ? withLeadSince(before, tagged, command, now) : tagged;
   if (!setsLeader && command.tag !== LEAD_THREAD_TAG) return after;
-  const wasMoved = ledByTagOf(before) !== null && before.delegatedFrom != null;
+  // A parent the tag does not name is the lead on another machine that started the thread.
+  const wasMoved =
+    before.delegatedFrom != null && ledByTag(before.delegatedFrom.threadId) === ledByTagOf(before);
+  const keepsParent = before.delegatedFrom != null && !wasMoved;
   // A thread has one lead.
   const placed = (after.tags ?? []).filter(
     (tag) => !isWasLedByTag(tag) && (!command.tagged || !isLedByTag(tag) || tag === command.tag),
@@ -85,7 +89,7 @@ export function withLeadParent<Thread extends OrchestrationV2AppThread>(
       : after.tags === undefined
         ? undefined
         : placed;
-  const place = placeUnder(before, command);
+  const place = placeUnder(before, command, now);
   const thread = {
     ...after,
     ...(tags === undefined ? {} : { tags }),
@@ -113,9 +117,10 @@ export function withLeadParent<Thread extends OrchestrationV2AppThread>(
   const stays = ledByTagOf(thread) !== null && !isLeadThread(thread);
   const takesOut =
     setsLeader && !command.tagged && ledByTagOf(before) === command.tag && oldPlace !== null;
-  if (takesOut && oldPlace.lead !== null) return withOldPlace(thread, oldPlace);
-  if (!wasMoved || stays) return takesOut ? withOldPlace(thread, oldPlace) : thread;
+  if (takesOut && oldPlace.lead !== null) return withOldPlace(thread, oldPlace, now, keepsParent);
+  if (!wasMoved || stays)
+    return takesOut ? withOldPlace(thread, oldPlace, now, keepsParent) : thread;
   const { delegatedFrom: _parent, ...rest } = thread;
   const released = { ...rest, autoSettleDisabledAt: null } as Thread;
-  return takesOut ? withOldPlace(released, oldPlace) : released;
+  return takesOut ? withOldPlace(released, oldPlace, now, keepsParent) : released;
 }

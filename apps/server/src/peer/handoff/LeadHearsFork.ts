@@ -1,7 +1,8 @@
 /**
  * Fork: brings what the user writes to a thread under a lead to that lead, here or on a linked
- * machine. It waits in the table of family links under a state of its own, so a restart or a
- * machine that is off loses nothing.
+ * machine. It waits in the table of family links under a state of its own, so a machine that is off
+ * gets it later. How far this has read the events is kept as well, to go on from there after a
+ * restart or a failed read.
  */
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { FamilyThread, ThreadFamilyResult } from "@t3tools/contracts/familyLinksFork";
@@ -11,12 +12,13 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import { isLeadThread, LED_BY_TAG_PREFIX, ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
+import { isLeadThread, LED_BY_TAG_PREFIX, ledByTagOf } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -32,8 +34,9 @@ import {
   isUsersOwnWords,
   saidBy,
 } from "../../orchestration-v2/LeadHeardFork.ts";
-import { placeOf } from "../../orchestration-v2/LeadOldPlaceFork.ts";
+import { chosenLead, placeOf } from "../../orchestration-v2/LeadOldPlaceFork.ts";
 import { leadThreadsOn } from "../../orchestration-v2/LeadThreadTurnFork.ts";
+import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../../serverActivation.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
@@ -45,6 +48,9 @@ const LONGEST_RETRY_MS = 5 * 60_000;
 /** After that it is old news to the lead. */
 const KEPT_FOR = { days: 7 } as const;
 const MAX_STEPS = 16;
+/** How far this has read. After longer without it, such as on an older version, the rest is old. */
+const READ_NAME = "fork:lead-hears";
+const MAX_CATCH_UP = 20_000;
 
 const SaidJson = Schema.fromJsonString(SaidToThread);
 const encodeSaid = Schema.encodeEffect(SaidJson);
@@ -94,14 +100,13 @@ const make = Effect.gen(function* () {
     return (yield* threads.getThreadRecords(threadId, [])).thread;
   });
 
-  /** The thread right above. The tag of a lead under a lead names no machine. */
+  /** The thread right above: the lead the user chose, before the one that started the thread. */
   const above = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
-    const parent = parentOf(thread, here);
-    if (parent !== null) return parent;
     const tag = ledByTagOf(thread);
-    if (tag === null) return null;
-    const lead = placeOf(thread)?.lead;
-    if (lead !== undefined && ledByTag(lead.threadId) === tag) return lead;
+    if (tag === null) return parentOf(thread, here);
+    const lead = chosenLead(thread);
+    if (lead !== null) return lead;
+    // The tag alone names no machine.
     const [only, ...others] = yield* sql<{ readonly thread_id: string }>`
       SELECT thread_id FROM orchestration_v2_projection_threads
       WHERE substr(thread_id, -48) = ${tag.slice(LED_BY_TAG_PREFIX.length)}`.pipe(
@@ -112,40 +117,68 @@ const make = Effect.gen(function* () {
       : { environmentId: here, threadId: ThreadId.make(only.thread_id) };
   });
 
-  /** The nearest lead above. Of a parent on another machine, that machine knows if it is one. */
-  const leadAbove = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+  /**
+   * The nearest lead above, if it was that already at `saidAt`: a message can come by again later,
+   * and a new lead must not hear old words. Of a parent on another machine, that machine knows if
+   * it is a lead.
+   */
+  const leadAbove = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread, saidAt: number) {
     let at = thread;
     for (let step = 0; step < MAX_STEPS; step++) {
       const next: FamilyThread | null = yield* above(at);
+      const place = placeOf(at);
+      if (place?.lead.threadId === next?.threadId && Date.parse(place?.since ?? "") > saidAt)
+        return null;
       if (next === null || next.environmentId !== here) return next;
       const parent: OrchestrationV2AppThread | null = yield* threadOf(next.threadId);
       if (parent === null) return null;
       // A copy a move left behind knows the way on.
-      if (isLeadThread(parent) || parent.handoff?.state === "departed") return next;
+      if (parent.handoff?.state === "departed") return next;
+      if (isLeadThread(parent))
+        return parent.leadSince != null && DateTime.toEpochMillis(parent.leadSince) > saidAt
+          ? null
+          : next;
       at = parent;
     }
     return null;
   });
 
-  const write = Effect.fn("LeadHears.write")(function* (leadId: ThreadId, said: SaidToThread) {
-    const lead = yield* threadOf(leadId);
+  /** `isWayUp`: when the thread is no lead itself, the lead above it hears it. */
+  const write = Effect.fn("LeadHears.write")(function* (
+    threadId: ThreadId,
+    said: SaidToThread,
+    isWayUp: boolean,
+  ) {
+    if (!leadThreadsOn()) return answer({ state: "applied" });
+    let leadId = threadId;
+    let lead = yield* threadOf(leadId);
+    const isGone = lead?.handoff?.state === "departing" || lead?.handoff?.state === "departed";
+    if (isWayUp && lead !== null && lead.deletedAt === null && !isGone && !isLeadThread(lead)) {
+      const next = yield* leadAbove(lead, Date.parse(said.at));
+      if (next === null) return answer({ state: "applied" });
+      if (next.environmentId !== here) {
+        const to = { ...next, label: "", title: "" };
+        return answer({ state: "moving", moved: [{ threadId, to }] });
+      }
+      leadId = next.threadId;
+      lead = yield* threadOf(leadId);
+    }
     if (lead === null || lead.deletedAt !== null) return answer({ state: "applied" });
     const { handoff } = lead;
     if (handoff?.state === "departing") return answer({ state: "moving" });
     if (handoff?.state === "departed") {
-      const { environmentId, threadId, label } = handoff;
-      const to = { environmentId, threadId, label, title: lead.title };
-      return answer({ state: "moving", moved: [{ threadId: leadId, to }] });
+      const { environmentId, threadId: there, label } = handoff;
+      const to = { environmentId, threadId: there, label, title: lead.title };
+      return answer({ state: "moving", moved: [{ threadId, to }] });
     }
-    if (lead.archivedAt !== null || !isLeadThread(lead) || !leadThreadsOn())
-      return answer({ state: "applied" });
+    if (lead.archivedAt !== null || !isLeadThread(lead)) return answer({ state: "applied" });
     const now = yield* DateTime.now;
     const item = heardItem(leadId, said, now);
     yield* oneWrite.withPermit(
       Effect.gen(function* () {
         // Its message can be reported again, by then maybe already told.
         const known = yield* sql`
-          SELECT 1 FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${item.id}`;
+        SELECT 1 FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${item.id}`;
         if (known.length === 0) yield* sink.write({ events: [heardEvent(item, now)] });
       }),
     );
@@ -178,7 +211,9 @@ const make = Effect.gen(function* () {
     if (DateTime.isLessThan(DateTime.makeUnsafe(said.at), DateTime.subtract(now, KEPT_FOR)))
       return yield* drop(row);
     const reply =
-      row.environment_id === here ? yield* write(row.thread_id, said) : yield* tellPeer(row, said);
+      row.environment_id === here
+        ? yield* write(row.thread_id, said, true)
+        : yield* tellPeer(row, said);
     if (reply.state === "applied" || reply.state === "refused") return yield* drop(row);
     const to = reply.moved?.[0]?.to;
     if (to !== undefined)
@@ -214,9 +249,11 @@ const make = Effect.gen(function* () {
   const note: LeadHears["Service"]["note"] = Effect.fn("LeadHears.note")(
     function* (item) {
       if (!leadThreadsOn() || item.createdBy !== "user" || item.runId === null) return;
+      if (item.status !== "completed") return;
       const thread = yield* threadOf(item.threadId);
       if (thread === null) return;
-      const lead = yield* leadAbove(thread);
+      const saidAt = DateTime.toEpochMillis(item.completedAt ?? item.updatedAt);
+      const lead = yield* leadAbove(thread, saidAt);
       if (lead === null) return;
       const { runs } = yield* threads.getThreadRecords(item.threadId, ["runs"], {
         runIds: [item.runId],
@@ -236,6 +273,7 @@ const make = Effect.gen(function* () {
     },
     (effect, { threadId }) =>
       effect.pipe(
+        Effect.retry({ times: 2, schedule: Schedule.spaced("1 second") }),
         Effect.catchCause((cause) =>
           Effect.logWarning("telling a lead what the user wrote failed", { threadId, cause }),
         ),
@@ -246,7 +284,8 @@ const make = Effect.gen(function* () {
     function* ({ sessionId, isLimited }, leadId, said) {
       const lead = yield* threadOf(leadId);
       // A limited link may speak only to leads it brought, or for threads the lead started there.
-      if (lead !== null && isLimited && lead.linkOrigin?.sessionId !== sessionId) {
+      const isBrought = isLimited && lead?.linkOrigin?.sessionId === sessionId;
+      if (lead !== null && isLimited && !isBrought) {
         const { subagents } = yield* threads.getThreadRecords(leadId, ["subagents"]);
         const isIts = subagents.some((task) => {
           const child = childOf(task, here);
@@ -254,7 +293,7 @@ const make = Effect.gen(function* () {
         });
         if (!isIts) return answer({ state: "refused" });
       }
-      return yield* write(leadId, said);
+      return yield* write(leadId, said, !isBrought);
     },
     Effect.catch((cause) =>
       Effect.logWarning("lead-hears.receive-failed", { cause }).pipe(
@@ -268,14 +307,50 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const begin = Effect.gen(function* () {
+    const latest = yield* sink.latestSequence();
+    const [row] = yield* sql<{ readonly last_sequence: number }>`
+      SELECT last_sequence FROM orchestration_v2_projection_metadata
+      WHERE projection_name = ${READ_NAME}`;
+    return Math.min(latest, Math.max(row?.last_sequence ?? latest, latest - MAX_CATCH_UP));
+  });
+  // Read right now, so that nothing falls between this and the start of the work below.
+  let read = yield* begin.pipe(Effect.orElseSucceed(() => null));
+  let stored: number | null = null;
+  const storeRead = Effect.suspend(() => {
+    const now = read;
+    if (now === null || now === stored) return Effect.void;
+    return DateTime.now.pipe(
+      Effect.flatMap(
+        (at) => sql`
+          INSERT INTO orchestration_v2_projection_metadata
+            (projection_name, schema_version, last_sequence, updated_at)
+          VALUES (${READ_NAME}, ${ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION}, ${now},
+            ${DateTime.formatIso(at)})
+          ON CONFLICT (projection_name) DO UPDATE SET
+            last_sequence = excluded.last_sequence, updated_at = excluded.updated_at`,
+      ),
+      Effect.andThen(Effect.sync(() => void (stored = now))),
+    );
+  }).pipe(Effect.ignoreCause({ log: true }));
+
+  const listen = Effect.gen(function* () {
+    read ??= yield* begin;
+    yield* Stream.runForEach(
+      sink.stream({ afterSequence: read, reactor: "withTurnItems" }),
+      ({ sequence, event }) =>
+        (event.type === "turn-item.updated" && event.payload.type === "user_message"
+          ? note(event.payload)
+          : Effect.void
+        ).pipe(Effect.andThen(Effect.sync(() => void (read = sequence)))),
+    );
+  }).pipe(Effect.ignoreCause({ log: true }));
+
+  yield* Effect.addFinalizer(() => storeRead);
+  yield* forkParked(listen.pipe(Effect.andThen(Effect.sleep(LOOK_EVERY)), Effect.forever));
   yield* forkParked(
-    Stream.runForEach(threads.streamReactorEvents("withTurnItems"), (event) =>
-      event.type === "turn-item.updated" && event.payload.type === "user_message"
-        ? note(event.payload)
-        : Effect.void,
-    ).pipe(Effect.ignoreCause({ log: true })),
+    look.pipe(Effect.andThen(storeRead), Effect.andThen(Effect.sleep(LOOK_EVERY)), Effect.forever),
   );
-  yield* forkParked(look.pipe(Effect.andThen(Effect.sleep(LOOK_EVERY)), Effect.forever));
 
   return LeadHears.of({ note, receive, look });
 });

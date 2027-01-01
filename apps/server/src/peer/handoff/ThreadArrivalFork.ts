@@ -66,7 +66,7 @@ import { DispatchModeLimit } from "../../orchestration-v2/DispatchModeLimit.ts";
 import { asReporting, CarriedMessage } from "../../orchestration-v2/FamilyUpdateFork.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
-import { heardEvent, heardItem } from "../../orchestration-v2/LeadHeardFork.ts";
+import { heardItem } from "../../orchestration-v2/LeadHeardFork.ts";
 import { encodeMovedLead } from "../../orchestration-v2/MovedLeadFork.ts";
 import { DELETED_THREAD_CONTENT_TABLES } from "../../orchestration-v2/ProjectionMaintenance.ts";
 import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
@@ -165,6 +165,11 @@ const movedMessageEvents = (
 ): ReadonlyArray<OrchestrationV2DomainEvent> =>
   importedMessageEvents({ prefix: EVENT_PREFIX, threadId, index, message }).flatMap((event) => {
     if (message.snoozeNotice === true) return [asSnoozeNotice(event)];
+    if (message.heard !== undefined) {
+      if (event.type !== "turn-item.updated") return [];
+      const item = heardItem(threadId, message.heard, event.payload.updatedAt);
+      return [{ ...event, payload: { ...item, leadHeard: message.heard } }];
+    }
     if (message.said !== true) return [event];
     if (event.type !== "turn-item.updated" || event.payload.type !== "assistant_message") return [];
     const { type: _type, messageId: _id, text, streaming: _streaming, ...item } = event.payload;
@@ -534,9 +539,6 @@ const make = Effect.gen(function* () {
       },
       events: (checkout: { readonly branch: string | null } | undefined) => [
         ...cards,
-        ...(state.lead?.heard ?? []).map((said) =>
-          heardEvent(heardItem(threadId, said, occurredAt), occurredAt),
-        ),
         ...family.events(occurredAt),
         ...(bundle?.branch == null || checkout === undefined || checkout.branch !== null
           ? []
