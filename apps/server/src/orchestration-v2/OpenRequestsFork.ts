@@ -73,7 +73,8 @@ export function withOpenRequests(summary: Summary | null, rowsJson: string | nul
     return idsOnly();
   }
   if (rows.some(({ request, item }) => request.kind === "user_input" && item === null)) {
-    return idsOnly();
+    // Alone, the row names it already.
+    return rows.length === 1 ? summary : idsOnly();
   }
   const open = Option.getOrUndefined(
     decodeOpen({
