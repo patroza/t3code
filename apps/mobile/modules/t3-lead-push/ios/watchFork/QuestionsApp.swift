@@ -246,9 +246,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   /// The system's input covers the app. Closing the question under it would drop what is dictated.
   var isEditing = false {
     didSet {
-      guard !isEditing, endedWhileEditing else { return }
-      endedWhileEditing = false
-      if isAsking { ended() }
+      if !isEditing, endedWhileEditing != nil, isAsking { ended() }
     }
   }
   private let transport: WatchPhoneTransport
@@ -260,7 +258,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   private var card: WatchCard?
   /// Sent, and nobody has said yet whether it counted.
   private var unconfirmed: [String: Any]?
-  private var endedWhileEditing = false
+  private var endedWhileEditing: Date?
   private var checkStarted: Date?
   private var checks: Timer?
 
@@ -313,7 +311,7 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
         self.card = nil
       }
       self.unsent = nil
-      self.endedWhileEditing = false
+      self.endedWhileEditing = nil
       self.checkStarted = nil
       self.destination = target
       self.preview = noticePreview
@@ -380,9 +378,9 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   /// Nothing tells the watch that a question was answered elsewhere, so it asks while it shows one.
   /// The message also wakes an iPhone app that is not running. Only the word "over" changes anything.
   private func check() {
-    guard isAsking, !endedWhileEditing, let destination, transport.isActivated, transport.isReachable else {
-      return
-    }
+    guard isAsking else { return }
+    if endedWhileEditing != nil { return ended() }
+    guard let destination, transport.isActivated, transport.isReachable else { return }
     if let checkStarted, Date().timeIntervalSince(checkStarted) < 15 { return }
     checkStarted = Date()
     let id = generation
@@ -403,10 +401,13 @@ final class QuestionsDelegate: NSObject, WKApplicationDelegate, UNUserNotificati
   }
 
   private func ended() {
-    if isEditing {
-      endedWhileEditing = true
+    let since = endedWhileEditing ?? Date()
+    // Not for ever, in case the system does not say that the input was closed.
+    if isEditing, Date().timeIntervalSince(since) < 60 {
+      endedWhileEditing = since
       return
     }
+    endedWhileEditing = nil
     if let unconfirmed {
       // It was perhaps this answer that counted. The server takes the same one only once and says so.
       request(unconfirmed)
