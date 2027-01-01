@@ -35,7 +35,6 @@ is_non_runtime_path() {
       scripts/classify-deployment-diff.sh | \
       scripts/dispatch-mobile-releases.sh | \
       scripts/fork-candidate.mjs | \
-      scripts/link-rebuilt-history.sh | \
       scripts/merge-upstream.mjs | \
       scripts/previous-release.sh | \
       scripts/lib/agent-env.mjs | \

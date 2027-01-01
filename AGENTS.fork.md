@@ -88,17 +88,23 @@ The rules:
 
 ## Rebuilding fork/dev
 
-Only when a person asks for it: rolling merged PRs into the fork's area commits, or moving those onto
-a newer upstream, replaces the history with a force push. Fork Release and the machines take only a
-version that contains the one they have, so the new history has to contain the old tip, or releases
-stop:
+`fork/dev` is upstream's commit plus our own commits. Only when a person asks for it, merged PRs are
+rolled into the fork's area commits with a force push. The old history never comes back: no commit
+that links it, and no merge of a branch that was cut from it.
 
-1. Fetch, and keep the old tip as a tag: `git tag fork-dev-before-rebuild-<date> origin/fork/dev`.
-2. `scripts/link-rebuilt-history.sh <tag> <new tip>` prints the commit to push: the new tip's content
-   with the old tip as second parent. It refuses when the new tip lacks something. Read each file it
-   lists, and name only those where nothing is missing.
-3. Push exactly that commit, with `--force-with-lease=fork/dev:<old tip>`. If the lease fails, a PR
-   landed meanwhile: rebuild again with it, never just retry.
+The content of the tip must stay exactly the same, because Fork Release and the machines find their
+place on the new history by it. Move to a newer upstream before or after, never in the same step.
+
+1. Hold merges and the scheduled upstream merge, with no upstream merge PR open. Wait until the last
+   release is on every machine, its desktop and mobile builds included.
+2. Fetch, and keep the old tip as a tag on GitHub: `fork-dev-before-rebuild-<date>`. It is also the
+   way back.
+3. Build the new tip. `git diff <tag> <new tip>` must be empty, and the content of every version that
+   still runs somewhere must be the tree of a commit on the new history.
+4. Push with `--force-with-lease=fork/dev:<old tip>`. If the lease fails, a PR landed meanwhile:
+   rebuild again with it, never just retry.
+5. Move each open branch with only its own commits:
+   `git rebase --onto origin/fork/dev <old base> <branch>`. Its owner does that.
 
 ## Package installs
 
