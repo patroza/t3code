@@ -1,5 +1,6 @@
 import { copyFile, removeStaleCopies } from "./methods/copyFile.ts";
 import { getGitHubActionToken } from "./methods/githubActionToken.ts";
+import { installSystemIdle } from "./methods/systemIdleFork.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
@@ -109,6 +110,7 @@ import {
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
+  yield* installSystemIdle();
   yield* (yield* DesktopThreadNotifications.DesktopThreadNotifications).register;
   yield* ipc.handle(ThreadNotificationsIpc.show);
   yield* ipc.handle(ThreadNotificationsIpc.close);

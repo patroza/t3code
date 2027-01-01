@@ -291,6 +291,7 @@ import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService
 import * as LeadFreshStartFork from "./orchestration-v2/LeadFreshStartFork.ts";
 import * as LeadReportsWorkerFork from "./orchestration-v2/LeadReportsWorkerFork.ts";
 import * as RestartQueueReleaseWorkerFork from "./orchestration-v2/RestartQueueReleaseWorkerFork.ts";
+import * as LeadAnswerHttpFork from "./orchestration-v2/LeadAnswerHttpFork.ts";
 import * as LeadPushFork from "./orchestration-v2/LeadPushFork.ts";
 import * as LeadThreadReturnFork from "./orchestration-v2/LeadThreadReturnFork.ts";
 import * as QuestionSnoozeTellFork from "./orchestration-v2/QuestionSnoozeTellFork.ts";
@@ -1098,6 +1099,7 @@ const layerMakeRoutes = Layer.mergeAll(
     speechStreamRouteLayer,
     JiraServerLayers.layer,
     GitHubServerLayers.layer,
+    LeadAnswerHttpFork.layer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(
