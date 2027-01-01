@@ -46,7 +46,12 @@ import {
 } from "./cardAnswers.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
 import { withInstantAnswers } from "./instantAnswers.ts";
-import { openRequestsOf, requestsFromRow, withOpenRequests } from "./openRequests.ts";
+import {
+  type KnownRequests,
+  openRequestsOf,
+  requestsFromRow,
+  withOpenRequests,
+} from "./openRequests.ts";
 import { withSnoozedQuestions } from "./questionSnooze.ts";
 import { v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
@@ -84,10 +89,10 @@ type Ended = Atom.Type<ReturnType<Deps["structureValueAtom"]>>;
 type Sent = { readonly input: { readonly commandId: string } };
 type Run = (sent: Sent) => Effect.Effect<{ readonly sequence: number }, Error>;
 /** The thread as the server has it once a question is over, or still open without an answer. */
-const counted = (said?: Record<string, string | ReadonlyArray<string>>) =>
+const counted = (said?: Record<string, string | ReadonlyArray<string>>, id = "ask-user:one") =>
   [
     {
-      id: "ask-user:one",
+      id,
       status: said === undefined ? "pending" : "resolved",
       answers: said,
     },
@@ -111,7 +116,7 @@ function setup(
     storage?: Deps["storage"];
     messages?: Deps["messages"];
     /** What the thread asks, in place of `own`. */
-    asked?: Atom.Atom<PendingThreadRequests | null>;
+    asked?: Atom.Atom<KnownRequests | null>;
     /** Resolves when the box's drafts of the last run are read. */
     loaded?: Promise<unknown>;
   } = {},
@@ -137,6 +142,8 @@ function setup(
     respondToApproval: { label: "approve", run: (_registry, input) => sent(input as Sent) },
   } satisfies Parameters<typeof withInstantAnswers>[0]);
   const ended = Atom.make<Ended>(null).pipe(Atom.keepAlive);
+  /** The same on the machine a thread moved to. */
+  const endedThere = Atom.make<Ended>(null).pipe(Atom.keepAlive);
   const written = new Map<RunId, { text: string; files: ReadonlyArray<string> }>();
   const upload = vi.fn<Deps["box"]["upload"]>();
   const backToList = vi.fn<Deps["box"]["backToList"]>();
@@ -146,6 +153,14 @@ function setup(
   const ownShown = Atom.make((get) => {
     const requests = get(own);
     return requests && openCardRequests(requests, get(cardAnswersAtom));
+  });
+  // As in the apps, a row changes with the answers. The same one again after many ends a loop.
+  const rowBuilt = vi.fn();
+  const listedRow = Atom.make((get) => {
+    get(cardAnswersAtom);
+    rowBuilt();
+    const row = get(listing);
+    return row !== null && rowBuilt.mock.calls.length < 200 ? { ...row } : row;
   });
   const connectNow = vi.fn(() => Effect.void);
   const inField = new Map<string, Record<string, PendingUserInputDraftAnswer>>();
@@ -166,7 +181,7 @@ function setup(
     threadDrafts: (_thread, requestId) => inField.get(requestId) ?? {},
     commands,
     pendingRequestsAtom: () => over.asked ?? ownShown,
-    structureValueAtom: () => ended,
+    structureValueAtom: (ref) => (ref.environmentId === environmentId ? ended : endedThere),
     messages: over.messages ?? (async () => mSource),
     box: {
       read: (runId) => written.get(runId) ?? { text: "", files: [] },
@@ -181,7 +196,7 @@ function setup(
       upload,
       backToList,
     },
-    threadShellAtom: (ref) => (ref.environmentId === environmentId ? listing : Atom.make(null)),
+    threadShellAtom: (ref) => (ref.environmentId === environmentId ? listedRow : Atom.make(null)),
     notify,
     randomId: () => `press-${(presses += 1)}`,
   });
@@ -221,9 +236,11 @@ function setup(
     phase,
     listed,
     listing,
+    rowBuilt,
     own,
     ownShown,
     ended,
+    endedThere,
     written,
     recording,
     failed,
@@ -316,6 +333,59 @@ it("sends the answer to where the thread moved, for the card it has there", asyn
   await vi.waitFor(() => expect(saved).toEqual([]));
 });
 
+it.each([
+  { said: "Dark is an option", notices: 0 },
+  { said: "Keep both", notices: 1 },
+])("knows what counted where the thread moved: $said", async ({ said, notices }) => {
+  const { cards, card, registry, listing, ended, endedThere, notify, saved, sent } = setup(over);
+  const threadId = ThreadId.make("thread:import:moved");
+  registry.set(listing, {
+    archivedAt: null,
+    handoff: {
+      state: "departed",
+      handoffId: "move",
+      label: "Workshop",
+      environmentId: EnvironmentId.make("environment-workshop"),
+      threadId,
+    },
+  });
+  const uuid = "00000000-0000-4000-8000-000000000001";
+  registry.set(ended, counted({}, `ask-user:${uuid}`));
+  registry.set(endedThere, counted({ answer: said }, movedRequestId(threadId, `ask-user:${uuid}`)));
+  vi.useFakeTimers();
+  try {
+    cards.answer(thread, card(uuid), answers, drafts);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(saved).toHaveLength(notices);
+    expect(notify).toHaveBeenCalledTimes(notices);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the card and its text while the list of open questions is incomplete", async () => {
+  const asked = Atom.make<KnownRequests | null>(null).pipe(Atom.keepAlive);
+  const { cards, card, registry, ended, notify, shown } = setup(refusing, { asked });
+  cards.answer(thread, card("one"), answers, drafts);
+  await vi.waitFor(() => expect(registry.get(cardRefusalAtom("ask-user:one"))).toBe("Not now."));
+  registry.set(asked, { ...requestsFromRow([]), isIncomplete: true });
+  expect(shown()).toEqual(["one", "two"]);
+  expect(registry.get(cardDraftsAtom("ask-user:one"))).toEqual(drafts);
+  expect(notify).not.toHaveBeenCalled();
+  registry.set(ended, counted({ answer: "Keep both" }));
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+});
+
+it("shows a question again whose dismissal was refused while its thread was not listed", async () => {
+  const { cards, card, registry, listing, sent, shown } = setup(refusing);
+  registry.set(listing, null);
+  cards.answer(thread, card("one"), null, {});
+  expect(shown()).toEqual(["two"]);
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(shown()).toEqual(["one", "two"]));
+});
+
 it("never brings a card back that was answered before, and says what was not sent", async () => {
   const saved: Array<string> = [];
   const first = setup(over, { saved });
@@ -404,12 +474,13 @@ it.each([
 ])("stops showing a stuck answer once its question is over: $said", async ({ said, notices }) => {
   vi.useFakeTimers();
   try {
-    const { cards, card, registry, ended, notify, saved } = setup(() => Effect.never);
+    const { cards, card, registry, ended, notify, saved, rowBuilt } = setup(() => Effect.never);
     const late = () => registry.get(cardAnswersAtom).late.length;
     cards.answer(thread, card("one"), answers, drafts);
     await vi.advanceTimersByTimeAsync(5_000);
     // Neither an unknown thread nor an open question ends it.
     expect(late()).toBe(1);
+    expect(rowBuilt.mock.calls.length).toBeLessThan(20);
     registry.set(ended, counted());
     await vi.advanceTimersByTimeAsync(20_000);
     expect(late()).toBe(1);
@@ -1413,7 +1484,7 @@ it("gives back what was written in a thread for a question that was answered els
   const { inField, notify } = setup(accepted);
   const unsent: Array<ReadonlyArray<string>> = [];
   const stop = onThreadRequestsResolved((event) => unsent.push(event.unansweredRequestIds));
-  const request = (id: string, answers: Record<string, string>) => ({
+  const request = (id: string, answers: Record<string, string | ReadonlyArray<string>>) => ({
     id: RuntimeRequestId.make(id),
     status: "resolved" as const,
     answers,
@@ -1422,19 +1493,30 @@ it("gives back what was written in a thread for a question that was answered els
   // This device sent it, and was closed before it heard back.
   inField.set("sent-here", { q: { customAnswer: "Yes, go" } });
   inField.set("with-picture", { q: { customAnswer: "Yes, go", attachmentCount: 1 } });
+  // Each part for itself, and a selection only as a whole.
+  inField.set("other-way-round", {
+    first: { customAnswer: "Staging" },
+    second: { customAnswer: "Production" },
+  });
+  inField.set("one-of-two", { q: { selectedOptionValues: ["Red"] } });
+  inField.set("both", { q: { selectedOptionValues: ["Gold", "Red"] } });
   makeThreadRequestsResolvedAnnouncer(
     thread.environmentId,
     thread.threadId,
   )([
+    request("other-way-round", { first: "Production", second: "Staging" }),
+    request("one-of-two", { q: ["Red", "Gold"] }),
+    request("both", { q: ["Red", "Gold"] }),
     request("begun", { q: "Monday" }),
     request("sent-here", { q: "Yes, go" }),
     request("untouched", { q: "Monday" }),
     request("with-picture", { q: "Yes, go" }),
   ]);
   stop();
-  expect(unsent).toEqual([["begun", "with-picture"]]);
-  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
-  expect(notify.mock.calls[0]?.slice(0, 2)).toEqual([
+  expect(unsent).toEqual([["other-way-round", "one-of-two", "begun", "with-picture"]]);
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(4));
+  expect(notify.mock.calls[0]?.[1]).toContain("Staging, Production");
+  expect(notify.mock.calls[2]?.slice(0, 2)).toEqual([
     "Your answer was not sent",
     "Only on Friday\n\nNot sent: this question was already answered or taken back.",
   ]);

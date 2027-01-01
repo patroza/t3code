@@ -49,13 +49,18 @@ const selectRequestIds = (structure: ThreadStructure | null) => structure?.runti
 
 type RequestsAtom = (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
 
+export interface KnownRequests extends PendingThreadRequests {
+  /** More may be open: the thread is behind its row, which leaves out a list too long for it. */
+  readonly isIncomplete?: true;
+}
+
 interface OpenRequestAtoms {
   /** For the open thread: what its row knows while the thread itself is behind, else null. */
   readonly earlyRequestsAtom: RequestsAtom;
   /** For cards and lists: loads a thread only when its row does not hold its questions. */
   readonly askedRequestsAtom: RequestsAtom;
   /** Everything still open, also what the user put away: that waits for an answer as before. */
-  readonly openRequestsAtom: RequestsAtom;
+  readonly openRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<KnownRequests | null>;
   /** What the loaded thread asks, without what the user put away. */
   readonly awakeRequestsAtom: RequestsAtom;
   /** What the user put away. Null when that is nothing. */
@@ -227,8 +232,15 @@ export function withOpenRequests<
       return withoutSnoozed(get, key, open, true);
     }),
   );
+  const isIncomplete = (get: Atom.AtomContext, ref: ScopedThreadRef): boolean => {
+    const row = get(snapshotAtom(ref.environmentId))?.threads.find(({ id }) => id === ref.threadId);
+    const asked = row === undefined ? null : everyRequestOf(row);
+    if (row === undefined || asked === null || asked.open !== undefined) return false;
+    const updatedAt = get(details.updatedAtAtom(ref));
+    return updatedAt === null || DateTime.isLessThan(updatedAt, row.updatedAt);
+  };
   const allFamily = Atom.family((key: string) =>
-    Atom.make((get): PendingThreadRequests | null => {
+    Atom.make((get): KnownRequests | null => {
       const ref = parseThreadKey(key);
       const row = get(wholeRowFamily(key))?.requests;
       const isBehind = () => {
@@ -247,7 +259,10 @@ export function withOpenRequests<
       };
       const requests =
         row !== undefined && isBehind() ? row : get(details.pendingRequestsAtom(ref));
-      return requests && openCardRequests(requests, get(cardAnswersAtom));
+      const open = requests && openCardRequests(requests, get(cardAnswersAtom));
+      return open && row === undefined && isIncomplete(get, ref)
+        ? { ...open, isIncomplete: true }
+        : open;
     }),
   );
   const awakeFamily = Atom.family((key: string) =>

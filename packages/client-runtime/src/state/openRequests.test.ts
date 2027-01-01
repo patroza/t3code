@@ -156,8 +156,9 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     // The server is away, so what may be open is not kept from the user.
     vi.advanceTimersByTime(5_000);
     assert.deepEqual(isShown(), both);
+    // Shown once, a connection that comes back does not hide it again.
     registry.set(phase, "connected");
-    assert.deepEqual(isShown(), none);
+    assert.deepEqual(isShown(), both);
     registry.set(status, "live");
     assert.deepEqual(isShown(), both);
 
@@ -165,7 +166,42 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     begun = true;
     registry.set(returns, 3);
     assert.deepEqual(isShown(), [false, true]);
+
+    // A connection that comes and goes does not start the wait again.
+    begun = false;
+    registry.set(status, "cached");
+    registry.set(returns, 4);
+    let waited = 0;
+    for (; isShown().includes(false) && waited < 300; waited += 4) {
+      registry.set(phase, waited % 8 === 0 ? "connected" : "connecting");
+      vi.advanceTimersByTime(4_000);
+    }
+    assert.isAtMost(waited, 32);
+    registry.set(phase, "connected");
+    assert.deepEqual(isShown(), both);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("does not know whether a question is over while the row leaves its long list out", () => {
+  const updatedAt = Atom.make(at(5)).pipe(Atom.keepAlive);
+  const { open: _leftOut, ...long } = asks("ninth", 10);
+  const details = withOpenRequests(
+    {
+      pendingRequestsAtom: (_ref: typeof ref) => Atom.make(requestsFromRow([])),
+      updatedAtAtom: () => updatedAt,
+      structureValueAtom: () => Atom.make(null),
+    },
+    () =>
+      Atom.make({
+        threads: [{ id: ref.threadId, updatedAt: at(10), pendingRuntimeRequest: long }],
+      } as unknown as OrchestrationV2ShellSnapshot),
+  );
+  const registry = AtomRegistry.make();
+  const open = openRequestsOf(details).openRequestsAtom(ref);
+  registry.mount(open);
+  assert.isTrue(registry.get(open)?.isIncomplete);
+  registry.set(updatedAt, at(10));
+  assert.isUndefined(registry.get(open)?.isIncomplete);
 });

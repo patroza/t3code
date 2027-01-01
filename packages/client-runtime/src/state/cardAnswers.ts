@@ -62,7 +62,8 @@ import { createLeadQuickAddOutbox, type SendOutcome } from "./leadQuickAddOutbox
 import type { RespondToThreadUserInputInput } from "../operations/commands.ts";
 import { type AnswerTaker, takeAnswers, withoutInstantAnswers } from "./instantAnswers.ts";
 import type { EnvironmentThreadShell, ThreadStructure } from "./models.ts";
-import { isSameAnswer } from "./sameAnswer.ts";
+import type { KnownRequests } from "./openRequests.ts";
+import { isSameAnswer, isSameDraft } from "./sameAnswer.ts";
 import { storedQuestionsSource } from "./storedQuestions.ts";
 import { handleAnsweredElsewhere } from "./answeredElsewhere.ts";
 import { cardDraftsAtom } from "./needsYou.ts";
@@ -76,11 +77,7 @@ import {
   resolveThreadOutboxDeliveryAction,
   shouldRetryThreadOutboxDelivery,
 } from "./threadOutbox.ts";
-import {
-  onThreadRequestsResolved,
-  type PendingThreadRequests,
-  type ThreadPendingUserInput,
-} from "./threadRequests.ts";
+import { onThreadRequestsResolved, type ThreadPendingUserInput } from "./threadRequests.ts";
 
 export { approvalReasonAtom, type CardAnswer, cardRefusalAtom } from "./cardAnswerState.ts";
 export { cardAnswerFiles, cardAnswerKeys } from "./cardAnswerStorage.ts";
@@ -192,9 +189,7 @@ export function createCardAnswers(deps: {
   };
   /** What a thread asks, as its own view shows it. */
   // With what the user put away. That is still open, and so is what was written for it.
-  readonly pendingRequestsAtom: (
-    thread: ScopedThreadRef,
-  ) => Atom.Atom<PendingThreadRequests | null>;
+  readonly pendingRequestsAtom: (thread: ScopedThreadRef) => Atom.Atom<KnownRequests | null>;
   /** The thread's requests with how they ended. */
   readonly structureValueAtom: (
     thread: ScopedThreadRef,
@@ -232,8 +227,8 @@ export function createCardAnswers(deps: {
 }) {
   const { registry } = deps;
   const begunDrafts = (thread: ScopedThreadRef, requestId: string) =>
-    Object.values(deps.threadDrafts(thread, requestId)).filter(
-      ({ customAnswer = "", selectedOptionValues = [], attachmentCount = 0 }) =>
+    Object.entries(deps.threadDrafts(thread, requestId)).filter(
+      ([, { customAnswer = "", selectedOptionValues = [], attachmentCount = 0 }]) =>
         customAnswer.trim() !== "" || selectedOptionValues.length > 0 || attachmentCount > 0,
     );
   registry.set(storedQuestionsSource, {
@@ -352,13 +347,31 @@ export function createCardAnswers(deps: {
     update({ refused: new Map(current().refused).set(answer.requestId, answer) });
   };
 
-  // Until its thread has loaded, nothing says that a question is over.
-  const hasEnded = (open: PendingThreadRequests | null, requestId: string): boolean =>
+  /** Where the answer's question is now: its thread may have moved to another machine. */
+  const placeOf = (get: <A>(atom: Atom.Atom<A>) => A, answer: CardAnswer) =>
+    movedAnswerPlace(answer, (thread) => get(deps.threadShellAtom(thread))?.handoff);
+  /** Whether the server says that the question at this place is over. False while that is unknown. */
+  const hasEndedAt = (
+    get: <A>(atom: Atom.Atom<A>) => A,
+    place: ReturnType<typeof placeOf>,
+  ): boolean =>
+    get(deps.connectionPhaseAtom(place.environmentId)) !== undefined &&
+    (get(deps.structureValueAtom(place, selectRuntimeRequests))?.some(
+      ({ id, status }) => id === place.requestId && status !== "pending",
+    ) ??
+      false);
+  // Until its thread has loaded, and while it may lack some, nothing says that a question is over.
+  const hasEnded = (open: KnownRequests | null, requestId: string): boolean =>
     open !== null &&
+    open.isIncomplete !== true &&
     ![...open.userInputs, ...(open.userCards ?? [])].some((asked) => asked.requestId === requestId);
-  const isQuestionOver = (get: <A>(atom: Atom.Atom<A>) => A, answer: CardAnswer): boolean =>
-    answer.refusal?.over === true ||
-    hasEnded(get(deps.pendingRequestsAtom(answer)), answer.requestId);
+  const isQuestionOver = (get: <A>(atom: Atom.Atom<A>) => A, answer: CardAnswer): boolean => {
+    if (answer.refusal?.over === true) return true;
+    const open = get(deps.pendingRequestsAtom(answer));
+    return open === null || open.isIncomplete === true
+      ? hasEndedAt(get, answer)
+      : hasEnded(open, answer.requestId);
+  };
   /** Refused answers without a card: their question is over, or their thread not in the list. */
   const strandedAtom = Atom.make((get) =>
     [...get(cardAnswersAtom).refused.values()].filter((answer) => {
@@ -375,13 +388,11 @@ export function createCardAnswers(deps: {
     if (current().answered.has(requestId) || current().refused.has(requestId)) return false;
     const begun = begunDrafts(thread, requestId);
     if (begun.length === 0) return false;
-    const entered = begun.flatMap(({ customAnswer = "", selectedOptionValues = [] }) =>
+    // Sent from here before a restart, when nothing else knows that any more.
+    if (begun.every(([questionId, draft]) => isSameDraft(draft, answers[questionId]))) return false;
+    const entered = begun.flatMap(([, { customAnswer = "", selectedOptionValues = [] }]) =>
       [...selectedOptionValues, customAnswer.trim()].filter(Boolean),
     );
-    // Sent from here before a restart, when nothing else knows that any more.
-    const given = new Set(Object.values(answers).flat());
-    const hasFiles = begun.some(({ attachmentCount = 0 }) => attachmentCount > 0);
-    if (!hasFiles && entered.every((text) => given.has(text))) return false;
     void loadTexts().then((m) =>
       deps.notify(
         m(msg("Your answer was not sent")),
@@ -411,10 +422,19 @@ export function createCardAnswers(deps: {
   /** Whether the server has this very answer, from wherever it came. False when that is unknown. */
   const hasCounted = async (answer: CardAnswer): Promise<boolean> => {
     if (boxRunIds(answer).some((runId) => deps.box.read(runId).files.length > 0)) return false;
-    const request = await Effect.runPromise(
-      endedRequest(answer, answer.requestId, COUNTED_WITHIN_MS),
+    const place = placeOf((atom) => registry.get(atom), answer);
+    // Before its thread moved, it may have counted at the old place.
+    const places = threadKey(place) === threadKey(answer) ? [answer] : [place, answer];
+    const counted = await Promise.all(
+      places.map(async (asked) => {
+        if (registry.get(deps.connectionPhaseAtom(asked.environmentId)) === undefined) return false;
+        const request = await Effect.runPromise(
+          endedRequest(asked, asked.requestId, COUNTED_WITHIN_MS),
+        );
+        return request !== null && isSameAnswer(answer, request.answers);
+      }),
     );
-    return request !== null && isSameAnswer(answer, request.answers);
+    return counted.includes(true);
   };
   const notified = new Set<MessageId>();
   const tell = (answer: CardAnswer) => {
@@ -487,10 +507,7 @@ export function createCardAnswers(deps: {
     lane: ({ environmentId, requestId }) => `${environmentId}:${requestId}`,
     send: async (answer, signal): Promise<SendOutcome> => {
       const { requestId: askedAs, commandId, answers } = answer;
-      const { environmentId, threadId, requestId } = movedAnswerPlace(
-        answer,
-        (thread) => registry.get(deps.threadShellAtom(thread))?.handoff,
-      );
+      const { environmentId, threadId, requestId } = placeOf((atom) => registry.get(atom), answer);
       if (
         environmentId !== answer.environmentId &&
         (registry.get(deps.connectionPhaseAtom(environmentId)) === undefined ||
@@ -576,7 +593,10 @@ export function createCardAnswers(deps: {
         .join(", ");
       const reason =
         names === "" ? said : `${said} ${m(msg`No longer attached: ${{ files: names }}`)}`;
-      if (answer.answers === null && registry.get(deps.threadShellAtom(answer)) === null) return;
+      // Without its thread there is no card for the reason, but the question is still open.
+      if (answer.answers === null && registry.get(deps.threadShellAtom(answer)) === null) {
+        return reopen([answer.requestId]);
+      }
       if (!over.delete(answer.messageId)) return bringBack({ ...answer, refusal: { reason } });
       keepOver({ ...answer, refusal: { reason, over: true } });
     },
@@ -590,15 +610,14 @@ export function createCardAnswers(deps: {
   const allLateAtom = Atom.make<ReadonlyArray<CardAnswer>>([]).pipe(Atom.keepAlive);
   /** Late ones whose question the server says is over. Not knowing yet is no such word. */
   const endedLateAtom = Atom.make((get) =>
-    get(allLateAtom).filter((answer) =>
-      get(deps.structureValueAtom(answer, selectRuntimeRequests))?.some(
-        ({ id, status }) => id === answer.requestId && status !== "pending",
-      ),
-    ),
+    get(allLateAtom).filter((answer) => hasEndedAt(get, placeOf(get, answer))),
   );
   const showOpenLate = (ended: ReadonlyArray<CardAnswer>) => {
     const late = registry.get(allLateAtom).filter((answer) => !ended.includes(answer));
-    if (late.length > 0 || current().late.length > 0) update({ late });
+    const shown = current().late;
+    // A thread's row depends on this state, and what is over on the row: only a change ends here.
+    if (late.length === shown.length && late.every((answer, at) => answer === shown[at])) return;
+    update({ late });
   };
   const showLate = () => {
     registry.set(

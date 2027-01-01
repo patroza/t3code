@@ -11,6 +11,7 @@ import type { SupervisorConnectionState } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 
+// Both count from the start or the last return, whatever the connection does meanwhile.
 /** A server that cannot be reached must not hide for long what may well be open. */
 const CONNECTING_MS = 5_000;
 /** The same for a list that does not arrive although the server is there. */
@@ -55,7 +56,9 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
   let returns: number | null = null;
   /** The list read live at the return, which a dead connection does as well: the count it had. */
   let liveAtReturn: number | null = null;
-  let wait: { readonly connected: boolean; readonly since: number } | null = null;
+  let since: number | null = null;
+  /** Shown once, it stays: a connection that comes and goes must not hide it again. */
+  let isOverdue = false;
   return Atom.make((get): boolean => {
     const connections = get(connectionsAtom);
     if (connections === null) return false;
@@ -67,26 +70,27 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
       () => null,
     );
     const answered = state?.confirmedResumes ?? 0;
+    since ??= now();
     const returned = get(connections.returnsAtom);
     if (returns !== returned) {
       if (returns !== null) {
         isConfirmed = false;
         liveAtReturn = isLive ? answered : null;
-        wait = null;
+        since = now();
+        isOverdue = false;
       }
       returns = returned;
     }
     if (!isLive) liveAtReturn = null;
     if (isLive && (liveAtReturn === null || answered > liveAtReturn)) isConfirmed = true;
-    if (isConfirmed) {
-      wait = null;
+    if (isConfirmed || isOverdue) return false;
+    if (phase === "offline" || phase === "error" || phase === "unsupported") return false;
+    const limit = connected && !isLive ? LOADING_MS : CONNECTING_MS;
+    const left = since + limit - now();
+    if (left <= 0) {
+      isOverdue = true;
       return false;
     }
-    if (phase === "offline" || phase === "error" || phase === "unsupported") return false;
-    if (wait?.connected !== connected) wait = { connected, since: now() };
-    const limit = connected && !isLive ? LOADING_MS : CONNECTING_MS;
-    const left = wait.since + limit - now();
-    if (left <= 0) return false;
     refreshIn(get, left);
     return true;
   }).pipe(Atom.keepAlive);
