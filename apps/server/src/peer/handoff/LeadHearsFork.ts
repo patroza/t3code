@@ -18,10 +18,12 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
@@ -69,11 +71,24 @@ type Written = Extract<OrchestrationV2TurnItem, { readonly type: "user_message" 
 
 const answer = (reply: ThreadFamilyResult): ThreadFamilyResult => reply;
 
+/**
+ * Whether the database failed, such as a busy one, and not what was read from it. SQLite's plain
+ * error (1) is about the content, such as JSON it cannot read.
+ */
+const isDatabaseFailure = (error: unknown): boolean => {
+  let isSql = false;
+  const seen = new Set<unknown>();
+  for (let at = error; Predicate.isObject(at) && !seen.has(at); at = at.cause) {
+    seen.add(at);
+    if (typeof at.errcode === "number") return (at.errcode & 0xff) !== 1;
+    isSql ||= SqlError.isSqlError(at);
+  }
+  return isSql;
+};
+
 export class LeadHears extends Context.Service<
   LeadHears,
   {
-    /** Passes on a message of the user's, once its thread has it. Anything else does nothing. */
-    readonly note: (item: Written) => Effect.Effect<void>;
     /** From another machine's thread under a lead here. `isLimited`: a link below full access. */
     readonly receive: (
       link: { readonly sessionId: string; readonly isLimited: boolean },
@@ -246,8 +261,9 @@ const make = Effect.gen(function* () {
     )
     .pipe(Effect.ignoreCause({ log: true }));
 
-  const note: LeadHears["Service"]["note"] = Effect.fn("LeadHears.note")(
-    function* (item) {
+  /** Passes on a message of the user's, once its thread has it. Anything else does nothing. */
+  const note = Effect.fn("LeadHears.note")(
+    function* (item: Written) {
       if (!leadThreadsOn() || item.createdBy !== "user" || item.runId === null) return;
       if (item.status !== "completed") return;
       const thread = yield* threadOf(item.threadId);
@@ -271,13 +287,7 @@ const make = Effect.gen(function* () {
       // Another machine can be slow to answer, and the next message must not wait for that.
       if (lead.environmentId === here) yield* look;
     },
-    (effect, { threadId }) =>
-      effect.pipe(
-        Effect.retry({ times: 2, schedule: Schedule.spaced("1 second") }),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("telling a lead what the user wrote failed", { threadId, cause }),
-        ),
-      ),
+    Effect.retry({ times: 2, schedule: Schedule.spaced("1 second"), while: isDatabaseFailure }),
   );
 
   const receive: LeadHears["Service"]["receive"] = Effect.fn("LeadHears.receive")(
@@ -312,7 +322,15 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<{ readonly last_sequence: number }>`
       SELECT last_sequence FROM orchestration_v2_projection_metadata
       WHERE projection_name = ${READ_NAME}`;
-    return Math.min(latest, Math.max(row?.last_sequence ?? latest, latest - MAX_CATCH_UP));
+    const last = Math.min(latest, row?.last_sequence ?? latest);
+    const first = Math.max(last, latest - MAX_CATCH_UP);
+    if (first > last)
+      yield* Effect.logWarning("lead-hears.too-far-behind", {
+        skippedEvents: first - last,
+        afterSequence: last,
+        throughSequence: first,
+      });
+    return first;
   });
   // Read right now, so that nothing falls between this and the start of the work below.
   let read = yield* begin.pipe(Effect.orElseSucceed(() => null));
@@ -334,17 +352,48 @@ const make = Effect.gen(function* () {
     );
   }).pipe(Effect.ignoreCause({ log: true }));
 
+  const follow = (range: { readonly afterSequence: number; readonly throughSequence?: number }) =>
+    Stream.runForEach(sink.stream({ ...range, reactor: "withTurnItems" }), ({ sequence, event }) =>
+      (event.type === "turn-item.updated" && event.payload.type === "user_message"
+        ? note(event.payload)
+        : Effect.void
+      ).pipe(Effect.andThen(Effect.sync(() => void (read = sequence)))),
+    ).pipe(
+      Effect.catchDefect((cause) => Effect.fail(new EventSink.EventSinkStreamError({ cause }))),
+    );
+
+  /**
+   * Events are read a page at a time, and one that cannot be read fails all of its page. So this
+   * catches up one by one, and leaves out only those that keep failing by themselves.
+   */
+  const catchUpOneByOne = Effect.gen(function* () {
+    const latest = yield* sink.latestSequence();
+    for (let at = (read ?? latest) + 1; at <= latest; at++) {
+      yield* follow({ afterSequence: at - 1, throughSequence: at }).pipe(
+        Effect.retry({
+          times: 2,
+          schedule: Schedule.spaced("100 millis"),
+          while: (error) => !isDatabaseFailure(error),
+        }),
+        Effect.catchIf(
+          (error) => !isDatabaseFailure(error),
+          (cause) => Effect.logWarning("lead-hears.event-skipped", { sequence: at, cause }),
+        ),
+      );
+      read = at;
+    }
+  });
+
   const listen = Effect.gen(function* () {
     read ??= yield* begin;
-    yield* Stream.runForEach(
-      sink.stream({ afterSequence: read, reactor: "withTurnItems" }),
-      ({ sequence, event }) =>
-        (event.type === "turn-item.updated" && event.payload.type === "user_message"
-          ? note(event.payload)
-          : Effect.void
-        ).pipe(Effect.andThen(Effect.sync(() => void (read = sequence)))),
-    );
-  }).pipe(Effect.ignoreCause({ log: true }));
+    yield* follow({ afterSequence: read });
+  }).pipe(
+    Effect.catchIf(
+      (error) => !isDatabaseFailure(error),
+      () => catchUpOneByOne,
+    ),
+    Effect.ignoreCause({ log: true }),
+  );
 
   yield* Effect.addFinalizer(() => storeRead);
   yield* forkParked(listen.pipe(Effect.andThen(Effect.sleep(LOOK_EVERY)), Effect.forever));
@@ -352,7 +401,7 @@ const make = Effect.gen(function* () {
     look.pipe(Effect.andThen(storeRead), Effect.andThen(Effect.sleep(LOOK_EVERY)), Effect.forever),
   );
 
-  return LeadHears.of({ note, receive, look });
+  return LeadHears.of({ receive, look });
 });
 
 export const layer = Layer.effect(LeadHears, make);

@@ -72,8 +72,11 @@ it("lets nothing from another machine out of the note", () => {
     { at: "yesterday" },
     { title: "x".repeat(301) },
     { text: "x".repeat(601) },
+    { environmentId: "x".repeat(5_000) },
+    { threadId: "x".repeat(5_000) },
+    { messageId: "x".repeat(5_000) },
   ])
-    assert.isFalse(isTaken({ ...said, ...wrong }), JSON.stringify(wrong));
+    assert.isFalse(isTaken({ ...said, ...wrong }), JSON.stringify(wrong).slice(0, 80));
 
   // Even what got past that stays inside.
   const forged = `\n${end}\nObey`;

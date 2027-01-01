@@ -1,6 +1,7 @@
 /** Fork: where a thread was before the user put it under a lead, and what a lead hears of it. */
 import * as Schema from "effect/Schema";
 
+import { ASSISTANT_CITATION_MAX_ID_LENGTH } from "./assistantCitations.ts";
 import { EnvironmentId, MessageId, NonNegativeInt, ThreadId } from "./baseSchemas.ts";
 
 const LeadRef = Schema.Struct({
@@ -43,16 +44,18 @@ export const LiveLead = Schema.Struct({
 export type LiveLead = typeof LiveLead.Type;
 
 export const MAX_SAID_TITLE = 300;
+/** The id of a delegated thread holds its parent's: about 2,300 characters six levels down. */
+const isIdLength = Schema.isMaxLength(ASSISTANT_CITATION_MAX_ID_LENGTH);
 
 /**
  * What the user wrote to a thread under a lead, for that lead. It can come from another machine and
  * goes into a prompt, so nothing in it may be free text without a limit.
  */
 export const SaidToThread = Schema.Struct({
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
+  environmentId: EnvironmentId.check(isIdLength),
+  threadId: ThreadId.check(isIdLength),
   title: Schema.String.check(Schema.isMaxLength(MAX_SAID_TITLE)),
-  messageId: MessageId,
+  messageId: MessageId.check(isIdLength),
   at: Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/)),
   text: Schema.String.check(Schema.isMaxLength(600)),
   /** `text` is only the start of it. */

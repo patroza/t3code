@@ -3,7 +3,13 @@
  * turn. Until then it waits as a notice in the lead's history: nothing starts for it, and as it is
  * no message, nothing takes it for the user's words to the lead.
  */
-import { EventId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  EventId,
+  type MessageId,
+  type RunId,
+  type ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import type { SourceRef } from "@t3tools/contracts/identity";
 import {
   type LeadHeard,
@@ -28,6 +34,7 @@ import * as Option from "effect/Option";
 
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import type * as EventSink from "./EventSink.ts";
+import { continues } from "./LeadThreadCatchUpFork.ts";
 import type { ProjectionRecordFilter, ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 import { getRecordsWithoutLinks } from "./ThreadWithoutLinksFork.ts";
 
@@ -195,6 +202,39 @@ const NOTHING: { readonly note: string | null; readonly received: Effect.Effect<
   received: Effect.void,
 };
 
+const MAX_CONTINUED = 10;
+
+/** Also of a turn that carries a guest's on, such as after a restart: its message is T3 Code's. */
+const isGuestsTurn = Effect.fn("LeadHeard.isGuestsTurn")(function* (
+  store: Store,
+  threadId: ThreadId,
+  first: { readonly runId: RunId; readonly messageId: MessageId },
+) {
+  let { runId, messageId } = first;
+  for (let step = 0; step < MAX_CONTINUED; step++) {
+    const { messages, runs } = yield* getRecordsWithoutLinks(
+      store,
+      threadId,
+      ["messages", "runs"],
+      { messageIds: [messageId], runIds: [runId] },
+    );
+    if (messages.some(({ id, context }) => id === messageId && context?.guest !== undefined))
+      return true;
+    const run = runs.find(({ id }) => id === runId);
+    const before = run === undefined ? undefined : continues(run);
+    if (before === undefined) return false;
+    const { runs: earlier } = yield* getRecordsWithoutLinks(store, threadId, ["runs"], {
+      runIds: [before],
+    });
+    const previous = earlier.find(({ id }) => id === before);
+    if (previous === undefined) return true;
+    runId = previous.id;
+    messageId = previous.userMessageId;
+  }
+  // Nobody knows whose it is, and the note can wait for the next turn.
+  return true;
+});
+
 /** The note for the turn that starts now, and what to record once the provider has it. */
 export const readHeard = Effect.fn("LeadHeard.read")(
   function* (
@@ -202,9 +242,10 @@ export const readHeard = Effect.fn("LeadHeard.read")(
     sink: Sink,
     {
       threadId,
+      runId,
       message,
       inlineContextLength,
-    }: Pick<ProviderAdapterTurnInput, "threadId" | "message" | "inlineContextLength">,
+    }: Pick<ProviderAdapterTurnInput, "threadId" | "runId" | "message" | "inlineContextLength">,
   ) {
     // The turn that writes the brief must not take it for the user's words, and a command gets no
     // context at all.
@@ -217,10 +258,8 @@ export const readHeard = Effect.fn("LeadHeard.read")(
     const heard = untold(turnItems);
     if (heard.length === 0) return NOTHING;
     // A guest would read the answer. It waits for the next turn that is not theirs.
-    const { messages } = yield* getRecordsWithoutLinks(store, threadId, ["messages"], {
-      messageIds: [message.messageId],
-    });
-    if (messages[0]?.context?.guest !== undefined) return NOTHING;
+    if (yield* isGuestsTurn(store, threadId, { runId, messageId: message.messageId }))
+      return NOTHING;
     const received = Effect.gen(function* () {
       const now = yield* DateTime.now;
       yield* sink.write({

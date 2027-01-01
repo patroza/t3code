@@ -236,7 +236,7 @@ Reports survive a restart of the server. When a turn fails because of the agent 
 - The agent has reached its usage limit and T3 Code is not set to resume by itself, or it needs you to sign in.
 - Three tries have failed.
 
-When you write straight to a thread under a lead, the lead learns what you wrote with its next turn. Nothing starts for it, and the lead does not take it for a message or an answer to itself. The eye button shows these notes. What you send from Discord, GitHub, Jira, Slack or Teams is not passed on. On a server that several people use, whatever any of them writes in the app counts as written by you. Guests of a shared lead do not see these notes, but they do see what the lead answers.
+When you write straight to a thread under a lead, the lead learns what you wrote with its next turn. Nothing starts for it, and the lead does not take it for a message or an answer to itself. The eye button shows these notes. What you send from Discord, GitHub, Jira, Slack or Teams is not passed on. On a server that several people use, whatever any of them writes in the app counts as written by you. Guests of a shared lead do not see these notes. But a guest who may write can ask the lead about anything it knows, including what you wrote to its other threads, and sees what it answers.
 
 To get every report as a turn of its own again, start the server with `lead_grouped_reports=false` in `T3CODE_FEATURE_FLAGS`.
 

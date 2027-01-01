@@ -3,6 +3,7 @@ import {
   EventId,
   GuestMessageId,
   MessageId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { LiveLead } from "@t3tools/contracts/leadPlaceFork";
@@ -13,6 +14,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { userStatements } from "../../orchestration-v2/LeadBriefStoreFork.ts";
 import { readHeard } from "../../orchestration-v2/LeadHeardFork.ts";
@@ -427,11 +429,103 @@ it.live("what the user wrote while nobody listened is told later, and old words 
           },
         ],
       });
-      const { note } = yield* readHeard(a.projections, a.sink, {
+      const { runs } = yield* a.projections.getThreadRecords(child, ["runs"]);
+      const guestsRun = {
+        ...runs[0]!,
+        id: RunId.make("run:guest"),
         threadId: second,
-        message: guestMessage,
+        userMessageId: guestMessage.messageId,
+      };
+      // A restart cut that turn off, and T3 Code goes on with a message of its own.
+      const continued = {
+        ...guestsRun,
+        id: RunId.make("run:continued"),
+        ordinal: guestsRun.ordinal + 1,
+        userMessageId: MessageId.make("message:continue"),
+        restartContinuationOfRunId: guestsRun.id,
+      };
+      const { restartContinuationOfRunId: _cut, ...own } = {
+        ...continued,
+        id: RunId.make("run:own"),
+        ordinal: continued.ordinal + 1,
+        userMessageId: MessageId.make("message:own"),
+      };
+      const noteFor = Effect.fnUntraced(function* (run: typeof own) {
+        yield* a.sink.write({
+          events: [
+            {
+              id: EventId.make(`seed:${run.id}`),
+              type: "run.created",
+              threadId: second,
+              runId: run.id,
+              occurredAt: yield* DateTime.now,
+              payload: run,
+            },
+          ],
+        });
+        const message = { ...guestMessage, messageId: run.userMessageId };
+        const heardNow = yield* readHeard(a.projections, a.sink, {
+          threadId: second,
+          runId: run.id,
+          message,
+        });
+        return heardNow.note;
       });
-      expect(note).toBeNull();
+      expect(yield* noteFor(guestsRun)).toBeNull();
+      expect(yield* noteFor(continued)).toBeNull();
+      expect(yield* noteFor(own)).toContain("New");
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("an event nobody can read is left out alone, and a busy database leaves out nothing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = yield* makeNetwork();
+      const a = yield* net.machine("Alpha");
+      const lead = yield* createLead(a, "thread:lead");
+      const child = yield* create(a, "thread:child");
+      yield* setLead(a, child, { on: a, id: lead }, true);
+      yield* a.turnOff;
+      for (const text of ["Before", "Broken", "After"]) {
+        yield* say(a, child, text);
+        yield* finished(a, child);
+      }
+      yield* a.sql`
+        CREATE TABLE kept AS SELECT sequence, payload_json FROM orchestration_events
+        WHERE event_type = 'turn-item.updated' AND payload_json LIKE '%"Broken"%'`;
+      yield* a.sql`
+        UPDATE orchestration_events SET payload_json = '{}'
+        WHERE sequence IN (SELECT sequence FROM kept)`;
+      const texts = Effect.map(heardBy(a, lead), (all) => all.map(({ text }) => text));
+      // `heard` reads all events itself, so it cannot be used while one is broken.
+      const afterSequence = yield* a.sink.latestSequence();
+      yield* a.turnOn;
+      yield* a.sink.stream({ afterSequence }).pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "turn-item.updated" &&
+            event.payload.type === "system_notice" &&
+            event.payload.leadHeard?.text === "After",
+        ),
+        Stream.runHead,
+      );
+      yield* a.sql`
+        UPDATE orchestration_events SET payload_json =
+          (SELECT payload_json FROM kept WHERE kept.sequence = orchestration_events.sequence)
+        WHERE sequence IN (SELECT sequence FROM kept)`;
+      expect(yield* texts).toEqual(["Before", "After"]);
+
+      // The first tries fail as a database does.
+      yield* a.sql`CREATE TABLE tries (id TEXT)`;
+      yield* a.sql`
+        CREATE TRIGGER busy BEFORE INSERT ON t3_fork_family_updates
+        WHEN (SELECT COUNT(*) FROM tries) < 3
+        BEGIN INSERT INTO tries VALUES (NEW.id); SELECT RAISE(FAIL, 'busy'); END`;
+      yield* say(a, child, "While it was busy");
+      yield* heard(a, lead, 3);
+      expect(yield* a.sql`SELECT 1 FROM tries`).toHaveLength(3);
+      expect(yield* texts).toEqual(["Before", "After", "While it was busy"]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
