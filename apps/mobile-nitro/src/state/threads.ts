@@ -160,7 +160,7 @@ export const projectHasThreadsAtom = createProjectHasThreadsAtom({
 
 // Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.
 let foregroundReturns = 0;
-const foregroundReturnsAtom = Atom.make((get) => {
+export const foregroundReturnsAtom = Atom.make((get) => {
   const returned = createForegroundReturnTracker(currentAppState());
   get.addFinalizer(
     onAppStateChange((state) => {

@@ -6,6 +6,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import { ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { snoozedTold, snoozedUntil } from "@t3tools/shared/questionSnooze";
 import { isUserCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
@@ -14,7 +15,7 @@ import { type M, msg, type Msg } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
-import { threadKey } from "./entities.ts";
+import { parseThreadKey, threadKey } from "./entities.ts";
 import type { LeadAsk } from "./leadAsks.ts";
 import { leadAskKind } from "@t3tools/shared/leadAskKind";
 import type { LeadNotice } from "./leadNotify.ts";
@@ -22,6 +23,7 @@ import type { LeadCard, LeadChoice } from "./leadThreads.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { PlaceRequest } from "./questionPlace.ts";
 import { snoozedCount, snoozedLabel, snoozedRow } from "./questionSnooze.ts";
+import { steadyPhaseAtom } from "./storedQuestions.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import type {
   PendingThreadRequests,
@@ -140,9 +142,10 @@ export function createNeedsYou(input: {
   ) => LeadCard;
   readonly isAnswered: (get: Atom.AtomContext, ask: Ask) => boolean;
 }) {
+  const phaseAtom = steadyPhaseAtom(input.connectionPhaseAtom);
   const connected = (get: Atom.AtomContext) =>
     [...get(input.serverConfigsAtom).keys()].filter(
-      (environmentId) => get(input.connectionPhaseAtom(environmentId)) === "connected",
+      (environmentId) => get(phaseAtom(environmentId)) === "connected",
     );
 
   /** Without a lead, an agent may answer first. Its row says when it is up to the user. */
@@ -225,14 +228,21 @@ export function createNeedsYou(input: {
   const lateAnswersFamily = Atom.family((key: string) =>
     Atom.make((get): ReadonlyArray<CardAnswer> => {
       const { late } = get(cardAnswersAtom);
+      const ownTag = ledByTag(parseThreadKey(key).threadId);
       const isBelow = (answer: CardAnswer) => {
         const passed = new Set<string>();
         let at: ScopedThreadRef | null = answer;
         while (at !== null && !passed.has(threadKey(at))) {
           if (threadKey(at) === key) return true;
           passed.add(threadKey(at));
+          const { environmentId, threadId }: ScopedThreadRef = at;
+          const row = get(input.snapshotAtom(environmentId))?.threads.find(
+            ({ id }) => id === threadId,
+          );
+          // A thread the user put under a lead names it only by its tag.
+          if (row !== undefined && ledByTagOf(row) === ownTag) return true;
           const shell: EnvironmentThreadShell | null = get(input.threadShellAtom(at));
-          at = shell === null ? null : parentOf(at.environmentId, shell);
+          at = shell === null ? null : parentOf(environmentId, shell);
         }
         return false;
       };

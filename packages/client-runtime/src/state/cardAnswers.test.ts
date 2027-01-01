@@ -26,6 +26,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { mSource } from "gt-i18n";
 import { expect, it, vi } from "vite-plus/test";
 
+import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
 import { cardAnswerBoxAtom, cardAnswerRunId, leftInBoxAtom, writtenLine } from "./cardAnswerBox.ts";
 import {
   type CardAnswer,
@@ -48,9 +49,11 @@ import { withInstantAnswers } from "./instantAnswers.ts";
 import { openRequestsOf, requestsFromRow, withOpenRequests } from "./openRequests.ts";
 import { withSnoozedQuestions } from "./questionSnooze.ts";
 import { v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import { runAtomCommand } from "./runtime.ts";
 import {
   makeThreadRequestsResolvedAnnouncer,
+  onThreadRequestsResolved,
   type PendingThreadRequests,
 } from "./threadRequests.ts";
 
@@ -80,12 +83,22 @@ type Deps = Parameters<typeof createCardAnswers>[0];
 type Ended = Atom.Type<ReturnType<Deps["structureValueAtom"]>>;
 type Sent = { readonly input: { readonly commandId: string } };
 type Run = (sent: Sent) => Effect.Effect<{ readonly sequence: number }, Error>;
+/** The thread as the server has it once a question is over, or still open without an answer. */
+const counted = (said?: Record<string, string | ReadonlyArray<string>>) =>
+  [
+    {
+      id: "ask-user:one",
+      status: said === undefined ? "pending" : "resolved",
+      answers: said,
+    },
+  ] as unknown as Ended;
 const accepted: Run = () => Effect.succeed({ sequence: 7 });
 const refusingWith =
   (message: string): Run =>
   () =>
     Effect.fail(Object.assign(new Error(message), { _tag: "OrchestrationDispatchCommandError" }));
-const refusing = refusingWith("Runtime request ask-user:one is resolved.");
+const refusing = refusingWith("Not now.");
+const over = refusingWith("Runtime request ask-user:one is resolved.");
 const session = (...scopes: Array<AuthEnvironmentScope>) =>
   AsyncResult.success({ authenticated: true, scopes } as unknown as AuthSessionState);
 
@@ -117,9 +130,7 @@ function setup(
     session(AuthOrchestrationOperateScope),
   ).pipe(Atom.keepAlive);
   const sent = vi.fn(run);
-  const own = Atom.make<PendingThreadRequests>({ approvals: [], userInputs: [] }).pipe(
-    Atom.keepAlive,
-  );
+  const own = Atom.make<PendingThreadRequests | null>(null).pipe(Atom.keepAlive);
   const commands = withInstantAnswers({
     respondToUserInput: { label: "answer", run: (_registry, input) => sent(input as Sent) },
     dismissUserInput: { label: "dismiss", run: (_registry, input) => sent(input as Sent) },
@@ -132,9 +143,12 @@ function setup(
   const moveToMessage = vi.fn<Deps["box"]["moveToMessage"]>((runId) => void written.delete(runId));
   const recording = new Set<RunId>();
   const failed = new Set<RunId>();
-  const ownShown = Atom.make((get) =>
-    openCardRequests(thread, get(own), get(cardAnswersAtom), requestsFromRow),
-  );
+  const ownShown = Atom.make((get) => {
+    const requests = get(own);
+    return requests && openCardRequests(requests, get(cardAnswersAtom));
+  });
+  const connectNow = vi.fn(() => Effect.void);
+  const inField = new Map<string, Record<string, PendingUserInputDraftAnswer>>();
   const cards = createCardAnswers({
     registry,
     storage: over.storage ?? {
@@ -146,6 +160,10 @@ function setup(
     shellStatusAtom: () => Atom.make("live" as const),
     connectionPhaseAtom: () => phase,
     sessionStateAtom: () => mayAnswer,
+    connectNow: { label: "connect", run: connectNow },
+    connectionStateAtom: () => Atom.make(AsyncResult.success(AVAILABLE_CONNECTION_STATE)),
+    returnsAtom: Atom.make(0),
+    threadDrafts: (_thread, requestId) => inField.get(requestId) ?? {},
     commands,
     pendingRequestsAtom: () => over.asked ?? ownShown,
     structureValueAtom: () => ended,
@@ -187,15 +205,13 @@ function setup(
         },
       ],
     } as unknown as OrchestrationV2ShellSnapshot;
-    return withCardAnswers(environmentId, snapshot, registry.get(cardAnswersAtom)).threads[0]!;
+    return withCardAnswers(snapshot, registry.get(cardAnswersAtom)).threads[0]!;
   };
   const shown = () =>
     (
       openCardRequests(
-        thread,
         requestsFromRow(registry.get(listed).map(open)),
         registry.get(cardAnswersAtom),
-        requestsFromRow,
       ).userCards ?? []
     ).map(({ requestId }) => requestId.replace("ask-user:", ""));
   const card = (id: string) => requestsFromRow([open(id)]).userCards![0]!;
@@ -215,6 +231,8 @@ function setup(
     backToList,
     moveToMessage,
     commands,
+    connectNow,
+    inField,
     notify,
     mayAnswer,
     sent,
@@ -229,9 +247,9 @@ const inRow = (row: ReturnType<ReturnType<typeof setup>["row"]>) =>
   (row.pendingRuntimeRequest?.open ?? []).map(({ id }) => id.replace("ask-user:", ""));
 
 it("closes the card at the press, everywhere, long before the server answers", async () => {
-  let finish: () => unknown = () => {};
+  const finish: Array<() => unknown> = [];
   const { cards, card, row, shown, sent, saved, listed, registry } = setup(() =>
-    Effect.promise(() => new Promise((resolve) => (finish = () => resolve({ sequence: 7 })))),
+    Effect.promise(() => new Promise((resolve) => finish.push(() => resolve({ sequence: 7 })))),
   );
   cards.answer(thread, card("one"), answers, drafts);
   expect(shown()).toEqual(["two"]);
@@ -244,13 +262,11 @@ it("closes the card at the press, everywhere, long before the server answers", a
 
   // Pressed again before anything arrived: one command.
   cards.answer(thread, card("one"), answers, drafts);
-  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
   expect(sent.mock.calls[0]![0]).toMatchObject({
     input: { requestId: "ask-user:one", answers },
   });
-  finish();
-  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
-  finish();
+  finish.forEach((resolve) => resolve());
   await vi.waitFor(() => expect(saved).toEqual([]));
   // Accepted, and the row still lags behind.
   expect(shown()).toEqual([]);
@@ -263,7 +279,7 @@ it("brings the card back with its text and the reason when the server refuses", 
   const { cards, card, shown, registry, sent, row } = setup(refusing);
   cards.answer(thread, card("one"), answers, drafts);
   await vi.waitFor(() => expect(shown()).toEqual(["one", "two"]));
-  expect(registry.get(cardRefusalAtom("ask-user:one"))).toBe(OVER);
+  expect(registry.get(cardRefusalAtom("ask-user:one"))).toBe("Not now.");
   expect(registry.get(cardDraftsAtom("ask-user:one"))).toEqual(drafts);
   expect(inRow(row())).toEqual(["one", "two"]);
 
@@ -300,19 +316,161 @@ it("sends the answer to where the thread moved, for the card it has there", asyn
   await vi.waitFor(() => expect(saved).toEqual([]));
 });
 
-it("keeps a refused answer on a card even when its question is gone", async () => {
-  const { cards, card, shown, registry, listed, row, saved } = setup(refusing);
-  cards.answer(thread, card("one"), answers, drafts);
-  registry.set(listed, []);
-  await vi.waitFor(() => expect(shown()).toEqual(["one"]));
-  expect(leadAskKind(row())).toBe("question");
-  expect(row().pendingRuntimeRequest?.userOnly).toBe(true);
-  // Taken down, it stays gone although the server refuses that as well.
-  cards.answer(thread, card("one"), null, {});
-  expect(shown()).toEqual([]);
+it("never brings a card back that was answered before, and says what was not sent", async () => {
+  const saved: Array<string> = [];
+  const first = setup(over, { saved });
+  first.registry.set(first.ended, counted({ answer: "Keep both" }));
+  first.cards.answer(thread, first.card("one"), answers, drafts);
+  await vi.waitFor(() => expect(first.notify).toHaveBeenCalledTimes(1));
+  // The row still lists it, as one from before the answer does.
+  expect(first.shown()).toEqual(["two"]);
+  expect(inRow(first.row())).toEqual(["two"]);
+
+  // Not seen yet when the app was closed.
+  const second = setup(over, { saved });
+  second.registry.set(second.ended, counted({ answer: "Keep both" }));
+  second.cards.start();
+  await vi.waitFor(() => expect(second.notify).toHaveBeenCalledTimes(1));
+  expect(second.shown()).toEqual(["two"]);
+  const [title, text, closed] = second.notify.mock.calls[0]!;
+  expect(title).toBe("Your answer was not sent");
+  expect(text).toBe(`Keep both?\n\nDark is an option\n\n${OVER}`);
+  closed();
   await vi.waitFor(() => expect(saved).toEqual([]));
-  expect(shown()).toEqual([]);
-  expect(row().pendingRuntimeRequest).toBeNull();
+  expect(second.shown()).toEqual(["two"]);
+  expect(second.sent).not.toHaveBeenCalled();
+});
+
+it("takes the card of a refused answer down once its question is answered elsewhere", async () => {
+  const { cards, registry, own, ownShown, notify, ended } = setup(refusing);
+  registry.set(own, requestsFromRow([open("one")]));
+  cards.answer(thread, registry.get(ownShown)!.userCards![0]!, answers, drafts);
+  await vi.waitFor(() => expect(registry.get(cardRefusalAtom("ask-user:one"))).toBe("Not now."));
+  expect(registry.get(ownShown)!.userCards).toHaveLength(1);
+  expect(notify).not.toHaveBeenCalled();
+  registry.set(own, requestsFromRow([]));
+  registry.set(ended, counted({ answer: "Keep both" }));
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  expect(notify.mock.calls[0]![1]).toBe("Keep both?\n\nDark is an option\n\nNot now.");
+  expect(registry.get(ownShown)!.userCards ?? []).toEqual([]);
+});
+
+it("drops an answer without a word when the same one had already counted, also after a restart", async () => {
+  const unheard: Array<string> = [];
+  const away = setup(over, { saved: unheard, connected: false });
+  away.cards.answer(thread, away.card("one"), { answer: " Keep both " }, {});
+  await vi.waitFor(() => expect(unheard).toHaveLength(1));
+
+  const { cards, registry, ended, sent, saved, notify, shown, written, moveToMessage } = setup(
+    over,
+    { saved: [...unheard] },
+  );
+  const runId = cardAnswerRunId({
+    thread,
+    requestId: RuntimeRequestId.make("ask-user:one"),
+    questionId: "answer",
+  });
+  written.set(runId, { text: "Keep both", files: [] });
+  cards.start();
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(registry.get(cardAnswersAtom).refused.size).toBe(1));
+  registry.set(ended, counted({ answer: "Keep both" }));
+  await vi.waitFor(() => expect(saved).toEqual([]));
+  expect(notify).not.toHaveBeenCalled();
+  expect(moveToMessage).not.toHaveBeenCalled();
+  expect(written.size).toBe(0);
+  expect(shown()).toEqual(["two"]);
+});
+
+it("tells of an answer when nothing says in time which one counted", async () => {
+  vi.useFakeTimers();
+  try {
+    const { cards, card, notify, shown, saved } = setup(over);
+    cards.answer(thread, card("one"), answers, drafts);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(notify).not.toHaveBeenCalled();
+    expect(saved).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual(["two"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  { said: "Keep both", notices: 1 },
+  { said: "Dark is an option", notices: 0 },
+])("stops showing a stuck answer once its question is over: $said", async ({ said, notices }) => {
+  vi.useFakeTimers();
+  try {
+    const { cards, card, registry, ended, notify, saved } = setup(() => Effect.never);
+    const late = () => registry.get(cardAnswersAtom).late.length;
+    cards.answer(thread, card("one"), answers, drafts);
+    await vi.advanceTimersByTimeAsync(5_000);
+    // Neither an unknown thread nor an open question ends it.
+    expect(late()).toBe(1);
+    registry.set(ended, counted());
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(late()).toBe(1);
+    expect(notify).not.toHaveBeenCalled();
+
+    registry.set(ended, counted({ answer: said }));
+    expect(late()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(notify).toHaveBeenCalledTimes(notices);
+    expect(saved).toHaveLength(notices);
+    expect(late()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("one answer that gets no reply holds up no other, says why, and goes out again by hand", async () => {
+  vi.useFakeTimers();
+  try {
+    const { cards, card, sent, registry, connectNow, phase, saved } = setup((target) =>
+      (target.input as unknown as { requestId: string }).requestId === "ask-user:one"
+        ? Effect.never
+        : Effect.succeed({ sequence: 7 }),
+    );
+    cards.answer(thread, card("one"), answers, drafts);
+    cards.answer(thread, card("two"), { answer: "Keep both" }, {});
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sent).toHaveBeenCalledTimes(2);
+    expect(saved).toHaveLength(1);
+    const [late] = registry.get(cardAnswersAtom).late;
+    const why = () => registry.get(cards.lateAtom(late!))?.reason;
+    expect(why()).toBe("Its server has not confirmed it yet. This device keeps trying.");
+
+    sent.mockImplementation(accepted);
+    registry.set(phase, "reconnecting");
+    expect(why()).toBe("No connection to its server. It is sent once that is back.");
+    cards.sendNow(late!);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connectNow).toHaveBeenCalledTimes(1);
+    registry.set(phase, "connected");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveBeenCalledTimes(3);
+    expect(sent.mock.calls[2]![0].input.commandId).toBe(late!.commandId);
+    expect(saved).toEqual([]);
+    expect(registry.get(cards.lateAtom(late!))).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps what another version of the app saved", async () => {
+  const files = new Map([["card-answers.json", '{"from":"a newer app"}']]);
+  const { cards, card, sent } = setup(accepted, {
+    storage: cardAnswerFiles({
+      read: async (name) => files.get(name),
+      write: async (name, text) => void files.set(name, text),
+    }),
+  });
+  cards.answer(thread, card("one"), answers, drafts);
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(files.get("card-answers.json")).toBe('{"from":"a newer app"}'));
 });
 
 it("tells of a refused answer once its thread leaves the list, until the notice is closed", async () => {
@@ -324,7 +482,7 @@ it("tells of a refused answer once its thread leaves the list, until the notice 
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   const [title, text] = notify.mock.calls[0]!;
   expect(title).toBe("Answer not sent: its thread is not in the list");
-  expect(text).toBe(`Keep both?\n\nDark is an option\n\n${OVER}`);
+  expect(text).toBe(`Keep both?\n\nDark is an option\n\nNot now.`);
 
   const reopened = setup(refusing, { saved });
   reopened.registry.set(reopened.listing, null);
@@ -336,23 +494,22 @@ it("tells of a refused answer once its thread leaves the list, until the notice 
 
 it("keeps a refused answer over a restart, until the user deals with it", async () => {
   // Sent again after a lost connection, so the server wraps its first refusal.
-  const again = refusingWith(
-    "Command press-1 was previously rejected: Runtime request ask-user:one is resolved.",
-  );
+  const again = refusingWith("Command press-1 was previously rejected: Not now.");
   const saved: Array<string> = [];
   const first = setup(again, { saved });
   first.cards.answer(thread, first.card("one"), answers, drafts);
   await vi.waitFor(() => expect(saved.join()).toContain("refusal"));
 
-  const second = setup(refusing, { saved });
-  second.registry.set(second.listed, []);
+  const second = setup(accepted, { saved });
   second.cards.start();
-  await vi.waitFor(() => expect(second.shown()).toEqual(["one"]));
-  expect(second.registry.get(cardRefusalAtom("ask-user:one"))).toBe(OVER);
+  await vi.waitFor(() =>
+    expect(second.registry.get(cardRefusalAtom("ask-user:one"))).toBe("Not now."),
+  );
+  expect(second.shown()).toEqual(["one", "two"]);
   expect(second.registry.get(cardDraftsAtom("ask-user:one"))).toEqual(drafts);
   second.cards.answer(thread, second.card("one"), null, {});
   await vi.waitFor(() => expect(saved).toEqual([]));
-  expect(second.shown()).toEqual([]);
+  expect(second.shown()).toEqual(["two"]);
 });
 
 it("opens the question again and says so when its server is removed", async () => {
@@ -387,11 +544,9 @@ it("moves an agent's own question to a card once its answer was refused", () => 
     late: [],
     undecided: new Map(),
   };
-  for (const listed of [requests, requestsFromRow([])]) {
-    const shown = openCardRequests(thread, listed, state, requestsFromRow);
-    expect(shown.userInputs).toEqual([]);
-    expect(shown.userCards?.map(({ requestId }) => requestId)).toEqual(["own"]);
-  }
+  const shown = openCardRequests(requests, state);
+  expect(shown.userInputs).toEqual([]);
+  expect(shown.userCards?.map(({ requestId }) => requestId)).toEqual(["own"]);
 });
 
 it("does not call a thread done whose row leaves its open questions out", () => {
@@ -406,7 +561,7 @@ it("does not call a thread done whose row leaves its open questions out", () => 
     late: [],
     undecided: new Map(),
   };
-  expect(withCardAnswers(environmentId, snapshot, state)).toBe(snapshot);
+  expect(withCardAnswers(snapshot, state)).toBe(snapshot);
 });
 
 it("brings the card back when this device may no longer answer", async () => {
@@ -579,7 +734,7 @@ it("closes a question at the press in its own thread too, and shows the next one
   const press = () =>
     runAtomCommand(registry, commands.respondToUserInput, { environmentId, input });
   const pressed = press();
-  expect(registry.get(ownShown).userInputs.map(({ requestId }) => requestId)).toEqual(["next"]);
+  expect(registry.get(ownShown)!.userInputs.map(({ requestId }) => requestId)).toEqual(["next"]);
   expect((await press())._tag).toBe("Failure");
   await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
   expect(sent.mock.calls[0]![0].input).toMatchObject({ requestId: "first", answers });
@@ -613,8 +768,8 @@ it("names the files of a refused answer, and does not send them again from its c
     },
   });
   expect(result._tag).toBe("Failure");
-  expect(registry.get(ownShown).userInputs).toEqual([]);
-  const [card] = registry.get(ownShown).userCards!;
+  expect(registry.get(ownShown)!.userInputs).toEqual([]);
+  const [card] = registry.get(ownShown)!.userCards!;
   expect(registry.get(cardRefusalAtom("first"))).toBe("Not now. No longer attached: plan.txt");
   expect(registry.get(cardDraftsAtom("first"))).toEqual(drafts);
 
@@ -683,7 +838,7 @@ it.each([
       text,
       expect.any(Function),
     );
-    expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+    expect(test.registry.get(test.ownShown)!.approvals).toEqual([]);
     expect(test.registry.get(approvalReasonAtom(requestId))).toBeNull();
   },
 );
@@ -694,7 +849,7 @@ it("says nothing when the same decision had already got through", async () => {
   end("accept");
   await decide("accept");
   expect(test.notify).not.toHaveBeenCalled();
-  expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+  expect(test.registry.get(test.ownShown)!.approvals).toEqual([]);
 });
 
 it("never sends an approval later than on the connection it was given on", async () => {
@@ -714,7 +869,7 @@ it("never sends an approval later than on the connection it was given on", async
         environmentId,
         input: { threadId: thread.threadId, requestId, decision: "accept" },
       });
-    const isOpen = () => registry.get(ownShown).approvals.length === 1;
+    const isOpen = () => registry.get(ownShown)!.approvals.length === 1;
     const reason = () => registry.get(approvalReasonAtom(requestId));
 
     // Lost on the way: open again, and quiet once the connection is back.
@@ -786,9 +941,9 @@ it.each([
       const test = setup(accepted, { messages });
       const { decide, requestId } = approvalOf(test);
       void decide("accept");
-      expect(test.registry.get(test.ownShown).approvals).toEqual([]);
+      expect(test.registry.get(test.ownShown)!.approvals).toEqual([]);
       await vi.advanceTimersByTimeAsync(31_000);
-      expect(test.registry.get(test.ownShown).approvals).toHaveLength(1);
+      expect(test.registry.get(test.ownShown)!.approvals).toHaveLength(1);
       expect(test.registry.get(approvalReasonAtom(requestId))).toContain(text);
       expect(test.sent).not.toHaveBeenCalled();
     } finally {
@@ -811,7 +966,7 @@ function inBox(run: Run, fromList = false, over: Parameters<typeof setup>[1] = {
   const runId = cardAnswerRunId({ thread, requestId, questionId: "answer" });
   const openBox = () =>
     test.cards.openBox(lead, { thread, request, questionId: "answer", fromList });
-  const isAsked = () => test.registry.get(test.ownShown).userInputs.length === 1;
+  const isAsked = () => test.registry.get(test.ownShown)!.userInputs.length === 1;
   const box = () => test.registry.get(cardAnswerBoxAtom(lead));
   return { ...test, request, runId, openBox, isAsked, box };
 }
@@ -1252,4 +1407,35 @@ it.each([
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("gives back what was written in a thread for a question that was answered elsewhere", async () => {
+  const { inField, notify } = setup(accepted);
+  const unsent: Array<ReadonlyArray<string>> = [];
+  const stop = onThreadRequestsResolved((event) => unsent.push(event.unansweredRequestIds));
+  const request = (id: string, answers: Record<string, string>) => ({
+    id: RuntimeRequestId.make(id),
+    status: "resolved" as const,
+    answers,
+  });
+  inField.set("begun", { q: { customAnswer: "Only on Friday" } });
+  // This device sent it, and was closed before it heard back.
+  inField.set("sent-here", { q: { customAnswer: "Yes, go" } });
+  inField.set("with-picture", { q: { customAnswer: "Yes, go", attachmentCount: 1 } });
+  makeThreadRequestsResolvedAnnouncer(
+    thread.environmentId,
+    thread.threadId,
+  )([
+    request("begun", { q: "Monday" }),
+    request("sent-here", { q: "Yes, go" }),
+    request("untouched", { q: "Monday" }),
+    request("with-picture", { q: "Yes, go" }),
+  ]);
+  stop();
+  expect(unsent).toEqual([["begun", "with-picture"]]);
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+  expect(notify.mock.calls[0]?.slice(0, 2)).toEqual([
+    "Your answer was not sent",
+    "Only on Friday\n\nNot sent: this question was already answered or taken back.",
+  ]);
 });

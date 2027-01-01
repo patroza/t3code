@@ -130,7 +130,6 @@ export function createOptimisticThreadLifecycle<R, E>(
         return snapshot;
       }
       const answered = withCardAnswers(
-        environmentId,
         applyPendingThreadUpdates(
           applyQueuedTriages(snapshot, get(queuedAtom(environmentId))),
           get(pendingAtom(environmentId)),

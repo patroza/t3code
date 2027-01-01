@@ -112,6 +112,8 @@ const makeServer = Effect.fnUntraced(function* (
     readonly error?: string;
     /** Expo cannot be reached while it says so. */
     readonly isOffline?: () => boolean;
+    /** The database cannot be read while it says so. */
+    readonly isUnreadable?: () => boolean;
     /** Leaves it in its first minute, in which it waits for computers to reconnect. */
     readonly justStarted?: boolean;
   } = {},
@@ -162,7 +164,12 @@ const makeServer = Effect.fnUntraced(function* (
       turnItems: records.turnItems ?? [],
     });
   };
-  const find = (id: ThreadId) => Effect.sync(() => threads.get(id) ?? null);
+  const find = (id: ThreadId) =>
+    Effect.suspend(() =>
+      options.isUnreadable?.()
+        ? Effect.fail({ _tag: "ProjectionStoreReadError" })
+        : Effect.succeed(threads.get(id) ?? null),
+    );
 
   const context = yield* Layer.build(
     Layer.effect(LeadPushFork.LeadPush, LeadPushFork.make).pipe(
@@ -1299,6 +1306,101 @@ it.effect("what left late speaks only of what is still open", () =>
       const texts = onPhone(server);
       assert.isNotEmpty(texts);
       assert.isTrue(texts.every((text) => text === "Lead second: Needs you"));
+    }),
+  ),
+);
+
+it.effect("one failed read neither loses a notification nor shows one twice", () =>
+  run(
+    Effect.gen(function* () {
+      const secrets = new Map<string, Uint8Array>();
+      const stateOf = () =>
+        [...secrets].map(([name, bytes]) => [name, new TextDecoder().decode(bytes)] as const)[0];
+      let failures = 0;
+      const once = (isNow: boolean) => isNow && (failures += 1) === 1;
+      const server = yield* makeServer({
+        secrets,
+        isUnreadable: () =>
+          failures === 0 && once(stateOf()?.[1].includes('"onPhones":[{') === true),
+      });
+      yield* server.turnOn();
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(failures, 1);
+      assert.deepEqual(onPhone(server), ["Lead lead: Needs you"]);
+
+      // Two groups, as the phone refused one of them: it fails after the first one is shown.
+      const [name, json] = stateOf()!;
+      const waiting = [
+        { threadId: "b", keys: ["b"], shown: null, noPhone: true },
+        { threadId: "c", keys: ["c"], shown: null },
+      ];
+      const before = JSON.parse(json);
+      secrets.set(
+        name,
+        new TextEncoder().encode(
+          JSON.stringify({ ...before, sent: [...before.sent, "b", "c"], waiting, onPhones: [] }),
+        ),
+      );
+      failures = 0;
+      const laptop = yield* makeComputer("laptop");
+      const restarted = yield* makeServer({
+        secrets,
+        justStarted: true,
+        isUnreadable: () => failures === 0 && once(laptop.shown.length === 1),
+      });
+      restarted.put(childAsks("b"), childAsks("c"));
+      yield* laptop.connect(restarted);
+      for (let turn = 0; turn < 8; turn += 1) {
+        yield* laptop.use;
+        yield* TestClock.adjust("10 seconds");
+      }
+      assert.strictEqual(failures, 1);
+      assert.lengthOf(laptop.shown, 2);
+      assert.deepEqual(laptop.closed, []);
+    }),
+  ),
+);
+
+it.effect("a question that is back by the time it would go off the phone stays there", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("1 minute");
+      yield* server.change(
+        { ...childAsks("a"), tags: [snoozeTag("a", 30 * 60_000, "once")] },
+        "thread.tags-updated",
+      );
+      yield* TestClock.adjust("1 second");
+      yield* server.change(childAsks("a"), "thread.tags-updated");
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(server.sent, 1);
+      yield* server.change(quietUnder("a"));
+      yield* TestClock.adjust("1 minute");
+      assert.deepEqual(server.sent[1]![0]!.data.leadHandled, [server.sent[0]![0]!.collapseId!]);
+    }),
+  ),
+);
+
+it.effect("a long notification goes out without the list of what is over", () =>
+  run(
+    Effect.gen(function* () {
+      const server = yield* makeServer();
+      yield* server.turnOn();
+      yield* server.ask(childAsks("a"));
+      yield* TestClock.adjust("1 minute");
+      yield* server.change(quietUnder("a"));
+      yield* TestClock.adjust("1 minute");
+      server.sent.length = 0;
+      server.put({ ...lead("lead"), title: "é".repeat(1_800) });
+      yield* server.ask(childAsks("b"));
+      yield* TestClock.adjust("1 minute");
+      const [message] = server.sent[0]!;
+      assert.isTrue(message!.title!.startsWith("é"));
+      assert.isUndefined(message!.data.leadHandled);
+      assert.isUndefined(message!.contentAvailable);
     }),
   ),
 );

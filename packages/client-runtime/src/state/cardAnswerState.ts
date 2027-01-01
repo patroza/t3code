@@ -9,9 +9,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  type OrchestrationV2PendingRuntimeRequestSummary,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
   OrchestrationV2UserInputQuestion,
@@ -23,8 +21,6 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "./threadRequests.ts";
-
-type OpenRequest = NonNullable<OrchestrationV2PendingRuntimeRequestSummary["open"]>[number];
 
 export const CardAnswer = Schema.Struct({
   environmentId: EnvironmentId,
@@ -53,7 +49,13 @@ export const CardAnswer = Schema.Struct({
   createdAt: Schema.String,
   questions: Schema.Array(OrchestrationV2UserInputQuestion),
   /** The server did not take it, and the user has not dealt with that yet. */
-  refusal: Schema.optional(Schema.Struct({ reason: Schema.String })),
+  refusal: Schema.optional(
+    Schema.Struct({
+      reason: Schema.String,
+      /** The question is over, so no card comes back: a notice says what was not sent. */
+      over: Schema.optional(Schema.Boolean),
+    }),
+  ),
 });
 export type CardAnswer = typeof CardAnswer.Type;
 const isCardAnswer = Schema.is(CardAnswer);
@@ -107,41 +109,12 @@ export const approvalReasonAtom = Atom.family((requestId: string) =>
   Atom.make((get): string | null => get(cardAnswersAtom).undecided.get(requestId) ?? null),
 );
 
-/** Refused answers of a thread whose question the server no longer has among `listed`. */
-const leftOver = (
-  { refused }: CardAnswerState,
-  thread: ScopedThreadRef,
-  listed: ReadonlyArray<{ readonly id: string }>,
-): ReadonlyArray<OpenRequest> =>
-  refused.size === 0
-    ? []
-    : [...refused.values()].flatMap((answer) =>
-        // Taking down a card that is gone already needs no word about it.
-        answer.answers !== null &&
-        answer.threadId === thread.threadId &&
-        answer.environmentId === thread.environmentId &&
-        !listed.some(({ id }) => id === answer.requestId)
-          ? [
-              {
-                id: answer.requestId,
-                kind: "user_input" as const,
-                createdAt: answer.createdAt,
-                // Whatever it was, all the user can do with it now is take it down.
-                responseCapability: { type: "message" as const },
-                responseMode: "message" as const,
-                questions: answer.questions,
-              },
-            ]
-          : [],
-      );
-
 const shownRows = new WeakMap<
   OrchestrationV2ThreadShell,
   { readonly state: CardAnswerState; readonly row: OrchestrationV2ThreadShell }
 >();
 
 function shownRow(
-  environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
   state: CardAnswerState,
 ): OrchestrationV2ThreadShell {
@@ -149,19 +122,16 @@ function shownRow(
   const known = request === null ? [] : [request, ...(request.open ?? [])];
   // The server leaves the list out when it is long, so there may be more than the one it names.
   const unlisted = request !== null && request.open === undefined;
-  const extra = leftOver(state, { environmentId, threadId: thread.id }, known);
-  if (extra.length === 0 && (unlisted || !known.some(({ id }) => state.answered.has(id)))) {
-    return thread;
-  }
+  if (unlisted || !known.some(({ id }) => state.answered.has(id))) return thread;
   // Lists compare rows by identity, so the same one comes back until something changes.
   const before = shownRows.get(thread);
   if (before?.state === state) return before.row;
-  const open = [...(request?.open ?? []).filter(({ id }) => !state.answered.has(id)), ...extra];
+  const open = (request?.open ?? []).filter(({ id }) => !state.answered.has(id));
   const row = {
     ...thread,
     pendingRuntimeRequest:
-      request !== null && (unlisted || !state.answered.has(request.id))
-        ? { ...request, ...(unlisted ? {} : { open }) }
+      request !== null && !state.answered.has(request.id)
+        ? { ...request, open }
         : openSummary(open),
   };
   shownRows.set(thread, { state, row });
@@ -170,14 +140,13 @@ function shownRow(
 
 /** threadLifecycle.ts's hook: thread rows as they are once the answers given here have arrived. */
 export function withCardAnswers(
-  environmentId: EnvironmentId,
   snapshot: OrchestrationV2ShellSnapshot,
   state: CardAnswerState,
 ): OrchestrationV2ShellSnapshot {
-  if (state.answered.size === 0 && state.refused.size === 0) return snapshot;
+  if (state.answered.size === 0) return snapshot;
   let changed = false;
   const threads = snapshot.threads.map((thread) => {
-    const row = shownRow(environmentId, thread, state);
+    const row = shownRow(thread, state);
     changed ||= row !== thread;
     return row;
   });
@@ -186,7 +155,7 @@ export function withCardAnswers(
 
 /**
  * The same for the requests a loaded thread lists. A refused answer always comes back on a card:
- * the composer, where an agent's own question is, knows neither the reason nor how to end it.
+ * the composer, where an agent's own question is, does not know the reason.
  */
 export function openCardRequests<
   Requests extends {
@@ -194,40 +163,17 @@ export function openCardRequests<
     readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
     readonly userCards?: ReadonlyArray<ThreadPendingUserInput>;
   },
->(
-  thread: ScopedThreadRef,
-  requests: Requests,
-  state: CardAnswerState,
-  fromRow: (open: ReadonlyArray<OpenRequest>) => {
-    readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;
-    readonly userCards?: ReadonlyArray<ThreadPendingUserInput>;
-  },
-): Requests {
-  const listed = [...(requests.userCards ?? []), ...requests.userInputs].map(({ requestId }) => ({
-    id: requestId,
-  }));
-  const extra = leftOver(state, thread, listed);
-  const approvals = requests.approvals.filter(({ requestId }) => !state.answered.has(requestId));
+>(requests: Requests, state: CardAnswerState): Requests {
+  const isOpen = ({ requestId }: { readonly requestId: string }) => !state.answered.has(requestId);
   const isRefused = ({ requestId }: ThreadPendingUserInput) => state.refused.has(requestId);
-  if (
-    extra.length === 0 &&
-    approvals.length === requests.approvals.length &&
-    !listed.some(({ id }) => state.answered.has(id)) &&
-    !requests.userInputs.some(isRefused)
-  ) {
+  const { approvals, userInputs, userCards = [] } = requests;
+  if ([...approvals, ...userInputs, ...userCards].every(isOpen) && !userInputs.some(isRefused)) {
     return requests;
   }
-  const isOpen = ({ requestId }: ThreadPendingUserInput) => !state.answered.has(requestId);
-  const back = fromRow(extra);
   return {
     ...requests,
-    approvals,
-    userInputs: requests.userInputs.filter((request) => isOpen(request) && !isRefused(request)),
-    userCards: [
-      ...(requests.userCards ?? []).filter(isOpen),
-      ...requests.userInputs.filter(isRefused),
-      ...back.userInputs,
-      ...(back.userCards ?? []),
-    ],
+    approvals: approvals.filter(isOpen),
+    userInputs: userInputs.filter((request) => isOpen(request) && !isRefused(request)),
+    userCards: [...userCards, ...userInputs.filter(isRefused)].filter(isOpen),
   };
 }

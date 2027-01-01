@@ -17,6 +17,7 @@ import { cardAnswersAtom, openCardRequests } from "./cardAnswerState.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import type { ThreadStructure } from "./models.ts";
 import { everyRequestOf, snoozedRequestOf } from "./questionSnooze.ts";
+import { isBegunAtom, storedQuestionsAtom } from "./storedQuestions.ts";
 import { derivePendingThreadRequests, type PendingThreadRequests } from "./threadRequests.ts";
 
 type OpenRequests = NonNullable<OrchestrationV2PendingRuntimeRequestSummary["open"]>;
@@ -59,11 +60,18 @@ interface OpenRequestAtoms {
   readonly awakeRequestsAtom: RequestsAtom;
   /** What the user put away. Null when that is nothing. */
   readonly snoozedRequestsAtom: RequestsAtom;
+  /** Leaves out what a thread's stored copy still asks although it is over. */
+  readonly stillAskedAtom: (ref: ScopedThreadRef) => Atom.Atom<StillAsked>;
 }
+interface StillAsked {
+  readonly of: (requests: PendingThreadRequests) => PendingThreadRequests | null;
+}
+const AS_IS: StillAsked = { of: (requests) => requests };
 
 // Beside the details, so that these keep upstream's type.
 const openRequestAtoms = new WeakMap<object, OpenRequestAtoms>();
 const NOTHING = Atom.make(null);
+const UNCHANGED = Atom.make(AS_IS);
 
 export const openRequestsOf = (details: {
   readonly pendingRequestsAtom: RequestsAtom;
@@ -74,6 +82,7 @@ export const openRequestsOf = (details: {
     openRequestsAtom: details.pendingRequestsAtom,
     awakeRequestsAtom: details.pendingRequestsAtom,
     snoozedRequestsAtom: () => NOTHING,
+    stillAskedAtom: () => UNCHANGED,
   };
 
 export function withOpenRequests<
@@ -162,17 +171,62 @@ export function withOpenRequests<
     });
   });
 
+  // Awake and put away from one read of the row, so that a snooze never leaves a question out.
+  const wholeRowFamily = Atom.family(createRowFamily(everyRequestOf));
+  /** What the row lists while it is ahead of the thread. Null while it says nothing newer. */
+  const listedFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get): ReadonlyArray<string> | null => {
+      const row = get(snapshotAtom(ref.environmentId))?.threads.find(
+        (thread) => thread.id === ref.threadId,
+      );
+      const updatedAt = get(details.updatedAtAtom(ref));
+      if (row === undefined || updatedAt === null) return null;
+      if (!DateTime.isLessThan(updatedAt, row.updatedAt)) return null;
+      const asked = everyRequestOf(row);
+      // A long list is left out of the row.
+      if (asked !== null && asked.open === undefined) return null;
+      return asked?.open?.map(({ id }) => id) ?? [];
+    }).pipe(
+      Atom.withEquality<ReadonlyArray<string> | null>(
+        (left, right) => left === right || (left !== null && left.join() === right?.join()),
+      ),
+    );
+  });
+  const stillAskedFamily = Atom.family((key: string) =>
+    Atom.make((get): StillAsked => {
+      const ref = parseThreadKey(key);
+      const isStored = get(storedQuestionsAtom(ref.environmentId));
+      const isBegun = get(isBegunAtom);
+      const listed = get(listedFamily(key));
+      if (listed === null && !isStored) return AS_IS;
+      const ids = listed && new Set(listed);
+      const isListed = ({ requestId }: { readonly requestId: string }) =>
+        (ids === null || ids.has(requestId)) && (!isStored || isBegun(ref, requestId));
+      return {
+        of: (requests) => {
+          const { approvals, userInputs, userCards = [] } = requests;
+          return [...approvals, ...userInputs, ...userCards].every(isListed)
+            ? requests
+            : {
+                ...requests,
+                approvals: approvals.filter(isListed),
+                userInputs: userInputs.filter(isListed),
+                userCards: userCards.filter(isListed),
+              };
+        },
+      };
+    }),
+  );
   const openFamily = Atom.family((key: string) =>
     Atom.make((get): PendingThreadRequests | null => {
-      const ref = parseThreadKey(key);
-      const requests = get(earlyFamily(key)) ?? get(details.pendingRequestsAtom(ref));
-      const open =
-        requests && openCardRequests(ref, requests, get(cardAnswersAtom), requestsFromRow);
+      const early = get(earlyFamily(key));
+      const loaded = early ?? get(details.pendingRequestsAtom(parseThreadKey(key)));
+      const requests = loaded && get(stillAskedFamily(key)).of(loaded);
+      const open = requests && openCardRequests(requests, get(cardAnswersAtom));
       return withoutSnoozed(get, key, open, true);
     }),
   );
-  // Awake and put away from one read of the row, so that a snooze never leaves a question out.
-  const wholeRowFamily = Atom.family(createRowFamily(everyRequestOf));
   const allFamily = Atom.family((key: string) =>
     Atom.make((get): PendingThreadRequests | null => {
       const ref = parseThreadKey(key);
@@ -193,17 +247,21 @@ export function withOpenRequests<
       };
       const requests =
         row !== undefined && isBehind() ? row : get(details.pendingRequestsAtom(ref));
-      return requests && openCardRequests(ref, requests, get(cardAnswersAtom), requestsFromRow);
+      return requests && openCardRequests(requests, get(cardAnswersAtom));
     }),
   );
   const awakeFamily = Atom.family((key: string) =>
     Atom.make((get) => withoutSnoozed(get, key, get(openFamily(key)), false)),
   );
+  const isStored = (get: Atom.AtomContext, key: string) =>
+    get(storedQuestionsAtom(parseThreadKey(key).environmentId));
   const askedFamily = Atom.family((key: string) =>
-    Atom.make((get) => get(rowFamily(key))?.requests ?? get(awakeFamily(key))),
+    Atom.make((get) =>
+      isStored(get, key) ? null : (get(rowFamily(key))?.requests ?? get(awakeFamily(key))),
+    ),
   );
   const putAwayFamily = Atom.family((key: string) =>
-    Atom.make((get) => get(snoozedFamily(key))?.requests ?? null),
+    Atom.make((get) => (isStored(get, key) ? null : (get(snoozedFamily(key))?.requests ?? null))),
   );
 
   const wrapped: Details = {
@@ -216,6 +274,7 @@ export function withOpenRequests<
     openRequestsAtom: (ref) => allFamily(threadKey(ref)),
     awakeRequestsAtom: (ref) => awakeFamily(threadKey(ref)),
     snoozedRequestsAtom: (ref) => putAwayFamily(threadKey(ref)),
+    stillAskedAtom: (ref) => stillAskedFamily(threadKey(ref)),
   });
   return wrapped;
 }

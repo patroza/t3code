@@ -1,0 +1,122 @@
+/**
+ * Fork: whether the questions of a server are only known from this device's stored copy. Some may
+ * have been answered elsewhere since, so they wait for the server's word.
+ */
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+
+import type { SupervisorConnectionState } from "../connection/model.ts";
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import type { EnvironmentShellStatus } from "./environmentShells.ts";
+
+/** A server that cannot be reached must not hide for long what may well be open. */
+const CONNECTING_MS = 5_000;
+/** The same for a list that does not arrive although the server is there. */
+const LOADING_MS = 30_000;
+/** How long a dropped connection leaves the lists of a machine as they are. */
+const SHORT_BREAK_MS = 10_000;
+
+type PhaseAtom = (
+  environmentId: EnvironmentId,
+) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
+
+interface Connections {
+  readonly phaseAtom: PhaseAtom;
+  readonly shellStatusAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellStatus>;
+  /** Changes each time the app is back on screen, or its machine awake. */
+  readonly returnsAtom: Atom.Atom<number>;
+  readonly connectionStateAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, unknown>>;
+  /** Whether the user has begun to answer this question in its thread's message field. */
+  readonly isBegun: (thread: ScopedThreadRef, requestId: string) => boolean;
+}
+
+const connectionsAtom = Atom.make<Connections | null>(null).pipe(Atom.keepAlive);
+/** The sender of answers sets it. The lists that read it are built before the connections. */
+export const storedQuestionsSource = connectionsAtom;
+
+// oxlint-disable-next-line effecttsgo/global-date -- measures a wait on this device
+const now = () => Date.now();
+const refreshIn = (get: Atom.AtomContext, ms: number) => {
+  // oxlint-disable-next-line effecttsgo/global-timers -- a synchronous Atom refresh must be cancellable
+  const timer = setTimeout(() => get.refreshSelf(), ms);
+  get.addFinalizer(() => clearTimeout(timer));
+};
+
+/**
+ * True until the server has confirmed what is shown, since the app started or was last opened. A
+ * connection that only drops keeps it confirmed, so nothing flickers.
+ */
+export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) => {
+  let isConfirmed = false;
+  let returns: number | null = null;
+  /** The list read live at the return, which a dead connection does as well: the count it had. */
+  let liveAtReturn: number | null = null;
+  let wait: { readonly connected: boolean; readonly since: number } | null = null;
+  return Atom.make((get): boolean => {
+    const connections = get(connectionsAtom);
+    if (connections === null) return false;
+    const phase = get(connections.phaseAtom(environmentId));
+    const connected = phase === "connected";
+    const isLive = connected && get(connections.shellStatusAtom(environmentId)) === "live";
+    const state = AsyncResult.getOrElse(
+      get(connections.connectionStateAtom(environmentId)),
+      () => null,
+    );
+    const answered = state?.confirmedResumes ?? 0;
+    const returned = get(connections.returnsAtom);
+    if (returns !== returned) {
+      if (returns !== null) {
+        isConfirmed = false;
+        liveAtReturn = isLive ? answered : null;
+        wait = null;
+      }
+      returns = returned;
+    }
+    if (!isLive) liveAtReturn = null;
+    if (isLive && (liveAtReturn === null || answered > liveAtReturn)) isConfirmed = true;
+    if (isConfirmed) {
+      wait = null;
+      return false;
+    }
+    if (phase === "offline" || phase === "error" || phase === "unsupported") return false;
+    if (wait?.connected !== connected) wait = { connected, since: now() };
+    const limit = connected && !isLive ? LOADING_MS : CONNECTING_MS;
+    const left = wait.since + limit - now();
+    if (left <= 0) return false;
+    refreshIn(get, left);
+    return true;
+  }).pipe(Atom.keepAlive);
+});
+
+/** Whether a question of a thread stays in its message field although only the stored copy has it. */
+export const isBegunAtom = Atom.map(
+  connectionsAtom,
+  (connections) => connections?.isBegun ?? (() => false),
+);
+
+/** The connection as the lists of questions see it: a short break changes nothing in them. */
+export const steadyPhaseAtom = (phaseAtom: PhaseAtom): PhaseAtom =>
+  Atom.family((environmentId: EnvironmentId) => {
+    let connectedUntil: number | null = null;
+    let isConnected = false;
+    return Atom.make((get) => {
+      const phase = get(phaseAtom(environmentId));
+      if (phase !== "connecting" && phase !== "reconnecting") {
+        isConnected = phase === "connected";
+        connectedUntil = null;
+        return phase;
+      }
+      if (isConnected) {
+        connectedUntil = now() + SHORT_BREAK_MS;
+        isConnected = false;
+      }
+      const left = (connectedUntil ?? 0) - now();
+      if (left <= 0) return phase;
+      refreshIn(get, left);
+      return "connected";
+    }).pipe(Atom.keepAlive);
+  });
