@@ -450,7 +450,7 @@ overrides:
   '@vercel/routing-utils>path-to-regexp': 6.3.0
   '@vercel/config>zod': 4.6.7
 
-packageExtensionsChecksum: sha256-/aTpW48kFr3+BpwP90JCGT6W9cSLEJW36slUpshdY/Y=
+packageExtensionsChecksum: sha256-uB8cic2YNIQ3enafQI5hlzgLKSWSg6sFxc0Ro7IbRhE=
 
 pnpmfileChecksum: sha256-G0L7+qfid3Wo9BlLIlMyF/+fqBnAnqHKSe0HlWAtlg8=
 
@@ -25162,6 +25162,7 @@ snapshots:
   expo-widgets@58.0.29(patch_hash=0a40438807232976d995357bfe457613d93157e824738fe7d4b4d50139768b92)(6d22e59706b853b4be60470da3f0c600):
     dependencies:
       '@expo/plist': 0.10.2
+      '@expo/spawn-async': 1.8.0
       '@expo/ui': 58.0.29(patch_hash=2346ac02073363a401e85357e541055e9737bcbc1cdcb63e056cda9368fa79f6)(29808dc4faa987ff33ca47b9b33b6f8b)
       expo: 58.0.26(21442c6c0c06fd7f99a2e39b76bd3d1b)
       react: 19.3.0

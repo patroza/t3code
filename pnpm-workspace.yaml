@@ -277,6 +277,10 @@ packageExtensions:
   "react-native-image-viewing@*":
     peerDependencies:
       expo-image: "*"
+  # Its bundle scripts run in every native build, but it lists this only under devDependencies.
+  "expo-widgets@*":
+    dependencies:
+      "@expo/spawn-async": ^1.8.0
 
 patchedDependencies:
   # Mobile's GB18030 TextDecoder polyfill imports these typings; their unused Node reference would
