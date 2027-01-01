@@ -53,6 +53,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import { makeGitHubAwareGroup } from "./githubActionRpc.ts";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { IdentityRpcGroup } from "./identityRpc.ts";
+import { PreviewAutomationHostRpcGroup } from "./previewAutomationHostRpc.ts";
 import {
   EnvironmentId,
   IsoDateTime,

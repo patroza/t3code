@@ -138,7 +138,7 @@ import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as McpServerIcons from "./mcp/McpServerIcons.ts";
 import * as McpSignInNotices from "./mcp/McpSignInNotices.ts";
 import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
-import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
+import * as ForkPreviewAutomationHost from "./preview/forkPreviewAutomationHost.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
@@ -216,6 +216,7 @@ import * as IdentityService from "./identity/IdentityService.ts";
 import * as ThreadGitAuthorLive from "./identity/threadGitAuthor.ts";
 import * as JiraServerLayers from "./jira/JiraServerLayers.ts";
 import * as GitHubServerLayers from "./github/GitHubServerLayers.ts";
+import { exemptBootstrapPaths } from "./discord/commandReadinessExemption.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
@@ -1042,7 +1043,7 @@ const layerCommandReadiness = HttpRouter.middleware(
   (httpEffect) =>
     Effect.flatMap(ServerRuntimeStartup.ServerRuntimeStartup, (startup) =>
       startup.awaitCommandReady.pipe(Effect.orDie, Effect.andThen(httpEffect)),
-    ),
+    ).pipe(exemptBootstrapPaths(httpEffect)),
   { global: true },
 );
 
@@ -1172,7 +1173,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(layerServerSettings),
-  Layer.provide(PreviewAutomationBroker.layer),
+  Layer.provide(ForkPreviewAutomationHost.layer),
   Layer.provide(
     ServerSelfUpdate.layer.pipe(
       Layer.provide(layerDesktopAppUpdate),
