@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { promisify } = require("node:util");
+require("./metro.fork.js");
 const config = require("./metro.base.js");
 
 const workspaceRoot = path.resolve(__dirname, "../..");
