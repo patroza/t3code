@@ -1,4 +1,7 @@
-import { createIdentityEnvironmentAtoms } from "@t3tools/client-runtime/state/identity";
+import {
+  createIdentityClaimRequiredAtom,
+  createIdentityEnvironmentAtoms,
+} from "@t3tools/client-runtime/state/identity";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -8,6 +11,11 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 
 export const identityEnvironment = createIdentityEnvironmentAtoms(connectionAtomRuntime);
+
+export const identityClaimRequiredEnvironmentIdsAtom = createIdentityClaimRequiredAtom({
+  identity: identityEnvironment,
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+}).pipe(Atom.withLabel("web-identity-claim-required-environments"));
 
 const EMPTY_CLAIM_INPUT = {} as const;
 
