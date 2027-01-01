@@ -33,10 +33,14 @@ let taker: AnswerTaker | null = null;
 /** The sender's hook. It is built from the commands, so they cannot import it. */
 export const takeAnswers = (next: AnswerTaker) => void (taker = next);
 
+/** On the command itself: the apps spread the commands into new objects. */
+const PLAIN = Symbol("plain command");
+
 const through = <Input, A, E>(
   command: AtomCommand<Input, A, E>,
   take: (taker: AnswerTaker, target: Input, plain: Effect.Effect<A, E>) => Effect.Effect<A, E>,
-): AtomCommand<Input, A, E> => ({
+): AtomCommand<Input, A, E> & { readonly [PLAIN]: unknown } => ({
+  [PLAIN]: command,
   get label() {
     return command.label;
   },
@@ -47,10 +51,11 @@ const through = <Input, A, E>(
     }),
 });
 
-const plainCommands = new WeakMap<object, object>();
 /** The commands under `withInstantAnswers`, for the sender itself. */
 export const withoutInstantAnswers = <Commands extends object>(commands: Commands): Commands =>
-  (plainCommands.get(commands) as Commands | undefined) ?? commands;
+  Object.fromEntries(
+    Object.entries(commands).map(([name, command]) => [name, command[PLAIN] ?? command]),
+  ) as Commands;
 
 export function withInstantAnswers<
   AnswerA,
@@ -73,7 +78,7 @@ export function withInstantAnswers<
     >;
   },
 >(commands: Commands): Commands {
-  const wrapped: Commands = {
+  return {
     ...commands,
     respondToUserInput: through(commands.respondToUserInput, (to, target, plain) =>
       to.question(target, plain),
@@ -85,6 +90,4 @@ export function withInstantAnswers<
       to.approval(target, plain),
     ),
   };
-  plainCommands.set(wrapped, commands);
-  return wrapped;
 }
