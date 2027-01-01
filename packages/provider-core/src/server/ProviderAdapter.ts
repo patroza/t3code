@@ -217,6 +217,8 @@ export const ProviderAdapterEvent = Schema.Union([
     type: Schema.Literal("turn_item.updated"),
     driver: ProviderDriverKind,
     turnItem: OrchestrationV2TurnItem,
+    /** Commit this tool call's node immediately before its item in the same transaction. */
+    toolNode: Schema.optional(OrchestrationV2ExecutionNode),
     /** A transient 429 can still be a transport error without proof of exhausted quota. */
     rateLimited: Schema.optional(Schema.Boolean),
     /** Native children can retry against a different upstream than their parent. */
@@ -1088,6 +1090,16 @@ export interface ProviderAdapterSessionRuntime {
   readonly discardPreparedCompaction?: (
     prepared: ProviderAdapterPreparedCompaction,
   ) => Effect.Effect<void>;
+  /**
+   * Fork: set when a later session of the thread can apply the copy, so an idle session is released
+   * with one ready. Returns what discards it without this session, or undefined when unknown.
+   */
+  readonly keepPreparedCompaction?: (
+    prepared: ProviderAdapterPreparedCompaction,
+  ) => Effect.Effect<
+    | Pick<ProviderAdapterSessionRuntime, "applyPreparedCompaction" | "discardPreparedCompaction">
+    | undefined
+  >;
   /**
    * Compaction retains user input verbatim, so delegated results and other threads' messages
    * arrive as references the agent reads with a tool.

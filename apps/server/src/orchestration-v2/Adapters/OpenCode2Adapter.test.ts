@@ -5625,8 +5625,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           const cmd = items.find((i) => i.nativeItemRef?.nativeId?.endsWith(call));
           assert.deepInclude(cmd, { type: "command_execution", ...result });
           assert.equal(
-            harness.eventsOf("node.updated").findLast((e) => e.node.id === cmd?.nodeId)?.node
-              .status,
+            harness.eventsOf("turn_item.updated").findLast((e) => e.turnItem.id === cmd?.id)
+              ?.toolNode?.status,
             "failed",
           );
         }
