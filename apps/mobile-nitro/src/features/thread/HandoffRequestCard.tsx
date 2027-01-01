@@ -45,6 +45,8 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { LINK_ACCESS_CHOICES } from "./LinkRequestCard.tsx";
 import { Card, RequestError, RequestNote, RequestOutcome } from "./RequestCards.tsx";
+import { MoveWithThreads, useSuggestsThreads } from "./FamilyMoveActions.tsx";
+import { ThreadMoveNotes } from "./ThreadMoveNotes.tsx";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
 const TITLE = msg("Move this thread");
@@ -258,6 +260,19 @@ function PendingHandoffRequest(props: {
     }
   };
 
+  const threadRef = { environmentId: props.environmentId, threadId: item.threadId };
+  const suggestsThreads = useSuggestsThreads(threadRef, item.threads);
+  const moveWithThreads = (
+    <MoveWithThreads
+      threadRef={threadRef}
+      turnItemId={item.id}
+      destination={wanted}
+      threads={item.threads}
+      disabled={busy !== null || outboxWaiting || !canMove || toLink !== undefined}
+      isMain={suggestsThreads}
+    />
+  );
+
   return (
     <Card>
       <View layout={{ gap: 4 }}>
@@ -348,11 +363,13 @@ function PendingHandoffRequest(props: {
         </>
       ) : null}
       {project.picker}
+      <ThreadMoveNotes leaves={AsyncResult.getOrElse(targetsResult, () => null)?.leaves} />
       {needsProject && project.picker === null && project.clone === undefined ? (
         <RequestNote>
           {chosen?.reason ?? m(msg("No project is available on this machine."))}
         </RequestNote>
       ) : null}
+      {suggestsThreads ? moveWithThreads : null}
       <Button
         label={
           busy === "move"
@@ -363,7 +380,7 @@ function PendingHandoffRequest(props: {
                 ? m(msg("Move"))
                 : m(msg("Link and move"))
         }
-        tone="primary"
+        tone={suggestsThreads ? "secondary" : "primary"}
         fullWidth
         disabled={
           busy !== null ||
@@ -382,6 +399,7 @@ function PendingHandoffRequest(props: {
           }
         }}
       />
+      {suggestsThreads ? null : moveWithThreads}
       <Button
         label={m(msg("Not now"))}
         tone="text"

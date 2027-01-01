@@ -7348,6 +7348,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       // Codex starts a new turn from this text, so nothing is buffered.
                       delivery: "message_text",
                       detail: codexBackgroundCommandDetail(item),
+                      work: { runIds: [context.input.runId] },
                       notification: {
                         ...backgroundWorkNotification([
                           {
@@ -8861,6 +8862,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     detail: codexNativeSubagentDetail(task),
                     // The detail is the whole wake; Codex buffers no output for it.
                     delivery: "message_text",
+                    ...(task.runId === null ? {} : { work: { runIds: [task.runId] } }),
                     notification: backgroundWorkNotification([
                       {
                         kind: "subagent",

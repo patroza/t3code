@@ -1,3 +1,4 @@
+import { waitsForFamilyMove } from "@t3tools/client-runtime/state/family-move";
 import { isCardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
 import { sendAnswerFromBox } from "./sendAnswerFromBox";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
@@ -453,7 +454,10 @@ export function useThreadComposerState(input: {
     steerAwaitsStop ? selectedThreadDetailRef : null,
     selectStopRequested,
   );
-  const canSteerActiveTurn = steerAwaitsStop && !stopRequested;
+  const canSteerActiveTurn =
+    steerAwaitsStop &&
+    !stopRequested &&
+    !waitsForFamilyMove(selectedThreadProjection?.projection.thread);
   // A stop or a restart holds the queue, completion wakes included, until it
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;

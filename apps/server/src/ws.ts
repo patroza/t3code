@@ -144,6 +144,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import { leadPushEnabled } from "./orchestration-v2/LeadPushFork.ts";
+import { familyMoveWsHandlers } from "./peer/handoff/familyMoveWsHandlers.ts";
 import { makeLeadThreadWsHandlers } from "./orchestration-v2/LeadThreadMessagesFork.ts";
 import { leadThreadsEnabled } from "./orchestration-v2/LeadThreadTurnFork.ts";
 import { threadViewFor } from "./orchestration-v2/LeadViewFork.ts";
@@ -153,6 +154,7 @@ import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
+import * as FamilyMove from "./peer/handoff/FamilyMoveFork.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 
 import * as DateTime from "effect/DateTime";
@@ -3572,6 +3574,7 @@ const layerWsRpc = (
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+        const familyMove = yield* FamilyMove.FamilyMove;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -3745,7 +3748,16 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
-        const handlers = RemainingWsRpcGroup.of({
+        const identitySession = yield* makeIdentityWsSession(currentSessionId);
+        const rawHandlers = RemainingWsRpcGroup.of({
+          ...identitySession.handlers,
+          ...(yield* makeLeadThreadWsHandlers(
+            threadManagement.getTurnItem,
+            currentSessionId,
+            identitySession.operateSource,
+          )),
+          ...(yield* makePreviewAutomationHostWsHandlers()),
+          ...familyMoveWsHandlers(familyMove),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -5348,6 +5360,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const familyMove = yield* FamilyMove.FamilyMove;
     const sql = yield* SqlClient.SqlClient;
     const externalHosts = yield* PreviewAutomationExternalHosts;
     return makeWsRoute((connection) =>
@@ -5399,7 +5412,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
-              Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),
+                  Layer.succeed(FamilyMove.FamilyMove, familyMove),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

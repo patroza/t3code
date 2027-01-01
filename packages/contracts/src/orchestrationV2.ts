@@ -57,6 +57,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { FamilyChange, FamilyMoveSuggestion, FamilyOrigin, FamilyWait } from "./familyLinksFork.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -231,6 +232,8 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     continuationPrompt: Schema.optional(Schema.String),
     /** When the user accepted, as ISO text; a message after it keeps the thread here. */
     acceptedAt: Schema.optional(Schema.String),
+    /** Fork: the family move it is part of, for which new messages wait and go along. */
+    family: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
     state: Schema.Literal("departing"),
@@ -242,6 +245,10 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),
     sentScratch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+    /** Fork: messages that wait in the queue go along, so they do not stop the move. */
+    carriesQueue: Schema.optionalKey(Schema.Literal(true)),
+    /** Fork: the family move it is part of. */
+    family: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
     state: Schema.Literal("departed"),
@@ -1228,6 +1235,12 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
    * one owed, so each reaches the thread there once however often it is sent.
    */
   stopCount: Schema.optional(NonNegativeInt),
+  /** Fork: this thread moved here, and the copy it left behind follows the task for it. */
+  relayed: Schema.optionalKey(Schema.Boolean),
+  /** Fork: what keeps the thread there from pointing to its parent's new place. */
+  waits: Schema.optionalKey(FamilyWait),
+  /** Fork: set while its move there is unconfirmed. Nothing is sent there before that. */
+  claimedFrom: Schema.optionalKey(FamilyOrigin),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
@@ -2301,6 +2314,8 @@ const OrchestrationV2HandoffRequestFields = {
   /** The project the agent named there, which holds only for the machine it suggested. */
   projectId: Schema.optional(ProjectId),
   continuationPrompt: Schema.optional(Schema.String),
+  /** Fork: which threads under it the agent suggests to move along. The user decides. */
+  threads: Schema.optionalKey(FamilyMoveSuggestion),
   handoffStatus: OrchestrationV2HandoffRequestStatus,
   acceptedEnvironmentId: Schema.optional(EnvironmentId),
   acceptedLabel: Schema.optional(Schema.String),
@@ -3911,6 +3926,8 @@ export const OrchestrationV2Command = Schema.Union([
     tagged: Schema.Boolean,
     /** Fork: the lead a `fork:led-by:` tag moves the thread under. */
     leadParent: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Fork: only while the thread is, or was before it moved, under the lead of this tag. */
+    leadBefore: Schema.optional(ThreadTag),
     /** Fork: when a thread that already is a lead became one, for leads tagged before that was kept. */
     leadSince: Schema.optional(Schema.DateTimeUtc),
   }),
@@ -4463,6 +4480,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
   }),
+  /** Fork: its parent or a child moved to another machine. Internal, as only the server can tell. */
+  Schema.Struct({
+    type: Schema.Literal("thread.family.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    here: EnvironmentId,
+    change: FamilyChange,
+  }),
   /**
    * Turns a thread that claims a parent in `environmentId` into a thread of its own, launched
    * from there. Changes nothing unless the claim still names that parent.
@@ -4642,6 +4667,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     label: Schema.optional(Schema.String),
     projectId: Schema.optional(ProjectId),
     continuationPrompt: Schema.optional(Schema.String),
+    threads: Schema.optionalKey(FamilyMoveSuggestion),
     handoffStatus: OrchestrationV2HandoffRequestStatus,
     acceptedEnvironmentId: Schema.optional(EnvironmentId),
     acceptedLabel: Schema.optional(Schema.String),

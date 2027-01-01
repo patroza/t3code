@@ -86,6 +86,7 @@ import {
   usageLimitContinuationChain,
   usageLimitRecoveryResetAt,
 } from "@t3tools/shared/orchestrationV2ThreadError";
+import { waitsForMove } from "../orchestration-v2/ThreadMoveGuardFork.ts";
 import { MAX_OVERDUE_ARM_MS } from "../orchestration-v2/usageLimitRecovery.ts";
 import {
   currentFixedTimeSlot,
@@ -557,6 +558,7 @@ export const listDueTasks = Effect.fn("ScheduledTaskService.listDueTasks")(funct
     SELECT * FROM scheduled_tasks
     WHERE enabled = 1 AND next_run_at IS NOT NULL
       AND next_run_at <= ${iso(now)} AND last_run_status <> 'running'
+      AND NOT ${waitsForMove(sql)}
     ORDER BY next_run_at ASC, task_id ASC
   `.pipe(NodeSqliteClient.readOnly);
   const tasks: ScheduledTask[] = [];

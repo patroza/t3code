@@ -39,6 +39,7 @@ import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -109,6 +110,8 @@ export function useThreadActionMenu(input: {
   readonly canShareWithGuest: boolean;
   /** Omitted in the command palette, which lists the lead actions itself. */
   readonly leadMenu?: LeadThreadMenu;
+  /** Fork: whether its move waits for the turn by itself (state/movesWhileWorkingFork.ts). */
+  readonly movesWhileWorking?: (threadRef: ScopedThreadRef) => boolean;
   /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
@@ -208,7 +211,9 @@ export function useThreadActionMenu(input: {
         canShareWithGuest,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
-          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+          (threadCanStartHandoff(thread.handoff) || familyIsMoving(thread.handoff)) &&
+          readCanMoveThreads(threadRef.environmentId),
+        movesWhileWorking: input.movesWhileWorking?.(threadRef) ?? false,
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },

@@ -167,6 +167,9 @@ import {
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
 import { threadCanArchive } from "../home/threadArchive";
+import { useListedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
+import { isMachineName, movedRowStatus, MovedLine, namesMachine } from "./movedRowStatusFork";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -395,6 +398,7 @@ export function ThreadRowStatus(props: {
           "text-xs font-t3-bold",
           selected ? selectedThreadRowColors.foregroundClassName : label.className,
         )}
+        numberOfLines={1}
       >
         {label.label === null ? null : m(label.label)}
         {value.timerStartedAt === null ? null : (
@@ -1639,11 +1643,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ids.has(thread.environmentId),
   );
   const syncing = !props.preview && liveSyncing;
-  const statusEntry = threadRowStatusLabel(status, {
-    goalActive: thread.goal?.status === "active",
-    // A completion read from rows that are still checking in can be old news.
-    unread: isUnread && !syncing,
-  });
+  const moved = movedRowStatus(thread, status);
+  const statusEntry =
+    moved ??
+    threadRowStatusLabel(status, {
+      goalActive: thread.goal?.status === "active",
+      // A completion read from rows that are still checking in can be old news.
+      unread: isUnread && !syncing,
+    });
   const statusLabel = statusEntry && {
     ...statusEntry,
     label: statusEntry.label === null ? null : m(statusEntry.label),
@@ -1737,7 +1744,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
-  const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
+  const canContinueElsewhere =
+    props.canMoveThreads &&
+    (threadCanStartHandoff(thread.handoff) || familyIsMoving(thread.handoff));
+  const movesWhileWorking = useListedThreadMovesWhileWorking(
+    canContinueElsewhere && !threadCanArchive(thread.runtime)
+      ? { environmentId: thread.environmentId, threadId: thread.id }
+      : null,
+  );
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
     threadCanChangeProject(thread) &&
@@ -2035,8 +2049,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               id: "continue-elsewhere",
               title: gt`Continue on another machine`,
               image: "arrow.up.right",
-              // The server refuses a move while a turn runs.
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
+              // The server refuses a single thread's move while a turn runs.
+              attributes: { disabled: !threadCanArchive(thread.runtime) && !movesWhileWorking },
             } satisfies MenuAction,
           ]
         : []),
@@ -2132,6 +2146,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     autoSettleMenuItems,
     canShareWithGuest,
     canContinueElsewhere,
+    movesWhileWorking,
     canMoveWorkspace,
     canTurnIntoProject,
     groupMenuItems,
@@ -2408,6 +2423,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       !props.preview && !selectionMode && prBadgeLabel
         ? { label: prBadgeLabel, onPress: handleOpenPullRequests }
         : null,
+    movedTo: moved?.label ?? null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
     agents: providerInstance
@@ -2436,8 +2452,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
   };
   const showsError =
-    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
+    moved === null &&
+    (rawStatus === "failed" || rawStatus === "limited") &&
+    Boolean(thread.runtime?.lastError);
+  const hasTopTrailing =
+    Boolean(props.hasQueuedMessages || pinnedRow || hostPressure) ||
+    threadShellHasIdentityMark(thread);
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
   ) : showsWoke ? (
@@ -2987,6 +3007,7 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadPrPresentation | null;
   /** Makes the pull request badge a button; the settings preview leaves it inert. */
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
+  readonly movedTo?: string | Msg | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
   readonly agents: {
@@ -3266,7 +3287,8 @@ export function ThreadRowLines(props: {
   const { content } = props;
   const layout = useLeadRowLayout(props.leadThread, props.layout);
   const { metrics } = content;
-  const status = props.status ?? null;
+  const movedTo = content.movedTo && namesMachine(layout) ? content.movedTo : null;
+  const status = movedTo === null ? (props.status ?? null) : null;
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -3274,13 +3296,17 @@ export function ThreadRowLines(props: {
   const itemNode = (token: SidebarRowToken) => {
     if (nodes.has(token)) return nodes.get(token);
     const node =
-      token.id === "time" && status !== null
-        ? status
-        : token.id === "projectIcon" &&
-            props.projectIconReplacement !== undefined &&
-            content.project
-          ? props.projectIconReplacement
-          : threadRowItemNode(token, content, m);
+      token.id === "time" && status !== null ? (
+        status
+      ) : token.id === "projectIcon" &&
+        props.projectIconReplacement !== undefined &&
+        content.project ? (
+        props.projectIconReplacement
+      ) : movedTo !== null && isMachineName(token) ? (
+        <MovedLine label={movedTo} metrics={metrics} tone={content.tone} />
+      ) : (
+        (leadRowItem(token, props.leadThread, content) ?? threadRowItemNode(token, content, m))
+      );
     nodes.set(token, node);
     return node;
   };

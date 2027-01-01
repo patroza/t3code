@@ -8,6 +8,7 @@ import {
   type ThreadStructure,
   threadRuntimeCanArchive,
 } from "@t3tools/client-runtime/state/models";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import {
   threadCanChangeProject,
   threadHandoffClosesComposer,
@@ -117,6 +118,7 @@ import { usePromptSuggestion } from "./usePromptSuggestion.ts";
 import { useCanMoveThreads } from "../../state/peerLinks.ts";
 import { useServerBrowserEnabled, useThreadServerBrowserTabCount } from "../../state/preview.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useOpenThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork.ts";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
@@ -770,12 +772,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     );
   };
 
+  const movesWhileWorking = useOpenThreadMovesWhileWorking(threadRef);
   const canContinueElsewhere =
     canMoveThreads &&
     shell !== null &&
     !isProviderSubagent &&
     shell.handoff?.state !== "departed" &&
-    shell.handoff?.state !== "departing";
+    (shell.handoff?.state !== "departing" || familyIsMoving(shell.handoff));
 
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
@@ -891,7 +894,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "thread-handoff",
             title: m(msg("Continue on another machine")),
             icon: "arrow.up.right",
-            disabled: !threadRuntimeCanArchive(shell.runtime),
+            disabled: !threadRuntimeCanArchive(shell.runtime) && !movesWhileWorking,
             onPress: () => navigation.push("ThreadHandoff", threadRef),
           },
         ]

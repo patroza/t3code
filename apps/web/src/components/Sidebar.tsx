@@ -195,8 +195,10 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
+import { listedThreadMovesWhileWorking } from "../state/movesWhileWorkingFork";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
   buildThreadRouteParams,
@@ -3545,8 +3547,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
-                  threadCanStartHandoff(thread.handoff) &&
+                  (threadCanStartHandoff(thread.handoff) || familyIsMoving(thread.handoff)) &&
                   readCanMoveThreads(threadRef.environmentId),
+                movesWhileWorking: listedThreadMovesWhileWorking(threadRef),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.

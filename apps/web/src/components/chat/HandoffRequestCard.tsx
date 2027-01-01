@@ -28,6 +28,8 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
+import { MoveWithThreads, useSuggestsThreads } from "./FamilyMoveActions";
+import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
 
@@ -187,6 +189,19 @@ function PendingHandoffRequest(props: {
     else if (chosen !== undefined) void answer(() => move(chosen.environmentId, projectId));
   };
 
+  const threadRef = { environmentId: props.environmentId, threadId: item.threadId };
+  const suggestsThreads = useSuggestsThreads(threadRef, item.threads);
+  const moveWithThreads = (
+    <MoveWithThreads
+      threadRef={threadRef}
+      turnItemId={item.id}
+      destination={wanted}
+      threads={item.threads}
+      disabled={disabled || toLink !== undefined}
+      isMain={suggestsThreads}
+    />
+  );
+
   return (
     <section
       data-v2-item-type={item.type}
@@ -249,6 +264,7 @@ function PendingHandoffRequest(props: {
           </div>
         ) : null}
         {project.picker}
+        <ThreadMoveNotes leaves={targets.data?.leaves} />
         {needsProject && project.picker === null && project.clone === undefined ? (
           <p className="px-1 text-xs text-muted-foreground">
             {chosen?.reason ?? gt`No project is available on this machine.`}
@@ -264,8 +280,10 @@ function PendingHandoffRequest(props: {
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-1">
+          {suggestsThreads ? moveWithThreads : null}
           <Button
             type="button"
+            variant={suggestsThreads ? "outline" : "default"}
             disabled={
               disabled ||
               target === undefined ||
@@ -284,6 +302,7 @@ function PendingHandoffRequest(props: {
               <T>Link and move</T>
             )}
           </Button>
+          {suggestsThreads ? null : moveWithThreads}
           <Button
             type="button"
             variant="ghost-muted"

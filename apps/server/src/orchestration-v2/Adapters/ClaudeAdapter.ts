@@ -8289,6 +8289,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // mode change; replacing the process cancels it, and that clears this record too.
         const scheduleWakeupCalls = new Set<string>();
         const scheduledWakeupsByNativeThread = new Map<string, number>();
+        /** Fork: the turn that set the latest one. */
+        const scheduledWakeupRuns = new Map<string, RunId | undefined>();
         // CronCreate and /loop jobs live only in the Claude process; each turn's Stop hook reports
         // the full list, so the latest one replaces this record.
         const sessionCronsByNativeThread = new Map<string, ReadonlyArray<SessionCronSummary>>();
@@ -8349,6 +8351,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           possibleEarlyWakeNativeThreads.delete(nativeThreadId);
           if (typeof scheduledFor === "number" && scheduledFor > 0) {
             scheduledWakeupsByNativeThread.set(nativeThreadId, scheduledFor);
+            scheduledWakeupRuns.set(nativeThreadId, (yield* Ref.get(activeTurn))?.input.runId);
           } else {
             scheduledWakeupsByNativeThread.delete(nativeThreadId);
           }
@@ -8407,6 +8410,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               [...current.tasks.values()].some((task) => task.nativeThreadId === nativeThreadId),
             ),
           );
+        /** Fork: what a wake is for. A scheduled job can start a turn too, so then a wakeup is a guess. */
+        const wakeWork = (
+          nativeThreadId: string,
+          taskIds: ReadonlyArray<string>,
+          messages: ReadonlyArray<SDKMessage>,
+        ) => {
+          const runId = scheduledWakeupRuns.get(nativeThreadId);
+          return taskIds.length === 0 &&
+            runId !== undefined &&
+            (sessionCronsByNativeThread.get(nativeThreadId) ?? []).length === 0 &&
+            messages.some((message) => possibleScheduledWakeStarts.has(message))
+            ? { runIds: [runId] }
+            : { taskIds };
+        };
         // The buffer's first wake is a Monitor event: its result, once known, is a task notification's.
         const isClaudeMonitorEventWake = (messages: ReadonlyArray<SDKMessage>) => {
           const startIndex = messages.findIndex(isClaudeTurnStartMessage);
@@ -8542,6 +8559,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           moveMapKey(appliedSessionTitles, fromId, toId);
           moveMapKey(settledTurnByNativeThread, fromId, toId);
           moveMapKey(scheduledWakeupsByNativeThread, fromId, toId);
+          moveMapKey(scheduledWakeupRuns, fromId, toId);
           moveMapKey(modelLedgers, fromId, toId);
           moveMapKey(sessionCronsByNativeThread, fromId, toId);
           if (possibleEarlyWakeNativeThreads.delete(fromId)) {
@@ -13585,6 +13603,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             driver: CLAUDE_PROVIDER,
             detail: buffered?.detail ?? null,
             ...(notification === null ? {} : { notification }),
+            work: wakeWork(nativeThreadId, [...(reports?.keys() ?? [])], buffered?.messages ?? []),
             clearIfCurrent: retire,
             onRunEndedWithoutStarting: retire,
           });

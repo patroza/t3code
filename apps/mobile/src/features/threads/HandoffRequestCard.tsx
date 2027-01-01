@@ -35,6 +35,8 @@ import { useEnvironmentScope } from "../../state/session";
 import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadHasQueuedMessages, useQueuedThreadKeys } from "../../state/use-thread-outbox";
+import { MoveWithThreads, useSuggestsThreads } from "./FamilyMoveActions";
+import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { LINK_ACCESS_CHOICES } from "./LinkRequestCard";
 
@@ -201,6 +203,19 @@ function PendingHandoffRequest(props: {
       );
   };
 
+  const threadRef = { environmentId: props.environmentId, threadId: item.threadId };
+  const suggestsThreads = useSuggestsThreads(threadRef, item.threads);
+  const moveWithThreads = (
+    <MoveWithThreads
+      threadRef={threadRef}
+      turnItemId={item.id}
+      destination={wanted}
+      threads={item.threads}
+      disabled={busy !== null || outboxWaiting || !canMove || toLink !== undefined}
+      isMain={suggestsThreads}
+    />
+  );
+
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="gap-1">
@@ -285,11 +300,13 @@ function PendingHandoffRequest(props: {
         </>
       ) : null}
       {project.picker}
+      <ThreadMoveNotes leaves={targets.data?.leaves} />
       {needsProject && project.picker === null && project.clone === undefined ? (
         <Text className="font-sans text-xs text-foreground-muted">
           {chosen?.reason ?? gt`No project is available on this machine.`}
         </Text>
       ) : null}
+      {suggestsThreads ? moveWithThreads : null}
       <Button
         label={
           project.clone
@@ -298,7 +315,7 @@ function PendingHandoffRequest(props: {
               ? gt`Move`
               : gt`Link and move`
         }
-        tone="primary"
+        tone={suggestsThreads ? "secondary" : "primary"}
         fullWidth
         loading={busy === "move"}
         disabled={
@@ -317,6 +334,7 @@ function PendingHandoffRequest(props: {
             );
         }}
       />
+      {suggestsThreads ? null : moveWithThreads}
       <Button
         label={gt`Not now`}
         tone="text"

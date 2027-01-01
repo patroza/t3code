@@ -1438,6 +1438,10 @@ function ThreadDetailBody(
     keyboardTranslation: keyboardStickyEnabled ? keyboardTranslation : null,
     panelMaxHeight: pendingUserInputMaxHeight,
   });
+  const composerClosedByMove = threadHandoffClosesComposer(props.selectedThread.handoff);
+  const leadDock = (
+    <LeadThreadDock threadRef={props.selectedThreadDetailRef} maxHeight={leadDockMaxHeight} />
+  );
   // A question pads itself clear of the bottom inset, below the card's own height limit.
   const questionBottomInset = activeUserInputRequestId !== null ? composerBottomInset : 0;
   const composerPanelsHeightStyle = useAnimatedStyle(() => ({
@@ -2163,6 +2167,8 @@ function ThreadDetailBody(
                         />
                       </Animated.View>
                     ) : null}
+                    {/* The card below is what stays clear of the system's bar then. */}
+                    {composerClosedByMove ? leadDock : null}
                     <View
                       // With the composer closed, the card pads the home indicator itself.
                       style={
@@ -2182,6 +2188,7 @@ function ThreadDetailBody(
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}
                     />
+                    {composerClosedByMove ? null : leadDock}
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
                       canOperateThread={props.canOperateThread}

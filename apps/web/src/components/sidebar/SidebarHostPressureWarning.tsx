@@ -30,6 +30,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatBytes } from "../../lib/formatBytes";
 import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
+import { useFamilyCanMoveNow } from "../../state/useFamilyCanMoveNowFork";
 import { canMoveThreadsAtom, openThreadHandoffDialog } from "../../state/threadHandoff";
 import { textDirection } from "../../textDirection";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -249,11 +250,10 @@ function HostPressureAgentRow(props: {
   const thread = useQuietThreadShell(threadRef);
   const forceStop = useForceStopThread(props.environmentId);
   const reportsBlockers = hostReportsMoveBlockers(useServerConfigs().get(props.environmentId));
+  const familyCanMove = useFamilyCanMoveNow(thread);
   const canMove =
     useAtomValue(canMoveThreadsAtom(props.environmentId)) &&
-    reportsBlockers &&
-    thread !== null &&
-    threadCanMoveNow(thread);
+    (familyCanMove || (reportsBlockers && thread !== null && threadCanMoveNow(thread)));
   const name =
     thread?.title ??
     (threadId === null ? gt`${{ agent: props.agent.agent }} (shared)` : props.agent.agent);

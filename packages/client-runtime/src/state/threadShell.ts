@@ -841,6 +841,14 @@ export function createEnvironmentThreadShellAtoms(input: {
     return flags;
   }).pipe(Atom.withLabel("environment-delegated-subagent-requests"));
 
+  const leadAsks = createLeadAsks({
+    childrenByParentKeyAtom: () => childrenByParentKeyAtom,
+    environmentThreadsAtom,
+    threadIndexAtom: environmentThreadIndexAtom,
+    environmentIds: (get) => enabledEnvironmentIds(get(input.catalogValueAtom)),
+    connectionPhaseAtom: input.connectionPhaseAtom,
+  });
+
   const pendingSubagentRequestsAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: ReadonlyMap<ThreadId, PendingSubagentRequest> = EMPTY_SUBAGENT_REQUESTS;
     return Atom.make((get) => {
@@ -1288,6 +1296,9 @@ export function createEnvironmentThreadShellAtoms(input: {
         const handoff = thread.handoff;
         if (handoff?.state !== "departed" && thread.movedFrom === undefined) continue;
         moved.push({ environmentId, thread });
+        // Fork: a moved child has no row of its own, so its copy would look like the thread.
+        if (handoff?.state === "departed" && get(delegatedUnderParentAtom).has(threadKey(handoff)))
+          next.add(threadKey({ environmentId, threadId: thread.id }));
         if (
           handoff?.state === "departed" &&
           enabled.has(handoff.environmentId) &&

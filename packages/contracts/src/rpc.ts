@@ -41,6 +41,7 @@ import {
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
+import { ThreadMoveLeaves } from "./threadMoveFork.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -53,6 +54,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import { makeGitHubAwareGroup } from "./githubActionRpc.ts";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { IdentityRpcGroup } from "./identityRpc.ts";
+import { FamilyMoveRpcGroup } from "./familyMoveRpc.ts";
 import { LeadThreadRpcGroup } from "./leadThreadRpc.ts";
 import { PreviewAutomationHostRpcGroup } from "./previewAutomationHostRpc.ts";
 import {
@@ -1091,6 +1093,8 @@ const WsThreadHandoffOptionsRpc = Rpc.make(WS_METHODS.threadHandoffOptions, {
   success: Schema.Struct({
     options: Schema.Array(ThreadHandoffOption),
     scratch: Schema.optionalKey(Schema.Boolean),
+    /** Fork: what stays on this machine. */
+    leaves: Schema.optionalKey(ThreadMoveLeaves),
   }),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
@@ -3101,4 +3105,6 @@ export const WsRpcGroup = makeGitHubAwareGroup(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-).middleware(RpcScopeAuthorization);
+)
+  .merge(IdentityRpcGroup, LeadThreadRpcGroup, FamilyMoveRpcGroup, PreviewAutomationHostRpcGroup)
+  .middleware(RpcScopeAuthorization);

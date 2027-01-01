@@ -1,3 +1,4 @@
+import { waitsForFamilyMove } from "@t3tools/client-runtime/state/family-move";
 import {
   isCardAnswerRunId,
   leaveCardAnswerBox,
@@ -150,11 +151,15 @@ export function useThreadRunControls(ref: ThreadRef): ThreadRunControls {
 }
 
 function canSteerRun(
-  projection: Parameters<typeof runStopRequested>[0],
+  projection: Pick<ThreadStructure, "thread" | "turnItems">,
   workflow: { readonly canPromoteToSteer: boolean } | null | undefined,
   activeRunId: RunId | null,
 ) {
-  return workflow?.canPromoteToSteer === true && !runStopRequested(projection, activeRunId);
+  return (
+    workflow?.canPromoteToSteer === true &&
+    !runStopRequested(projection, activeRunId) &&
+    !waitsForFamilyMove(projection.thread)
+  );
 }
 
 /** `useThreadRunControls().canSteer` outside React, for sends that bypass the composer. */

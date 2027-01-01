@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { familyKey } from "@t3tools/client-runtime/state/family-move";
 import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
@@ -12,6 +13,7 @@ import { useState } from "react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useEnvironmentMachines } from "~/state/environments";
+import { familyMoves } from "~/state/familyMove";
 import { useEnvironmentQuery } from "~/state/query";
 import { threadHandoffDialog, threadHandoffEnvironment } from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -29,6 +31,8 @@ import {
 } from "../ui/dialog";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
+import { FamilyMoveDialog } from "./FamilyMoveDialog";
+import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
@@ -38,8 +42,23 @@ export function ThreadHandoffDialogHost() {
   const close = () => threadHandoffDialog.close(request);
   return (
     <DialogWindow key={request.id} onWindowClosed={close}>
-      <ThreadHandoffDialog threadRef={request.threadRef} onClose={close} />
+      <ThreadMoveDialog threadRef={request.threadRef} onClose={close} />
     </DialogWindow>
+  );
+}
+
+/** Fork: a thread with threads under it has more to choose. */
+function ThreadMoveDialog(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onClose: () => void;
+}) {
+  const hasFamily = useAtomValue(familyMoves.hasFamilyAtom(familyKey(props.threadRef)));
+  // Once shown, one dialog stays the same one while the family changes.
+  const [isFamily] = useState(hasFamily);
+  return isFamily || hasFamily ? (
+    <FamilyMoveDialog {...props} />
+  ) : (
+    <ThreadHandoffDialog {...props} />
   );
 }
 
@@ -174,6 +193,7 @@ function ThreadHandoffDialog({
             </RadioGroup>
           )}
           {project.picker}
+          <ThreadMoveNotes leaves={targets.data?.leaves} />
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>

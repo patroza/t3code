@@ -58,11 +58,14 @@ import {
 import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { sourceRefForMcpCaller } from "../../../identity/stampSource.ts";
+import { ThreadFamily } from "../../ThreadFamilyTool.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
+import { hasUnknownAuthors, unknownAuthors } from "../../importAuthorsFork.ts";
+import { makeMovedSelection } from "../../movedModePicksFork.ts";
 import {
   launchCommandId,
   loadCaller,
@@ -786,6 +789,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const handoffs = yield* HandoffImport.HandoffImport;
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
+        if (hasUnknownAuthors(input)) {
+          if (input.bundle) yield* handoffs.discard(input.bundle.attachmentId, uploadOwner);
+          return yield* unknownAuthors;
+        }
         const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);
         const projects = yield* access;
         const project = yield* projects
@@ -836,6 +843,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
         const imports = yield* ThreadImportService.ThreadImportService;
+        const family = Option.getOrUndefined(yield* Effect.serviceOption(ThreadFamily));
         const bundle = input.bundle;
         const workspace =
           bundle === undefined
@@ -861,6 +869,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             runtimeMode: offeredMode,
             interactionMode,
             linkOrigin,
+            here: scope.environmentId,
+            ...(family === undefined
+              ? {}
+              : { confirmsMove: (as: ThreadId) => family.isLeaving(as, input.source) }),
+            movedSelection: makeMovedSelection(cwd, (instanceId) =>
+              Effect.flatMap(projects.workspaceScanDirectory(cwd), (scanCwd) =>
+                registry.refreshWorkspaceSnapshot({ instanceId, cwd, scanCwd }),
+              ),
+            ),
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(

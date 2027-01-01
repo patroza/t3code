@@ -16,6 +16,7 @@ const unitSetup = [
 
 const reactTests = [
   "src/features/lead-threads/leadActionsPlacement.test.tsx",
+  "src/features/threads/FamilyMoveSheet.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/settings/ReadAloudSection.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
