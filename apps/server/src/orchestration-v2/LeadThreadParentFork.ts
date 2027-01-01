@@ -13,6 +13,8 @@ import {
 } from "@t3tools/shared/leadThreads";
 import type * as DateTime from "effect/DateTime";
 
+import { namesTaskParent } from "./FamilyUpdateFork.ts";
+
 interface LeadTagCommand {
   readonly tag: string;
   readonly tagged: boolean;
@@ -20,6 +22,14 @@ interface LeadTagCommand {
   readonly leadBefore?: string | undefined;
   readonly leadSince?: DateTime.Utc | undefined;
 }
+
+/**
+ * Whether the thread has a parent that rightly keeps no remote task for it: the user put it under a
+ * lead, or a move left it with only the name of the parent whose task it has.
+ */
+export const hasForkParent = (
+  thread: Pick<OrchestrationV2AppThread, "delegatedFrom" | "forkedFrom" | "lineage" | "tags">,
+): boolean => (ledByTagOf(thread) ?? formerLedByTagOf(thread)) !== null || namesTaskParent(thread);
 
 /** Keeps when the thread became a lead, which tells its hidden notes from its earlier answers. */
 const withLeadSince = <Thread extends OrchestrationV2AppThread>(
@@ -59,8 +69,13 @@ export function withLeadParent<Thread extends OrchestrationV2AppThread>(
   const placed = (after.tags ?? []).filter(
     (tag) => !isWasLedByTag(tag) && (!command.tagged || !isLedByTag(tag) || tag === command.tag),
   );
+  // A lost link that comes back is not a new choice of the user.
+  const isRelinked = command.leadBefore === command.tag && ledByTagOf(before) === command.tag;
   const isPlacedHere =
-    command.tagged && before.linkOrigin !== undefined && !placed.includes(PLACED_HERE_TAG);
+    command.tagged &&
+    !isRelinked &&
+    before.linkOrigin !== undefined &&
+    !placed.includes(PLACED_HERE_TAG);
   const tags = !setsLeader
     ? after.tags
     : isPlacedHere
