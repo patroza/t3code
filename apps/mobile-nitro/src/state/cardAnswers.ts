@@ -11,11 +11,16 @@ import { randomUUID, t3Platform } from "../platform/native.ts";
 import { answerDrafts } from "./cardAnswerDrafts.ts";
 import { readLastingFile } from "./lastingFile.ts";
 import { showAlert } from "../ui/uikit.ts";
-import { environmentPresentations, environmentShell } from "./environments.ts";
+import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentSession } from "./server.ts";
 import { userInputDraftsAtom } from "./threadRequests.ts";
-import { environmentThreadDetails, environmentThreadShells, threadEnvironment } from "./threads.ts";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  foregroundReturnsAtom,
+  threadEnvironment,
+} from "./threads.ts";
 
 const NO_DRAFTS = {};
 const cardDraftsAtom = Atom.family((key: string) =>
@@ -31,6 +36,13 @@ export const cardAnswers = createCardAnswers({
   shellStatusAtom: environmentShell.statusAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   sessionStateAtom: environmentSession.sessionStateAtom,
+  connectNow: environmentCatalog.retryNow,
+  connectionStateAtom: environmentCatalog.stateAtom,
+  returnsAtom: foregroundReturnsAtom,
+  threadDrafts: ({ environmentId, threadId }, requestId) =>
+    appAtomRegistry.get(userInputDraftsAtom)[
+      userInputDraftKey(environmentId, threadId, requestId)
+    ] ?? NO_DRAFTS,
   commands: threadEnvironment,
   messages: async () => m,
   threadShellAtom: environmentThreadShells.threadShellAtom,

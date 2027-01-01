@@ -53,6 +53,8 @@ const state = vi.hoisted(() => ({
   lateAnswersAtom: null as unknown,
   start: vi.fn(),
   takeBack: vi.fn(),
+  sendNow: vi.fn(),
+  lateAtom: null as unknown,
   openBox: vi.fn(),
   leaveBox: vi.fn(),
   boxClosedAtom: null as unknown,
@@ -72,6 +74,8 @@ vi.mock("../../state/cardAnswersFork", () => ({
   cardAnswers: {
     start: state.start,
     takeBack: state.takeBack,
+    sendNow: state.sendNow,
+    lateAtom: () => state.lateAtom,
     openBox: state.openBox,
     leaveBox: state.leaveBox,
     leaveListed: () => undefined,
@@ -158,6 +162,7 @@ const NO_OVERVIEW: Overview = {
 state.cardsAtom = Atom.make([]);
 state.composerAsksAtom = Atom.make(false);
 state.lateAnswersAtom = Atom.make([]);
+state.lateAtom = Atom.make({ reason: "Its server is away.", canSend: true });
 state.canSnoozeAtom = Atom.make(true);
 state.canTellAtom = Atom.make(true);
 state.snoozedAtom = Atom.make([]);
@@ -859,6 +864,9 @@ it("says in the lead that an answer waits to be sent, and takes it back", async 
   const waiting = screen.getByTestId("late-answers");
   await expect.element(waiting.getByText("Waiting to be sent")).toBeVisible();
   await expect.element(waiting.getByText("Dark is an option")).toBeVisible();
+  await expect.element(waiting.getByText("Its server is away.")).toBeVisible();
+  await waiting.getByRole("button", { name: "Try again" }).click();
+  expect(state.sendNow).toHaveBeenCalledWith(answer);
   await waiting.getByRole("button", { name: "Take back" }).click();
   expect(state.takeBack).toHaveBeenCalledWith(answer);
   state.lateAnswersAtom = Atom.make([]);

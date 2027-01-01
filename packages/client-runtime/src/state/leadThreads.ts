@@ -112,6 +112,7 @@ import {
   resolveThreadRequest,
   shouldRecedeThreadListRow,
 } from "./threadStatus.ts";
+import { steadyPhaseAtom } from "./storedQuestions.ts";
 import { isPreferredRemoteSubagent, normalizeSubagentStatus } from "./threadSubagents.ts";
 
 export { type LeadBriefView, leadBriefView } from "./leadBrief.ts";
@@ -1027,6 +1028,7 @@ export function createLeadThreadAtoms<R, E>(
     }) => Atom.Atom<AsyncResult.AsyncResult<ScheduledTaskListResult, unknown>>;
   },
 ) {
+  const phaseAtom = steadyPhaseAtom(input.connectionPhaseAtom);
   const enabledAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) =>
       hasFeatureFlag(get(input.serverConfigsAtom).get(environmentId), "leadThreads"),
@@ -1071,7 +1073,7 @@ export function createLeadThreadAtoms<R, E>(
       const byLead = new Map<ThreadId, Array<RemoteLeadThread>>();
       for (const [environmentId, config] of get(input.serverConfigsAtom)) {
         if (environmentId === leadEnvironmentId) continue;
-        if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+        if (get(phaseAtom(environmentId)) !== "connected") continue;
         for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
           const from = shell.delegatedFrom;
           if (from?.environmentId !== leadEnvironmentId || !leads.has(from.threadId)) continue;
@@ -1090,7 +1092,7 @@ export function createLeadThreadAtoms<R, E>(
     (get): ReadonlyMap<string, ReadonlyArray<RemoteLeadThread>> => {
       let byTag: Map<string, Array<RemoteLeadThread>> | undefined;
       for (const [environmentId, config] of get(input.serverConfigsAtom)) {
-        if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+        if (get(phaseAtom(environmentId)) !== "connected") continue;
         for (const shell of get(input.snapshotAtom(environmentId))?.threads ?? []) {
           const tag = ledByTagOf(shell);
           if (tag === null) continue;
@@ -1108,7 +1110,7 @@ export function createLeadThreadAtoms<R, E>(
   const placesAtom = Atom.make((get) =>
     [...get(input.serverConfigsAtom)].flatMap(([environmentId, config]): Array<LeadPlace> => {
       const threads = get(input.snapshotAtom(environmentId))?.threads;
-      const connected = get(input.connectionPhaseAtom(environmentId)) === "connected";
+      const connected = get(phaseAtom(environmentId)) === "connected";
       return threads === undefined
         ? []
         : [{ environmentId, machine: config.environment.label, connected, threads }];
@@ -1190,7 +1192,7 @@ export function createLeadThreadAtoms<R, E>(
   const { sessionStateAtom } = createEnvironmentSessionAtoms(runtime);
   const quickAdd = createLeadQuickAdd({
     connectedAtom: (environmentId) =>
-      Atom.map(input.connectionPhaseAtom(environmentId), (phase) => phase === "connected"),
+      Atom.map(phaseAtom(environmentId), (phase) => phase === "connected"),
     sourcesAtom: Atom.make((get): ReadonlyArray<QuickAddSource> =>
       [...get(input.serverConfigsAtom)].flatMap(([environmentId, { environment }]) => {
         const leads = openLeads(get, environmentId);
@@ -1206,7 +1208,7 @@ export function createLeadThreadAtoms<R, E>(
   const leadChoicesAtom = Atom.make((get): ReadonlyArray<LeadChoice> => {
     const choices: Array<LeadChoice & { readonly at: number }> = [];
     for (const [environmentId] of get(input.serverConfigsAtom)) {
-      if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+      if (get(phaseAtom(environmentId)) !== "connected") continue;
       for (const shell of openLeads(get, environmentId)) {
         choices.push({
           ref: { environmentId, threadId: shell.id },
@@ -1375,7 +1377,7 @@ export function createLeadThreadAtoms<R, E>(
         const { environmentId, threadId, label, title } = task.remoteChild;
         const thread = { environmentId, threadId };
         if (seen.has(threadKey(thread))) continue;
-        const readOnly = get(input.connectionPhaseAtom(environmentId)) !== "connected";
+        const readOnly = get(phaseAtom(environmentId)) !== "connected";
         const working = isOrchestrationV2WorkActive(normalizeSubagentStatus(task.status));
         // Reading the thread over the link holds a stream open, so only for one still at work.
         const projection =

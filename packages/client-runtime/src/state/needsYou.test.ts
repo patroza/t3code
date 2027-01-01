@@ -226,6 +226,12 @@ const open = (
         ...registry.get(cardAnswersAtom),
         refused: new Map([[requestId, {} as CardAnswer]]),
       }),
+    late: (answers: ReadonlyArray<CardAnswer>, id: string) => {
+      registry.set(cardAnswersAtom, { ...registry.get(cardAnswersAtom), late: answers });
+      return registry.get(
+        leads.lateAnswersAtom({ environmentId: here, threadId: ThreadId.make(id) }),
+      );
+    },
     count: () => registry.get(leads.needsYouCountAtom),
     place: (...about: Parameters<typeof leads.onlyPlaceAtom>) =>
       registry.get(leads.onlyPlaceAtom(...about)),
@@ -275,6 +281,23 @@ it("lists what every lead and machine waits for, oldest first, each with its lea
   ]);
   expect([...app.read].sort()).toEqual(["Checkout", "Install", "Invoices", "On its own", "Rates"]);
   expect(app.list().entries.findIndex(({ approval }) => approval !== null)).toBe(2);
+});
+
+it("shows an answer that waits to be sent on every lead above its thread", () => {
+  const app = open({
+    here: [
+      lead("Checkout"),
+      lead("Billing"),
+      thread("Placed by hand", { tags: [ledByTag("Checkout")] }),
+      thread("Its own thread", under("Placed by hand")),
+    ],
+  });
+  const answer = {
+    environmentId: here,
+    threadId: ThreadId.make("Its own thread"),
+  } as CardAnswer;
+  expect(app.late([answer], "Checkout")).toEqual([answer]);
+  expect(app.late([answer], "Billing")).toEqual([]);
 });
 
 it("takes an answered card off the list and off its lead together", () => {

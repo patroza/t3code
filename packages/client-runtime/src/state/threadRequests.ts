@@ -23,6 +23,7 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
+import { isAnsweredElsewhere } from "./answeredElsewhere.ts";
 import { splitUserCards } from "./userCards.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 import { mSource, msg } from "gt-i18n";
@@ -536,7 +537,11 @@ export function makeThreadRequestsResolvedAnnouncer(
     announced = pending;
     if (!resolvedSome) return;
     const unansweredRequestIds = runtimeRequests.flatMap((request) =>
-      request.status !== "pending" && request.answers === undefined ? [request.id] : [],
+      request.status !== "pending" &&
+      (request.answers === undefined ||
+        isAnsweredElsewhere({ environmentId, threadId }, request.id, request.answers))
+        ? [request.id]
+        : [],
     );
     notifyThreadRequestsResolved({
       environmentId,

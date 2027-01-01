@@ -35,16 +35,19 @@ export function createLeadQuickAddOutbox<Message extends WaitingMessage>(deps: {
   readonly refused: (message: Message, reason: string) => unknown;
   /** Frees what a message that is gone for good kept on this device. */
   readonly discard: (message: Message) => void;
+  /** Messages of one lane go out one after the other. By default that is their thread. */
+  readonly lane?: (message: Message) => string;
 }) {
   const { registry } = deps;
   const waitingAtom = Atom.make<ReadonlyArray<Message>>([]).pipe(Atom.keepAlive);
   const restingAtom = Atom.make<ReadonlySet<MessageId>>(new Set<MessageId>()).pipe(Atom.keepAlive);
-  // The oldest message of each thread whose machine is ready; the ones behind it wait their turn.
+  const lane = deps.lane ?? threadKey;
+  // The oldest message of each lane whose machine is ready; the ones behind it wait their turn.
   const dueAtom = Atom.make((get) => {
     const resting = get(restingAtom);
     const heads = new Map<string, Message>();
     for (const message of get(waitingAtom)) {
-      const key = threadKey(message);
+      const key = lane(message);
       if (!heads.has(key)) heads.set(key, message);
     }
     return [...heads.values()].filter(
@@ -111,6 +114,8 @@ export function createLeadQuickAddOutbox<Message extends WaitingMessage>(deps: {
       }
     }
     sending.delete(messageId);
+    // One that was cut off to be sent anew is still due.
+    if (controller.signal.aborted) drain(registry.get(dueAtom));
   };
 
   const drain = (due: ReadonlyArray<Message>) => {
@@ -162,6 +167,18 @@ export function createLeadQuickAddOutbox<Message extends WaitingMessage>(deps: {
         }
         return true;
       }),
+    /** Sends it now, whatever it waits for. The same command, so it never counts twice. */
+    sendNow: (messageId: MessageId): void => {
+      attempts.delete(messageId);
+      sending.get(messageId)?.abort();
+      const resting = new Set(registry.get(restingAtom));
+      if (resting.delete(messageId)) registry.set(restingAtom, resting);
+    },
+    /** Gives up on a message, also while it is on its way. */
+    drop: (messageId: MessageId): Promise<void> => {
+      sending.get(messageId)?.abort();
+      return settle(messageId);
+    },
     /** Saves again, for a caller that keeps more than what waits. */
     resave: () => serialized(() => deps.save(registry.get(waitingAtom))),
     /** Drops the messages of a machine that was removed from this device. */

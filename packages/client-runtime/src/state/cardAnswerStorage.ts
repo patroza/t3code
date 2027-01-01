@@ -68,6 +68,8 @@ export function cardAnswerFiles(file: {
   readonly write: (name: string, text: string) => Promise<void>;
 }): CardAnswerStorage {
   let readable: ReadonlyArray<{ readonly name: string; readonly text: string }> = [];
+  /** What another version of the app saved. It stays in the file for that one. */
+  let unknown: ReadonlyArray<string> = [];
   return {
     load: async () => {
       const files = await Promise.all(
@@ -79,16 +81,16 @@ export function cardAnswerFiles(file: {
         ),
       );
       readable = files.flat();
-      const answers = readable.flatMap(({ text }) =>
-        text.split("\n").flatMap((line) => decodeCardAnswer(line) ?? []),
-      );
+      const lines = readable.flatMap(({ text }) => text.split("\n")).filter(Boolean);
+      const answers = lines.flatMap((line) => decodeCardAnswer(line) ?? []);
+      unknown = [...new Set(lines.filter((line) => decodeCardAnswer(line) === null))];
       // The second file is the newer one, so its answer to a question counts.
       return [...new Map(answers.map((answer) => [answer.requestId, answer])).values()];
     },
     save: async (answers) => {
       const [first, second] = readable;
       if (first === undefined) return;
-      const text = answers.map((answer) => encodeCardAnswer(answer)).join("\n");
+      const text = [...unknown, ...answers.map((answer) => encodeCardAnswer(answer))].join("\n");
       await file.write(first.name, text);
       if (second === undefined || second.text === "") return;
       await file.write(second.name, "");
