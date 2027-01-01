@@ -21,8 +21,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
 import "~/index.css";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { leadThreads } from "~/state/leadThreads";
+import { threadHandoffDialog } from "~/state/threadHandoff";
 import {
   createMemoryWebOutboxStorage,
   resetWebThreadOutboxForTest,
@@ -39,6 +41,7 @@ import {
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
+import { closeLeadQuickAdd, QUICK_ADD_DRAFT } from "./quickAddActions";
 
 const server = vi.hoisted(() => ({
   leadThreads: true,
@@ -159,6 +162,11 @@ async function openLeadApp(
   return {
     [Symbol.asyncDispose]: async () => {
       await app[Symbol.asyncDispose]();
+      // These outlive the app: left behind by a failure, they would cover or fill the next test's.
+      closeLeadQuickAdd();
+      useComposerDraftStore.getState().clearComposerContent(QUICK_ADD_DRAFT);
+      const move = appAtomRegistry.get(threadHandoffDialog.atom);
+      if (move !== null) threadHandoffDialog.close(move);
       environment[Symbol.dispose]();
     },
   };
@@ -292,6 +300,8 @@ it("adds a thought to the only lead from another thread, and keeps it when close
 
   await page.getByTestId("lead-quick-add").click();
   await expect.element(quickAddText()).toHaveValue("Try a darker header");
+  // The box takes the focus a frame after it shows; until then Enter is the button's.
+  await expect.element(quickAddText()).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect.element(quickAddText()).not.toBeInTheDocument();
   await vi.waitFor(() =>
@@ -439,7 +449,6 @@ it("offers to move a lead while it works, from its row and its title, but no sin
   await page.getByRole("button", { name: "Thread actions for Thread lead-two" }).click();
   await move.click();
   await expect.element(dialog.getByText("Just this lead")).toBeVisible();
-  // Which thread's dialog is open outlives the app here, and would cover the next test.
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
 });
