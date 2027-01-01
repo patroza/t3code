@@ -71,6 +71,20 @@ interface OpenRequestAtoms {
 interface StillAsked {
   readonly of: (requests: PendingThreadRequests) => PendingThreadRequests | null;
 }
+const only = (
+  requests: PendingThreadRequests,
+  isKept: (request: { readonly requestId: string }) => boolean,
+): PendingThreadRequests => {
+  const { approvals, userInputs, userCards = [] } = requests;
+  return [...approvals, ...userInputs, ...userCards].every(isKept)
+    ? requests
+    : {
+        ...requests,
+        approvals: approvals.filter(isKept),
+        userInputs: userInputs.filter(isKept),
+        userCards: userCards.filter(isKept),
+      };
+};
 const AS_IS: StillAsked = { of: (requests) => requests };
 
 // Beside the details, so that these keep upstream's type.
@@ -201,26 +215,14 @@ export function withOpenRequests<
   const stillAskedFamily = Atom.family((key: string) =>
     Atom.make((get): StillAsked => {
       const ref = parseThreadKey(key);
-      const isStored = get(storedQuestionsAtom(ref.environmentId));
+      const { isStored, mayShow } = get(storedQuestionsAtom(ref.environmentId));
       const isBegun = get(isBegunAtom);
       const listed = get(listedFamily(key));
-      if (listed === null && !isStored) return AS_IS;
       const ids = listed && new Set(listed);
       const isListed = ({ requestId }: { readonly requestId: string }) =>
-        (ids === null || ids.has(requestId)) && (!isStored || isBegun(ref, requestId));
-      return {
-        of: (requests) => {
-          const { approvals, userInputs, userCards = [] } = requests;
-          return [...approvals, ...userInputs, ...userCards].every(isListed)
-            ? requests
-            : {
-                ...requests,
-                approvals: approvals.filter(isListed),
-                userInputs: userInputs.filter(isListed),
-                userCards: userCards.filter(isListed),
-              };
-        },
-      };
+        (ids === null || ids.has(requestId)) &&
+        (mayShow(requestId) || (isStored && isBegun(ref, requestId)));
+      return { of: (requests) => only(requests, isListed) };
     }),
   );
   const openFamily = Atom.family((key: string) =>
@@ -268,15 +270,24 @@ export function withOpenRequests<
   const awakeFamily = Atom.family((key: string) =>
     Atom.make((get) => withoutSnoozed(get, key, get(openFamily(key)), false)),
   );
-  const isStored = (get: Atom.AtomContext, key: string) =>
-    get(storedQuestionsAtom(parseThreadKey(key).environmentId));
+  /** For cards and lists. `read` runs only when something may show, as it can load a thread. */
+  const whatMayShow = (
+    get: Atom.AtomContext,
+    key: string,
+    read: () => PendingThreadRequests | null | undefined,
+  ): PendingThreadRequests | null => {
+    const stored = get(storedQuestionsAtom(parseThreadKey(key).environmentId));
+    if (stored.isStored && !stored.hasShown()) return null;
+    const requests = read() ?? null;
+    return requests && only(requests, ({ requestId }) => stored.mayShow(requestId));
+  };
   const askedFamily = Atom.family((key: string) =>
     Atom.make((get) =>
-      isStored(get, key) ? null : (get(rowFamily(key))?.requests ?? get(awakeFamily(key))),
+      whatMayShow(get, key, () => get(rowFamily(key))?.requests ?? get(awakeFamily(key))),
     ),
   );
   const putAwayFamily = Atom.family((key: string) =>
-    Atom.make((get) => (isStored(get, key) ? null : (get(snoozedFamily(key))?.requests ?? null))),
+    Atom.make((get) => whatMayShow(get, key, () => get(snoozedFamily(key))?.requests)),
   );
 
   const wrapped: Details = {

@@ -47,9 +47,17 @@ const refreshIn = (get: Atom.AtomContext, ms: number) => {
   get.addFinalizer(() => clearTimeout(timer));
 };
 
+interface StoredQuestions {
+  /** True until the server has confirmed what is shown. */
+  readonly isStored: boolean;
+  /** Whether a question may show. One that did stays until the server has the word on it. */
+  readonly mayShow: (requestId: string) => boolean;
+  readonly hasShown: () => boolean;
+}
+
 /**
- * True until the server has confirmed what is shown, since the app started or was last opened. A
- * connection that only drops keeps it confirmed, so nothing flickers.
+ * Counts from the start of the app or its last return. A connection that only drops keeps the
+ * questions confirmed, so nothing flickers.
  */
 export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) => {
   let isConfirmed = false;
@@ -59,7 +67,24 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
   let since: number | null = null;
   /** Shown once, it stays: a connection that comes and goes must not hide it again. */
   let isOverdue = false;
-  return Atom.make((get): boolean => {
+  // By question: one that was not on screen yet still waits for the server.
+  const answersFor = (ids: Set<string>) => ({
+    stored: {
+      isStored: true,
+      mayShow: (id: string) => ids.has(id),
+      hasShown: () => ids.size > 0,
+    },
+    known: {
+      isStored: false,
+      mayShow: (id: string) => {
+        ids.add(id);
+        return true;
+      },
+      hasShown: () => ids.size > 0,
+    },
+  });
+  let answers = answersFor(new Set());
+  const isStoredNow = (get: Atom.AtomContext): boolean => {
     const connections = get(connectionsAtom);
     if (connections === null) return false;
     const phase = get(connections.phaseAtom(environmentId));
@@ -79,6 +104,8 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
         since = now();
         isOverdue = false;
       }
+      // At the start too: the lists may have been read before the connections were known.
+      answers = answersFor(new Set());
       returns = returned;
     }
     if (!isLive) liveAtReturn = null;
@@ -93,7 +120,10 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
     }
     refreshIn(get, left);
     return true;
-  }).pipe(Atom.keepAlive);
+  };
+  return Atom.make((get): StoredQuestions =>
+    isStoredNow(get) ? answers.stored : answers.known,
+  ).pipe(Atom.keepAlive);
 });
 
 /** Whether a question of a thread stays in its message field although only the stored copy has it. */

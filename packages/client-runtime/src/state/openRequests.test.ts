@@ -95,6 +95,8 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     const status = Atom.make<EnvironmentShellStatus>("cached").pipe(Atom.keepAlive);
     const returns = Atom.make(0).pipe(Atom.keepAlive);
     const resumes = Atom.make(0).pipe(Atom.keepAlive);
+    const isAnswered = Atom.make(false).pipe(Atom.keepAlive);
+    const unseen = { ...ref, threadId: ThreadId.make("unseen") };
     let begun = false;
     const details = withOpenRequests(
       {
@@ -103,11 +105,16 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
         structureValueAtom: () => Atom.make(null),
       },
       () =>
-        Atom.make({
-          threads: [{ id: ref.threadId, pendingRuntimeRequest: asks("old", 10) }],
-        } as unknown as OrchestrationV2ShellSnapshot),
+        Atom.make((get) => ({
+          threads: [
+            { id: ref.threadId, pendingRuntimeRequest: get(isAnswered) ? null : asks("old", 10) },
+            { id: unseen.threadId, pendingRuntimeRequest: asks("unseen", 10) },
+          ],
+        })) as unknown as Atom.Atom<OrchestrationV2ShellSnapshot>,
     );
     const registry = AtomRegistry.make();
+    // The lists may be read before the connections are known, which shows nothing for good.
+    registry.mount(openRequestsOf(details).askedRequestsAtom(ref));
     registry.set(storedQuestionsSource, {
       phaseAtom: () => phase,
       shellStatusAtom: () => status,
@@ -179,6 +186,42 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     assert.isAtMost(waited, 32);
     registry.set(phase, "connected");
     assert.deepEqual(isShown(), both);
+
+    // Opened without a connection, twice: what was on screen stays while the list loads slowly.
+    registry.set(phase, "offline");
+    registry.set(returns, 5);
+    assert.deepEqual(isShown(), both);
+    registry.set(returns, 6);
+    vi.advanceTimersByTime(3_000);
+    registry.set(phase, "connecting");
+    assert.deepEqual(isShown(), both);
+    registry.set(phase, "connected");
+    vi.advanceTimersByTime(20_000);
+    assert.deepEqual(isShown(), both);
+    // One that was not on screen waits for the server.
+    const other = openRequestsOf(details).askedRequestsAtom(unseen);
+    registry.mount(other);
+    registry.mount(details.pendingRequestsAtom(unseen));
+    const isOtherShown = () =>
+      [other, details.pendingRequestsAtom(unseen)].map(
+        (atom) => (registry.get(atom)?.userInputs.length ?? 0) > 0,
+      );
+    assert.deepEqual(isOtherShown(), none);
+    // Answered elsewhere, it goes with the list and never returns.
+    registry.set(isAnswered, true);
+    registry.set(status, "live");
+    assert.deepEqual(isShown(), none);
+    assert.deepEqual(isOtherShown(), both);
+    registry.set(status, "cached");
+    for (const next of ["offline", "connecting", "connected"] as const) {
+      registry.set(phase, next);
+      vi.advanceTimersByTime(6_000);
+      assert.deepEqual(isShown(), none);
+    }
+    // Confirmed and seen before, it still waits after the next return.
+    registry.set(isAnswered, false);
+    registry.set(returns, 7);
+    assert.deepEqual(isShown(), none);
   } finally {
     vi.useRealTimers();
   }
