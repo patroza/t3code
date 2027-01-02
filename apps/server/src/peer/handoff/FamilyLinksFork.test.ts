@@ -2396,3 +2396,96 @@ it.live(
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );
+
+it.live(
+  "sendOpenResults still forwards a regular move's claimed result if the peer later upgrades to familyLinks",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        // Beta currently advertises familyLinks: true (e.g. after upgrading).
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        const parent = yield* create(a, "thread:regular-upgrade");
+        const child = yield* adopt(a, parent, "thread:child-upgrade");
+        yield* say(a, parent, "Begin");
+        yield* finished(a, parent);
+        const release = yield* holdTurns(a);
+        yield* say(a, child, "Work");
+        yield* until(a, parent, (records) => records.subagents.length === 1);
+        const appTask = (yield* a.projections.getThreadRecords(parent, ["subagents"]))
+          .subagents[0]!;
+        const { runs } = yield* a.projections.getThreadRecords(parent, ["runs"]);
+        const ownerRun = runs.at(-1)!;
+        const now = yield* DateTime.now;
+
+        const there = yield* move(a, parent, b);
+        // Simulate an original regular move that persisted no FamilyLinks relay row.
+        yield* a.sql`
+          DELETE FROM t3_fork_family_updates
+          WHERE moved_thread_id = ${parent} AND change_json LIKE '%"type":"relay"%'`;
+
+        yield* release;
+        yield* until(a, parent, (records) =>
+          records.subagents.every(({ result }) => result !== null),
+        );
+        const latestTask = (yield* a.projections.getThreadRecords(parent, ["subagents"]))
+          .subagents[0]!;
+
+        yield* a.sink.write({
+          events: [
+            {
+              type: "subagent.updated",
+              threadId: parent,
+              id: EventId.make("event:upgrade:task"),
+              occurredAt: now,
+              payload: {
+                ...latestTask,
+                runId: ownerRun.id,
+                result: "UPGRADED_PEER_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "run.updated",
+              threadId: parent,
+              runId: ownerRun.id,
+              id: EventId.make("event:upgrade:delivery"),
+              occurredAt: now,
+              payload: {
+                ...ownerRun,
+                delegatedCompletion: {
+                  disposition: "open",
+                  nextGeneration: 2,
+                  delivery: {
+                    generation: 1,
+                    messageId: MessageId.make("message:upgrade:delivery"),
+                    taskIds: [appTask.id],
+                  },
+                },
+              },
+            },
+          ],
+        });
+
+        // Recovery must still forward and acknowledge UPGRADED_PEER_RESULT instead of suppressing it.
+        yield* (yield* a.handoff).start_();
+        yield* until(b, there, (records) =>
+          records.messages.some((message) => message.text.includes("UPGRADED_PEER_RESULT")),
+        );
+        const after = yield* until(
+          a,
+          parent,
+          (records) =>
+            records.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state ===
+            "acknowledged",
+        );
+        expect(after.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state).toBe(
+          "acknowledged",
+        );
+        expect(yield* saidTo(b, there, "UPGRADED_PEER_RESULT")).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);

@@ -72,6 +72,7 @@ export const refuseLeadTagForCaptain = (
   command: Pick<LeadTagCommand, "tag" | "tagged">,
   hasCaptainParent: boolean,
   targetLead?: OrchestrationV2AppThread | null,
+  targetMatchesCaptain = false,
 ): string | undefined => {
   if (!command.tagged) return undefined;
   const isLeadAction = command.tag === LEAD_THREAD_TAG || isLedByTag(command.tag);
@@ -79,7 +80,10 @@ export const refuseLeadTagForCaptain = (
   if (isInCaptainSystem(thread) || hasCaptainParent) {
     return "A captain or a thread managed by a captain cannot become a lead or join one.";
   }
-  if (isLedByTag(command.tag) && targetLead != null && isInCaptainSystem(targetLead)) {
+  if (
+    isLedByTag(command.tag) &&
+    (targetMatchesCaptain || (targetLead != null && isInCaptainSystem(targetLead)))
+  ) {
     return "A captain or a thread managed by a captain cannot be used as a lead.";
   }
   return undefined;

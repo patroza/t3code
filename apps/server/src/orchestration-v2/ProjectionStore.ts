@@ -1191,6 +1191,10 @@ export interface ProjectionStoreV2Shape {
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  /** Fork: whether any non-deleted captain-system thread's id ends with this led-by tag suffix. */
+  readonly hasCaptainMatchingLedBySuffix: (
+    suffix: string,
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getLimitRecoveryCandidates: (options: {
     readonly threadId?: ThreadId;
     readonly includePendingResumes?: boolean;
@@ -10033,6 +10037,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       "ProjectionStore.findThread",
     )(selectThread);
 
+    const hasCaptainMatchingLedBySuffix: ProjectionStoreV2Shape["hasCaptainMatchingLedBySuffix"] =
+      Effect.fn("ProjectionStore.hasCaptainMatchingLedBySuffix")(function* (suffix) {
+        const rows = yield* sql<{ readonly matched: number }>`
+          SELECT 1 AS matched FROM orchestration_v2_projection_threads
+          WHERE deleted_at IS NULL
+            AND substr(thread_id, -48) = ${suffix}
+            AND json_valid(payload_json)
+            AND (
+              json_type(payload_json, '$.captain') = 'object'
+              OR json_type(payload_json, '$.takenOver') = 'object'
+              OR json_extract(payload_json, '$.delegatedFrom.claimId') IS NOT NULL
+            )
+          LIMIT 1`.pipe(
+          Effect.mapError(
+            (cause) => new ProjectionStoreReadError({ threadId: ThreadId.make(suffix), cause }),
+          ),
+        );
+        return rows.length > 0;
+      });
+
     const hasProviderThread: ProjectionStoreV2Shape["hasProviderThread"] = Effect.fn(
       "ProjectionStore.hasProviderThread",
     )((threadId, providerThreadId) =>
@@ -16518,6 +16542,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getWorktreeUse: readOnReader(getWorktreeUse),
+      hasCaptainMatchingLedBySuffix: readOnReader(hasCaptainMatchingLedBySuffix),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
       listThreadsDelegatedFrom: readOnReader(listThreadsDelegatedFrom),
       findRecordedRemoteChildren: readOnReader(findRecordedRemoteChildren),

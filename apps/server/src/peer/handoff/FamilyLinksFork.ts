@@ -738,23 +738,17 @@ const make = Effect.gen(function* () {
   const relayedTaskIds: FamilyLinks["Service"]["relayedTaskIds"] = Effect.fn(
     "FamilyLinks.relayedTaskIds",
   )(
-    function* (threadId, environmentId) {
-      const [pendingRelay, peerHasFamilyLinks] = yield* Effect.all([
-        sql<{ readonly id: number }>`
-          SELECT id FROM t3_fork_family_updates
-          WHERE moved_thread_id = ${threadId}
-            AND state IN ('prepared', 'waiting')
-            AND change_json LIKE '%"type":"relay"%'
-          LIMIT 1`.pipe(
-          NodeSqliteClient.readOnly,
-          Effect.map((rows) => rows.length > 0),
-        ),
-        links.resolve(environmentId).pipe(
-          Effect.map((peer) => peer.capabilities.familyLinks === true),
-          Effect.orElseSucceed(() => false),
-        ),
-      ]);
-      if (!pendingRelay && !peerHasFamilyLinks) return new Set<NodeId>();
+    function* (threadId, _environmentId) {
+      const pendingRelay = yield* sql<{ readonly id: number }>`
+        SELECT id FROM t3_fork_family_updates
+        WHERE moved_thread_id = ${threadId}
+          AND state IN ('prepared', 'waiting')
+          AND change_json LIKE '%"type":"relay"%'
+        LIMIT 1`.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.map((rows) => rows.length > 0),
+      );
+      if (!pendingRelay) return new Set<NodeId>();
       const tasks = yield* tasksOf(threadId);
       return new Set(tasks.flatMap((task) => (childOf(task, here) === null ? [] : [task.id])));
     },

@@ -470,6 +470,46 @@ it.effect("enforces bidirectional lead/captain isolation across server dispatch 
           tagged: true,
         });
 
+        // Tag-only mutation with a >48-char Captain ID (truncated by ledByTag) is also refused,
+        // while a >48-char legitimate Lead ID still succeeds.
+        const longCaptainId = ThreadId.make(
+          "thread:very-long-captain-prefix-exceeding-forty-eight-characters-123456",
+        );
+        const longLeadId = ThreadId.make(
+          "thread:very-long-lead-prefix-exceeding-forty-eight-characters-654321",
+        );
+        const longTargetId = ThreadId.make("thread:long-tag-target");
+        for (const id of [longCaptainId, longLeadId, longTargetId]) {
+          yield* createThread(id);
+        }
+        yield* orchestrator.dispatch({
+          type: "thread.captain.set",
+          commandId: nextCmd(),
+          threadId: longCaptainId,
+          captain: true,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: nextCmd(),
+          threadId: longLeadId,
+          tag: LEAD_THREAD_TAG,
+          tagged: true,
+        });
+        yield* failDispatch({
+          type: "thread.tag.set",
+          commandId: nextCmd(),
+          threadId: longTargetId,
+          tag: ledByTag(longCaptainId),
+          tagged: true,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: nextCmd(),
+          threadId: longTargetId,
+          tag: ledByTag(longLeadId),
+          tagged: true,
+        });
+
         // Explicit detach / demotion re-enables the other system cleanly.
         yield* orchestrator.dispatch({
           type: "thread.captain.assign",

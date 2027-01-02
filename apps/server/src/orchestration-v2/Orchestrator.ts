@@ -6566,11 +6566,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const hasCaptainParent = (yield* captainRunning(thread)) !== null;
       const targetLeadId = targetLeadIdOfTag(command);
       const targetLead = targetLeadId === undefined ? undefined : yield* findThread(targetLeadId);
+      const targetMatchesCaptain =
+        command.leadParent === undefined && targetLeadId !== undefined && targetLead === null
+          ? yield* projectionStore
+              .hasCaptainMatchingLedBySuffix(targetLeadId)
+              .pipe(mapDispatchError(command))
+          : false;
       const captainConflict = refuseLeadTagForCaptain(
         thread,
         command,
         hasCaptainParent,
         targetLead,
+        targetMatchesCaptain,
       );
       if (captainConflict !== undefined) {
         return yield* new OrchestratorDispatchError({
