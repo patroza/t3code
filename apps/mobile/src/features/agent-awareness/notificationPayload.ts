@@ -1,4 +1,5 @@
 import { parseActiveThreadPath } from "../keyboard/hardwareKeyboardCommands";
+import { isLeadAnswer, leadPushPath } from "../lead-threads/leadPushPath";
 
 function dataFromNotificationResponse(response: unknown): Record<string, unknown> | null {
   if (typeof response !== "object" || response === null) {
@@ -83,6 +84,8 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
+  const leadPath = leadPushPath(data);
+  if (leadPath !== null) return leadPath;
   const deepLink = data?.deepLink;
   if (typeof deepLink === "string") {
     const normalizedDeepLink = normalizeThreadDeepLink(deepLink);
@@ -104,6 +107,7 @@ export function routeAgentNotificationResponseOnce(input: {
   readonly response: unknown;
   readonly navigate: (deepLink: string) => void;
 }): void {
+  if (isLeadAnswer(input.response)) return;
   const responseId = identifierFromNotificationResponse(input.response);
   if (responseId && input.handledResponseIds.has(responseId)) {
     return;
