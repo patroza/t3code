@@ -497,6 +497,9 @@ it.live("an event nobody can read is left out alone, and a busy database leaves 
       yield* a.sql`
         UPDATE orchestration_events SET payload_json = '{}'
         WHERE sequence IN (SELECT sequence FROM kept)`;
+      // Force EventSink.stream to read from SQLite (as after a restart or ring eviction),
+      // rather than serving the uncorrupted in-memory RecentEvents copy.
+      a.eventStore.recent.invalidate(child);
       const texts = Effect.map(heardBy(a, lead), (all) => all.map(({ text }) => text));
       // `heard` reads all events itself, so it cannot be used while one is broken.
       const afterSequence = yield* a.sink.latestSequence();

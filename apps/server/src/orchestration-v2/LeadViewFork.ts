@@ -15,6 +15,7 @@ import type { OrchestrationEventStore } from "../persistence/OrchestrationEventS
 import { newestRecord } from "../persistence/leadRecordsFork.ts";
 import { isLead } from "./LeadThreadShellFork.ts";
 import { flagIs, leadThreadsOn } from "./LeadThreadTurnFork.ts";
+import type { RecentEvents } from "./RecentEvents.ts";
 import { isThreadReplayRawPayloadSafe, THREAD_RESUME_MAX_REPLAY_EVENTS } from "./ThreadStream.ts";
 
 /**
@@ -23,6 +24,34 @@ import { isThreadReplayRawPayloadSafe, THREAD_RESUME_MAX_REPLAY_EVENTS } from ".
  */
 const MAX_REPLAY_EVENTS = 1_024;
 const MAX_RAW_PAYLOAD_BYTES = 3 * 1_024 * 1_024;
+
+/**
+ * Highest buffered-progress sequence per thread for each RecentEvents instance.
+ * Buffered provider progress is written only to projections (not orchestration_events), so
+ * SQLite replay cannot prove coverage whenever buffered progress occurred after the cursor.
+ */
+const bufferedProgressThrough = new WeakMap<RecentEvents, Map<ThreadId, number>>();
+
+export const recordBufferedProgress = (
+  recent: RecentEvents,
+  events: ReadonlyArray<OrchestrationV2StoredEvent>,
+): void => {
+  let byThread = bufferedProgressThrough.get(recent);
+  if (!byThread) {
+    byThread = new Map();
+    bufferedProgressThrough.set(recent, byThread);
+  }
+  for (const { sequence, event } of events) {
+    const prev = byThread.get(event.threadId) ?? 0;
+    if (sequence > prev) byThread.set(event.threadId, sequence);
+  }
+};
+
+const hasUnloggedProgress = (
+  recent: RecentEvents,
+  threadId: ThreadId,
+  afterSequence: number,
+): boolean => (bufferedProgressThrough.get(recent)?.get(threadId) ?? 0) > afterSequence;
 
 type Item = OrchestrationV2ThreadStreamItem;
 
@@ -57,6 +86,14 @@ const leadView = (sql: SqlClient.SqlClient): typeof FULL_VIEW => ({
   items: (items) => items.map((item) => leadViewStreamItem(item) as typeof item),
   replayEvicted: Effect.fn("LeadViewFork.replayEvicted")(
     function* (applicationEvents, threadId, afterSequence, highWater) {
+      const { recent } = applicationEvents;
+      if (
+        !recent.live ||
+        hasUnloggedProgress(recent, threadId, afterSequence) ||
+        afterSequence <= (recent.rejectedThrough.get(threadId) ?? -1)
+      ) {
+        return undefined;
+      }
       const prunedThrough = yield* applicationEvents.prunedThroughSequence;
       if (afterSequence < highWater && afterSequence < prunedThrough) return undefined;
       const range = { threadId, afterSequence, throughSequence: highWater };
@@ -80,10 +117,16 @@ const leadView = (sql: SqlClient.SqlClient): typeof FULL_VIEW => ({
           Stream.runCollect,
           Effect.map((events) => Array.from(events)),
         );
-      if (afterSequence < (yield* applicationEvents.prunedThroughSequence)) return undefined;
+      if (
+        hasUnloggedProgress(recent, threadId, afterSequence) ||
+        afterSequence <= (recent.rejectedThrough.get(threadId) ?? -1) ||
+        afterSequence < (yield* applicationEvents.prunedThroughSequence)
+      ) {
+        return undefined;
+      }
       const lastDisk = disk.at(-1)?.sequence ?? afterSequence;
       if (lastDisk >= highWater) return disk;
-      const tail = applicationEvents.recent.thread(threadId, lastDisk, highWater);
+      const tail = recent.thread(threadId, lastDisk, highWater);
       return tail === undefined ? undefined : [...disk, ...tail];
     },
   ),

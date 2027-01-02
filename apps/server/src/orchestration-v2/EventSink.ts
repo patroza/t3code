@@ -60,6 +60,7 @@ import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
+import { recordBufferedProgress } from "./LeadViewFork.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { makeStreamingTextLinker } from "./streamingText.ts";
@@ -524,6 +525,7 @@ const layerBase: Layer.Layer<
       runOutcomes.record(outcomes).pipe(
         Effect.andThen(
           Effect.sync(() => {
+            if (buffered) recordBufferedProgress(recent, events);
             for (const { event } of events) {
               if (event.type === "thread.created") rememberLineage(event.payload);
               if (event.type === "run.created" || event.type === "run.updated") {

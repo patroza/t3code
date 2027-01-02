@@ -24,6 +24,9 @@ function spawnAndKillOnLine(
   return new Promise((resolve, reject) => {
     const child = NodeChildProcess.spawn(process.execPath, [workerScript, ...args], {
       cwd: serverCwd,
+      // Upstream ProgressBuffer batches in-flight streaming chunks for 10s by default; flush
+      // immediately here so SIGKILL verifies SQLite WAL durability of flushed progress writes.
+      env: { ...process.env, T3CODE_PROGRESS_WINDOW_MS: "0" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let buffer = "";
