@@ -1356,6 +1356,11 @@ const make = Effect.gen(function* () {
     );
     if (subagentIds.length === 0) return;
     const { subagents } = yield* threads.getThreadRecords(id, ["subagents"], { subagentIds });
+    const relayed = departure
+      ? yield* departure.relayedTasks(id, handoff.environmentId)
+      : new Set<string>();
+    const pending = subagents.filter((task) => !relayed.has(task.id));
+    if (pending.length === 0) return;
     const sendResult = Effect.fnUntraced(function* (task: OrchestrationV2Subagent) {
       if (task.completedAt === null) return yield* Effect.fail("The task runs again.");
       const key = `${task.id}:${task.completedAt.epochMilliseconds}`;
@@ -1394,7 +1399,7 @@ const make = Effect.gen(function* () {
         Option.isNone(yield* links.get(handoff.environmentId));
       return yield* over ? close("dispose") : sent.failure;
     });
-    const settled = yield* Effect.forEach(subagents, (task) => Effect.exit(sendResult(task)));
+    const settled = yield* Effect.forEach(pending, (task) => Effect.exit(sendResult(task)));
     yield* Exit.asVoidAll(settled);
   });
   /** One run per thread. A newer one takes over under the same request ids, so none lands twice. */

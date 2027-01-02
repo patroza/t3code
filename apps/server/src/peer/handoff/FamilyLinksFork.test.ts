@@ -2268,3 +2268,131 @@ it.live.each([{ honest: false }, { honest: true }])(
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );
+
+it.live(
+  "sendOpenResults leaves relayed tasks to FamilyLinks across restart and cleanup while forwarding non-relayed tasks",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        const lead = yield* createLead(a, "thread:lead");
+        const child = yield* adopt(a, lead, "thread:child");
+        yield* say(a, lead, "Begin");
+        yield* finished(a, lead);
+        const release = yield* holdTurns(a);
+        yield* say(a, child, "Work");
+        yield* until(a, lead, (records) => records.subagents.length === 1);
+        const appTask = (yield* a.projections.getThreadRecords(lead, ["subagents"])).subagents[0]!;
+
+        // Record an open claimed delivery for both the app-owned child task and a native task
+        // that FamilyLinks does not pack (childOf === null).
+        const { runs } = yield* a.projections.getThreadRecords(lead, ["runs"]);
+        const ownerRun = runs.at(-1)!;
+        const nativeTaskId = NodeId.make("node:zzzz:mixed");
+        const now = yield* DateTime.now;
+        // Move while the child is still running so FamilyLinks keeps its { type: "relay" } row active.
+        const there = yield* move(a, lead, b);
+        yield* release;
+        yield* until(a, lead, (records) =>
+          records.subagents.every(({ result }) => result !== null),
+        );
+        const completedAppTask = (yield* a.projections.getThreadRecords(lead, ["subagents"]))
+          .subagents[0]!;
+
+        // Simulate open claimed deliveries on the departed copy while the relay row is still active.
+        yield* a.sink.write({
+          events: [
+            {
+              type: "subagent.updated",
+              threadId: lead,
+              id: EventId.make("event:mixed:app-claimed"),
+              occurredAt: now,
+              payload: {
+                ...completedAppTask,
+                runId: ownerRun.id,
+                result: "APP_RELAYED_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "subagent.updated",
+              threadId: lead,
+              id: EventId.make("event:mixed:native-claimed"),
+              occurredAt: now,
+              payload: {
+                ...completedAppTask,
+                id: nativeTaskId,
+                runId: ownerRun.id,
+                origin: "app_owned",
+                childThreadId: null,
+                remoteChild: undefined,
+                result: "NATIVE_FORWARDED_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "run.updated",
+              threadId: lead,
+              runId: ownerRun.id,
+              id: EventId.make("event:mixed:delivery"),
+              occurredAt: now,
+              payload: {
+                ...ownerRun,
+                delegatedCompletion: {
+                  disposition: "open",
+                  nextGeneration: 2,
+                  delivery: {
+                    generation: 1,
+                    messageId: MessageId.make("message:mixed:delivery"),
+                    taskIds: [appTask.id, nativeTaskId],
+                  },
+                },
+              },
+            },
+          ],
+        });
+
+        // Start handoff recovery before FamilyLinks finishes relaying.
+        yield* (yield* a.handoff).start_();
+        yield* until(b, there, (records) =>
+          records.messages.some((message) => message.text.includes("NATIVE_FORWARDED_RESULT")),
+        );
+
+        // Native task is forwarded and acknowledged by sendOpenResults; app-owned task is NOT
+        // sent as plain text or prematurely acknowledged by sendOpenResults.
+        const beforeRelay = yield* until(
+          a,
+          lead,
+          (records) =>
+            records.subagents.find((s) => s.id === nativeTaskId)?.completionDelivery?.state ===
+            "acknowledged",
+        );
+        expect(
+          beforeRelay.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state,
+        ).toBe("claimed");
+        expect(yield* saidTo(b, there, "APP_RELAYED_RESULT")).toHaveLength(0);
+
+        // Now FamilyLinks relays and cleans up; app-owned task is acknowledged on the departed copy.
+        yield* settle(a, b);
+        const afterRelay = yield* a.projections.getThreadRecords(lead, ["subagents", "runs"]);
+        expect(
+          afterRelay.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state,
+        ).toBe("acknowledged");
+        expect(afterRelay.runs.every((run) => run.delegatedCompletion?.delivery == null)).toBe(
+          true,
+        );
+
+        // FamilyLinks delivered APP_RELAYED_RESULT once structurally; a subsequent restart after
+        // relay cleanup sends no duplicate plain-text message.
+        expect(yield* saidTo(b, there, "APP_RELAYED_RESULT")).toHaveLength(1);
+        yield* (yield* a.handoff).start_();
+        yield* settle(a, b);
+        expect(yield* saidTo(b, there, "APP_RELAYED_RESULT")).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);

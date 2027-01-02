@@ -165,6 +165,11 @@ export class FamilyLinks extends Context.Service<
       threadId: ThreadId,
       environmentId: EnvironmentId,
     ) => Effect.Effect<ReadonlySet<string>>;
+    /** The task ids whose completion delivery this machine relays structurally to the moved thread. */
+    readonly relayedTaskIds: (
+      threadId: ThreadId,
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<ReadonlySet<NodeId>>;
     /** Tells the relatives of a thread that has left, and empties the queue it left behind. */
     readonly left: (threadId: ThreadId) => Effect.Effect<void>;
     /** The move failed, so nothing has to follow. */
@@ -730,6 +735,32 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => new Set<string>()),
   );
 
+  const relayedTaskIds: FamilyLinks["Service"]["relayedTaskIds"] = Effect.fn(
+    "FamilyLinks.relayedTaskIds",
+  )(
+    function* (threadId, environmentId) {
+      const [pendingRelay, peerHasFamilyLinks] = yield* Effect.all([
+        sql<{ readonly id: number }>`
+          SELECT id FROM t3_fork_family_updates
+          WHERE moved_thread_id = ${threadId}
+            AND state IN ('prepared', 'waiting')
+            AND change_json LIKE '%"type":"relay"%'
+          LIMIT 1`.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.map((rows) => rows.length > 0),
+        ),
+        links.resolve(environmentId).pipe(
+          Effect.map((peer) => peer.capabilities.familyLinks === true),
+          Effect.orElseSucceed(() => false),
+        ),
+      ]);
+      if (!pendingRelay && !peerHasFamilyLinks) return new Set<NodeId>();
+      const tasks = yield* tasksOf(threadId);
+      return new Set(tasks.flatMap((task) => (childOf(task, here) === null ? [] : [task.id])));
+    },
+    Effect.orElseSucceed(() => new Set<NodeId>()),
+  );
+
   /** Threads here under this lead by its tag alone, of which it keeps no record. */
   const ledHere = (threadId: ThreadId) =>
     Effect.map(
@@ -952,11 +983,35 @@ const make = Effect.gen(function* () {
     );
     const last = reports.length === 0 ? first : yield* tell(reports);
     if (isWait(last)) return { done: false, wait: last };
+    const stillOpen = new Set([...(last.open ?? []), ...(last.cancelled ?? [])]);
+    if (last.state === "applied") {
+      for (const task of mine) {
+        if (
+          task.completedAt !== null &&
+          task.result !== null &&
+          (task.completionDelivery?.state === "pending" ||
+            task.completionDelivery?.state === "claimed") &&
+          !stillOpen.has(idThere(task))
+        ) {
+          yield* threads
+            .dispatch({
+              type: "delegated_task.completion-delivery.acknowledge",
+              commandId: CommandId.make(
+                `command:family-relay:ack:${task.id}:${task.completedAt.epochMilliseconds}`,
+              ),
+              parentThreadId: threadId,
+              taskId: task.id,
+              observedByRunId: task.runId,
+            })
+            .pipe(Effect.ignoreCause({ log: true }));
+        }
+      }
+    }
     const known = new Set(mine.map(idThere));
     return {
       done:
         last.state === "applied" &&
-        ![...(last.open ?? []), ...(last.cancelled ?? [])].some((id) => known.has(id)) &&
+        ![...stillOpen].some((id) => known.has(id)) &&
         waiting.every(({ state }) => state === "done"),
     };
   });
@@ -1541,6 +1596,7 @@ const make = Effect.gen(function* () {
     pack,
     owed,
     followed,
+    relayedTaskIds,
     left,
     stayed,
     receive,
