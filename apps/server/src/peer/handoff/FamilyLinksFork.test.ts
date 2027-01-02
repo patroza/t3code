@@ -2489,3 +2489,111 @@ it.live(
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );
+
+it.live(
+  "failed local relay ack keeps relay ownership and retries without duplicate destination wake, and ownership read errors fail closed",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        const lead = yield* createLead(a, "thread:lead-ack-fail");
+        const child = yield* adopt(a, lead, "thread:child-ack-fail");
+        yield* say(a, lead, "Begin");
+        yield* finished(a, lead);
+        const release = yield* holdTurns(a);
+        yield* say(a, child, "Work");
+        yield* until(a, lead, (records) => records.subagents.length === 1);
+        const appTask = (yield* a.projections.getThreadRecords(lead, ["subagents"])).subagents[0]!;
+        const { runs } = yield* a.projections.getThreadRecords(lead, ["runs"]);
+        const ownerRun = runs.at(-1)!;
+        const now = yield* DateTime.now;
+
+        const there = yield* move(a, lead, b);
+        yield* release;
+        yield* until(a, lead, (records) =>
+          records.subagents.every(({ result }) => result !== null),
+        );
+        const completedAppTask = (yield* a.projections.getThreadRecords(lead, ["subagents"]))
+          .subagents[0]!;
+
+        yield* a.sink.write({
+          events: [
+            {
+              type: "subagent.updated",
+              threadId: lead,
+              id: EventId.make("event:ack-fail:task"),
+              occurredAt: now,
+              payload: {
+                ...completedAppTask,
+                runId: ownerRun.id,
+                result: "ACK_RETRY_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "run.updated",
+              threadId: lead,
+              runId: ownerRun.id,
+              id: EventId.make("event:ack-fail:delivery"),
+              occurredAt: now,
+              payload: {
+                ...ownerRun,
+                delegatedCompletion: {
+                  disposition: "open",
+                  nextGeneration: 2,
+                  delivery: {
+                    generation: 1,
+                    messageId: MessageId.make("message:ack-fail:delivery"),
+                    taskIds: [appTask.id],
+                  },
+                },
+              },
+            },
+          ],
+        });
+
+        // Force local relay acknowledgement to fail while peer delivery succeeds.
+        yield* a.sql`
+          CREATE TRIGGER fail_relay_ack BEFORE INSERT ON orchestration_command_receipts
+          WHEN NEW.command_id LIKE 'command:family-relay:ack:%'
+          BEGIN SELECT RAISE(ABORT, 'ack failed'); END`;
+        yield* Effect.flatMap(a.family, (links) => links.look);
+
+        // Peer received ACK_RETRY_RESULT once, but relay row stays alive because local ack failed.
+        expect(yield* saidTo(b, there, "ACK_RETRY_RESULT")).toHaveLength(1);
+        const keptRows = yield* a.sql`
+          SELECT id FROM t3_fork_family_updates
+          WHERE moved_thread_id = ${lead} AND change_json LIKE '%"type":"relay"%'`;
+        expect(keptRows).toHaveLength(1);
+
+        // Concurrent sendOpenResults sees persisted relay ownership and does NOT send a duplicate.
+        yield* (yield* a.handoff).start_();
+        expect(yield* saidTo(b, there, "ACK_RETRY_RESULT")).toHaveLength(1);
+
+        // Allow local ack to succeed; retry acknowledges and drops relay row with no duplicate wake.
+        yield* a.sql`DROP TRIGGER fail_relay_ack`;
+        yield* a.sql`UPDATE t3_fork_family_updates SET next_at = '' WHERE moved_thread_id = ${lead}`;
+        yield* settle(a, b);
+        const after = yield* a.projections.getThreadRecords(lead, ["subagents", "runs"]);
+        expect(after.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state).toBe(
+          "acknowledged",
+        );
+        const droppedRows = yield* a.sql`
+          SELECT id FROM t3_fork_family_updates
+          WHERE moved_thread_id = ${lead} AND change_json LIKE '%"type":"relay"%'`;
+        expect(droppedRows).toEqual([]);
+        expect(yield* saidTo(b, there, "ACK_RETRY_RESULT")).toHaveLength(1);
+
+        // Relay ownership read failure must fail closed rather than returning an empty set.
+        yield* a.sql`DROP TABLE t3_fork_family_updates`;
+        const readResult = yield* Effect.flatMap(a.family, (links) =>
+          Effect.result(links.relayedTaskIds(lead, b.environmentId)),
+        );
+        expect(readResult._tag).toBe("Failure");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);

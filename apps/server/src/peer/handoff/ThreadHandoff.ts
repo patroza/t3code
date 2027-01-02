@@ -1348,6 +1348,11 @@ const make = Effect.gen(function* () {
     // A policy that turns links off lasts until a restart.
     if (!thread || thread.deletedAt || links.disabled) return;
     if (handoff?.state !== "departed") return;
+    // Read persisted relay ownership before claimed deliveries so a concurrent relay ack + cleanup
+    // cannot leave a stale claim visible after the relay row disappears.
+    const relayed = departure
+      ? yield* departure.relayedTasks(id, handoff.environmentId)
+      : new Set<string>();
     const { runs } = yield* threads.getThreadRecords(id, ["runs"], {
       delegatedDeliveriesOnly: true,
     });
@@ -1356,9 +1361,6 @@ const make = Effect.gen(function* () {
     );
     if (subagentIds.length === 0) return;
     const { subagents } = yield* threads.getThreadRecords(id, ["subagents"], { subagentIds });
-    const relayed = departure
-      ? yield* departure.relayedTasks(id, handoff.environmentId)
-      : new Set<string>();
     const pending = subagents.filter((task) => !relayed.has(task.id));
     if (pending.length === 0) return;
     const sendResult = Effect.fnUntraced(function* (task: OrchestrationV2Subagent) {
