@@ -25,6 +25,7 @@ import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import {
   FRESH_START_TAG,
+  isInCaptainSystem,
   isLeadThread,
   LEAD_THREAD_TAG,
   ledByTag,
@@ -1277,10 +1278,12 @@ export function createLeadThreadAtoms<R, E>(
       if (shell === null || !get(enabledAtom(ref.environmentId))) return NO_LEAD_ACTIONS;
       const placement = get(placementFamily(key));
       // A child answers to its lead, so only a listed thread can become or join one.
+      // Captains and threads managed by a captain stay isolated from leads.
       const listed = shell.lineage.relationshipToParent !== "subagent";
+      const inCaptain = isInCaptainSystem(shell);
       return {
-        toggle: !listed ? null : get(isLeadFamily(key)) ? "stop" : "make",
-        leads: listed ? placement.choices.filter((lead) => !lead.current) : [],
+        toggle: !listed ? null : get(isLeadFamily(key)) ? "stop" : inCaptain ? null : "make",
+        leads: listed && !inCaptain ? placement.choices.filter((lead) => !lead.current) : [],
         canTakeOut: placement.tag !== null,
         // A client's own shell has no tags.
         startsFresh: get(isLeadFamily(key)) ? mayStartFresh(shell.source) : null,

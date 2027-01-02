@@ -172,6 +172,7 @@ apps/web/src/components/ChatView.tsx  # identity: passes message sender context 
 apps/web/src/components/CommandPalette.tsx  # lead-threads: pushes useLeadPaletteItems (components/lead/)
 apps/web/src/components/CommandPaletteThreadActions.tsx  # family-move: passes openThreadMovesWhileWorking to useThreadActionMenu (state/movesWhileWorkingFork.ts)
 apps/web/src/components/Sidebar.browser.test.tsx  # tooling: withoutComposerDrafts() empties persisted composer drafts while the draft-row tests run, so drafts another suite left in shared browser storage do not shift the rows. Upstream candidate
+apps/web/src/components/Sidebar.search.browser.test.tsx  # lead-threads: SidebarProjectShortcuts adds NeedsYouButton between the sidebar header and the thread list, shifting the Tab count by 1.
 apps/web/src/components/Sidebar.tsx  # identity: thread list follows the ownership filter (ownershipFilter.ts); project-shortcuts: mounts SidebarProjectShortcuts under the header (sidebar/SidebarProjectShortcuts.tsx); lead-threads: withLeadPlacements places leads by what their threads do (state/leadThreads.ts), and the row menu lists and runs leadThreadMenu's entries (lead/leadThreadMenu.ts); family-move: a thread whose family move waits for its turn can be sent while it works (movesWhileWorking, state/movesWhileWorkingFork.ts); family-move: the entry stays while a family moves and opens its progress (familyIsMoving)
 apps/web/src/components/ThreadNotificationCoordinator.tsx  # lead-notify: isLeadNotified leaves a lead's questions to those, so that none shows twice (state/leadNotifyFork.ts)
 apps/web/src/components/chat/AssistantCitationSource.tsx  # question-place: a jump to an open card's row leaves what led to it in view (client-runtime state/openCardRow.ts)
@@ -229,6 +230,7 @@ packages/client-runtime/src/platform/index.ts  # github-pr-actions: expose the d
 packages/client-runtime/src/platform/storageDocument.ts  # github-pr-actions: persist optional device token in the connection catalog
 packages/client-runtime/src/rpc/client.ts  # preview-automation: EnvironmentStreamCommandRpcTag includes ForkStreamRpcTag (rpc/clientFork.ts) so the fork's streaming previewAutomation.connect stays out of the unary request map; family-move: EnvironmentSubscriptionRpcTag includes ForkSubscriptionRpcTag
 packages/client-runtime/src/rpc/index.ts  # vscode + discord: re-exports RpcSessionFactory/rpcSessionFactoryLayer and applyServerConfigProjection so headless clients (extension, bot) open and follow their own RPC session
+packages/client-runtime/src/state/captain.ts  # lead-captain-isolation: captainMenuState and canMoveToCaptain exclude threads in the lead system (isInLeadSystem)
 packages/client-runtime/src/state/environmentShells.ts  # link-patches: asks for acceptLinkPatches when an app turned it on (state/leadWire.ts)
 packages/client-runtime/src/state/environmentThreads.ts  # lead-view: the subscription asks for a lead's small view, notes which copy it holds and reloads for the lead's own work (state/leadView.ts)
 packages/client-runtime/src/state/pullRequestRouting.ts  # github-pr-actions: keep personal requests on the selected connection

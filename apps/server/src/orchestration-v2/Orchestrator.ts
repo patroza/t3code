@@ -20,7 +20,13 @@ import {
   waitsForRestart,
 } from "./LeadReportsFork.ts";
 import { readOldPlace } from "./LeadOldPlaceFork.ts";
-import { withLeadParent } from "./LeadThreadParentFork.ts";
+import {
+  refuseCaptainForLead,
+  refuseLeadTagForCaptain,
+  refuseTakeoverForLead,
+  targetLeadIdOfTag,
+  withLeadParent,
+} from "./LeadThreadParentFork.ts";
 import {
   isAlreadyOpen,
   mayChangeNothing,
@@ -5882,7 +5888,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    if (command.captain === true) yield* ensureCaptainsOn(command);
+    if (command.captain === true) {
+      yield* ensureCaptainsOn(command);
+      if (command.delegatedFrom !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "A delegated thread cannot be created as a captain.",
+        });
+      }
+    }
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -6539,8 +6554,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (command.captain && !canBeCaptain(thread)) {
         return yield* refuse("A subagent, side chat or workflow step cannot be a captain.");
       }
+      const leadConflict = command.captain ? refuseCaptainForLead(thread) : undefined;
+      if (leadConflict !== undefined) {
+        return yield* refuse(leadConflict);
+      }
       if (thread.archivedAt !== null) {
         return yield* refuse("Unarchive the thread first.");
+      }
+    }
+    if (command.type === "thread.tag.set" && command.tagged) {
+      const hasCaptainParent = (yield* captainRunning(thread)) !== null;
+      const targetLeadId = targetLeadIdOfTag(command);
+      const targetLead = targetLeadId === undefined ? undefined : yield* findThread(targetLeadId);
+      const captainConflict = refuseLeadTagForCaptain(
+        thread,
+        command,
+        hasCaptainParent,
+        targetLead,
+      );
+      if (captainConflict !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: captainConflict,
+        });
       }
     }
     if (command.type === "thread.group.set") {
@@ -14378,7 +14415,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? "A subagent, side chat or workflow step cannot move to a captain."
           : thread.handoff != null
             ? "This thread is moving, or has moved, to another machine."
-            : undefined;
+            : refuseTakeoverForLead(thread);
 
   const dispatchCaptainClaim = Effect.fn("orchestrationV2.dispatch.captainClaim")(function* (
     command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.captain-claim.set" }>,
@@ -14609,6 +14646,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const refused = refuseTakeover(thread);
       if (refused !== undefined) return yield* refuse(refused);
+      for (const nestedId of nestedIds) {
+        const nested = yield* findThread(nestedId);
+        const nestedRefused = nested === null ? undefined : refuseTakeoverForLead(nested);
+        if (nestedRefused !== undefined) return yield* refuse(nestedRefused);
+      }
       const child: OrchestrationV2AppThread = {
         ...thread,
         lineage: {

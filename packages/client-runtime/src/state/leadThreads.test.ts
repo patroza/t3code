@@ -22,6 +22,7 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { ThreadCommandQueue } from "./threadCommandQueue.ts";
+import { captainMenuState, captainsFor, groupThreadsFor } from "./captain.ts";
 import { threadKey } from "./entities.ts";
 import { createLeadAsks } from "./leadAsks.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
@@ -1151,4 +1152,84 @@ it("says while a lead writes its note, starts fresh, and for a while that it did
   expect(runs(["lead-fresh:note", "completed"])).toEqual({ kind: "starting" });
   expect(pass(15_000)).toEqual({ kind: "started", at });
   expect(pass(5 * 60_000)).toBeNull();
+});
+
+it("keeps leads and captains mutually exclusive in shared client eligibility", () => {
+  const env = EnvironmentId.make("here");
+  const leadId = ThreadId.make("lead");
+  const captainId = ThreadId.make("captain");
+  const claims = new Set<EnvironmentId>([env]);
+  const shell = (id: string, over: Partial<OrchestrationV2ThreadShell> = {}) =>
+    presentThreadShell(env, {
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      title: id,
+      ...over,
+    });
+
+  const ordinary = shell("ordinary");
+  const lead = shell("lead", { tags: [LEAD_THREAD_TAG] });
+  const leadWorker = shell("lead-worker", { tags: [ledByTag(leadId)] });
+  const captain = shell("captain", { captain: { promotedAt: "2026-12-25T10:00:00.000Z" } });
+  const localCaptainWorker = shell("local-captain-worker", {
+    lineage: {
+      parentThreadId: captainId,
+      relationshipToParent: "subagent",
+      rootThreadId: captainId,
+    },
+  });
+  const remoteCaptainWorker = shell("remote-captain-worker", {
+    delegatedFrom: {
+      environmentId: EnvironmentId.make("vps"),
+      threadId: ThreadId.make("remote-captain"),
+      title: "Remote Captain",
+      claimId: "claim-1",
+    },
+  });
+
+  // Captain eligibility: Labs off vs on, ordinary vs lead/lead-worker, and demotion.
+  expect(captainMenuState(ordinary, false)).toBeUndefined();
+  expect(captainMenuState(ordinary, true)).toBe(false);
+  expect(captainMenuState(captain, false)).toBe(true);
+  expect(captainMenuState(lead, true)).toBeUndefined();
+  expect(captainMenuState(leadWorker, true)).toBeUndefined();
+
+  // Single, bulk/mixed selection (no partial move), and group move filtering.
+  const listedCaptains = [{ environmentId: env, id: captainId, title: "captain" }];
+  expect(captainsFor([ordinary], listedCaptains, claims)).toHaveLength(1);
+  expect(captainsFor([lead], listedCaptains, claims)).toEqual([]);
+  expect(captainsFor([leadWorker], listedCaptains, claims)).toEqual([]);
+  expect(captainsFor([ordinary, leadWorker], listedCaptains, claims)).toEqual([]);
+  expect(
+    groupThreadsFor(
+      [ordinary, lead, leadWorker, captain],
+      { environmentId: env, id: captainId },
+      claims,
+    ).map((t) => t.id),
+  ).toEqual([ordinary.id]);
+
+  // Lead eligibility: ordinary works; captain and captain-managed workers hide make-lead & put-under-lead.
+  const atoms = leadAtoms({
+    here: [
+      ordinary.source,
+      lead.source,
+      leadWorker.source,
+      captain.source,
+      localCaptainWorker.source,
+      remoteCaptainWorker.source,
+    ],
+  });
+  const registry = AtomRegistry.make();
+  const actionsOf = (t: EnvironmentThreadShell) =>
+    registry.get(atoms.actionsAtom({ environmentId: env, threadId: t.id }));
+
+  expect(actionsOf(ordinary).toggle).toBe("make");
+  expect(actionsOf(ordinary).leads.map((l) => l.ref.threadId)).toEqual([leadId]);
+  expect(actionsOf(lead).toggle).toBe("stop");
+  expect(actionsOf(leadWorker).canTakeOut).toBe(true);
+
+  for (const blocked of [captain, localCaptainWorker, remoteCaptainWorker]) {
+    expect(actionsOf(blocked).toggle).toBeNull();
+    expect(actionsOf(blocked).leads).toEqual([]);
+  }
 });
