@@ -7,6 +7,7 @@ import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests
 
 import { clearWhenEnvironmentRemoved } from "../connection/environmentOwnedData.ts";
 import { m } from "../i18n/messages.ts";
+import { currentAppState } from "../platform/deviceSignals.ts";
 import { randomUUID, t3Platform } from "../platform/native.ts";
 import { answerDrafts } from "./cardAnswerDrafts.ts";
 import { readLastingFile } from "./lastingFile.ts";
@@ -39,6 +40,7 @@ export const cardAnswers = createCardAnswers({
   connectNow: environmentCatalog.retryNow,
   connectionStateAtom: environmentCatalog.stateAtom,
   returnsAtom: foregroundReturnsAtom,
+  isInView: () => currentAppState() !== "background",
   threadDrafts: ({ environmentId, threadId }, requestId) =>
     appAtomRegistry.get(userInputDraftsAtom)[
       userInputDraftKey(environmentId, threadId, requestId)

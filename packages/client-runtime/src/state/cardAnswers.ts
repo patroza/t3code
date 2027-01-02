@@ -222,6 +222,8 @@ export function createCardAnswers(deps: {
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, unknown>>;
   /** Changes each time the app is back on screen, or its machine awake. */
   readonly returnsAtom: Atom.Atom<number>;
+  /** Whether the app is on screen, where it can be in the background. */
+  readonly isInView?: () => boolean;
   /** What the user entered for a question in its thread's own message field. */
   readonly threadDrafts: (thread: ScopedThreadRef, requestId: string) => CardDrafts;
 }) {
@@ -236,6 +238,7 @@ export function createCardAnswers(deps: {
     shellStatusAtom: deps.shellStatusAtom,
     connectionStateAtom: deps.connectionStateAtom,
     returnsAtom: deps.returnsAtom,
+    isInView: deps.isInView,
     isBegun: (thread, requestId) => begunDrafts(thread, requestId).length > 0,
   });
   /** English when they do not load: no text may hold up an answer. */
