@@ -4861,6 +4861,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 setBehind(false);
                 return resyncSession(input, listener, stopsBehind(registerCleanup), delivered);
               }),
+            { snapshotParts: input.supportsSnapshotParts },
           ).pipe(
             Stream.map((event) => {
               trackDelivered(event);
