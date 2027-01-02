@@ -181,3 +181,45 @@ export const steadyPhaseAtom = (phaseAtom: PhaseAtom): PhaseAtom =>
       return phase;
     }).pipe(Atom.keepAlive);
   });
+
+/**
+ * The same for what may be over by now. Once an outage took a machine's questions off the screen,
+ * only its current list brings them back, however long that takes: an answered one never returns.
+ */
+export const heardPhaseAtom = (phaseAtom: PhaseAtom): PhaseAtom => {
+  const steadyAtom = steadyPhaseAtom(phaseAtom);
+  return Atom.family((environmentId: EnvironmentId) => {
+    let wasConnected = false;
+    let isOut = false;
+    let returns: number | null = null;
+    /** Back in the app, the last number stays. Once it went, it does not return unconfirmed. */
+    let mayHold = false;
+    return Atom.make((get): EnvironmentConnectionPhase | undefined => {
+      const phase = get(steadyAtom(environmentId));
+      const connections = get(connectionsAtom);
+      if (connections === null) return phase;
+      const returned = get(connections.returnsAtom);
+      if (returns !== returned) {
+        mayHold = returns !== null;
+        returns = returned;
+      }
+      if (phase !== "connected") {
+        // The first try of a start is no outage.
+        isOut ||= wasConnected || (phase !== undefined && phase !== "connecting");
+        mayHold = false;
+        return phase;
+      }
+      wasConnected = true;
+      if (!isOut) return phase;
+      if (
+        get(phaseAtom(environmentId)) === "connected" &&
+        get(connections.shellStatusAtom(environmentId)) === "live"
+      ) {
+        isOut = false;
+        return phase;
+      }
+      const { isStored, wasKnown } = get(storedQuestionsAtom(environmentId));
+      return mayHold && isStored && wasKnown ? phase : "connecting";
+    }).pipe(Atom.keepAlive);
+  });
+};

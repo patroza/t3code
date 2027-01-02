@@ -27,7 +27,7 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import { requestsFromRow } from "./openRequests.ts";
 import type { PlaceRequest } from "./questionPlace.ts";
 import { snoozedLabel, snoozedRow } from "./questionSnooze.ts";
-import { steadyPhaseAtom, storedQuestionsAtom } from "./storedQuestions.ts";
+import { heardPhaseAtom, storedQuestionsAtom } from "./storedQuestions.ts";
 import type { EnvironmentThreadState } from "./threadState.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import type {
@@ -210,7 +210,7 @@ export function createNeedsYou(input: {
     requestId: string,
   ) => "pending" | "over" | null;
 }) {
-  const phaseAtom = steadyPhaseAtom(input.connectionPhaseAtom);
+  const phaseAtom = heardPhaseAtom(input.connectionPhaseAtom);
   const isReached = (get: Atom.AtomContext, environmentId: EnvironmentId) =>
     get(phaseAtom(environmentId)) === "connected";
   const connected = (get: Atom.AtomContext) =>
@@ -429,7 +429,10 @@ export function createNeedsYou(input: {
   const entriesOf = (get: Atom.AtomContext, snoozed: boolean): NeedsYou => {
     const oneMachine = connected(get).length < 2;
     const entries: Array<NeedsYouEntry & { readonly at: number }> = [];
-    let loading = false;
+    // Back after an outage, its list is still on the way.
+    let loading = [...get(input.serverConfigsAtom).keys()].some(
+      (id) => get(input.connectionPhaseAtom(id)) === "connected" && !isReached(get, id),
+    );
     for (const { ask, lead, at } of get(snoozed ? snoozedAsksAtom : asksAtom)) {
       const thread = { environmentId: ask.environmentId, threadId: ask.thread.id };
       const key = threadKey(thread);

@@ -26,6 +26,7 @@ import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
+import { cardDraftsAtom } from "./needsYou.ts";
 import { openRequestsOf, requestsFromRow, withOpenRequests } from "./openRequests.ts";
 import { questionSnoozes, snoozedRequestOf, withSnoozedQuestions } from "./questionSnooze.ts";
 import { storedQuestionsSource } from "./storedQuestions.ts";
@@ -697,6 +698,136 @@ it("keeps the number over a return, while the list waits for the server", () => 
   vi.advanceTimersByTime(60_000);
   app.update({ here: [lead("Checkout"), thread("Rates", { ...under("Checkout"), ...asks(9) })] });
   expect(state()).toMatchObject({ button: 1, listed: 1, loading: false });
+});
+
+it("brings no question back after an outage before the server has said what is open", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const [own, answered, far] = ["own", "answered", "far"].map(userCardId) as [
+    string,
+    string,
+    string,
+  ];
+  const rows = (isOver: boolean): Threads => ({
+    here: [
+      lead("Checkout", { ...listed([own]), tags: [LEAD_THREAD_TAG] }),
+      thread("Rates", { ...under("Checkout"), ...(isOver ? {} : listed([answered])) }),
+    ],
+    smart: [
+      thread("Install", {
+        ...listed([far]),
+        delegatedFrom: {
+          environmentId: here,
+          threadId: ThreadId.make("Checkout"),
+          title: "Checkout",
+        },
+      }),
+    ],
+  });
+  const app = open(rows(false));
+  const returns = Atom.make(0).pipe(Atom.keepAlive);
+  const resumes = Atom.make(0).pipe(Atom.keepAlive);
+  const shellStatus = Atom.make<"cached" | "live">("live").pipe(Atom.keepAlive);
+  app.registry.set(storedQuestionsSource, {
+    phaseAtom: app.phaseAtom,
+    shellStatusAtom: () => shellStatus,
+    returnsAtom: returns,
+    connectionStateAtom: () =>
+      Atom.make((get) =>
+        AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, confirmedResumes: get(resumes) }),
+      ),
+    isBegun: () => false,
+  });
+  app.mount();
+  // What is known of a machine outlives a test, so this one starts confirmed.
+  app.registry.set(resumes, 1);
+  const cards = () => app.leadCards("Checkout").map(({ question }) => question?.requestId);
+  const state = () => ({
+    button: app.button(),
+    lead: app.leadCount("Checkout").needsYou,
+    rows: app.askingRows().length,
+    listed: app.list().entries.map(({ card: { question } }) => question?.requestId),
+    loading: app.list().loading,
+    cards: cards(),
+  });
+  const connection = (phase: EnvironmentConnectionPhase, status: "cached" | "live") => {
+    app.registry.set(shellStatus, status);
+    for (const machine of [here, smart]) app.registry.set(app.phaseAtom(machine), phase);
+  };
+  const all = [own, answered, far];
+  const everything = {
+    button: 3,
+    lead: 3,
+    rows: 3,
+    listed: all,
+    loading: false,
+    cards: all,
+  };
+  // The lead's own card belongs to the open thread, which an outage leaves as it is.
+  const nothing = { button: null, lead: 0, rows: 0, listed: [], cards: [own] };
+  expect(state()).toEqual(everything);
+
+  // A short break changes nothing, also while the list is still on the way.
+  connection("reconnecting", "cached");
+  vi.advanceTimersByTime(9_000);
+  expect(state()).toEqual(everything);
+  connection("connected", "cached");
+  expect(state()).toEqual(everything);
+  vi.advanceTimersByTime(60_000);
+  connection("connected", "live");
+  expect(state()).toEqual(everything);
+
+  const typed = { q: { customAnswer: "half an ans" } };
+  app.registry.set(cardDraftsAtom(far), typed);
+  for (const [phase, ms] of [
+    ["reconnecting", 11_000],
+    ["error", 0],
+    ["offline", 0],
+  ] as const) {
+    app.update(rows(false));
+    connection("connected", "live");
+    expect(state()).toEqual(everything);
+    connection(phase, "cached");
+    vi.advanceTimersByTime(ms);
+    expect(state()).toEqual({ ...nothing, loading: false });
+    // However long the list takes, and if the connection comes and goes meanwhile.
+    for (const next of ["connected", "reconnecting", "connected"] as const) {
+      connection(next, "cached");
+      for (const wait of [0, 6_000, 31_000, 300_000]) {
+        vi.advanceTimersByTime(wait);
+        expect(state()).toEqual({ ...nothing, loading: next === "connected" });
+      }
+    }
+    app.update(rows(true));
+    connection("connected", "live");
+    expect(state()).toEqual({
+      button: 2,
+      lead: 2,
+      rows: 2,
+      listed: [own, far],
+      loading: false,
+      cards: [own, far],
+    });
+    expect(app.registry.get(cardDraftsAtom(far))).toEqual(typed);
+  }
+
+  // Back in the app while a machine is away: once the number went, it waits for the server too.
+  app.update(rows(false));
+  connection("connected", "live");
+  connection("offline", "cached");
+  app.registry.set(returns, 1);
+  expect(state()).toMatchObject({ button: 3, listed: [] });
+  vi.advanceTimersByTime(1_000);
+  expect(state()).toMatchObject({ button: null, lead: 0, rows: 0, listed: [] });
+  for (const next of ["connecting", "connected"] as const) {
+    connection(next, "cached");
+    for (const wait of [0, 31_000]) {
+      vi.advanceTimersByTime(wait);
+      expect(state()).toMatchObject({ button: null, lead: 0, rows: 0, listed: [] });
+    }
+  }
+  connection("connected", "live");
+  expect(state()).toEqual(everything);
 });
 
 it("says which questions it cannot show, and never hides one", () => {
