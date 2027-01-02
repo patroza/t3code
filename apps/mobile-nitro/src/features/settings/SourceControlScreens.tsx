@@ -67,6 +67,7 @@ import { SourceControlHostSections } from "./SourceControlProviderList.tsx";
 import { SourceControlCredentialsSection } from "./SourceControlCredentials.tsx";
 import { SourceControlAccountSections } from "./SourceControlAccounts.tsx";
 import { sourceControlMarks } from "./sourceControlIcons/index.ts";
+import { FORK_TRACKER_MARKS } from "./multicaMarkFork.ts";
 
 function useQuery<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
   const result = useAtomValue(atom);
@@ -89,7 +90,7 @@ export function Mark(props: {
 }) {
   const theme = useTheme();
   const size = props.size ?? MARK_SIZE;
-  const mark = sourceControlMarks[props.mark];
+  const mark = sourceControlMarks[props.mark] ?? FORK_TRACKER_MARKS[props.mark];
   if (mark === undefined) return <Icon name={props.fallback} size={size} color={theme.icon} />;
   return (
     <Image

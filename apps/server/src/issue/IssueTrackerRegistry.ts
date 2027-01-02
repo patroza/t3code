@@ -15,6 +15,7 @@ import {
 import * as JiraIssueDriver from "../jira/JiraIssueDriver.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as IssueTrackerHostLive from "./IssueTrackerHostLive.ts";
+import { FORK_STANDALONE_TRACKERS } from "./standaloneTrackersFork.ts";
 
 export class IssueTrackerRegistry extends Context.Service<
   IssueTrackerRegistry,
@@ -43,6 +44,7 @@ export function fromTrackers(
 const STANDALONE_TRACKERS = new Map([
   [IssueTrackerKind.make("linear"), () => import("@t3tools/issue-tracker-linear/server/driver")],
   [IssueTrackerKind.make("jira"), () => import("@t3tools/issue-tracker-jira/server/driver")],
+  ...FORK_STANDALONE_TRACKERS,
 ]);
 
 const make = Effect.gen(function* () {
