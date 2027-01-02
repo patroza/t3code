@@ -16,6 +16,8 @@ import * as LeadThreadReturn from "../src/orchestration-v2/LeadThreadReturnFork.
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import { projectionOf } from "../testkit/story/ThreadCommands.ts";
+import { limitRecoveryCommand } from "../src/orchestration-v2/usageLimitRecovery.ts";
 import type { CommandBuilder } from "../testkit/story/ThreadCommands.ts";
 
 const tag = (threadId: ThreadId, name: string): CommandBuilder => ({
@@ -45,6 +47,22 @@ const reportsAreDue = (threadId: ThreadId): CommandBuilder => ({
       threadId: tid,
       enabled: true,
     };
+  }),
+});
+
+/** What the recovery worker does when it finds the limited thread. */
+const armResume = (threadId: ThreadId): CommandBuilder => ({
+  _tag: "CommandBuilder",
+  label: "arm resume at reset",
+  threadId,
+  build: Effect.fnUntraced(function* (ctx, tid) {
+    const shell = ProjectionStore.threadShellFromProjection(
+      yield* projectionOf(ctx.orchestrator, tid),
+    );
+    const command = limitRecoveryCommand(shell, true, DateTime.toEpochMillis(yield* DateTime.now));
+    assert.isNotNull(command);
+    assert.equal(command.type, "thread.metadata.update");
+    return command;
   }),
 });
 
@@ -302,6 +320,66 @@ describe("lead threads", () => {
       Story.turnStarts(lead, /CLEARED/),
       Story.emit(Provider.turnCompleted(lead)),
       settled(lead, "settled"),
+    );
+  });
+
+  for (const isSettled of [true, false]) {
+    it.effect(
+      `tells ${isSettled ? "a settled" : "an open"} lead that hit a usage limit what its thread brought`,
+      () => {
+        const { wrapProjectionStore, react } = makeReactions();
+        const story = Story.make({ name: `lead-usage-limit-${isSettled}`, wrapProjectionStore });
+        const lead = Thread.ref("limited-lead");
+        const child = Thread.ref("limited-child");
+        return story(
+          Story.runningTurn(lead, "launch checkout"),
+          Story.when(tag(lead, LEAD_THREAD_TAG)),
+          Story.when(
+            Thread.delegate(lead, "free shipping", { as: child, completionWake: "always" }),
+          ),
+          Story.turnStarts(child, /free shipping/),
+          Story.emit(
+            Provider.turnFailed(lead, { class: "usage_limit", message: "Usage limit reached" }),
+          ),
+          Story.advance("1 minute"),
+          ...(isSettled ? [Story.when(Thread.settle(lead))] : []),
+          Story.advance("6 hours"),
+          ...childFinishes(child),
+          Story.when(reportsAreDue(lead)),
+          Story.turnStarts(lead, /SHIPPING_DONE/),
+          Story.emit(Provider.turnCompleted(lead)),
+          Story.when(react(lead)),
+          settled(lead, isSettled ? "settled" : null),
+        );
+      },
+    );
+  }
+
+  it.effect("keeps a report until the turn a usage limit ended goes on by itself", () => {
+    const story = Story.make({ name: "lead-usage-limit-resumes" });
+    const lead = Thread.ref("resuming-lead");
+    return story(
+      Story.runningTurn(lead, "launch checkout"),
+      Story.when(tag(lead, LEAD_THREAD_TAG)),
+      Story.emit(
+        Provider.turnFailed(lead, {
+          class: "usage_limit",
+          message: "Usage limit reached",
+          resetInMs: 60 * 60_000,
+        }),
+      ),
+      Story.when(armResume(lead)),
+      Story.advance("1 minute"),
+      Story.when(
+        Thread.send(lead, "the build is green", {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: Thread.ref("reporting-peer"),
+        }),
+      ),
+      Story.advance("3 minutes"),
+      Story.when(reportsAreDue(lead)),
+      Story.runs(lead, ["failed", "queued"]),
     );
   });
 

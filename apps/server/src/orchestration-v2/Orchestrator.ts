@@ -13,6 +13,7 @@ import {
   joinRunEvents,
   leadReportRoute,
   leftItsRun,
+  limitBeforeReport,
   nextForLead,
   reportsJoining,
   steersLeadReport,
@@ -3701,7 +3702,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           options?.userStarted === true ? undefined : yield* DateTime.now,
         )
       ) {
-        return;
+        const limited = limitBeforeReport(projection, queuedRun);
+        if (limited === null || (yield* resumesAfterUsageLimit(threadId, limited.id))) return;
       }
       // Waits without a hold: lowering the thread's mode starts the queue again.
       if (isRuntimeModeAbove(projection.thread.runtimeMode, runtimeModeCeiling?.maxRuntimeMode)) {
@@ -10480,7 +10482,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       limited &&
       limited.providerInstanceId ===
         (command.modelSelection ?? projection.thread.modelSelection).instanceId &&
-      ((projection.thread.settledOverride === "settled" && projection.thread.captain == null) ||
+      ((projection.thread.settledOverride === "settled" &&
+        projection.thread.captain == null &&
+        !worksWhileSettled(projection.thread)) ||
         (yield* resumesAfterUsageLimit(command.threadId, limited.id).pipe(
           mapDispatchError(command),
         )))
