@@ -1628,8 +1628,8 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         assert.equal(cmds[3]?.output, "Command failed");
         assert.equal(cmds[6]?.exitCode, 1);
         assert.equal(
-          harness.eventsOf("turn_item.updated").findLast((e) => e.turnItem.id === cmds[6]?.id)
-            ?.toolNode?.status,
+          harness.eventsOf("node.updated").findLast((e) => e.node.id === cmds[6]?.nodeId)?.node
+            .status,
           "failed",
         );
         assert.deepEqual(
@@ -1673,8 +1673,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       const item = harness.turnItems().findLast((i) => i.type === "command_execution");
       assert.equal(item?.status, "interrupted");
       assert.equal(
-        harness.eventsOf("turn_item.updated").findLast((e) => e.turnItem.id === item?.id)?.toolNode
-          ?.status,
+        harness.eventsOf("node.updated").findLast((e) => e.node.id === item?.nodeId)?.node.status,
         "interrupted",
       );
     }),

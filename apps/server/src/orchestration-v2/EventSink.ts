@@ -25,7 +25,6 @@ import {
 import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntime";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
-import * as ProviderCommitBatchWindowFork from "./ProviderCommitBatchWindowFork.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -123,9 +122,6 @@ export interface EventSinkV2Shape {
     E | E2 | ProviderCommitBatch.CommitBatchError | Schema.SchemaError,
     R | R2
   >;
-
-  /** Flush any queued provider snapshots for `threadId` before a command reads projections. */
-  readonly flushThreadSnapshots?: (threadId: ThreadId) => Effect.Effect<void>;
 
   /** Normalize and persist an ordered group against one transaction; publish after its commit. */
   readonly withProviderBatch: <A, E, R>(
@@ -994,7 +990,7 @@ const layerBase: Layer.Layer<
       );
     });
 
-    interface ProgressStep {
+    interface ProgressWrite {
       readonly event: OrchestrationV2DomainEvent;
       readonly prefix: ReadonlyArray<Statement.Statement<unknown>>;
       readonly insert: Statement.Statement<{
@@ -1004,12 +1000,9 @@ const layerBase: Layer.Layer<
       readonly projections: ReadonlyArray<Statement.Statement<unknown>>;
       readonly payloadLength: number;
     }
-    // A constraint retry must keep each caller's events together.
-    type ProgressWrite = ReadonlyArray<ProgressStep>;
-    type ProgressResult = ReadonlyArray<OrchestrationV2StoredEvent> | SqlError.SqlError;
+    type ProgressResult = OrchestrationV2StoredEvent | undefined | SqlError.SqlError;
     interface ProgressGroup {
       readonly writes: ProgressWrite[];
-      count: number;
       length: number;
       readonly done: Deferred.Deferred<ReadonlyArray<ProgressResult>, SqlError.SqlError>;
     }
@@ -1024,38 +1017,27 @@ const layerBase: Layer.Layer<
               const execute = (writes: ProgressWrite[]) => {
                 const statements: Statement.Statement<unknown>[] = [];
                 const rows: number[] = [];
-                for (const unit of writes) {
-                  for (const write of unit) {
-                    statements.push(...write.prefix);
-                    rows.push(statements.length);
-                    statements.push(write.insert);
-                    statements.push(...write.projections);
-                  }
+                for (const write of writes) {
+                  statements.push(...write.prefix);
+                  rows.push(statements.length);
+                  statements.push(write.insert);
+                  statements.push(...write.projections);
                 }
                 statements.push(highWater);
                 return batch(statements).pipe(
-                  Effect.map((results) => {
-                    let i = 0;
-                    return writes.map((unit) => {
-                      const committed: OrchestrationV2StoredEvent[] = [];
-                      for (const { event } of unit) {
-                        const row = results[rows[i++]!]![0] as
-                          | { sequence: number; ordinal?: number }
-                          | undefined;
-                        if (!row) continue;
-                        const normalized =
-                          event.type === "turn-item.updated" && row.ordinal !== undefined
-                            ? { ...event, payload: { ...event.payload, ordinal: row.ordinal } }
-                            : event;
-                        committed.push({
-                          sequence: row.sequence,
-                          commandId: null,
-                          event: normalized,
-                        });
-                      }
-                      return committed;
-                    });
-                  }),
+                  Effect.map((results) =>
+                    writes.map(({ event }, i) => {
+                      const row = results[rows[i]!]![0] as
+                        | { sequence: number; ordinal?: number }
+                        | undefined;
+                      if (!row) return undefined;
+                      const normalized =
+                        event.type === "turn-item.updated" && row.ordinal !== undefined
+                          ? { ...event, payload: { ...event.payload, ordinal: row.ordinal } }
+                          : event;
+                      return { sequence: row.sequence, commandId: null, event: normalized };
+                    }),
+                  ),
                 );
               };
               yield* takeLane;
@@ -1072,7 +1054,7 @@ const layerBase: Layer.Layer<
                       execute([write]).pipe(
                         Effect.match({
                           onFailure: (error) => error,
-                          onSuccess: (events) => events[0]!,
+                          onSuccess: (events) => events[0],
                         }),
                       ),
                     ),
@@ -1081,7 +1063,7 @@ const layerBase: Layer.Layer<
             }),
           ),
         (events: ReadonlyArray<ProgressResult>) => {
-          const committed = events.flatMap((result) => (SqlError.isSqlError(result) ? [] : result));
+          const committed = events.filter((event) => event !== undefined && "sequence" in event);
           return committed.length > 0 ? publishStoredEvents(committed, []) : Effect.void;
         },
       );
@@ -1089,23 +1071,21 @@ const layerBase: Layer.Layer<
     // Only join writes already waiting for SQLite. A large group wakes every
     // producer in the same event loop turn, delaying interactive commands.
     const writeProgress = Effect.fnUntraced(function* (write: ProgressWrite) {
-      const length = write.reduce((total, step) => total + step.payloadLength, 0);
       let group = waiting;
-      if (!group || group.count + write.length > 16 || group.length + length > 256 * 1024) {
-        group = { writes: [], count: 0, length: 0, done: Deferred.makeUnsafe() };
+      if (!group || group.writes.length >= 16 || group.length + write.payloadLength > 256 * 1024) {
+        group = { writes: [], length: 0, done: Deferred.makeUnsafe() };
         waiting = group;
       }
       const index = group.writes.push(write) - 1;
-      group.count += write.length;
-      group.length += length;
+      group.length += write.payloadLength;
       if (index === 0) {
         const exit = yield* Effect.exit(commitProgress(group));
         if (waiting === group) waiting = undefined;
         Deferred.doneUnsafe(group.done, exit);
       }
-      const result = (yield* Deferred.await(group.done))[index]!;
+      const result = (yield* Deferred.await(group.done))[index];
       if (SqlError.isSqlError(result)) return yield* result;
-      return result;
+      return result === undefined ? [] : [result];
     }, Effect.uninterruptible);
 
     const writeEffect = Effect.fn("orchestrationV2.EventSink.write")(function* (
@@ -1123,22 +1103,12 @@ const layerBase: Layer.Layer<
 
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) batch.eventCount += input.events.length;
-      const [first, second] = input.events;
-      const pair =
-        input.skipUnchangedNode === true &&
-        input.events.length === 2 &&
-        first?.type === "node.updated" &&
-        first.payload.kind === "tool_call" &&
-        second?.type === "turn-item.updated" &&
-        second.cleanup !== true &&
-        second.threadId === first.threadId &&
-        second.payload.nodeId === first.payload.id;
-      const event = pair ? second : first;
+      const event = input.events[0];
       const prepareInsert = eventStore.prepareProgressInsert;
       if (
         batch === undefined &&
         event !== undefined &&
-        (input.events.length === 1 || pair) &&
+        input.events.length === 1 &&
         input.effects.length === 0 &&
         input.onlyIf === undefined &&
         input.replaceProviderSessionSequences === undefined &&
@@ -1166,30 +1136,27 @@ const layerBase: Layer.Layer<
           event.type === "plan.updated" ||
           (event.type === "provider-turn.updated" && event.payload.tokenUsage !== undefined)
         ) {
-          const writes: ProgressStep[] = [];
-          for (const step of input.events) {
-            const itemPosition = step === event ? position : undefined;
-            const insert = yield* prepareInsert(
-              step,
-              itemPosition?.ordinal,
-              input.skipUnchangedNode,
-              input.decoded,
-            );
-            const projections = yield* projectionStore.prepareProgress(
-              step,
-              insert.payloadJson,
-              itemPosition?.ordinal,
-              step === event,
-            );
-            writes.push({
-              event: step,
-              prefix: itemPosition?.writes ?? [],
+          const insert = yield* prepareInsert(
+            event,
+            position?.ordinal,
+            input.skipUnchangedNode,
+            input.decoded,
+          );
+          const projections = yield* projectionStore.prepareProgress(
+            event,
+            insert.payloadJson,
+            position?.ordinal,
+          );
+          return yield* coordinator.barrier(
+            writeProgress({
+              event,
+              prefix: position?.writes ?? [],
               insert: insert.statement,
               payloadLength: insert.payloadJson.length,
               projections,
-            });
-          }
-          return yield* coordinator.barrier(writeProgress(writes), [event.threadId]);
+            }),
+            [event.threadId],
+          );
         }
       }
       if (
@@ -1217,16 +1184,13 @@ const layerBase: Layer.Layer<
       const { committed } = yield* commitThenPublish(
         projectedThreadIds(input.events),
         Effect.gen(function* () {
-          let pending = input.events;
           if (
             input.skipUnchangedNode &&
-            first?.type === "node.updated" &&
-            (input.events.length === 1 || pair) &&
-            (yield* projectionStore.isNodeStored(first.payload))
-          ) {
-            if (!pair) return { committed: [], outcomes: [] };
-            pending = [second];
-          }
+            event?.type === "node.updated" &&
+            input.events.length === 1 &&
+            (yield* projectionStore.isNodeStored(event.payload))
+          )
+            return { committed: [], outcomes: [] };
           if (input.onlyIf !== undefined && !(yield* input.onlyIf)) {
             return { committed: [], outcomes: [] };
           }
@@ -1251,8 +1215,8 @@ const layerBase: Layer.Layer<
           // Checkpoint capture can finish after a cohort writer reads its parent run.
           // Merge in this transaction so the event log and projection keep that completion.
           const events = input.updateDelegatedCompletionOnly
-            ? yield* updateDelegatedCompletionOnly(pending, () => true)
-            : pending;
+            ? yield* updateDelegatedCompletionOnly(input.events, () => true)
+            : input.events;
           const guardedEvents =
             input.guardPendingRequestCancellations === true
               ? yield* guardRequestCancellations(events)
@@ -2250,12 +2214,10 @@ const layerBase: Layer.Layer<
         );
       }),
       threadViewers.isViewed,
-      yield* ProviderCommitBatchWindowFork.collectWindowMs,
     );
 
     return EventSinkV2.of({
       consumeProviderEvents: coordinator.consume,
-      flushThreadSnapshots: (threadId) => coordinator.barrier(Effect.void, [threadId], "command"),
       withProviderBatch,
       write: (input) =>
         writeEffect({ ...input, effects: [] }).pipe(

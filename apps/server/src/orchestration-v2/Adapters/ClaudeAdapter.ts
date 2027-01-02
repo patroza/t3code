@@ -9925,9 +9925,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           readonly turnItem: OrchestrationV2TurnItem;
         }) {
           yield* emitProviderEvent({
+            type: "node.updated",
+            driver: CLAUDE_PROVIDER,
+            node: artifacts.node,
+          });
+          yield* emitProviderEvent({
             type: "turn_item.updated",
             driver: CLAUDE_PROVIDER,
-            toolNode: artifacts.node,
             turnItem: artifacts.turnItem,
           });
         });

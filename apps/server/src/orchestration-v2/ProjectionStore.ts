@@ -1050,7 +1050,6 @@ export interface ProjectionStoreV2Shape {
     event: OrchestrationV2DomainEvent,
     payloadJson: string,
     ordinal?: Statement.Fragment,
-    touchThread?: boolean,
   ) => Effect.Effect<ReadonlyArray<Statement.Statement<unknown>>, ProjectionStoreV2Error>;
   /** `trailingWrites` run last, in the same round trip. */
   readonly applyStoredEvents: (
@@ -3697,11 +3696,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       pending?: Array<Statement.Statement<unknown>>,
       ordinal?: Statement.Fragment,
       encoded?: string,
-      touchThread?: boolean,
     ) => Effect.Effect<void, ProjectionStoreV2Error> =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(
-        function* (event, pending, ordinal, encoded, touchThread = true) {
+        function* (event, pending, ordinal, encoded) {
           const writes = pending ?? [];
           for (const [key, cached] of timelineIndexes) {
             if (cached.index.threadIds.includes(event.threadId)) timelineIndexes.delete(key);
@@ -4033,7 +4031,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               // touch must both leave the prior row alone, so the touch goes first and carries
               // changes() on. Provider batches insert unconditionally and use deferred thread touches.
               const guardUnchangedNode = encoded !== undefined && batch === undefined;
-              if (touchThread && guardUnchangedNode && event.cleanup !== true) {
+              if (guardUnchangedNode && event.cleanup !== true) {
                 const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
                 writes.push(sql`${threadTouch(sql, event.threadId, updatedAt)} AND changes() > 0`);
               }
@@ -4792,7 +4790,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           }
 
           if (
-            touchThread &&
             // A node written as standalone progress touches its thread above.
             (encoded === undefined || batch !== undefined || event.type !== "node.updated") &&
             event.cleanup !== true &&
@@ -16179,9 +16176,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     return {
       apply: (event) => apply(event),
-      prepareProgress: Effect.fnUntraced(function* (event, payloadJson, ordinal, touchThread) {
+      prepareProgress: Effect.fnUntraced(function* (event, payloadJson, ordinal) {
         const writes: Array<Statement.Statement<unknown>> = [];
-        yield* apply(event, writes, ordinal, payloadJson, touchThread);
+        yield* apply(event, writes, ordinal, payloadJson);
         return writes;
       }),
       applyStoredEvents,

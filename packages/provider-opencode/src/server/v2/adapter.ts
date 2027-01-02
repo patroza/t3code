@@ -1591,7 +1591,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       updatedAt,
     });
 
-    const makeNode = (
+    const emitNode = (
       state: ThreadState,
       turn: ActiveTurn,
       nativeId: string,
@@ -1599,25 +1599,28 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       status: OrchestrationV2ExecutionNode["status"],
       startedAt: DateTime.Utc,
       completedAt: DateTime.Utc | null,
-    ): OrchestrationV2ExecutionNode => ({
-      id: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
-      threadId: turn.input.threadId,
-      runId: turn.input.runId,
-      parentNodeId: turn.input.rootNodeId,
-      rootNodeId: turn.input.rootNodeId,
-      kind,
-      status,
-      countsForRun: false,
-      providerThreadId: state.providerThread.id,
-      providerTurnId: turn.providerTurn.id,
-      nativeItemRef: ref(nativeId),
-      runtimeRequestId: null,
-      checkpointScopeId: null,
-      startedAt,
-      completedAt,
-    });
-    const emitNode = (...args: Parameters<typeof makeNode>) =>
-      emit({ type: "node.updated", driver, node: makeNode(...args) });
+    ) =>
+      emit({
+        type: "node.updated",
+        driver,
+        node: {
+          id: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
+          threadId: turn.input.threadId,
+          runId: turn.input.runId,
+          parentNodeId: turn.input.rootNodeId,
+          rootNodeId: turn.input.rootNodeId,
+          kind,
+          status,
+          countsForRun: false,
+          providerThreadId: state.providerThread.id,
+          providerTurnId: turn.providerTurn.id,
+          nativeItemRef: ref(nativeId),
+          runtimeRequestId: null,
+          checkpointScopeId: null,
+          startedAt,
+          completedAt,
+        },
+      });
 
     const emitText = Effect.fnUntraced(function* (
       state: ThreadState,
@@ -1926,6 +1929,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         status === "completed" && openCodeCommandFailed(tool.name, result?.metadata)
           ? "failed"
           : status;
+      yield* emitNode(state, turn, nativeId, "tool_call", settled, startedAt, completedAt);
       const mcpOwnerThreadId = rootOf(state).providerThread.appThreadId ?? turn.input.threadId;
       const mcpServerName =
         status === "running" ? undefined : yield* mcpServerNameFor(mcpOwnerThreadId);
@@ -1991,7 +1995,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* emit({
         type: "turn_item.updated",
         driver,
-        toolNode: makeNode(state, turn, nativeId, "tool_call", settled, startedAt, completedAt),
         ...(result?.sessionScoped === true ? { sessionScoped: true } : {}),
         turnItem,
       });
@@ -2029,9 +2032,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       recoveredItems.sort((left, right) => left.index - right.index);
       for (const item of recoveredItems) {
+        yield* emitNode(state, turn, item.id, "tool_call", "completed", startedAt, updatedAt);
         yield* emit({
           type: "turn_item.updated",
-          toolNode: makeNode(state, turn, item.id, "tool_call", "completed", startedAt, updatedAt),
           driver,
           turnItem: {
             ...itemBase(state, turn, item.id, "completed", startedAt, updatedAt, updatedAt),

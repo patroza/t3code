@@ -1779,7 +1779,6 @@ export const layerWithOptions = (
               allocateEventId,
             });
             if (!subagent.parked && subagent.childThreadId !== null) {
-              yield* eventSink.flushThreadSnapshots?.(subagent.childThreadId) ?? Effect.void;
               const child = yield* projectionStore
                 .getThreadRecords(subagent.childThreadId, ["nodes", "providerTurns", "turnItems"], {
                   turnItemRunIds: [null],

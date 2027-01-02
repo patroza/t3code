@@ -221,32 +221,13 @@ describe("ProviderEventIngestor progress writes", () => {
             event,
           });
         const stored = [
-          ...(yield* ingest({
-            type: "turn_item.updated",
-            driver,
-            toolNode: extraNode,
-            turnItem: item,
-          })),
-          ...(yield* ingest({
-            type: "turn_item.updated",
-            driver,
-            toolNode: extraNode,
-            turnItem: { ...item, output: "updated" },
-          })),
+          ...(yield* ingest({ type: "node.updated", driver, node: extraNode })),
+          ...(yield* ingest({ type: "turn_item.updated", driver, turnItem: item })),
           ...(yield* ingest({ type: "message.updated", driver, message })),
           ...(yield* ingest({ type: "message.updated", driver, message: notice })),
         ];
         assert.deepEqual(yield* ingest({ type: "node.updated", driver, node: extraNode }), []);
-        assert.deepEqual(
-          stored.map(({ event }) => event.type),
-          [
-            "node.updated",
-            "turn-item.updated",
-            "turn-item.updated",
-            "message.updated",
-            "message.updated",
-          ],
-        );
+        assert.equal(stored.length, 4);
         const encode = Schema.encodeEffect(OrchestrationV2DomainEventJson);
         for (const { event, sequence } of stored) {
           const [row] = yield* sql<{
