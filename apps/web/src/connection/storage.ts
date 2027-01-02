@@ -4,6 +4,8 @@ import {
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   decodeOrDiscardOrchestrationCache,
+  GitHubActionToken,
+  makeGitHubActionToken,
   lastConnectedRoutesFromCatalog,
   markDpopTunnelFailedInCatalog,
   putRemoteDpopTokenInCatalog,
@@ -1290,6 +1292,10 @@ export const layer = Layer.effectContext(
     };
 
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
+      Context.add(
+        GitHubActionToken,
+        makeGitHubActionToken(catalog, { cli: window.desktopBridge?.getGitHubActionToken }),
+      ),
       Context.add(PullRequestRoutingPermissions, pullRequestRoutingPermissions),
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),

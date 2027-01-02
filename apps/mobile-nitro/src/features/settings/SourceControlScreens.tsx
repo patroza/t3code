@@ -1,3 +1,4 @@
+import { PersonalGitHubToken } from "./PersonalGitHubToken.tsx";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   boundIssueTrackerScopes,
@@ -101,7 +102,7 @@ export function Mark(props: {
 }
 
 /** A row that collects a secret through a secure prompt; the value itself is never shown. */
-function SecretRow(props: {
+export function SecretRow(props: {
   readonly title: string;
   readonly promptTitle?: string;
   readonly subtitle?: string;
@@ -134,7 +135,7 @@ function SecretRow(props: {
   );
 }
 
-function ActionLine(props: {
+export function ActionLine(props: {
   readonly icon: string;
   readonly title: string;
   readonly disabled?: boolean;
@@ -226,9 +227,11 @@ function SourceControlProviderSettings(props: {
           title={
             !credentials
               ? m(msg("Credentials"))
-              : appSignIn
-                ? m(msg("Or use your own credentials"))
-                : m(msg("Tokens"))
+              : definition.kind === "github"
+                ? m(msg("Server credentials"))
+                : appSignIn
+                  ? m(msg("Or use your own credentials"))
+                  : m(msg("Tokens"))
           }
           disabled={disabled}
         />
@@ -267,6 +270,9 @@ export function SourceControlHostScreen() {
       ) : (
         <SourceControlHostSections kind={kind} environments={selectedTargets} />
       )}
+      {kind === "github" ? (
+        <PersonalGitHubToken SecretRow={SecretRow} ActionLine={ActionLine} />
+      ) : null}
       {only !== undefined && others.length === 0 && hasSourceControlHostSettings(kind) ? (
         <SourceControlProviderSettings
           key={only.environmentId}
@@ -282,6 +288,9 @@ export function SourceControlProviderScreen() {
   const { environmentId, kind } = useRoute().params as SettingsRoutes["SourceControlProvider"];
   return (
     <SettingsPage lazy>
+      {kind === "github" ? (
+        <PersonalGitHubToken SecretRow={SecretRow} ActionLine={ActionLine} />
+      ) : null}
       <SourceControlProviderSettings environmentId={environmentId} kind={kind} />
     </SettingsPage>
   );

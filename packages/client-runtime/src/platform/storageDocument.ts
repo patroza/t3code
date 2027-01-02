@@ -34,6 +34,15 @@ const MAX_HEADER_ADDRESSES_PER_ENVIRONMENT = 8;
 
 export const ConnectionCatalogDocument = Schema.Struct({
   schemaVersion: Schema.Literal(1),
+  githubActionToken: Schema.optionalKey(Schema.String),
+  githubOAuth: Schema.optionalKey(
+    Schema.Struct({
+      clientId: Schema.String,
+      refreshToken: Schema.String,
+      expiresAt: Schema.Number,
+    }),
+  ),
+  githubCli: Schema.optionalKey(Schema.Boolean),
   targets: Schema.Array(PersistedConnectionTarget),
   profiles: Schema.Array(ConnectionProfile),
   credentials: Schema.Array(StoredConnectionCredential),

@@ -20,6 +20,7 @@ import {
 } from "@t3tools/provider-core/server/collectStreamText";
 
 import * as GitHubCredentials from "./GitHubCredentials.ts";
+import * as GitHubRepositoryAppCredential from "./GitHubRepositoryAppCredential.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -329,6 +330,7 @@ export const batchKey = (context: Context.Context<GitHubGraphQlTarget>) => {
     // A repository whose credential could not be chosen batches alone, never under another's.
     scoped === null ? null : (scoped.held?.fingerprint ?? `unchosen:${scoped.repository}`),
     Context.getOrElse(context, SourceControlRateLimit.CredentialScope, () => ""),
+    GitHubRepositoryAppCredential.batchKey(context),
   ]);
 };
 

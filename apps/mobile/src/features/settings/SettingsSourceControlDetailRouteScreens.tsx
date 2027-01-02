@@ -1,3 +1,4 @@
+import { PersonalGitHubToken } from "./PersonalGitHubToken";
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import {
@@ -170,9 +171,11 @@ function SourceControlProviderSettings(props: {
           title={
             !credentials
               ? gt`Credentials`
-              : appSignIn
-                ? gt`Or use your own credentials`
-                : gt`Tokens`
+              : definition.kind === "github"
+                ? gt`Server credentials`
+                : appSignIn
+                  ? gt`Or use your own credentials`
+                  : gt`Tokens`
           }
           disabled={disabled}
           onOpen={(credentialId) => setForm({ credentialId, environment })}
@@ -218,6 +221,7 @@ export function SettingsSourceControlHostRouteScreen({
       ) : settingsOf === undefined ? (
         <Unavailable />
       ) : null}
+      {kind === "github" ? <PersonalGitHubToken /> : null}
       {settingsOf === undefined ? null : (
         <SourceControlProviderSettings key={settingsOf} environmentId={settingsOf} kind={kind} />
       )}
@@ -234,6 +238,7 @@ export function SettingsSourceControlProviderRouteScreen({
   const { environmentId, kind } = route.params;
   return (
     <DetailPage title={sourceControlProviderName(kind)}>
+      {kind === "github" ? <PersonalGitHubToken /> : null}
       <SourceControlProviderSettings environmentId={environmentId} kind={kind} />
     </DetailPage>
   );

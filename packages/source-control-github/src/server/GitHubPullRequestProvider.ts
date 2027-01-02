@@ -96,6 +96,7 @@ const GITHUB_DOT_COM_CREDENTIAL_MISSING =
  */
 export function gitHubViewerPermissions(access: GitHubViewerAccess): PullRequestViewerPermissions {
   return {
+    ...(access.adminMerge ? { adminMerge: true } : {}),
     ...(access.canWrite ? { stackRebase: true } : {}),
     actions: [
       ...(access.canDeleteBranch === true ? (["delete-branch"] as const) : []),
@@ -656,6 +657,9 @@ export const make = Effect.gen(function* () {
         Effect.mapError(fail("getChangeRequest")),
       ),
 
+    getChangeRequestHeadSha: (input) =>
+      cli.getPullRequestHeadSha(input).pipe(Effect.mapError(fail("getChangeRequestHeadSha"))),
+
     getChangeRequestArtifacts: (input) =>
       cli.getPullRequestArtifacts(input).pipe(Effect.mapError(fail("getChangeRequestArtifacts"))),
     getChangeRequestActivity: (input, mode) => {
@@ -856,6 +860,7 @@ export const make = Effect.gen(function* () {
           ...(input.expectedHeadSha === undefined
             ? {}
             : { expectedHeadSha: input.expectedHeadSha }),
+          ...(input.adminMerge ? { adminMerge: true } : {}),
           ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
           ...(input.updateMethod === undefined ? {} : { updateMethod: input.updateMethod }),
         })
