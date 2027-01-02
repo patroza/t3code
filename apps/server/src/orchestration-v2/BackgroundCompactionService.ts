@@ -28,6 +28,7 @@ import {
   type BackgroundCompactionStart,
   type PreparedBackgroundCompaction,
 } from "./BackgroundCompaction.ts";
+import { ownerAfterRelease, survivesIdleRelease } from "./BackgroundCompactionReleaseFork.ts";
 import type { OrchestratorV2Shape } from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -327,7 +328,13 @@ export const make = Effect.gen(function* () {
             }
             return;
           }
-          if (yield* compactions.finish(source, result.value, owner)) {
+          if (
+            yield* compactions.finish(
+              source,
+              result.value,
+              yield* ownerAfterRelease(owner, result.value),
+            )
+          ) {
             yield* Effect.logInfo("background compaction ready", {
               threadId: input.threadId,
               providerThreadId: providerThread.id,
@@ -441,7 +448,12 @@ export const make = Effect.gen(function* () {
     const onEvent = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
       // Streamed message deltas arrive here; only a compaction item can invalidate an entry.
       if (event.type === "turn-item.updated" && event.payload.type !== "compaction") return;
-      yield* drop((source) => invalidatesBackgroundCompaction(source, event), event.type, event);
+      yield* drop(
+        (source) =>
+          invalidatesBackgroundCompaction(source, event) && !survivesIdleRelease(source, event),
+        event.type,
+        event,
+      );
       if (
         event.type === "provider-session.attached" ||
         event.type === "provider-session.updated" ||
