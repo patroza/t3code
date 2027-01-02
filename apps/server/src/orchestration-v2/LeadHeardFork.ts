@@ -16,10 +16,11 @@ import {
   MAX_SAID_TITLE,
   type SaidToThread,
 } from "@t3tools/contracts/leadPlaceFork";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
+import {
+  isNativeMaintenanceCommand,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
@@ -32,7 +33,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import type * as EventSink from "./EventSink.ts";
 import { continues } from "./LeadThreadCatchUpFork.ts";
 import type { ProjectionRecordFilter, ProjectionStoreV2Shape } from "./ProjectionStore.ts";

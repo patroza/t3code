@@ -95,7 +95,7 @@ function Entry({ entry }: { readonly entry: NeedsYouEntry }) {
           </View>
         ) : (
           <ChildApproval
-            entry={{ thread: card.thread, title: card.title, approval }}
+            entry={{ thread: card.thread, approval }}
             heading={
               <ApprovalHeading
                 entry={{ thread: card.thread, title: card.title, approval }}

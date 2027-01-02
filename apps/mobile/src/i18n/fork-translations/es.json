@@ -347,7 +347,6 @@
     " todavía espera a enviarse desde este dispositivo. Envíalo o descártalo primero."
   ],
   "f502b95be30aac2e": "La máquina elegida para este traslado no está enlazada. Elige otra.",
-  "3329d8fa70ab9e51": "Mover hilos",
   "7b6983672049406f": [
     [
       "_gt_1",
@@ -601,6 +600,7 @@
   "87d0b7005cf0bc62": "Resumen",
   "831099352345f09e": "Ponme al día",
   "0e0dfbd1589906d3": "Informes periódicos",
+  "a5060e6a344b5097": "El proceso del proveedor de esta solicitud ya no está disponible. Interrumpe o reinicia la ejecución para continuar.",
   "562fe6e0296eb650": "No hay ningún servidor conectado. Las notificaciones vienen de tus servidores, así que conéctate primero a uno.",
   "d5a2930edcdb210a": [
     "Aún no pueden avisarte: ",
@@ -633,7 +633,6 @@
   "e11605f0602dcc0f": "Su texto pasa entonces por Expo y Apple. Si no, solo el nombre del hilo líder.",
   "a37f38535c1cb889": "Enviar una notificación de prueba",
   "cb30932a95bfc0cc": "Añadir rápido a un hilo líder",
-  "839e60c3680e1461": [["title"], " te necesita"],
   "da5c18215568f19e": ["Pregunta de ", ["title"]],
   "33b272aae68c999b": "Los hilos que inicia el líder aparecen aquí.",
   "47ec85ca745f85a0": "Ocultar el trabajo propio del líder",

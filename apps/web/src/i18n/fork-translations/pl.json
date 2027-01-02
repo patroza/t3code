@@ -285,7 +285,6 @@
     " nadal czeka na wysłanie z tego urządzenia. Najpierw ją wyślij lub odrzuć."
   ],
   "f502b95be30aac2e": "Komputer wybrany do tego przeniesienia nie jest połączony. Wybierz inny.",
-  "3329d8fa70ab9e51": "Przenieś wątki",
   "7b6983672049406f": [
     [
       "_gt_1",
@@ -644,7 +643,6 @@
   "2fdd5ce45936fe75": "Pytanie do Ciebie",
   "da5c18215568f19e": ["Pytanie od: ", ["title"]],
   "8c11569d8dc73d24": [["index"], " z ", ["count"]],
-  "839e60c3680e1461": [["title"], " potrzebuje Ciebie"],
   "e43bcbd6c88b6a2a": ["Odpowiedź na: ", ["question"]],
   "afb07ff43a8a44ab": ["Odpowiedź „", ["option"], "” na: ", ["question"]],
   "0c0e07de9f72217e": "Wróć do zwykłej wiadomości",

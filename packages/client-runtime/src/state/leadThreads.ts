@@ -869,8 +869,12 @@ export function leadQueue<Queue extends { readonly queuedRuns: ReadonlyArray<Lea
     : { ...queue, queuedRuns: queue.queuedRuns.filter(isQueuedByUser) };
 }
 
-type LeadQueueSource = Pick<ThreadStructure, "runs" | "messages">;
-type LeadThreadStructure = Pick<ThreadStructure, "runs" | "messages" | "runtimeRequests">;
+type LeadQueueSource = Pick<ThreadStructure, "runs" | "messages"> & {
+  readonly thread?: ThreadStructure["thread"];
+};
+type LeadThreadStructure = Pick<ThreadStructure, "runs" | "messages" | "runtimeRequests"> & {
+  readonly thread?: ThreadStructure["thread"];
+};
 
 interface LeadQueueFacts {
   readonly held: boolean;
@@ -900,7 +904,12 @@ function selectLeadQueue(structure: LeadQueueSource | null): LeadQueueFacts {
   const updates = queued.filter(
     (run) => !isQueuedByUser({ message: messages.get(run.userMessageId) }),
   );
-  const listed = new Set(getUserQueuedThreadRuns(structure));
+  const listed = new Set(
+    getUserQueuedThreadRuns({
+      ...structure,
+      thread: structure.thread ?? ({ captain: null } as ThreadStructure["thread"]),
+    }),
+  );
   return {
     held: queued.some((run) => run.queueHeld === true),
     hasUserMessage: updates.length < queued.length,

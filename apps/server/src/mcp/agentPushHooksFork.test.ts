@@ -18,6 +18,7 @@ import {
   v2PullRequestThread,
 } from "../../testkit/PullRequestFixtures.ts";
 import * as GitManager from "../git/GitManager.ts";
+import * as AgentPullRequestEnds from "../orchestration-v2/AgentPullRequestEnds.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -117,6 +118,7 @@ const callCreate = Effect.fnUntraced(function* (cwd: string) {
     latestUserMessageAt: AT,
   });
   const layerCaller = Layer.mergeAll(
+    AgentPullRequestEnds.layer,
     Layer.succeed(ProjectService.ProjectService, {
       ...projects,
       getShell: () => Effect.succeedSome(project),
