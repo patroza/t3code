@@ -110,6 +110,7 @@ import {
   presentAsChrome,
   ServerBrowserContexts,
 } from "./ServerBrowserContexts.ts";
+import { installServerBrowserAuthentication } from "./ServerBrowserAuthentication.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 import { rawAsset } from "../rawAsset.ts";
@@ -735,6 +736,7 @@ const make = Effect.gen(function* () {
             : String(cause),
         }),
       ),
+    prepareContext: installServerBrowserAuthentication,
     onContextClose: (context) => {
       for (const tab of tabs.values()) {
         if (tab.page.context() === context) dropTab(tab, true);
