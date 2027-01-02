@@ -31,6 +31,7 @@ import { subscribeAppActive } from "../../lib/appState";
 import { coalescedRun } from "../../lib/coalescedRun";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
+import { offerShareToLead } from "../lead-threads/quickAddActions";
 import { isDraftThreadRoute } from "../threads/thread-route-state";
 import { makeIncomingShareImports } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
@@ -317,6 +318,13 @@ export function presentPendingIncomingShare(): void {
   if (!state) return;
   const route = state.routes[state.index];
   if (route && isDraftThreadRoute(route)) handPendingShareToOpenDraft(route);
+  else if (
+    offerShareToLead(snapshot.drafts[0], {
+      consume: consumeShare,
+      present: presentPendingIncomingShare,
+    })
+  )
+    return;
   const transition = transitionIncomingSharePresentation(presentation, {
     isShareSheetPresented: isDraftThreadRoute(state.routes[state.index]),
     pendingShareId: snapshot.drafts[0]?.id ?? null,

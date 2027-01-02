@@ -76,6 +76,7 @@ import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
+import { threadHandoffRoute } from "./features/threads/threadHandoffRoute";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
 import {
@@ -155,6 +156,8 @@ import {
 } from "./features/settings/SettingsScheduledTasksRouteScreen";
 import { SettingsTextGeneratorModelsRouteScreen } from "./features/settings/SettingsTextGeneratorModelsRouteScreen";
 import { SettingsTextGeneratorRouteScreen } from "./features/settings/SettingsTextGeneratorRouteScreen";
+import { LeadQuickAddScreen } from "./features/lead-threads/LeadQuickAdd";
+import { NeedsYouScreen } from "./features/lead-threads/NeedsYouScreen";
 import { SettingsUsageSourceRouteScreen } from "./features/settings/SettingsUsageSourceRouteScreen";
 import { SettingsToolsServerRouteScreen } from "./features/settings/SettingsToolsServerRouteScreen";
 import { SettingsToolsRouteScreen } from "./features/settings/SettingsToolsRouteScreen";
@@ -277,6 +280,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
+  NeedsYou: msg("Overview"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
@@ -961,6 +965,15 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadQueueSheet,
       options: sheetRoute({ detent: 0.65, androidMaxDetent: 0.95 }),
     }),
+    NeedsYou: createNativeStackScreen({
+      screen: NeedsYouScreen,
+      linking: { path: "needs-you" },
+      options: pageRoute(),
+    }),
+    LeadQuickAdd: createNativeStackScreen({
+      screen: LeadQuickAddScreen,
+      options: sheetRoute({ detent: 0.55, android: "fullScreen" }),
+    }),
     WorkflowRun: createNativeStackScreen({
       screen: WorkflowRunRouteScreen,
       linking: { path: "workflows/:environmentId/:runId" },
@@ -1005,7 +1018,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadHandoff: createNativeStackScreen({
       screen: ThreadHandoffSheet,
-      options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+      options: ({ route }) => threadHandoffRoute(route.params),
     }),
     GitOverview: createNativeStackScreen({
       screen: GitOverviewSheet,

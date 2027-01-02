@@ -3,6 +3,7 @@ import * as NodeURL from "node:url";
 import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
+import { undeclaredImports } from "../../packages/shared/src/testing/undeclaredImportsFork.ts";
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
 const compilerCheck = "src/reactCompilerCoverage.test.ts";
@@ -14,6 +15,9 @@ const unitSetup = [
 ];
 
 const reactTests = [
+  "src/features/lead-threads/LeadQuickAdd.test.tsx",
+  "src/features/lead-threads/leadActionsPlacement.test.tsx",
+  "src/features/threads/FamilyMoveSheet.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/settings/ReadAloudSection.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
@@ -113,6 +117,7 @@ export default defineConfig({
     // gt-react-native loads react-native; its testing entry does not, and renders English with no provider.
     alias: [{ find: /^gt-react-native$/, replacement: "gt-react-native/testing" }],
   },
+  plugins: [undeclaredImports()],
   test: {
     ...testWorkerLimit(),
     hookTimeout: 60_000,
