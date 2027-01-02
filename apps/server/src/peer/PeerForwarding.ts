@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/orchestratorMcp";
 import type { PeerLinkError } from "@t3tools/contracts/peerLink";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { isLeadThread } from "@t3tools/shared/leadThreads";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -33,6 +34,7 @@ import {
   validateThreadWaitTimeoutMs,
 } from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { refuseUnconfirmed } from "./handoff/unconfirmedChildFork.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
@@ -194,6 +196,10 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.mapError(unavailable))) as Record<string, unknown>;
     const { environmentId: _target, ...args } = encoded;
     yield* assertWithinLinkAccess(environmentId, args.runtimeMode);
+    // Fork: a child's machine may only claim that it moved there (handoff/unconfirmedChildFork.ts).
+    if (toolName !== "t3_thread_family")
+      for (const threadId of [args.threadId, args.targetThreadId])
+        yield* refuseUnconfirmed(threads, links, scope, environmentId, threadId);
     // A pending upload lives here, so it cannot go with the call.
     if (Array.isArray(args.attachments) && args.attachments.length > 0) {
       return yield* new OrchestratorMcpFailure({
@@ -212,6 +218,7 @@ const make = Effect.gen(function* () {
             environmentId: scope.environmentId,
             threadId: caller.id,
             title: caller.title,
+            lead: isLeadThread(caller),
           };
     return yield* peers.call({
       environmentId,

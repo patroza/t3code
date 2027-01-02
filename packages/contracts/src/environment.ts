@@ -176,6 +176,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),
+  githubActionToken: Schema.optionalKey(Schema.Boolean),
   serverSelfUpdate: Schema.optionalKey(ServerSelfUpdateCapability),
   /** Server answers server.getNpmRelease using its configured npm registry. */
   npmReleaseLookup: Schema.optionalKey(Schema.Boolean),
@@ -246,6 +247,14 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   captainClaims: Schema.optionalKey(Schema.Boolean),
   /** Accepts `t3_thread_import`, for threads handed off here from a linked environment. */
   threadImport: Schema.optionalKey(Schema.Boolean),
+  /** Fork: accepts `t3_thread_import_part`, so a lead arrives as a lead. */
+  wholeThreadImport: Schema.optionalKey(Schema.Boolean),
+  /** Fork: keeps parent and child threads linked when one of them moves (`t3_thread_family`). */
+  familyLinks: Schema.optionalKey(Schema.Boolean),
+  /** Fork: moves a thread together with those under it (familyMoveRpc.ts). */
+  familyMove: Schema.optionalKey(Schema.Boolean),
+  /** Fork: such a move pauses its threads first (`pauses` in familyMoveRpc.ts). */
+  familyMovePause: Schema.optionalKey(Schema.Boolean),
   /** Accepts a gzip-compressed tar for a No project thread move. */
   scratchHandoffGzip: Schema.optionalKey(Schema.Boolean),
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */

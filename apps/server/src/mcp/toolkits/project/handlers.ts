@@ -57,11 +57,15 @@ import {
 } from "../../delegatedTaskModes.ts";
 import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { sourceRefForMcpCaller } from "../../../identity/stampSource.ts";
+import { ThreadFamily } from "../../ThreadFamilyTool.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
+import { hasUnknownAuthors, unknownAuthors } from "../../importAuthorsFork.ts";
+import { makeMovedSelection } from "../../movedModePicksFork.ts";
 import {
   launchCommandId,
   loadCaller,
@@ -629,6 +633,10 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      const source = yield* sourceRefForMcpCaller({
+        parentOrigin: caller?.originSource,
+        clientSessionId: scope.client?.sessionId,
+      });
       const launchedFrom = McpInvocationContext.callerThread(scope);
       // Only the link's own session names a parent or a workflow run there. An agent in a thread
       // a link started inherits `linkOrigin`, but no parent or run would own what it claimed.
@@ -654,6 +662,7 @@ const launchesThread = McpToolAccess.startsThreads(
               initialMessage: {
                 messageId,
                 ...(caller === undefined ? {} : { senderThreadId: caller.id }),
+                ...(source && { source }),
                 // A linked environment's agent has no thread here; the link names it.
                 ...(caller === undefined && scope.client?.senderThread !== undefined
                   ? { linkedSender: scope.client.senderThread }
@@ -788,6 +797,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const handoffs = yield* HandoffImport.HandoffImport;
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
+        if (hasUnknownAuthors(input)) {
+          if (input.bundle) yield* handoffs.discard(input.bundle.attachmentId, uploadOwner);
+          return yield* unknownAuthors;
+        }
         const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);
         const projects = yield* access;
         const project = yield* projects
@@ -838,6 +851,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
         const imports = yield* ThreadImportService.ThreadImportService;
+        const family = Option.getOrUndefined(yield* Effect.serviceOption(ThreadFamily));
         const bundle = input.bundle;
         const workspace =
           bundle === undefined
@@ -863,6 +877,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             runtimeMode: offeredMode,
             interactionMode,
             linkOrigin,
+            here: scope.environmentId,
+            ...(family === undefined
+              ? {}
+              : { confirmsMove: (as: ThreadId) => family.isLeaving(as, input.source) }),
+            movedSelection: makeMovedSelection(cwd, (instanceId) =>
+              Effect.flatMap(projects.workspaceScanDirectory(cwd), (scanCwd) =>
+                registry.refreshWorkspaceSnapshot({ instanceId, cwd, scanCwd }),
+              ),
+            ),
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(

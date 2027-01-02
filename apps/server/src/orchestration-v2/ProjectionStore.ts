@@ -1,3 +1,5 @@
+import { threadAttributionFields, withStoredThreadAttribution } from "./sourceAttribution.ts";
+import { threadPayload } from "./ThreadWithoutLinksFork.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   type PlanId,
@@ -88,6 +90,7 @@ import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullReq
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
+import { withoutWaitingReports } from "@t3tools/shared/leadThreads";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
 import { makeThreadFind } from "./ThreadFind.ts";
@@ -135,6 +138,7 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import { dropsDelegatedTask } from "./ThreadMoveGuardFork.ts";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
@@ -142,6 +146,17 @@ import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
+import {
+  leadHasOpenThread,
+  leadReplies,
+  leadShell,
+  leadShellFields,
+  leadWorksWhileSettled,
+  waitsAsReport,
+} from "./LeadThreadShellFork.ts";
+import { reportingThreadRows } from "./FamilyUpdateFork.ts";
+import { unreadReportRows } from "./LeadReportsFork.ts";
+import { openRequestRows, withOpenRequests } from "./OpenRequestsFork.ts";
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
 import {
@@ -192,6 +207,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import { resumingMessageCondition } from "./resumingMessage.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import { isUserCardId } from "@t3tools/shared/userCards";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
   "ProjectionStoreApplyEventError",
@@ -291,7 +307,14 @@ export type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & {
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
-  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests" | "handoff"
+  | "id"
+  | "projectId"
+  | "lineage"
+  | "settledOverride"
+  | "settledAt"
+  | "pullRequests"
+  | "handoff"
+  | "tags"
 >;
 
 export type ProjectionSettlementCandidate = Pick<
@@ -698,6 +721,8 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
 ] as const satisfies ReadonlyArray<keyof ProjectionRecordFilter>;
 
 export interface ProjectionRecordFilter {
+  /** Fork: only `getRecordsWithoutLinks` sets it, whose thread type says that they are missing. */
+  readonly withoutPullRequestLinks?: never;
   readonly providerThreadIds?: ReadonlyArray<ProviderThreadId>;
   /** Only provider threads visible to this thread with pending background tasks. */
   readonly providerThreadsWithPendingBackgroundTasksOnly?: true;
@@ -1166,6 +1191,10 @@ export interface ProjectionStoreV2Shape {
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  /** Fork: whether any non-deleted captain-system thread's id ends with this led-by tag suffix. */
+  readonly hasCaptainMatchingLedBySuffix: (
+    suffix: string,
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getLimitRecoveryCandidates: (options: {
     readonly threadId?: ThreadId;
     readonly includePendingResumes?: boolean;
@@ -1704,7 +1733,9 @@ function preserveRunRecordedFields(
       ? { explicitQueue: current.explicitQueue }
       : {}),
     // A captain can take over a thread mid-run, after a lifecycle write read the run.
-    ...(next.delegatedTaskId === undefined && current.delegatedTaskId !== undefined
+    ...(next.delegatedTaskId === undefined &&
+    current.delegatedTaskId !== undefined &&
+    !dropsDelegatedTask(next)
       ? { delegatedTaskId: current.delegatedTaskId }
       : {}),
     // Only a submission sets the output; a lifecycle write carries it as it was when read.
@@ -2031,6 +2062,7 @@ type ShellThreadRow = {
   readonly latest_run_background_wake: number;
   readonly latest_run_quiet_tools_json: string | null;
   readonly latest_run_permission_denied: number;
+  readonly lead_replies_json: string | null;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly handoff_blocked: number;
@@ -2048,6 +2080,7 @@ type ShellThreadRow = {
   readonly blocking_run_background_wake: number;
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
+  readonly open_requests_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
@@ -2247,6 +2280,7 @@ const SweepThread = OrchestrationV2AppThreadJsonSchema.mapFields((fields) => ({
   handoff: fields.handoff,
   activeProviderThreadId: fields.activeProviderThreadId,
   delegatedFrom: fields.delegatedFrom,
+  tags: fields.tags,
   captain: fields.captain,
   takenOver: fields.takenOver,
   guestShare: fields.guestShare,
@@ -2296,8 +2330,8 @@ const forkRunIdsJson = Schema.fromJsonString(Schema.Array(RunId));
 const decodeForkRunIds = Schema.decodeUnknownEffect(forkRunIdsJson);
 const encodeForkRunIds = Schema.encodeEffect(forkRunIdsJson);
 
-const decodeThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+const decodeThreadPayload = withStoredThreadAttribution(
+  Schema.decodeUnknownEffect(Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema)),
 );
 
 const overlayThreadUpdatedAt = <T extends { readonly updatedAt: DateTime.Utc }>(
@@ -2706,6 +2740,7 @@ function pendingRuntimeRequestSummary(
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    ...(isUserCardId(request.id) ? { userOnly: true } : {}),
   };
 }
 
@@ -2764,7 +2799,9 @@ export function threadShellFromProjection(
       )[0] ?? null;
   // T3 Code's own idle compactions stay out of the shell unless they fail, so thread lists,
   // notifications and the relay keep presenting the user's last turn.
-  const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
+  const runs = withoutWaitingReports(projection).runs.filter(
+    (run) => !isSilentRunForShell(run, projection),
+  );
   const latestRun =
     usageLimitRunPresentedAsLatest(
       runs,
@@ -2857,6 +2894,7 @@ export function threadShellFromProjection(
     workflowAgents: deriveWorkflowAgentCounts(projection.subagents),
   });
   return {
+    ...threadAttributionFields(projection.thread),
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
     id: projection.thread.id,
@@ -3131,6 +3169,7 @@ type ShellThreadState = {
   readonly latestRunBackgroundWake: boolean;
   readonly latestRunQuiet: boolean;
   readonly latestRunPermissionDenied: boolean;
+  readonly leadSpokeAt?: OrchestrationV2ThreadShell["leadSpokeAt"];
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
   readonly handoffBlocked: boolean;
@@ -3177,6 +3216,7 @@ function shellFromState(input: {
   readonly visibleItemCount: number;
 }): OrchestrationV2ThreadShell {
   return {
+    ...threadAttributionFields(input.state.thread),
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
     id: input.state.thread.id,
@@ -3229,6 +3269,7 @@ function shellFromState(input: {
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
     latestRunQuiet: input.state.latestRunQuiet,
     latestRunPermissionDenied: input.state.latestRunPermissionDenied,
+    ...leadShell(input.state),
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     ...(input.state.handoffBlocked ? { handoffBlocked: true as const } : {}),
@@ -3971,7 +4012,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 requested_at = excluded.requested_at,
                 completed_at = excluded.completed_at,
                 payload_json = ${keepRecordedRunOutput(
-                  keepRecordedRunField(
+                  ((base) =>
+                    dropsDelegatedTask(event.payload)
+                      ? base
+                      : keepRecordedRunField(base, "$.delegatedTaskId"))(
                     keepRecordedRunField(
                       keepRecordedRunField(
                         keepRecordedRunField(
@@ -3982,7 +4026,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       ),
                       "$.explicitQueue",
                     ),
-                    "$.delegatedTaskId",
                   ),
                 )}
             `);
@@ -6214,7 +6257,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         const threadRows = yield* sql<
           ThreadPayloadRow & { readonly fork_source_run_id?: RunId | null }
         >`
-          SELECT payload_json, updated_at${
+          SELECT ${threadPayload(sql, filter)}, updated_at${
             filter?.forkSource === undefined
               ? sql``
               : sql`, (${forkSourceRunId(threadId, filter.forkSource.point)}) AS fork_source_run_id`
@@ -8260,7 +8303,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   WHERE json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                     AND parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
                     AND (
-                      json_extract(parent.payload_json, '$.settledOverride') = 'settled'
+                      (
+                        json_extract(parent.payload_json, '$.settledOverride') = 'settled'
+                        AND NOT ${leadWorksWhileSettled(sql, "parent")}
+                      )
                       OR json_extract(parent.payload_json, '$.archivedAt') IS NOT NULL
                       OR parent.deleted_at IS NOT NULL
                     )
@@ -8442,6 +8488,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     THEN (item.type = 'user_message' AND json_extract(item.payload_json, '$.inputIntent') IN ('steer', 'promoted_queued_to_steer'))
                       OR (item.type = 'notification' AND json_extract(item.payload_json, '$.source.kind') = 'system' AND json_extract(item.payload_json, '$.source.launchedThreadId') IS NOT NULL)
                       OR (item.type = 'notification' AND json_extract(item.payload_json, '$.source.kind') = 'delegated_task' AND json_extract(item.payload_json, '$.outcome') <> 'updated')
+                      OR ${unreadReportRows(sql)}
                     ELSE 0 END
               `;
             case "delegated-completions":
@@ -8491,6 +8538,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                          ORDER BY ordinal DESC LIMIT 1
                     ) IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                   ))
+                UNION ${reportingThreadRows(sql)}
                 UNION
                 -- A thread a captain took over was not started for a task, so only its runs name them.
                 SELECT requested.thread_id FROM orchestration_v2_projection_runs AS requested
@@ -9988,6 +10036,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const findThread: ProjectionStoreV2Shape["findThread"] = Effect.fn(
       "ProjectionStore.findThread",
     )(selectThread);
+
+    const hasCaptainMatchingLedBySuffix: ProjectionStoreV2Shape["hasCaptainMatchingLedBySuffix"] =
+      Effect.fn("ProjectionStore.hasCaptainMatchingLedBySuffix")(function* (suffix) {
+        const rows = yield* sql<{ readonly matched: number }>`
+          SELECT 1 AS matched FROM orchestration_v2_projection_threads
+          WHERE deleted_at IS NULL
+            AND substr(thread_id, -48) = ${suffix}
+            AND json_valid(payload_json)
+            AND (
+              json_type(payload_json, '$.captain') = 'object'
+              OR json_type(payload_json, '$.takenOver') = 'object'
+              OR json_extract(payload_json, '$.delegatedFrom.claimId') IS NOT NULL
+            )
+          LIMIT 1`.pipe(
+          Effect.mapError(
+            (cause) => new ProjectionStoreReadError({ threadId: ThreadId.make(suffix), cause }),
+          ),
+        );
+        return rows.length > 0;
+      });
 
     const hasProviderThread: ProjectionStoreV2Shape["hasProviderThread"] = Effect.fn(
       "ProjectionStore.hasProviderThread",
@@ -14019,7 +14087,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
     // The newest run not held or outlived before it started, matching latestUnheldRun.
-    const presentedShellRunId = (threadId: Statement.Fragment) => sql`(
+    const presentedShellRunId = (threadId: Statement.Fragment, thread?: string) => sql`(
       SELECT candidate.run_id
       FROM orchestration_v2_projection_runs candidate
       WHERE candidate.thread_id = ${threadId}
@@ -14027,6 +14095,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           candidate.status = 'queued'
           AND json_extract(${readableRunPayload("candidate")}, '$.queueHeld') IS 1
         )
+        AND NOT ${waitsAsReport(sql, "candidate", thread)}
         AND NOT (
           candidate.status = 'cancelled'
           AND json_extract(${readableRunPayload("candidate")}, '$.startedAt') IS NULL
@@ -14246,6 +14315,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
               ${quietShellRunTools("presented")} AS latest_run_quiet_tools_json,
               ${permissionDeniedShellRun("presented")} AS latest_run_permission_denied,
+              ${leadReplies(sql)} AS lead_replies_json,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               -- Mirrors ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES over every run, held ones too.
@@ -14316,6 +14386,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
+              ${openRequestRows(sql)} AS open_requests_json,
               (
                 SELECT secret.payload_json
                 -- Keep runs outermost and read only live items, so a running run's settled
@@ -14381,7 +14452,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               LIMIT 1
             )
             LEFT JOIN ${readableRuns} presented
-              ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"))}
+              ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"), "t")}
             LEFT JOIN orchestration_v2_projection_runs blocked ON blocked.run_id = ${lastExecutedShellRunId}
               AND blocked.status = 'failed'
             WHERE t.deleted_at IS NULL${
@@ -14758,6 +14829,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               AND ${indexedField("$.pinnedAt")} IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              AND NOT ${leadHasOpenThread(sql, "t")}
               AND (
                 ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
                 OR json_type(t.payload_json, '$.takenOver') = 'object'
@@ -14766,7 +14838,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   WHERE parent.thread_id = ${indexedField("$.lineage.parentThreadId")}
                     AND parent.deleted_at IS NULL
                     AND parent.archived_at IS NULL
-                    AND json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'
+                    AND (
+                      json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'
+                      OR ${leadWorksWhileSettled(sql, "parent")}
+                    )
                 )
                 -- A pinned or long-lived parent may never settle, so a child also settles once
                 -- its own run has ended and its parent holds every result it produced. A
@@ -15047,6 +15122,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   lineage: thread.lineage,
                   settledOverride: thread.settledOverride,
                   settledAt: thread.settledAt,
+                  ...(thread.tags === undefined ? {} : { tags: thread.tags }),
                   ...(thread.handoff === undefined ? {} : { handoff: thread.handoff }),
                   pullRequests: thread.pullRequests ?? [],
                 })),
@@ -15260,7 +15336,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunCompletedAt,
           latestRunStopRequested,
           latestRunBackgroundWake,
-          latestRunQuiet,
+          ...(yield* leadShellFields(row.lead_replies_json, {
+            status: latestRunStatus,
+            startedAt: latestRunStartedAt ?? latestRunRequestedAt,
+            quiet: latestRunQuiet,
+          })),
           latestRunPermissionDenied,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
@@ -15276,7 +15356,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
           ),
-          pendingRuntimeRequest,
+          pendingRuntimeRequest: withOpenRequests(pendingRuntimeRequest, row.open_requests_json),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null
@@ -16462,6 +16542,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getWorktreeUse: readOnReader(getWorktreeUse),
+      hasCaptainMatchingLedBySuffix: readOnReader(hasCaptainMatchingLedBySuffix),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
       listThreadsDelegatedFrom: readOnReader(listThreadsDelegatedFrom),
       findRecordedRemoteChildren: readOnReader(findRecordedRemoteChildren),

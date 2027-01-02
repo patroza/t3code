@@ -1,3 +1,6 @@
+import { waitsForFamilyMove } from "@t3tools/client-runtime/state/family-move";
+import { isCardAnswerRunId } from "@t3tools/client-runtime/state/card-answer-box";
+import { sendAnswerFromBox } from "./sendAnswerFromBox";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
@@ -458,7 +461,10 @@ export function useThreadComposerState(input: {
     steerAwaitsStop ? selectedThreadDetailRef : null,
     selectStopRequested,
   );
-  const canSteerActiveTurn = steerAwaitsStop && !stopRequested;
+  const canSteerActiveTurn =
+    steerAwaitsStop &&
+    !stopRequested &&
+    !waitsForFamilyMove(selectedThreadProjection?.projection.thread);
   // A stop or a restart holds the queue, completion wakes included, until it
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;
@@ -576,6 +582,10 @@ export function useThreadComposerState(input: {
     const threadKey = scopedThreadKey(thread.environmentId, thread.id);
     const edit = getQueuedRunEdit(threadKey);
     if (edit === null) return;
+    if (isCardAnswerRunId(edit.runId)) {
+      await sendAnswerFromBox({ environmentId: thread.environmentId, threadId: thread.id });
+      return;
+    }
     const draftKey = queuedEditDraftKey(threadKey, edit.runId);
     if (hasComposerDraftOperations(draftKey)) {
       Dialog.alert(
@@ -1137,7 +1147,7 @@ export function useThreadComposerState(input: {
     onNativePasteText,
     onAttachPreviewFile,
   } = useComposerAttachmentActions({
-    draftKey: selectedThreadShell ? activeComposerDraftKey(selectedThreadShell) : null,
+    draftKey: selectedThreadShell ? composerDraftKey : null,
     serverConfig: selectedEnvironmentRuntime?.serverConfig,
     queuedEditThreadKey: queuedRunEdit === null ? null : selectedThreadKey,
   });

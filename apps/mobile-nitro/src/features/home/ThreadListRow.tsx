@@ -12,6 +12,7 @@ import {
   threadRuntimeCanArchive,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
+import { familyIsMoving, movedStatusLabel } from "@t3tools/client-runtime/state/family-move";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import type {
@@ -82,6 +83,7 @@ import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { listedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import {
@@ -89,6 +91,7 @@ import {
   environmentThreadShells,
   warmThread,
 } from "../../state/threads.ts";
+import { runLeadRowMenu, withLeadRowMenu } from "../lead-threads/leadThreadMenu.ts";
 import { TABULAR_FONT } from "../../ui/fonts.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
@@ -128,6 +131,7 @@ import {
   setThreadCaptain,
 } from "../thread/threadCaptainActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
+import { useIsLeadThread } from "../../state/leadThreads.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
 import {
   HISTORY_ICON_LAYOUT,
@@ -267,6 +271,8 @@ const PROVIDER_CLUSTER_LAYOUT = {
   marginLeft: 8,
 };
 const MARGIN_LEFT_4_LAYOUT = { marginLeft: 4 } as const;
+/** A long machine name ends in dots and leaves the title its room. */
+const MOVED_TEXT_LAYOUT = { marginLeft: 4, maxWidth: 160 } as const;
 const COLLAPSED_LAYOUT = { width: 0, height: 0 } as const;
 const ENV_ROW_LAYOUT = {
   flex: 1,
@@ -502,6 +508,7 @@ type StatusEntry = {
   readonly label: string | Msg;
   readonly icon: string;
   readonly color: (theme: Theme) => string;
+  readonly textLayout?: { readonly marginLeft: number; readonly maxWidth: number };
 };
 
 const CONNECTION_STATUS = { icon: "wifi.slash", color: (theme: Theme) => theme.muted };
@@ -561,6 +568,17 @@ const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
     color: (theme) => theme.warningForeground,
   },
 };
+const movedEntry = (...row: Parameters<typeof movedStatusLabel>): StatusEntry | null => {
+  const label = movedStatusLabel(...row);
+  return label === null
+    ? null
+    : {
+        label,
+        icon: "arrow.right",
+        color: (theme) => theme.muted,
+        textLayout: MOVED_TEXT_LAYOUT,
+      };
+};
 const GOAL_STATUS: StatusEntry = {
   label: msg({ context: "thread status, working toward a goal" })`Goal`,
   icon: "circle.dashed",
@@ -611,7 +629,7 @@ const NO_CAPTAIN_WORKERS_ATOM = Atom.make(NO_CAPTAIN_WORKERS);
 type StatusThread = Parameters<typeof resolveThreadListRowStatus>[0] &
   Pick<
     EnvironmentThreadShell,
-    "captain" | "goal" | "latestUserMessageAt" | "runtime" | "titleRegeneration"
+    "captain" | "goal" | "handoff" | "latestUserMessageAt" | "runtime" | "titleRegeneration"
   >;
 
 /** What a card shows of its thread's state; the list row and the Thread rows preview share it. */
@@ -647,10 +665,11 @@ function threadCardStatus(
     status,
     showsWoke,
     entry:
-      status === "working" && thread.goal?.status === "active"
+      movedEntry(thread, status) ??
+      (status === "working" && thread.goal?.status === "active"
         ? GOAL_STATUS
         : // A completion read from rows that are still checking in can be old news.
-          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
+          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined))),
     /** When the timer after the label started, or null for no timer. */
     timerStartedAt: !busy
       ? null
@@ -907,6 +926,7 @@ function threadCardError(
   theme: Theme,
   tone: ThreadRowTone,
 ) {
+  if (movedStatusLabel(thread, status) !== null) return null;
   const rawStatus = resolveThreadListStatus(thread);
   const text = thread.runtime?.lastError;
   return (rawStatus === "failed" || rawStatus === "limited") && text
@@ -942,6 +962,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
     tone.status ?? (card.showsWoke ? theme.working : (card.entry?.color(theme) ?? tone.time));
   return (
     <ThreadRowLines
+      leadThread={thread}
       layout={
         outline ? threadGroupRowLayout(outline.differences, context.rowLayout) : context.rowLayout
       }
@@ -978,6 +999,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
                 color: prColor(theme, pr),
                 ...(live ? { onPress: () => live.onOpenPullRequest(pr) } : {}),
               },
+        movedTo: movedStatusLabel(thread, card.status),
         environmentLabel: context.environmentLabel,
         environmentMachine: context.machine,
         agents: provider,
@@ -1004,7 +1026,8 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
               fontSize={13}
               fontWeight="bold"
               color={statusColor}
-              layout={MARGIN_LEFT_4_LAYOUT}
+              numberOfLines={1}
+              layout={card.entry?.textLayout ?? MARGIN_LEFT_4_LAYOUT}
               style={fadeStyle}
             >
               {card.showsWoke
@@ -1096,7 +1119,8 @@ function renderStatusControl(input: {
         fontSize={13}
         fontWeight={hasStatus ? "bold" : "regular"}
         color={color}
-        layout={hasStatus ? MARGIN_LEFT_4_LAYOUT : undefined}
+        numberOfLines={1}
+        layout={hasStatus ? (card.entry?.textLayout ?? MARGIN_LEFT_4_LAYOUT) : undefined}
         style={fadeStyle}
       >
         {card.showsWoke
@@ -1571,6 +1595,7 @@ function ThreadListRowView(props: ThreadRowData) {
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
         );
     }
+    if (runLeadRowMenu(thread, id, m)) return;
     const captain = captainOfMenu(
       id,
       appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
@@ -1640,7 +1665,7 @@ function ThreadListRowView(props: ThreadRowData) {
       handoffPermitted &&
       offersLinkedEnvironments(config) &&
       thread.handoff?.state !== "departed" &&
-      thread.handoff?.state !== "departing";
+      (thread.handoff?.state !== "departing" || familyIsMoving(thread.handoff));
     const canGroupThreads = canOperate && config?.settings.threadGroupsEnabled === true;
     const threadGroups = canGroupThreads
       ? appAtomRegistry.get(environmentThreadShells.listedThreadGroupsAtom)
@@ -1659,6 +1684,10 @@ function ThreadListRowView(props: ThreadRowData) {
       canShareWithGuest: canShareWithGuest(sharePermitted, config),
       canMoveWorkspace,
       canContinueElsewhere,
+      movesWhileWorking: listedThreadMovesWhileWorking({
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+      }),
       canTurnIntoProject:
         thread.lineage.sideChat !== true &&
         thread.worktreePath !== null &&
@@ -1680,7 +1709,9 @@ function ThreadListRowView(props: ThreadRowData) {
       threadGroups,
       resolve: m,
     });
-    return triageOnly ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id)) : menu;
+    return triageOnly
+      ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id))
+      : withLeadRowMenu(menu, thread, m);
   };
 
   const customButtons = hasDefaultThreadSwipes(context.threadSwipes)
@@ -1830,6 +1861,8 @@ function ThreadListRowView(props: ThreadRowData) {
   const usesCustomLayout =
     variant === "card" &&
     !isDefaultSidebarRowLayout(context.rowLayout, MOBILE_DEFAULT_STORED_LAYOUT);
+  const isMoved = movedStatusLabel(thread, resolveThreadListRowStatus(thread)) !== null;
+  const isLead = useIsLeadThread({ environmentId: thread.environmentId, threadId: thread.id });
   const showsSlimIssues =
     variant !== "card" &&
     firstIssue !== undefined &&
@@ -1884,7 +1917,7 @@ function ThreadListRowView(props: ThreadRowData) {
           ) : null}
         </View>
       ) : (
-        (usesCustomLayout ? threadCardLines : defaultThreadCard)(
+        (usesCustomLayout || isLead || isMoved ? threadCardLines : defaultThreadCard)(
           {
             thread,
             wokeAt: item.item.wokeAt,
@@ -2157,6 +2190,7 @@ function threadRowMenu(input: {
   readonly canShareWithGuest: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
+  readonly movesWhileWorking: boolean;
   readonly canTurnIntoProject: boolean;
   readonly canGroupThreads: boolean;
   /** True offers ending the role, false offers taking it. */
@@ -2364,7 +2398,7 @@ function threadRowMenu(input: {
             id: "continue-elsewhere",
             title: m(msg("Continue on another machine")),
             image: "arrow.up.right",
-            disabled: !threadRuntimeCanArchive(thread.runtime),
+            disabled: !threadRuntimeCanArchive(thread.runtime) && !input.movesWhileWorking,
           },
         ]
       : []),

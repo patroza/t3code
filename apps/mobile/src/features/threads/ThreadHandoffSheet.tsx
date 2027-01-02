@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { familyKey } from "@t3tools/client-runtime/state/family-move";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -11,6 +13,8 @@ import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
+import { FamilyMoveSheet } from "./FamilyMoveSheet";
+import { ThreadMoveNotes } from "./ThreadMoveNotes";
 import { useHandoffProject } from "./useHandoffProject";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -18,6 +22,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { familyMoves } from "../../state/familyMove";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -77,81 +82,88 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     starting !== null || outboxWaiting,
     chosen?.projectChoices,
   );
-  const content = (
-    <ScrollView
-      className="flex-1"
-      contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
-      contentContainerClassName="px-5 pt-4"
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
-    >
-      <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
-        <T>
-          The thread moves with its conversation and its code, including commits you have not pushed
-          and uncommitted changes. This copy becomes read-only.
-        </T>
-      </Text>
-      {outboxWaiting ? (
-        <Text accessibilityRole="alert" className="pt-2 text-sm text-danger-foreground">
-          <T>A message is still waiting to send from this device. Send or discard it first.</T>
+  // Fork: a thread with threads under it has more to choose. Once shown, it stays that sheet.
+  const hasFamily = useAtomValue(familyMoves.hasFamilyAtom(familyKey({ environmentId, threadId })));
+  const [startsAsFamily] = useState(hasFamily);
+  const content =
+    hasFamily || startsAsFamily ? (
+      <FamilyMoveSheet threadRef={{ environmentId, threadId }} onClose={close} />
+    ) : (
+      <ScrollView
+        className="flex-1"
+        contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
+        contentContainerClassName="px-5 pt-4"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
+      >
+        <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
+          <T>
+            The thread moves with its conversation and its code, including commits you have not
+            pushed and uncommitted changes. This copy becomes read-only.
+          </T>
         </Text>
-      ) : null}
-      {targets.data === null ? (
-        <Text className="pt-4 text-sm text-foreground-muted">
-          {targets.error ?? gt`Asking linked machines…`}
-        </Text>
-      ) : options.length === 0 ? (
-        <Text className="pt-4 text-sm text-foreground-muted">
-          <T>This machine has no linked machines. Link one in Settings on desktop or web.</T>
-        </Text>
-      ) : (
-        options.map((option) => {
-          const disabled =
-            (option.reason !== null && !option.projectSelectionRequired) ||
-            starting !== null ||
-            outboxWaiting;
-          return (
-            <Pressable
-              key={option.environmentId}
-              accessibilityRole="button"
-              accessibilityState={{ disabled, busy: starting === option.environmentId }}
-              disabled={disabled}
-              onPress={() => {
-                if (option.projectSelectionRequired) setPicked(option.environmentId);
-                else void choose(option.environmentId);
-              }}
-              className="border-b border-border py-3.5 active:opacity-70 disabled:opacity-50"
-            >
-              <Text className="text-base font-t3-bold text-foreground">
-                {starting === option.environmentId
-                  ? gt`Moving to ${{ machine: option.label }}…`
-                  : option.label}
-              </Text>
-              {option.reason === null ? null : (
-                <Text className="text-xs text-foreground-muted">{option.reason}</Text>
-              )}
-            </Pressable>
-          );
-        })
-      )}
-      {project.picker}
-      {needsProject && picked !== undefined && (project.clone || project.projectId) ? (
-        <Button
-          label={project.clone ? gt`Add project and move` : gt`Move`}
-          tone="primary"
-          disabled={starting !== null || outboxWaiting}
-          onPress={() => {
-            if (project.clone) project.clone();
-            else void choose(picked, project.projectId);
-          }}
-        />
-      ) : null}
-      {error === null ? null : (
-        <Text accessibilityRole="alert" className="pt-3 text-sm text-danger-foreground">
-          {error}
-        </Text>
-      )}
-    </ScrollView>
-  );
+        <ThreadMoveNotes leaves={targets.data?.leaves} />
+        {outboxWaiting ? (
+          <Text accessibilityRole="alert" className="pt-2 text-sm text-danger-foreground">
+            <T>A message is still waiting to send from this device. Send or discard it first.</T>
+          </Text>
+        ) : null}
+        {targets.data === null ? (
+          <Text className="pt-4 text-sm text-foreground-muted">
+            {targets.error ?? gt`Asking linked machines…`}
+          </Text>
+        ) : options.length === 0 ? (
+          <Text className="pt-4 text-sm text-foreground-muted">
+            <T>This machine has no linked machines. Link one in Settings on desktop or web.</T>
+          </Text>
+        ) : (
+          options.map((option) => {
+            const disabled =
+              (option.reason !== null && !option.projectSelectionRequired) ||
+              starting !== null ||
+              outboxWaiting;
+            return (
+              <Pressable
+                key={option.environmentId}
+                accessibilityRole="button"
+                accessibilityState={{ disabled, busy: starting === option.environmentId }}
+                disabled={disabled}
+                onPress={() => {
+                  if (option.projectSelectionRequired) setPicked(option.environmentId);
+                  else void choose(option.environmentId);
+                }}
+                className="border-b border-border py-3.5 active:opacity-70 disabled:opacity-50"
+              >
+                <Text className="text-base font-t3-bold text-foreground">
+                  {starting === option.environmentId
+                    ? gt`Moving to ${{ machine: option.label }}…`
+                    : option.label}
+                </Text>
+                {option.reason === null ? null : (
+                  <Text className="text-xs text-foreground-muted">{option.reason}</Text>
+                )}
+              </Pressable>
+            );
+          })
+        )}
+        {project.picker}
+        {needsProject && picked !== undefined && (project.clone || project.projectId) ? (
+          <Button
+            label={project.clone ? gt`Add project and move` : gt`Move`}
+            tone="primary"
+            disabled={starting !== null || outboxWaiting}
+            onPress={() => {
+              if (project.clone) project.clone();
+              else void choose(picked, project.projectId);
+            }}
+          />
+        ) : null}
+        {error === null ? null : (
+          <Text accessibilityRole="alert" className="pt-3 text-sm text-danger-foreground">
+            {error}
+          </Text>
+        )}
+      </ScrollView>
+    );
 
   if (Platform.OS === "ios") {
     return (

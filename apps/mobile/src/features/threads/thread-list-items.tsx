@@ -1,5 +1,12 @@
 import * as Atom from "effect/reactivity/Atom";
 import {
+  leadRowItem,
+  type LeadRowThread,
+  useLeadRowLabel,
+  useLeadRowLayout,
+} from "../lead-threads/leadRow";
+import { LeadRowMenu } from "../lead-threads/LeadRowMenu";
+import {
   threadGroupRowLayout,
   type ThreadGroupDestination,
   type ThreadGroupRow,
@@ -22,6 +29,7 @@ import {
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { ThreadShellIdentityMark, threadShellHasIdentityMark } from "../identity/ParticipantStack";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import {
@@ -182,6 +190,9 @@ import {
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
 import { threadCanArchive } from "../home/threadArchive";
+import { useListedThreadMovesWhileWorking } from "../../state/movesWhileWorkingFork";
+import { familyIsMoving } from "@t3tools/client-runtime/state/family-move";
+import { isMachineName, movedRowStatus, MovedLine, namesMachine } from "./movedRowStatusFork";
 import {
   threadCanChangeProject,
   threadCanStartHandoff,
@@ -412,6 +423,7 @@ export function ThreadRowStatus(props: {
           "text-xs font-t3-bold",
           selected ? selectedThreadRowColors.foregroundClassName : label.className,
         )}
+        numberOfLines={1}
       >
         {label.label === null ? null : m(label.label)}
         {value.timerStartedAt === null ? null : (
@@ -1675,11 +1687,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ids.has(thread.environmentId),
   );
   const syncing = !props.preview && liveSyncing;
-  const statusEntry = threadRowStatusLabel(status, {
-    goalActive: thread.goal?.status === "active",
-    // A completion read from rows that are still checking in can be old news.
-    unread: isUnread && !syncing,
-  });
+  const moved = movedRowStatus(thread, status);
+  const statusEntry =
+    moved ??
+    threadRowStatusLabel(status, {
+      goalActive: thread.goal?.status === "active",
+      // A completion read from rows that are still checking in can be old news.
+      unread: isUnread && !syncing,
+    });
   const statusLabel = statusEntry && {
     ...statusEntry,
     label: statusEntry.label === null ? null : m(statusEntry.label),
@@ -1736,9 +1751,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
     m,
   );
-  const rowAccessibilityLabel = [baseAccessibilityLabel, captainLine?.text, hostPressure?.title]
-    .filter(Boolean)
-    .join(", ");
+  const rowAccessibilityLabel = useLeadRowLabel(
+    thread,
+    [baseAccessibilityLabel, captainLine?.text, hostPressure?.title].filter(Boolean).join(", "),
+  );
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -1773,7 +1789,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
-  const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
+  const canContinueElsewhere =
+    props.canMoveThreads &&
+    (threadCanStartHandoff(thread.handoff) || familyIsMoving(thread.handoff));
+  const movesWhileWorking = useListedThreadMovesWhileWorking(
+    canContinueElsewhere && !threadCanArchive(thread.runtime)
+      ? { environmentId: thread.environmentId, threadId: thread.id }
+      : null,
+  );
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
     threadCanChangeProject(thread) &&
@@ -2114,8 +2137,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               id: "continue-elsewhere",
               title: gt`Continue on another machine`,
               image: "arrow.up.right",
-              // The server refuses a move while a turn runs.
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
+              // The server refuses a single thread's move while a turn runs.
+              attributes: { disabled: !threadCanArchive(thread.runtime) && !movesWhileWorking },
             } satisfies MenuAction,
           ]
         : []),
@@ -2211,6 +2234,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     autoSettleMenuItems,
     canShareWithGuest,
     canContinueElsewhere,
+    movesWhileWorking,
     canMoveWorkspace,
     canTurnIntoProject,
     groupMenuItems,
@@ -2508,6 +2532,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       !props.preview && !selectionMode && prBadgeLabel
         ? { label: prBadgeLabel, onPress: handleOpenPullRequests }
         : null,
+    movedTo: moved?.label ?? null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
     agents: providerInstance
@@ -2537,8 +2562,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
   };
   const showsError =
-    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
+    moved === null &&
+    (rawStatus === "failed" || rawStatus === "limited") &&
+    Boolean(thread.runtime?.lastError);
+  const hasTopTrailing =
+    Boolean(props.hasQueuedMessages || pinnedRow || hostPressure) ||
+    threadShellHasIdentityMark(thread);
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
   ) : showsWoke ? (
@@ -2610,6 +2639,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
 
   const cardContent = (
     <ThreadRowLines
+      leadThread={thread}
       content={rowItemContent}
       layout={
         props.outline ? threadGroupRowLayout(props.outline.differences, rowLayout) : rowLayout
@@ -2630,6 +2660,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       topTrailing={
         hasTopTrailing ? (
           <>
+            <ThreadShellIdentityMark thread={thread} />
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
             {pinnedRow ? (
               <SymbolView
@@ -2680,7 +2711,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               </View>
             ) : null}
           </View>
-        ) : null
+        ) : undefined
       }
     />
   );
@@ -2998,7 +3029,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const withMenu = (close: () => void, swipe?: ThreadSwipeAccessibility) => {
     const accessibility = rowAccessibility(swipe);
     return (
-      <Menu
+      <LeadRowMenu
+        thread={thread}
+        canOperate={canOperateThread}
         {...accessibility}
         accessibilityLabel={rowAccessibilityLabel}
         actions={
@@ -3010,7 +3043,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         shouldOpenOnLongPress
       >
         {rowContent(close, accessibility)}
-      </Menu>
+      </LeadRowMenu>
     );
   };
   return (
@@ -3102,6 +3135,7 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadPrPresentation | null;
   /** Makes the pull request badge a button; the settings preview leaves it inert. */
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
+  readonly movedTo?: string | Msg | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
   readonly agents: {
@@ -3366,6 +3400,7 @@ const VISIBLE_ROW_LINES = ["top", "middle", "bottom"] as const;
 
 /** The lines of a thread card, laid out as `layout` says. */
 export function ThreadRowLines(props: {
+  readonly leadThread?: LeadRowThread;
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
   /** Replaces the project icon in place (e.g. multi-select checkbox without shifting titles). */
@@ -3378,9 +3413,11 @@ export function ThreadRowLines(props: {
   readonly belowTitle?: ReactNode;
 }) {
   const m = useMessages();
-  const { content, layout } = props;
+  const { content } = props;
+  const layout = useLeadRowLayout(props.leadThread, props.layout);
   const { metrics } = content;
-  const status = props.status ?? null;
+  const movedTo = content.movedTo && namesMachine(layout) ? content.movedTo : null;
+  const status = movedTo === null ? (props.status ?? null) : null;
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -3388,13 +3425,17 @@ export function ThreadRowLines(props: {
   const itemNode = (token: SidebarRowToken) => {
     if (nodes.has(token)) return nodes.get(token);
     const node =
-      token.id === "time" && status !== null
-        ? status
-        : token.id === "projectIcon" &&
-            props.projectIconReplacement !== undefined &&
-            content.project
-          ? props.projectIconReplacement
-          : threadRowItemNode(token, content, m);
+      token.id === "time" && status !== null ? (
+        status
+      ) : token.id === "projectIcon" &&
+        props.projectIconReplacement !== undefined &&
+        content.project ? (
+        props.projectIconReplacement
+      ) : movedTo !== null && isMachineName(token) ? (
+        <MovedLine label={movedTo} metrics={metrics} tone={content.tone} />
+      ) : (
+        (leadRowItem(token, props.leadThread, content) ?? threadRowItemNode(token, content, m))
+      );
     nodes.set(token, node);
     return node;
   };

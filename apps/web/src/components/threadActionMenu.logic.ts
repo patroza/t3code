@@ -6,6 +6,7 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
+import type { LeadMenuId } from "./lead/leadThreadMenu";
 
 export type ThreadActionMenuId =
   | "find"
@@ -24,6 +25,7 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | GroupMenuId
+  | LeadMenuId
   | "make-captain"
   | "end-captain"
   | CaptainMoveMenuId
@@ -129,6 +131,7 @@ export interface ThreadActionMenuState {
   readonly canLeaveCaptain?: boolean;
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
+  readonly leadItems?: ReadonlyArray<ContextMenuItem<LeadMenuId>>;
   readonly branch: string | null;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
@@ -154,6 +157,8 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
+  /** Fork: its move waits for the turn by itself (state/movesWhileWorkingFork.ts). */
+  readonly movesWhileWorking?: boolean;
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
@@ -518,6 +523,7 @@ export function buildSidebarThreadMenuItems(
           },
         ]
       : []),
+    ...(state.leadItems ?? []).map(({ icon: _icon, ...item }) => item),
   ];
   const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canContinueElsewhere
@@ -525,8 +531,8 @@ export function buildSidebarThreadMenuItems(
           {
             id: "continue-elsewhere" as const,
             label: resolve(msg("Continue on another machine…")),
-            // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
+            // A single thread's move waits for nothing: the server refuses one while a turn runs.
+            disabled: state.isRunning && state.movesWhileWorking !== true,
           },
         ]
       : []),
@@ -675,6 +681,7 @@ export function buildThreadActionMenuItems(
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
+    ...(state.leadItems ?? []),
     ...captainMenuItems(state, resolve),
     {
       id: "rename",
@@ -717,8 +724,8 @@ export function buildThreadActionMenuItems(
             id: "continue-elsewhere" as const,
             label: resolve(msg("Continue on another machine…")),
             icon: "monitor-up",
-            // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
+            // A single thread's move waits for nothing: the server refuses one while a turn runs.
+            disabled: state.isRunning && state.movesWhileWorking !== true,
           },
         ]
       : []),

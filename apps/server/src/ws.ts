@@ -1,3 +1,4 @@
+import { withGitHubActionHandlers } from "./github/GitHubActionHandlers.ts";
 import {
   AcpRegistryOperationError,
   type AcpRegistryDisableProviderInput,
@@ -142,12 +143,18 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
+import { leadPushEnabled } from "./orchestration-v2/LeadPushFork.ts";
+import { familyMoveWsHandlers } from "./peer/handoff/familyMoveWsHandlers.ts";
+import { makeLeadThreadWsHandlers } from "./orchestration-v2/LeadThreadMessagesFork.ts";
+import { leadThreadsEnabled } from "./orchestration-v2/LeadThreadTurnFork.ts";
+import { threadViewFor } from "./orchestration-v2/LeadViewFork.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
+import * as FamilyMove from "./peer/handoff/FamilyMoveFork.ts";
 import * as CaptainClaims from "./peer/CaptainClaims.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 
@@ -235,9 +242,7 @@ import {
 import {
   buildBoundedThreadStreamSnapshot,
   decideThreadResume,
-  isThreadReplayRawPayloadSafe,
   threadReplayEncodedBytes,
-  THREAD_RESUME_MAX_REPLAY_EVENTS,
   withLiveTextDeltas,
 } from "./orchestration-v2/ThreadStream.ts";
 import {
@@ -367,6 +372,11 @@ import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
+import { makeIdentityWsSession } from "./identity/identityWsHandlers.ts";
+import {
+  makePreviewAutomationHostWsHandlers,
+  PreviewAutomationExternalHosts,
+} from "./preview/forkPreviewAutomationHost.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
@@ -1600,10 +1610,12 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       readonly acceptCompactItemBodies?: boolean;
       readonly acceptPrunedOffWindowMessages?: boolean;
       readonly acceptHistoryGap?: boolean;
+      readonly leadView?: boolean;
     },
     preloadAdapter?: ProviderRegistry.ProviderRegistry["Service"]["preloadAdapter"],
   ) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const view = yield* threadViewFor(input);
     const dedupeBodies = input.acceptDedupedBodies === true;
     const textDeltas = input.acceptTextDeltas === true;
     const compactItemBodies = input.acceptCompactItemBodies === true;
@@ -1611,7 +1623,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       input.acceptBoundedSnapshot === true && input.acceptPrunedOffWindowMessages === true;
     // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
     // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
-    const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
+    const withLiveDedupe = <E, R>(source: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
+      const stream = view.stream(source);
       const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
       const compacted = compactItemBodies
         ? Stream.map(withDeltas, compactThreadStreamItemForWire)
@@ -1649,13 +1662,18 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
 
-    const loadReplayThrough = (afterSequence: number, throughSequence: number) =>
+    const loadReplayThrough = (
+      afterSequence: number,
+      throughSequence: number,
+      leanRecordsBefore: number | undefined,
+    ) =>
       applicationEvents
         .readAgentEvents({
           threadId: input.threadId,
           afterSequence,
           throughSequence,
-          limit: THREAD_RESUME_MAX_REPLAY_EVENTS + 1,
+          limit: view.maxReplayEvents + 1,
+          leanRecordsBefore,
           // Downgrades can leave unknown rows; skip them and resume live from highWater so later events survive.
           skipUnknownEventTypes: true,
         })
@@ -1672,7 +1690,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
 
-    const { eventLogId } = applicationEvents;
+    const eventLogId = view.logId(applicationEvents.eventLogId);
     // The marker shares the initial chunk, so RPC sends it without waiting for an Ack.
     const initialThenLive = (
       items: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
@@ -1740,7 +1758,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       if (
         !applicationEvents.holdsCursor({
           sequence: input.afterSequence,
-          eventLogId: input.eventLogId,
+          eventLogId: view.cursorLogId(input.eventLogId),
         })
       ) {
         return yield* snapshotThenLive();
@@ -1764,12 +1782,18 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       ) {
         return yield* snapshotThenLive();
       }
+      const leanRecordsBefore = yield* view.leanRecordsBefore({
+        threadId: input.threadId,
+        afterSequence: input.afterSequence,
+        throughSequence: highWater,
+      });
       const stats = yield* applicationEvents
         .getAgentReplayStats({
           threadId: input.threadId,
           afterSequence: input.afterSequence,
           throughSequence: highWater,
-          maxEvents: THREAD_RESUME_MAX_REPLAY_EVENTS,
+          maxEvents: view.maxReplayEvents,
+          leanRecordsBefore,
         })
         .pipe(
           Effect.mapError(
@@ -1778,8 +1802,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         );
       // Bound stored and projected payload bytes separately; neither bounds process memory.
       if (
-        stats.eventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
-        !isThreadReplayRawPayloadSafe(stats.rawPayloadBytes)
+        stats.eventCount > view.maxReplayEvents ||
+        !view.isRawPayloadSafe(stats.rawPayloadBytes)
       ) {
         return yield* snapshotThenLive();
       }
@@ -1794,7 +1818,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
         if (shell !== null) return yield* snapshotThenLive();
       }
-      const replayed = yield* loadReplayThrough(input.afterSequence, highWater);
+      const replayed = yield* loadReplayThrough(input.afterSequence, highWater, leanRecordsBefore);
       // Pruning publishes its boundary before deleting, so a pass during the read shows up here.
       if (
         input.afterSequence < highWater &&
@@ -1809,13 +1833,13 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       }
       // A deleted thread reads as gone: its replay starts at the deletion.
       const deletion = replayed.findLastIndex((item) => item.event.type === "thread.deleted");
-      const replay = coalesceLiveUpdatedEvents(
-        deletion === -1 ? replayed : replayed.slice(deletion),
+      const replay = view.items(
+        coalesceLiveUpdatedEvents(deletion === -1 ? replayed : replayed.slice(deletion)),
       );
       const plan = decideThreadResume({
         afterSequence: input.afterSequence,
         highWater,
-        replayEventCount: replay.length,
+        replayEventCount: view.countedEvents(replay.length),
         replayEncodedBytes: threadReplayEncodedBytes(replay),
       });
       if (plan.mode === "snapshot") {
@@ -1859,6 +1883,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly compactShell?: boolean;
     readonly compactIds?: boolean;
     readonly acceptShellDeltas?: boolean;
+    readonly acceptLinkPatches?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -2208,6 +2233,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       compactShell: input.compactShell === true,
       compactIds: input.compactIds === true,
       acceptShellDeltas: input.acceptShellDeltas === true,
+      acceptLinkPatches: input.acceptLinkPatches === true,
     }).pipe(
       Stream.mapError(
         (cause) =>
@@ -2524,6 +2550,11 @@ export const layerServerConfigWsRpc = (options: {
           pastedSecretReferences: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
+            leadThreads: yield* leadThreadsEnabled,
+            leadPush: yield* leadPushEnabled,
+            leadNotify: yield* leadPushEnabled,
+            questionSnooze: yield* leadThreadsEnabled,
+            questionSnoozeTell: yield* leadThreadsEnabled,
           },
           ...Option.match(scratchWorkspaceRoot, {
             onNone: () => ({}),
@@ -3308,8 +3339,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
           { discard: true },
         ).pipe(Effect.ignore);
       };
+      const identitySession = yield* makeIdentityWsSession(currentSession.sessionId);
       return OrchestrationDispatchWsRpcGroup.of({
-        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
+        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: identitySession.stampDispatch((command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,
             "orchestration_v2.command_type": command.type,
@@ -3373,6 +3405,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                 ),
             ),
           ),
+        ),
       });
     }),
   );
@@ -3578,6 +3611,7 @@ const layerWsRpc = (
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+        const familyMove = yield* FamilyMove.FamilyMove;
         const captainClaims = yield* CaptainClaims.CaptainClaims;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
@@ -3752,7 +3786,16 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
-        const handlers = RemainingWsRpcGroup.of({
+        const identitySession = yield* makeIdentityWsSession(currentSessionId);
+        const rawHandlers = RemainingWsRpcGroup.of({
+          ...identitySession.handlers,
+          ...(yield* makeLeadThreadWsHandlers(
+            threadManagement.getTurnItem,
+            currentSessionId,
+            identitySession.operateSource,
+          )),
+          ...(yield* makePreviewAutomationHostWsHandlers()),
+          ...familyMoveWsHandlers(familyMove),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -3890,7 +3933,7 @@ const layerWsRpc = (
                   }),
               ),
             ),
-          [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
+          [ORCHESTRATION_V2_WS_METHODS.launchThread]: identitySession.stampLaunch((input) =>
             Effect.annotateCurrentSpan({
               "orchestration_v2.command_id": input.commandId,
               "orchestration_v2.project_id": input.projectId,
@@ -3937,6 +3980,9 @@ const layerWsRpc = (
                                   ? {}
                                   : { messageId: input.initialMessage.messageId }),
                                 text: input.initialMessage.text,
+                                ...(input.initialMessage.source && {
+                                  source: input.initialMessage.source,
+                                }),
                                 attachments: input.initialMessage.attachments,
                                 ...(input.initialMessage.context === undefined
                                   ? {}
@@ -4056,6 +4102,7 @@ const layerWsRpc = (
                   ),
               ),
             ),
+          ),
           [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
             providerSessionManager.subscribePromptSuggestion(input.threadId),
           [WS_METHODS.workflowsSubscribe]: (input) =>
@@ -5196,6 +5243,7 @@ const layerWsRpc = (
               }),
             ),
         });
+        const handlers = withGitHubActionHandlers(rawHandlers);
         const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
         const otherHandlers: Pick<typeof handlers, Exclude<RemainingWsRpc, SplitWsRpc>["_tag"]> =
           handlers;
@@ -5368,8 +5416,10 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const familyMove = yield* FamilyMove.FamilyMove;
     const captainClaims = yield* CaptainClaims.CaptainClaims;
     const sql = yield* SqlClient.SqlClient;
+    const externalHosts = yield* PreviewAutomationExternalHosts;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
@@ -5419,8 +5469,13 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
-              Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
-              Layer.provide(Layer.succeed(CaptainClaims.CaptainClaims, captainClaims)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),
+                  Layer.succeed(FamilyMove.FamilyMove, familyMove),
+                  Layer.succeed(CaptainClaims.CaptainClaims, captainClaims),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
@@ -5437,6 +5492,7 @@ export const layer = Layer.unwrap(
             ),
           ),
         ),
+        Effect.provideService(PreviewAutomationExternalHosts, externalHosts),
       ),
     );
   }),

@@ -52,6 +52,7 @@ import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
 import { ThreadWorkspaceSheet } from "../features/thread/ThreadWorkspaceSheet.tsx";
+import { NeedsYouScreen } from "../features/lead-threads/NeedsYouScreen.tsx";
 import { WorkflowsScreen } from "../features/workflows/WorkflowsScreen.tsx";
 import { WorkflowRunScreen } from "../features/workflows/WorkflowRunScreen.tsx";
 import { WorkflowStepScreen } from "../features/workflows/WorkflowStepScreen.tsx";
@@ -59,6 +60,7 @@ import { WrappedScreen } from "../features/wrapped/WrappedScreen.tsx";
 import type { MessageResolver } from "../i18n/messages.ts";
 import type { DetailRoutes } from "../routes.ts";
 import { sideSafe } from "../ui/sideSafe.tsx";
+import { threadHandoffSheet } from "./threadHandoffRouteFork.ts";
 
 const SideSafePullRequestDiff = sideSafe(PullRequestDiffScreen);
 const SideSafeThreadReview = sideSafe(ThreadReviewScreen);
@@ -283,6 +285,11 @@ export function detailScreens(m: MessageResolver) {
         options={{ title: m(msg("Background work")) }}
       />
       <DetailStack.Screen
+        name="NeedsYou"
+        component={NeedsYouScreen}
+        options={{ title: m(msg("Overview")) }}
+      />
+      <DetailStack.Screen
         name="Workflows"
         component={StandaloneWorkflowsScreen}
         options={{
@@ -313,7 +320,10 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="ThreadHandoff"
         component={ThreadHandoffSheet}
-        options={{ title: m(msg("Continue on another machine")) }}
+        options={({ route }) => ({
+          title: m(msg("Continue on another machine")),
+          ...threadHandoffSheet(route.params),
+        })}
       />
       <DetailStack.Screen
         name="ThreadWorkspace"

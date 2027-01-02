@@ -1,3 +1,10 @@
+import { waitsForFamilyMove } from "@t3tools/client-runtime/state/family-move";
+import {
+  isCardAnswerRunId,
+  leaveCardAnswerBox,
+  sendCardAnswerBox,
+  withCardAnswerBoxes,
+} from "@t3tools/client-runtime/state/card-answer-box";
 import { useAtomValue } from "@effect/atom-react";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
@@ -144,11 +151,15 @@ export function useThreadRunControls(ref: ThreadRef): ThreadRunControls {
 }
 
 function canSteerRun(
-  projection: Parameters<typeof runStopRequested>[0],
+  projection: Pick<ThreadStructure, "thread" | "turnItems">,
   workflow: { readonly canPromoteToSteer: boolean } | null | undefined,
   activeRunId: RunId | null,
 ) {
-  return workflow?.canPromoteToSteer === true && !runStopRequested(projection, activeRunId);
+  return (
+    workflow?.canPromoteToSteer === true &&
+    !runStopRequested(projection, activeRunId) &&
+    !waitsForFamilyMove(projection.thread)
+  );
 }
 
 /** `useThreadRunControls().canSteer` outside React, for sends that bypass the composer. */
@@ -274,10 +285,13 @@ export interface QueuedRunEdit {
   readonly pickedModel?: ModelSelection;
 }
 
-const queuedRunEdits = makeQueuedRunEditStore<QueuedRunEdit>({
-  registry: appAtomRegistry,
-  label: "nitro-queued-run-edits",
-});
+const queuedRunEdits = withCardAnswerBoxes(
+  appAtomRegistry,
+  makeQueuedRunEditStore<QueuedRunEdit>({
+    registry: appAtomRegistry,
+    label: "nitro-queued-run-edits",
+  }),
+);
 
 const NO_EDIT = Atom.make<QueuedRunEdit | null>(null);
 const editAtomFamily = Atom.family((key: string) =>
@@ -489,6 +503,7 @@ export function installMovedThreadDrafts(): () => void {
 export function beginQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
   const key = threadKey(ref);
   if (isQueuedRunEditSaving(ref)) return;
+  leaveCardAnswerBox(ref, { stay: true });
   // Only Save or Cancel ends an edit, so asking again, from its own row or another message's,
   // keeps what was typed and attached.
   if (queuedRunEdits.get(key) !== null) return;
@@ -522,6 +537,7 @@ export function beginQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
 /** Cancels the edit: its draft goes, and the composer is back on the thread's own. */
 export function endQueuedRunEdit(ref: ThreadRef) {
   if (isQueuedRunEditSaving(ref)) return;
+  if (leaveCardAnswerBox(ref)) return;
   const edit = queuedRunEdits.get(threadKey(ref));
   if (edit === null) return;
   discardEditDraft(ref, edit.runId);
@@ -570,6 +586,7 @@ export async function saveQueuedRunEdit(
   const key = threadKey(ref);
   const edit = queuedRunEdits.get(key);
   if (edit === null) return null;
+  if (isCardAnswerRunId(edit.runId)) return sendCardAnswerBox(ref);
   const keptAttachments = keptQueuedEditAttachments(edit, text);
   const count = keptAttachments.length + added.length;
   if (text.trim().length === 0 && count === 0) {

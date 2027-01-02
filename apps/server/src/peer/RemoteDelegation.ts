@@ -73,6 +73,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../serverActivation.ts";
+import { FamilyLinks } from "./handoff/FamilyLinksFork.ts";
+import { noteTaskQuestions } from "./handoff/familyQuestionsFork.ts";
 import { holdsClaim } from "../orchestration-v2/captain.ts";
 import * as CaptainClaims from "./CaptainClaims.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
@@ -224,6 +226,9 @@ const isFinal = (error: OrchestratorMcpFailure) =>
 
 const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
+  // Fork: keeps family links when a thread moves (handoff/FamilyLinksFork.ts).
+  const family = Option.getOrUndefined(yield* Effect.serviceOption(FamilyLinks));
+  const no = Effect.succeed(false);
   const claimRecoveryRetry = yield* ClaimRecoveryRetrySchedule;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
@@ -1136,6 +1141,7 @@ const make = Effect.gen(function* () {
     known: Set<RuntimeRequestId>,
     pending: readonly RuntimeRequestId[],
   ) {
+    noteTaskQuestions(taskId, pending);
     const prefix = remoteQuestionPrefix(taskId);
     for (const id of known) {
       if (pending.includes(id)) continue;
@@ -1160,7 +1166,12 @@ const make = Effect.gen(function* () {
     if (remote === undefined || task?.result !== null) return;
     for (const id of pending) {
       if (known.has(id)) continue;
-      if (thread.archivedAt !== null || thread.deletedAt !== null) {
+      if (
+        thread.archivedAt !== null ||
+        thread.deletedAt !== null ||
+        // Fork: a parent that moved hears of it at its new place (FamilyLinksFork.ts).
+        thread.handoff?.state === "departed"
+      ) {
         known.add(id);
         continue;
       }
@@ -1294,7 +1305,7 @@ const make = Effect.gen(function* () {
   ) {
     const sequence = yield* threads.getThreadEventSequence(parentThreadId);
     const { thread, task } = yield* readTask(parentThreadId, taskId);
-    if (task?.remoteChild === undefined) return true;
+    if (task?.remoteChild === undefined || task.remoteChild.relayed === true) return true;
     const remote = task.remoteChild;
     // The user has the thread back. Its work goes on, and is no longer this thread's to stop.
     if (remote.claimId !== undefined && !holdsClaim(thread, remote.claimId)) return true;
@@ -1425,6 +1436,12 @@ const make = Effect.gen(function* () {
       return yield* settled(parentThreadId, taskId);
     }
     if (!isTerminal(waited.status)) return false;
+    // Fork: a turn stopped for a move is not the end of its task.
+    const ended = [waited.runId, waited.resultRun?.runId];
+    if (yield* family?.childGoesOn(parentThreadId, task, ended) ?? no) return false;
+    // Fork: a thread that moved took what waited there along, which reads as cancelled here.
+    if (waited.status === "cancelled" && (yield* family?.childMoved(parentThreadId, task) ?? no))
+      return false;
     // A peer without `runScopedThreadWait` names the thread's latest answer, which may be another
     // open follow-up's run or its restart, and no run id here names a restart. While another task
     // shares the thread, this task's answer is then its own run's latest restart, the one waited on.
@@ -1564,6 +1581,23 @@ const make = Effect.gen(function* () {
         }
       }
       const { reason } = input;
+      // Fork: the copy this thread left behind follows the task, so that one stops it.
+      if (remote.relayed === true && task.result === null) {
+        const result = reason === undefined ? "Cancelled." : `Cancelled: ${reason}`;
+        yield* complete(task.threadId, task.id, "cancelled", result, undefined).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("remote-delegation.cancel-record-failed", { taskId: task.id, cause }),
+          ),
+          Effect.mapError(
+            () =>
+              new OrchestratorMcpFailure({
+                code: "orchestration_error",
+                message: "Unable to record the cancellation.",
+              }),
+          ),
+        );
+        return { taskId: task.id, status: "cancel_requested" };
+      }
       const there = followScope(scope.thread, remote);
       // A later cancel stops what started there since; a retry of this one, nothing new.
       const key = `cancel:${encodeURIComponent(scope.requestNamespace)}:${
@@ -1812,6 +1846,8 @@ const make = Effect.gen(function* () {
         yield* Stream.runForEach(threads.streamReactorEvents("lifecycle"), (event) =>
           event.type === "subagent.updated" &&
           (event.payload.remoteChild?.stoppedThere === false ||
+            // Fork: a child here moved with its task still open.
+            (isOpenElsewhere(event.payload) && !following.has(event.payload.id)) ||
             // A takeover records the work it found under way without following it itself.
             (event.payload.remoteChild?.claimId !== undefined && event.payload.result === null))
             ? followOne(event.threadId, event.payload.id).pipe(Effect.forkIn(followers))
@@ -1860,6 +1896,9 @@ const make = Effect.gen(function* () {
 
   return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, delegationClaims, start });
 });
+
+const isOpenElsewhere = ({ remoteChild, result }: OrchestrationV2Subagent) =>
+  result === null && remoteChild !== undefined && remoteChild.relayed !== true;
 
 /** A defect, logged, as a failure, so a retry covers it. */
 const failOnDefect = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

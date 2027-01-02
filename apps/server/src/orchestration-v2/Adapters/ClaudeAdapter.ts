@@ -1,3 +1,4 @@
+import { resolveCurrentProviderEnvironment } from "@t3tools/provider-core/server/DirenvEnvironment";
 import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -54,6 +55,8 @@ import {
   detachClaudeCompactionTask,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import { keptCompactionOwner, makeReleasedSessions } from "./claudeReleasedSessionFork.ts";
+import { transcriptFacts } from "./claudeTranscriptFactsFork.ts";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
@@ -7538,6 +7541,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const modelLedgers = new Map<string, ClaudeModelLedger>();
   // Idle release closes the runtime, but the resumed Claude session retains the same context.
   const adoptedCompactions = new Map<string, { inputTokens?: number }>();
+  const releasedSessions = makeReleasedSessions();
   const claudeContextWindow = (
     modelSelection: ModelSelection,
     catalog = modelCatalog,
@@ -8454,6 +8458,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // mode change; replacing the process cancels it, and that clears this record too.
         const scheduleWakeupCalls = new Set<string>();
         const scheduledWakeupsByNativeThread = new Map<string, number>();
+        /** Fork: the turn that set the latest one. */
+        const scheduledWakeupRuns = new Map<string, RunId | undefined>();
         // CronCreate and /loop jobs of the Claude process; each turn's Stop hook reports
         // the full list, so the latest one replaces this record.
         const sessionCronsByNativeThread = new Map<string, ReadonlyArray<SessionCronSummary>>();
@@ -8514,6 +8520,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           possibleEarlyWakeNativeThreads.delete(nativeThreadId);
           if (typeof scheduledFor === "number" && scheduledFor > 0) {
             scheduledWakeupsByNativeThread.set(nativeThreadId, scheduledFor);
+            scheduledWakeupRuns.set(nativeThreadId, (yield* Ref.get(activeTurn))?.input.runId);
           } else {
             scheduledWakeupsByNativeThread.delete(nativeThreadId);
           }
@@ -8572,6 +8579,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               [...current.tasks.values()].some((task) => task.nativeThreadId === nativeThreadId),
             ),
           );
+        /** Fork: what a wake is for. A scheduled job can start a turn too, so then a wakeup is a guess. */
+        const wakeWork = (
+          nativeThreadId: string,
+          taskIds: ReadonlyArray<string>,
+          messages: ReadonlyArray<SDKMessage>,
+        ) => {
+          const runId = scheduledWakeupRuns.get(nativeThreadId);
+          return taskIds.length === 0 &&
+            runId !== undefined &&
+            (sessionCronsByNativeThread.get(nativeThreadId) ?? []).length === 0 &&
+            messages.some((message) => possibleScheduledWakeStarts.has(message))
+            ? { runIds: [runId] }
+            : { taskIds };
+        };
         // The buffer's first wake is a Monitor event: its result, once known, is a task notification's.
         const isClaudeMonitorEventWake = (messages: ReadonlyArray<SDKMessage>) => {
           const startIndex = messages.findIndex(isClaudeTurnStartMessage);
@@ -8707,6 +8728,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           moveMapKey(appliedSessionTitles, fromId, toId);
           moveMapKey(settledTurnByNativeThread, fromId, toId);
           moveMapKey(scheduledWakeupsByNativeThread, fromId, toId);
+          moveMapKey(scheduledWakeupRuns, fromId, toId);
           moveMapKey(modelLedgers, fromId, toId);
           moveMapKey(sessionCronsByNativeThread, fromId, toId);
           if (possibleEarlyWakeNativeThreads.delete(fromId)) {
@@ -13813,6 +13835,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             driver: CLAUDE_PROVIDER,
             detail: buffered?.detail ?? null,
             ...(notification === null ? {} : { notification }),
+            work: wakeWork(nativeThreadId, [...(reports?.keys() ?? [])], buffered?.messages ?? []),
             clearIfCurrent: retire,
             onRunEndedWithoutStarting: retire,
           });
@@ -18090,7 +18113,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               {
-                ...adapterOptions.environment,
+                ...(yield* resolveCurrentProviderEnvironment(
+                  turnInput.runtimePolicy.cwd ?? process.cwd(),
+                  adapterOptions.environment,
+                  turnInput.appThread.id,
+                )),
                 ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
               },
               turnInput.appThread,
@@ -18240,6 +18267,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const closed = yield* Deferred.make<void, never>();
           // A new process reads its own compaction point; the old one's is not carried over.
           autoCompactThresholds.delete(nativeThreadId);
+          releasedSessions.delete(nativeThreadId);
           const taskOutputRoot = claudeTaskOutputRoot(
             adapterOptions.environment,
             path,
@@ -19506,7 +19534,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           yield* Deferred.succeed(existing.closed, undefined);
         });
-        yield* Effect.addFinalizer(() => closeSession());
+        yield* Effect.addFinalizer(() =>
+          Effect.flatMap(Ref.get(queryContext), (live) =>
+            releasedSessions.close({ live, atRest: sessionAtRest(live), close: closeSession() }),
+          ),
+        );
 
         // Metadata-only transcripts cannot be resumed or recreated; fail resumeThread to trigger a fresh session and handoff.
         const claudeTranscriptState = Effect.fn("ClaudeAdapter.claudeTranscriptState")(function* (
@@ -19950,12 +19982,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 "Claude runs this session with another model selection than the thread's",
               );
             }
-            const source = yield* readTranscript(sourceNativeThreadId, {
-              live: true,
-              maxBytes: CLAUDE_FORK_MAX_TRANSCRIPT_BYTES,
-            });
+            const source = yield* transcriptFacts(
+              readTranscript(sourceNativeThreadId, {
+                live: true,
+                maxBytes: CLAUDE_FORK_MAX_TRANSCRIPT_BYTES,
+              }),
+              (entries) => ({ cutPoint: claudeCompactionCutPoint(entries) }),
+            );
             if (source === undefined) return null;
-            const cutPoint = claudeCompactionCutPoint(source.entries);
+            const { cutPoint } = source;
             if (cutPoint === undefined) return null;
             const scope = yield* Effect.scope;
             const prepared = yield* Effect.gen(function* () {
@@ -19975,8 +20010,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ).pipe(Scope.provide(scope));
             }).pipe(Effect.scoped);
             if (source.backgroundTasks) {
-              const copy = yield* readTranscript(prepared.nativeThreadId);
-              if (!copy || !isUnusedClaudeCompaction(copy.entries)) {
+              const copy = yield* transcriptFacts(
+                readTranscript(prepared.nativeThreadId),
+                (entries) => ({ isUnused: isUnusedClaudeCompaction(entries) }),
+              );
+              if (!copy?.isUnused) {
                 return yield* backgroundCompactionError(
                   "Claude could not detach background tasks from the copy",
                 );
@@ -20022,6 +20060,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           providerThread: OrchestrationV2ProviderThread,
         ) {
           const live = yield* Ref.get(queryContext);
+          if (live === null && releasedSessions.has(source)) {
+            return (yield* Ref.get(activeTurn)) !== null;
+          }
           return (
             (yield* Ref.get(activeTurn)) !== null ||
             // After a Stop or crash, Claude learns which work ended in the resumed source's first turn.
@@ -20044,6 +20085,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
         });
 
+        const sessionAtRest = Effect.fnUntraced(function* (live: ClaudeLiveQueryContext | null) {
+          const source = live?.nativeThreadId;
+          if (source === undefined) return undefined;
+          const providerThread = (yield* Ref.get(lastProviderThreadByNativeThread)).get(source);
+          if (providerThread === undefined || (yield* sourceBusy(source, providerThread))) {
+            return undefined;
+          }
+          return {
+            threshold: autoCompactThresholds.get(source),
+            settledCursor: settledTurnByNativeThread.get(source)?.nativeMessageCursor,
+          };
+        });
+
         const preparedCompactionBlocked = Effect.fnUntraced(function* (
           providerThread: OrchestrationV2ProviderThread,
         ) {
@@ -20053,9 +20107,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const live = yield* Ref.get(queryContext);
           // Work can arrive, or the process can end, while the ports are scanned.
           return (
-            live === null ||
-            (yield* live.query.hasListeningServer) ||
-            (yield* sourceBusy(source, providerThread))
+            (live === null
+              ? !releasedSessions.has(source)
+              : yield* live.query.hasListeningServer) || (yield* sourceBusy(source, providerThread))
           );
         });
 
@@ -20095,7 +20149,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 source: sourceEntries,
                 settledCursor: sourceLive
                   ? null
-                  : settledTurnByNativeThread.get(source)?.nativeMessageCursor,
+                  : (settledTurnByNativeThread.get(source)?.nativeMessageCursor ??
+                    releasedSessions.get(source)?.settledCursor),
                 copy: copyEntries,
                 sourceSessionId: source,
                 copySessionId: prepared.nativeThreadId,
@@ -20407,10 +20462,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           preparedCompactionBlocked,
           applyPreparedCompaction,
           discardPreparedCompaction,
+          keepPreparedCompaction: ({ nativeThreadId }) =>
+            locateClaudeTranscript(nativeThreadId).pipe(
+              Effect.map((copyPath) =>
+                copyPath === undefined ? undefined : keptCompactionOwner(fileSystem, copyPath),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            ),
           compactionThreshold: (nativeThreadId: string) =>
             backgroundCompactionEnabled.pipe(
               Effect.map((enabled) =>
-                enabled ? autoCompactThresholds.get(nativeThreadId) : undefined,
+                enabled
+                  ? (autoCompactThresholds.get(nativeThreadId) ??
+                    releasedSessions.get(nativeThreadId)?.threshold)
+                  : undefined,
               ),
             ),
           reportsSteerAcceptance: true,

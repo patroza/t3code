@@ -5,9 +5,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { environmentTurnedOff } from "@t3tools/client-runtime/state/connections";
+import { familyText, moveFailure } from "@t3tools/client-runtime/state/family-move";
 import { threadAwaitsAdoption } from "@t3tools/client-runtime/state/peerLinks";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
@@ -20,6 +21,7 @@ import { useEnvironments } from "../../state/environments";
 import { useConnectLinkedEnvironment } from "../../state/linkedThread";
 import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ShowFamilyMove } from "./FamilyMoveActions";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 /** Machines an unasked connect was tried for; a failed one leaves the card's button after that. */
@@ -88,6 +90,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
     threadHandoffEnvironment.adopt.permissionAtom(thread.environmentId),
   );
   const { presentationById } = useEnvironments();
+  const m = useMessages();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const [cancelling, setCancelling] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -165,7 +168,9 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
 
   const title =
     handoff.state === "pending"
-      ? gt`Moving to ${{ machine }} when this turn ends`
+      ? handoff.family === undefined
+        ? gt`Moving to ${{ machine }} when this turn ends`
+        : gt`Moving to ${{ machine }} soon`
       : handoff.state === "departing"
         ? gt`Moving to ${{ machine }}…`
         : handoff.state === "departed"
@@ -175,11 +180,13 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
           : gt`Could not move to ${{ machine }}`;
   const detail =
     handoff.state === "pending"
-      ? gt`Sending a message keeps it here instead.`
+      ? handoff.family === undefined
+        ? gt`Sending a message keeps it here instead.`
+        : gt`It starts no new turn until then. New messages wait and move with it.`
       : handoff.state === "departed"
         ? gt`This copy is read-only.`
         : handoff.state === "failed"
-          ? handoff.lastError
+          ? familyText(moveFailure(handoff.lastError, machine), m)
           : null;
 
   return (
@@ -193,6 +200,10 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
         {title}
       </Text>
       {detail === null ? null : <Text className="text-sm text-foreground-secondary">{detail}</Text>}
+      {(handoff.state === "pending" || handoff.state === "departing") &&
+      handoff.family !== undefined ? (
+        <ShowFamilyMove threadRef={{ environmentId: thread.environmentId, threadId: thread.id }} />
+      ) : null}
       {handoff.state === "pending" ? (
         <Button
           label={gt`Keep it here`}

@@ -6,6 +6,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { familyMovesOnScreen } from "./familyMovesOnScreenFork";
 import { environmentPresentations } from "./presentation";
 
 export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(connectionAtomRuntime);
@@ -24,7 +25,9 @@ export function readCanMoveThreads(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(canMoveThreadsAtom(environmentId));
 }
 
-export const threadHandoffDialog = createThreadDialog("thread-handoff:dialog-thread");
+export const threadHandoffDialog = createThreadDialog("thread-handoff:dialog-thread", (key) =>
+  familyMovesOnScreen.has(key),
+);
 export const openThreadHandoffDialog = threadHandoffDialog.open;
 
 /** Failed moves this client closed, hidden until the environment clears them. */
