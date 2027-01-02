@@ -19,7 +19,10 @@ import { notificationTurnItem } from "@t3tools/provider-core/server/notification
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { isLeadThread } from "@t3tools/shared/leadThreads";
-import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  latestExecutedRun,
+  usageLimitBlockedRun,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -217,6 +220,25 @@ export function waitsForMoreReports(
     DateTime.isGreaterThan(next.requestedAt, lastRun.completedAt) &&
     DateTime.toEpochMillis(now) - DateTime.toEpochMillis(next.requestedAt) < IDLE_WAIT_MS
   );
+}
+
+/**
+ * The turn a usage limit ended, when the next queued run is a report that came after it. Upstream
+ * starts such a result at once; a lead's is queued first, and nothing else would release it.
+ */
+export function limitBeforeReport(
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages" | "turnItems">,
+  next: OrchestrationV2Run,
+): OrchestrationV2Run | null {
+  if (!groupsReports(projection.thread)) return null;
+  const message = projection.messages.find((candidate) => candidate.id === next.userMessageId);
+  const limited = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+  return message !== undefined &&
+    mayJoin(next, message) &&
+    limited?.completedAt != null &&
+    DateTime.isGreaterThan(next.requestedAt, limited.completedAt)
+    ? limited
+    : null;
 }
 
 /** A parent waits for the answer to this very message, so it stays a turn of its own. */

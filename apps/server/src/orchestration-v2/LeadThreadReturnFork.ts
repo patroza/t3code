@@ -220,7 +220,12 @@ export const make = Effect.gen(function* () {
       yield* followCatchUp(engine, projections, event);
       const scope = returnsLead(event);
       if (scope !== null) {
-        yield* bringBackSettled(event.threadId, scope, event.occurredAt, event.id);
+        // A failed turn is stored again when a later report is delivered. That is no new failure.
+        const at =
+          event.type === "run.updated"
+            ? (event.payload.completedAt ?? event.occurredAt)
+            : event.occurredAt;
+        yield* bringBackSettled(event.threadId, scope, at, event.id);
       }
     },
     (effect, event) => guarded(event.threadId, effect),
