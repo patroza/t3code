@@ -36,6 +36,7 @@ import { resolveThreadOpenRoute } from "../lib/sideChatPane";
 import { isWindowsPlatform, randomUUID } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries, environmentUnreachableAtom } from "../state/presentation";
+import { isLeadNotified } from "../state/leadNotifyFork";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
@@ -435,6 +436,7 @@ export function startThreadNotifications(
     const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
+    if (isLeadNotified(environmentId, thread, status)) return;
     const openThread = () =>
       void router.navigate({
         to: "/$environmentId/$threadId",

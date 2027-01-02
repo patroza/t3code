@@ -124,6 +124,7 @@ import {
   pendingTasksAtom,
   selectNewChatProject,
 } from "../../state/newChat.ts";
+import { useLeadInbox } from "../../state/leadThreads.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
 import {
   showMoreOlderSettled,
@@ -208,6 +209,8 @@ import {
   type ThreadRowContext,
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
+import { EmptyListShortcuts } from "../project-shortcuts/EmptyListShortcuts.tsx";
+import { useProjectShortcutChips } from "../project-shortcuts/useProjectShortcutChips.ts";
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
@@ -223,7 +226,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
   shelfGap: null;
-  chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
+  chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton>; readonly version: string };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
   thread: ThreadRowData;
   threadGroup: ThreadRowData;
@@ -319,6 +322,12 @@ const chatRenderers: ListRenderers<Rows> = {
   empty: ({ item }) => <ListEmptyCard title={item.data.title} detail={item.data.detail} />,
 };
 
+// Wrapped as measureChatRows does it, so the button row keeps its scroll position across the switch.
+const unmeasuredRenderers: ListRenderers<Rows> = {
+  ...chatRenderers,
+  chips: (info) => <View>{chatRenderers.chips(info)}</View>,
+};
+
 // Android's list holds its first visible row in place, also at rest at its top, where a new thread
 // would then go in out of sight. A row that never moves, first in the list, is held there instead.
 const ANDROID_TOP_ROW_HEIGHT = 1;
@@ -403,7 +412,7 @@ function threadRowCellType(
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
-  chips: (left, right) => left.key === right.key,
+  chips: (left, right) => left.data.version === right.data.version,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
@@ -806,7 +815,14 @@ function ChatsContent() {
     projectOptions,
     saveFilters,
   ]);
-  const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
+  const { listChips, listChipsKey, shortcutChips } = useProjectShortcutChips({
+    scopes: projectOptions,
+    threads,
+    selectedKey: projectFilter,
+    onSelect: saveFilters,
+    chips: chipGroups,
+    chipsKey,
+  });
 
   const searchEnvironmentIds =
     environmentFilter === "all"
@@ -940,9 +956,11 @@ function ChatsContent() {
     focused,
   );
   const inboxTracked = tracksInboxReturns(preferences);
-  const inbox = useMemo(
-    () => observeInbox(inboxTracked ? threads : null, inboxVersion),
-    [threads, inboxTracked, inboxVersion],
+  const inbox = useLeadInbox(
+    useMemo(
+      () => observeInbox(inboxTracked ? threads : null, inboxVersion),
+      [threads, inboxTracked, inboxVersion],
+    ),
   );
   const {
     settlementEnvironmentIds,
@@ -1041,6 +1059,9 @@ function ChatsContent() {
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
+        ...(inbox.queuedThreadKeys === undefined
+          ? {}
+          : { queuedThreadKeys: inbox.queuedThreadKeys }),
         snoozedShelfExpanded,
         settledShelfExpanded,
         selectedThreadKey,
@@ -1267,9 +1288,17 @@ function ChatsContent() {
       : listChips;
     return {
       rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChipsKey: `${listChipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    listChips,
+    listChipsKey,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -1477,7 +1506,7 @@ function ChatsContent() {
   );
   useLayoutEffect(() => spacing?.subscribe(), [spacing]);
   const gap = spacing === null ? 0 : shelfGap;
-  const renderers = spacing?.renderers ?? chatRenderers;
+  const renderers = spacing?.renderers ?? unmeasuredRenderers;
   const chatsList = useMemo(
     () => (
       <List
@@ -1521,14 +1550,14 @@ function ChatsContent() {
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
-    const shownChips = Platform.OS === "android" ? [] : rowChips;
+    const shownChips = Platform.OS === "android" ? shortcutChips : rowChips;
     const chips =
       environmentCount > 0 && shownChips.length > 0
         ? [
             {
               type: "chips" as const,
-              key: `chips:${rowChipsKey}`,
-              data: { groups: shownChips },
+              key: "chips",
+              data: { groups: shownChips, version: rowChipsKey },
             },
           ]
         : [];
@@ -1696,6 +1725,7 @@ function ChatsContent() {
     environmentCount,
     rowChipsKey,
     rowChips,
+    shortcutChips,
     gap,
     items,
     jumpHintByKey,
@@ -1917,6 +1947,9 @@ function ChatsContent() {
           : {})}
         railCompose
       />
+      {Platform.OS === "android" && !hasAnyThreads ? (
+        <MenuChips groups={shortcutChips} inset={20} />
+      ) : null}
       {hasAnyThreads ? (
         chatsList
       ) : (
@@ -1930,6 +1963,9 @@ function ChatsContent() {
             : {})}
         />
       )}
+      {Platform.OS === "ios" && !hasAnyThreads ? (
+        <EmptyListShortcuts chips={shortcutChips} />
+      ) : null}
       <ThreadSearchRecents
         active={searchOpen}
         hasQuery={searchQuery !== ""}

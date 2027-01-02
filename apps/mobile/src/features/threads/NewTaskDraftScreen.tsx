@@ -5,6 +5,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
+import { NewLeadThreadButton } from "../lead-threads/NewLeadThreadButton";
 import { useComposerAttachmentActions } from "../../state/use-composer-attachment-actions";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { submittedThreadParams } from "./thread-route-state";
@@ -867,6 +868,14 @@ export function NewTaskDraftScreen(props: {
       onChooseEnvironment={() => openContextPicker("NewTaskEnvironment")}
     />
   );
+  const newLeadThreadButton = (
+    <NewLeadThreadButton
+      project={selectedProject}
+      modelSelection={flow.selectedModel}
+      runtimeMode={flow.runtimeMode}
+      disabled={isComposerInteractionLocked || cloneBlocksStart}
+    />
+  );
   const shareUnavailableNotice = isIncomingShareUnavailable ? (
     <Text textRole="footnote" className="text-center text-foreground-muted">
       <T>The shared content is no longer in the inbox. You can continue editing this task draft.</T>
@@ -973,6 +982,7 @@ export function NewTaskDraftScreen(props: {
           >
             <View style={{ flexGrow: 1 }} />
             {hero}
+            {newLeadThreadButton}
             <View style={{ flexGrow: 2 }} />
           </ScrollView>
         </View>
@@ -1130,6 +1140,7 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
+      {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? newLeadThreadButton : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
     </View>
   );

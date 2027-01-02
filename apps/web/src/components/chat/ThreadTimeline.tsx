@@ -14,6 +14,7 @@ import {
   useThreadNodes,
   useTimelineVisibleTurnItems,
 } from "../../state/entities";
+import { useWithEarlierLeadMessages } from "../../state/leadThreads";
 import {
   peekRememberedThreadTimeline,
   rememberReadyThreadTimeline,
@@ -23,6 +24,7 @@ import {
 import { CaptainStatusLine } from "./CaptainStatusLine";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
+import { useLeadTimeline } from "../lead/LeadTimeline";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { CaptainTimelineContext } from "./TimelineRowParts";
 
@@ -61,7 +63,10 @@ export function ThreadTimeline({
   onShowCaptainActivity: () => void;
 }) {
   const m = useMessages();
-  const allTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const allTurnItems = useWithEarlierLeadMessages(
+    threadDetailRef,
+    useTimelineVisibleTurnItems(threadDetailRef),
+  );
   const visibleTurnItems = selectCaptainConversation(allTurnItems, captain);
   const status =
     captain === null || detailLoading
@@ -97,6 +102,7 @@ export function ThreadTimeline({
     nextEntries: entries,
     rememberedForActive: remembered,
   });
+  const shown = useLeadTimeline(threadDetailRef, timelineProps, displayedEntries);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the committed ready timeline in the module-level cache used during thread switches
   useLayoutEffect(() => {
     if (detailLoading || entries.length === 0 || timelineHasEphemeralPreviewUrls(entries)) {
@@ -108,20 +114,19 @@ export function ThreadTimeline({
     <FileLinkOpenerContext value={openFileLinkFromChat}>
       <CaptainTimelineContext value={captain !== null}>
         <MessagesTimeline
-          {...timelineProps}
+          {...shown}
           {...(status !== null
             ? {
                 footer: (
                   <>
                     <CaptainStatusLine status={status} onShowActivity={onShowCaptainActivity} />
-                    {timelineProps.footer}
+                    {shown.footer}
                   </>
                 ),
               }
             : {})}
           syncing={syncing}
           awaitingSync={awaitingSync}
-          timelineEntries={displayedEntries}
         />
       </CaptainTimelineContext>
     </FileLinkOpenerContext>

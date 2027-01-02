@@ -20,6 +20,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { imageMimeType } from "@t3tools/shared/image";
+import { isSnoozeTellMessageId } from "@t3tools/shared/questionSnooze";
 import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { videoMimeType } from "@t3tools/shared/video";
@@ -174,6 +175,9 @@ export function resolveUserMessagePresentation(message: {
       scheduledTaskId: undefined,
       guestName: guest.name,
     };
+  }
+  if (isSnoozeTellMessageId(message.id)) {
+    return { text: message.text, attribution: "t3code", scheduledTaskId: undefined };
   }
   if (message.scheduledTaskId !== undefined) {
     return {

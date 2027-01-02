@@ -1,4 +1,5 @@
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { mergeVerdictOf } from "@t3tools/contracts/mergeVerdictFork";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2TurnItem,
@@ -389,6 +390,7 @@ function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
     ...(summary.checksState === undefined ? {} : { checksState: summary.checksState }),
     ...(summary.mergeability === undefined ? {} : { mergeability: summary.mergeability }),
     ...(summary.rebaseRequired === undefined ? {} : { rebaseRequired: summary.rebaseRequired }),
+    ...mergeVerdictOf(summary),
   };
 }
 
@@ -438,7 +440,8 @@ function snapshotFieldsEqual(left: SnapshotFields, right: SnapshotFields): boole
     (left.reviewDecision ?? null) === (right.reviewDecision ?? null) &&
     (left.checksState ?? null) === (right.checksState ?? null) &&
     left.mergeability === right.mergeability &&
-    left.rebaseRequired === right.rebaseRequired
+    left.rebaseRequired === right.rebaseRequired &&
+    left.mergeAllowed === right.mergeAllowed
   );
 }
 

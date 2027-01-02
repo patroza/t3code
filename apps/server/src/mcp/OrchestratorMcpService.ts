@@ -173,6 +173,7 @@ import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingEr
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { authorAfterAgentEdit } from "../scheduledTasks/taskAuthorFork.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -211,6 +212,7 @@ import {
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import { readSource, sourceRefForMcpCaller } from "../identity/stampSource.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import { openQuestionsText } from "../peer/remoteQuestion.ts";
@@ -1807,6 +1809,7 @@ function timelineItem(
       message === undefined ? null : idleCompactionOf(message) ? "system" : message.createdBy,
     creationSource: message?.creationSource ?? null,
     ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+    ...readSource(message?.source),
     type: input.row.item.type,
     ...(operation === undefined ? {} : { fileOperation: operation }),
     status: input.row.item.status,
@@ -3396,8 +3399,7 @@ const make = Effect.gen(function* () {
           modelSelection: existing.modelSelection,
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
-          createdBy: existing.createdBy,
-          creationSource: existing.creationSource,
+          ...authorAfterAgentEdit(existing, input),
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
@@ -4338,6 +4340,10 @@ const make = Effect.gen(function* () {
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
+        const source = yield* sourceRefForMcpCaller({
+          parentOrigin: parent.thread.originSource,
+          clientSessionId: scope.client?.sessionId,
+        });
         const created = yield* Effect.forEach(
           input.threads,
           (request, index) =>
@@ -4395,6 +4401,7 @@ const make = Effect.gen(function* () {
                         index,
                       }),
                       text: request.prompt,
+                      ...(source && { source }),
                       attachments: [],
                     };
               const created = yield* SpawnGroup.besideLinkedLaunches(
@@ -4404,6 +4411,7 @@ const make = Effect.gen(function* () {
                   type: "thread.create",
                   createdBy: "agent",
                   creationSource: "mcp",
+                  ...(source && { originSource: source }),
                   commandId,
                   threadId,
                   projectId: parent.thread.projectId,
@@ -4929,6 +4937,10 @@ const make = Effect.gen(function* () {
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
       const mode = input.mode ?? "auto";
+      const source = yield* sourceRefForMcpCaller({
+        parentOrigin: parent?.thread.originSource,
+        clientSessionId: scope.client?.sessionId,
+      });
       const key = yield* requestKey(input.clientRequestId);
       const messageId = stableOperationMessageId({
         scope,
@@ -4957,6 +4969,7 @@ const make = Effect.gen(function* () {
           ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
           createdBy: "agent",
           creationSource: "mcp",
+          ...(source && { source }),
         })
         .pipe(
           Effect.mapError((error) =>

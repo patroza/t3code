@@ -112,7 +112,9 @@ import {
   withLiteralBareMarkers,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
+import { withSnoozeTellNotice } from "@t3tools/client-runtime/state/question-snooze";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { roomAbove } from "@t3tools/client-runtime/state/open-card-row";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
@@ -217,6 +219,7 @@ import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./mar
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
 import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
+import { FORK_FILE_ATTACHMENTS_DOWNLOAD } from "./fileDownloadFork";
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
@@ -430,6 +433,7 @@ import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
 import { setReviewSelectedSectionIdForThread } from "../review/reviewState";
 import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
+import { PlaceMark } from "../lead-threads/PlaceMark";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useOpenThreadLink } from "./useOpenThreadLink";
 import {
@@ -496,6 +500,7 @@ export interface ThreadFeedProps {
   readonly activeAgentCount?: number;
   readonly workflowAgents?: ThreadFeedDisplay["workflowAgents"];
   readonly onOpenAgents?: (() => void) | undefined;
+  readonly renderMessageSender?: (messageId: MessageId) => ReactNode;
   /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
   readonly syncing?: boolean;
   readonly toolCallVisibility?: ToolCallVisibility;
@@ -971,6 +976,7 @@ function MessageAttachmentFile(props: {
           voiceDuration={voiceMessageDuration(attachment)}
           onOpen={openAttachment}
           onPlaybackStart={props.onPlaybackStart}
+          onDownload={() => shareFile(sourceIdentifier)}
           onLongPress={() => shareFile(sourceIdentifier)}
         />
       </PresentationSource>
@@ -1028,7 +1034,7 @@ function MessageAttachmentFile(props: {
             type="monochrome"
           />
         </Pressable>
-        {props.standaloneFile ? (
+        {props.standaloneFile || FORK_FILE_ATTACHMENTS_DOWNLOAD ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Download ${{ name: attachment.name }}`}
@@ -2345,6 +2351,7 @@ function renderFeedEntry(
     | "threadId"
     | "workspaceRoot"
     | "worktreeSetup"
+    | "renderMessageSender"
   > & {
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
@@ -2704,7 +2711,11 @@ function renderFeedEntry(
   if (entry.type === "message") {
     const { message } = entry;
     const isUser = message.role === "user";
-    const presentation = resolveUserMessagePresentation(message);
+    const presentation = withSnoozeTellNotice(
+      message.id,
+      resolveUserMessagePresentation(message),
+      m,
+    );
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const attachments = message.attachments ?? [];
     const pendingAttachments = entry.pendingMessage?.attachments ?? [];
@@ -2906,6 +2917,7 @@ function renderFeedEntry(
               {m(msg("Sent by T3 Code"))}
             </Text>
           ) : null}
+          {foldRowId === null ? props.renderMessageSender?.(message.id) : null}
           {presentation.guestName !== undefined ? (
             <GuestMessageName name={presentation.guestName} />
           ) : null}
@@ -4797,7 +4809,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                     (usesNativeAutomaticInsets ? 0 : anchorTopInset) + CHAT_LIST_ANCHOR_OFFSET,
                   animated: false,
                 }
-              : { index, viewPosition: 0.2, animated: false },
+              : { index, viewPosition: roomAbove(jumpToMessageId, 0.2), animated: false },
           );
     void Promise.resolve(positioning).then(() => {
       if (cancelled || listRef.current !== list) return;
@@ -5437,6 +5449,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         workspaceRoot={props.workspaceRoot}
       >
         <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
+          <PlaceMark row={info.item} />
           {gapControls(info.item.id)}
           {info.item.type === "message" &&
           info.item.message.projectedItem?.item.type === "user_message" &&
@@ -5468,6 +5481,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             canCiteInThread: props.canCiteInThread === true,
             onCiteAssistantText: props.onCiteAssistantText,
             threadId: props.threadId,
+            renderMessageSender: props.renderMessageSender,
             copiedRowId,
             expandedWorkRows,
             workRowSizing,

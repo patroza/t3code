@@ -3,6 +3,8 @@ import {
   type OrchestrationV2AppThread,
 } from "@t3tools/contracts/orchestrationV2";
 
+import { hasForkParent } from "./LeadThreadParentFork.ts";
+
 /**
  * An app-owned subagent row for a task delegated to another environment: it has no child thread
  * here. The partial index on it is only used when the read spells this text the same way.
@@ -30,7 +32,7 @@ export const OPEN_REMOTE_DELEGATED_TASK = `(
 export const hasReleasableDelegationClaim = (
   thread: Pick<
     OrchestrationV2AppThread,
-    "delegatedFrom" | "deletedAt" | "lineage" | "workflowRun" | "handoff"
+    "delegatedFrom" | "deletedAt" | "lineage" | "workflowRun" | "handoff" | "tags" | "forkedFrom"
   >,
 ) =>
   thread.delegatedFrom != null &&
@@ -39,5 +41,6 @@ export const hasReleasableDelegationClaim = (
   thread.deletedAt === null &&
   isListedThreadLineage(thread.lineage) &&
   thread.workflowRun == null &&
+  !hasForkParent(thread) &&
   thread.handoff?.state !== "departing" &&
   thread.handoff?.state !== "departed";

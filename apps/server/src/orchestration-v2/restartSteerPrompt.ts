@@ -20,6 +20,7 @@ import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isProviderCommand } from "./runOutput.ts";
+import { withCardAnswerNote } from "./UserCardAnswerFork.ts";
 
 type PromptPart = Parameters<typeof withMessageSenderNote>[0] &
   Pick<OrchestrationV2ConversationMessage, "text" | "context" | "createdBy">;
@@ -90,9 +91,9 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
         (session.driver === "claudeAgent" && hasClaudeSkillMention(message.text))
       )
         break;
-      const text = promptPartText(
-        withMessageReferences(message, session, false),
-        previous.createdBy,
+      const text = withCardAnswerNote(
+        message.id,
+        promptPartText(withMessageReferences(message, session, false), previous.createdBy),
       );
       const joined = [promptText, text].filter((part) => part !== "").join("\n\n");
       const files = [...attachments, ...message.attachments];
@@ -153,7 +154,12 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
         : [];
     const promptMessages = [...carriedSteers, providerMessage];
     const promptText = promptMessages
-      .map((part, index) => promptPartText(part, promptMessages[index - 1]?.createdBy))
+      .map((part, index) =>
+        withCardAnswerNote(
+          "messageId" in part ? part.messageId : part.id,
+          promptPartText(part, promptMessages[index - 1]?.createdBy),
+        ),
+      )
       .join("\n\n");
     const promptAttachments = promptMessages.flatMap((part) => part.attachments);
     return {

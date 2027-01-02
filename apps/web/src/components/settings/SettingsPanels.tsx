@@ -2,6 +2,7 @@ import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced"
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
+import { LeadNotifySettings } from "../lead/LeadNotifySettings";
 import { BoringSidebarRow } from "./BoringSidebarSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
@@ -902,6 +903,7 @@ export function GeneralSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection {...subsection("notifications")}>
+        <LeadNotifySettings />
         <NotificationSettings />
         <SettingsRow
           {...setting("notifications-only-when-needed")}

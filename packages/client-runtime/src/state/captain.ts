@@ -9,6 +9,7 @@ import {
   type ThreadCaptain,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { isInLeadSystem } from "@t3tools/shared/leadThreads";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { CAPTAIN_ROLE_ITEM_PREFIX, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
@@ -45,12 +46,18 @@ import * as ThreadUndo from "./threadUndo.ts";
  * captain can always go back, also after Labs turns the feature off.
  */
 export const captainMenuState = (
-  thread: Pick<EnvironmentThreadShell, "captain" | "lineage" | "delegatedFrom">,
+  thread: Pick<EnvironmentThreadShell, "captain" | "lineage" | "delegatedFrom"> & {
+    readonly tags?: ReadonlyArray<string> | undefined;
+    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+  },
   captainsEnabled: boolean,
 ): boolean | undefined =>
   thread.captain
     ? true
-    : captainsEnabled && isListedThreadLineage(thread.lineage) && thread.delegatedFrom == null
+    : captainsEnabled &&
+        isListedThreadLineage(thread.lineage) &&
+        thread.delegatedFrom == null &&
+        !isInLeadSystem(thread)
       ? false
       : undefined;
 
@@ -66,7 +73,10 @@ type MovableThread = Pick<
   | "workflowRun"
   | "handoff"
   | "archivedAt"
->;
+> & {
+  readonly tags?: ReadonlyArray<string> | undefined;
+  readonly source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+};
 
 /**
  * Whether a captain on `captainEnvironmentId` can run threads of `environmentId`: always on its
@@ -87,7 +97,8 @@ const canMoveToCaptain = (thread: MovableThread) =>
   thread.delegatedFrom == null &&
   thread.workflowRun == null &&
   thread.handoff == null &&
-  thread.archivedAt === null;
+  thread.archivedAt === null &&
+  !isInLeadSystem(thread);
 
 /**
  * The captains that can take over all of these threads. Captains among the threads stay where

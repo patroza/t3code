@@ -13,6 +13,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { MergeVerdictFields } from "./mergeVerdictFork.ts";
 import { SourceControlFailureReason, SourceControlProviderKind } from "./sourceControl.ts";
 
 export const PullRequestInvolvement = Schema.Literals(["all", "reviewing", "authored"]);
@@ -337,6 +338,7 @@ export type PullRequestCapabilities = typeof PullRequestCapabilities.Type;
 
 /** Unreported host permissions are granted. */
 export const PullRequestViewerPermissions = Schema.Struct({
+  adminMerge: Schema.optional(Schema.Boolean),
   stackRebase: Schema.optional(Schema.Boolean),
   actions: ForwardCompatibleArray(PullRequestAction),
   comment: Schema.Boolean,
@@ -349,6 +351,8 @@ export const PullRequestViewerPermissions = Schema.Struct({
   maintainerEdits: Schema.optional(Schema.Boolean),
   /** The host records the viewer's approval without counting it toward required reviews. Absent means unknown. */
   approvalAdvisory: Schema.optional(Schema.Boolean),
+  /** Fork: who submits reviews when it is not the viewer, such as a reviewer GitHub App. */
+  verdictsAs: Schema.optional(TrimmedNonEmptyString),
 });
 export type PullRequestViewerPermissions = typeof PullRequestViewerPermissions.Type;
 
@@ -598,6 +602,7 @@ export const PullRequestSummary = Schema.Struct({
   checksState: Schema.optional(Schema.NullOr(PullRequestChecksState)),
   mergeability: Schema.optional(PullRequestMergeability),
   rebaseRequired: Schema.optional(Schema.Boolean),
+  ...MergeVerdictFields,
   /** Null when the host says the pull request is in no stack; absent when the read did not ask. */
   stack: Schema.optional(Schema.NullOr(PullRequestStackMembership)),
   headSha: Schema.optional(TrimmedNonEmptyString),
@@ -916,6 +921,7 @@ export const PullRequestStackHead = Schema.Struct({
 export type PullRequestStackHead = typeof PullRequestStackHead.Type;
 
 export const PullRequestActionInput = Schema.Struct({
+  adminMerge: Schema.optional(Schema.Boolean),
   /** Native stack scope; only send to environments advertising pullRequestStackActions. */
   stackNumber: Schema.optional(PositiveInt),
   expectedStackHeads: Schema.optional(Schema.Array(PullRequestStackHead)),

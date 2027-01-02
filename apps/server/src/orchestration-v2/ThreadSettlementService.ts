@@ -40,6 +40,8 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { makeForegroundWorkTracker } from "./foregroundWork.ts";
+import { delegatedThreadHasOpenOwnedPullRequest } from "./delegatedOpenPullRequestFork.ts";
+import { leadThreadUsesWorktree } from "./LeadThreadSettledFork.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
@@ -276,6 +278,7 @@ export function isAutoSettlementCandidate(
   // pending tasks leave watches out while a run is queued.
   if (visibleThreadPullRequests(thread.pullRequests ?? []).some((link) => link.watch !== undefined))
     return false;
+  if (isDelegatedAppThread(thread) && delegatedThreadHasOpenOwnedPullRequest(thread)) return false;
   return !threadHasQueuedTurnStart(thread, nowMs);
 }
 
@@ -290,7 +293,7 @@ export function worktreeUsedByOtherThread(
   threadId: ThreadId,
   worktree: {
     readonly threads: ReadonlyArray<
-      Pick<OrchestrationV2ThreadShell, "id" | "settledOverride" | "lineage">
+      Pick<OrchestrationV2ThreadShell, "id" | "settledOverride" | "lineage" | "tags">
     >;
     readonly archivedThreads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>;
   },
@@ -298,9 +301,10 @@ export function worktreeUsedByOtherThread(
   const ids = new Set([...worktree.threads, ...worktree.archivedThreads].map(({ id }) => id));
   return worktree.threads.some(
     (other) =>
-      other.id !== threadId &&
-      other.settledOverride !== "settled" &&
-      (other.lineage.parentThreadId === null || !ids.has(other.lineage.parentThreadId)),
+      leadThreadUsesWorktree(other, worktree.threads) ||
+      (other.id !== threadId &&
+        other.settledOverride !== "settled" &&
+        (other.lineage.parentThreadId === null || !ids.has(other.lineage.parentThreadId))),
   );
 }
 

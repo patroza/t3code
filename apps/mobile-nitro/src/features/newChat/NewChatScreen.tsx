@@ -63,6 +63,7 @@ import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.ts";
+import { NewLeadThreadButton } from "../lead-threads/NewLeadThreadButton.tsx";
 import { Composer } from "../thread/Composer.tsx";
 import { useNewChatContext } from "./newChatContext.ts";
 import { ProjectCloneBanner } from "./ProjectCloneBanner.tsx";
@@ -482,6 +483,14 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     </Pressable>
   );
 
+  const newLeadThreadButton =
+    project === null ? null : (
+      <NewLeadThreadButton
+        project={project}
+        draftId={draft.threadId}
+        disabled={submitting || cloning}
+      />
+    );
   const contextControls = (
     <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
       <InlineControl icon="folder" label={contextProjectLabel} onPress={chooseProject} chevron />
@@ -545,6 +554,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         {/* The composer stacks this 6pt above the bar; apps/mobile leaves 4. */}
         <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
           {editing ? contextControls : null}
+          {editing ? newLeadThreadButton : null}
           {isScratchDraft ? null : workspaceControls}
         </View>
       </>
@@ -667,6 +677,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
             {environmentControl}
           </View>
         )}
+        {newLeadThreadButton}
         <View layout={{ flexGrow: 2 }} />
       </View>
       {threadRef === null || project === null ? null : (

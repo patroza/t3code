@@ -7,12 +7,13 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
+import { useApprovalHeading } from "../lead-threads/ApprovalHeading";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 
@@ -20,9 +21,11 @@ import { PendingApprovalCard } from "./PendingApprovalCard";
 export function ChildApproval({
   entry,
   staleNote,
+  heading,
 }: {
   entry: Pick<ChildThreadApproval, "thread" | "approval">;
   staleNote?: string;
+  heading?: ReactNode;
 }) {
   const gt = useGT();
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
@@ -30,7 +33,8 @@ export function ChildApproval({
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <View className="gap-2">
+    <View className={heading !== undefined ? "mx-3.5 my-2 gap-2" : "gap-2"}>
+      {heading}
       <PendingApprovalCard
         staleNote={staleNote}
         environmentId={entry.thread.environmentId}
@@ -76,6 +80,7 @@ export function ChildThreadApprovals({
   maxHeight: DerivedValue<number>;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const leadHeading = useApprovalHeading(threadRef);
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(280, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
   return (
@@ -90,11 +95,13 @@ export function ChildThreadApprovals({
             ])}
             className="mx-3.5 my-2 gap-2"
           >
-            <AppText className="font-t3-bold text-sm text-foreground">
-              <T>
-                Approval from <Var>{entry.title}</Var>
-              </T>
-            </AppText>
+            {leadHeading(entry) ?? (
+              <AppText className="font-t3-bold text-sm text-foreground">
+                <T>
+                  Approval from <Var>{entry.title}</Var>
+                </T>
+              </AppText>
+            )}
             <ChildApproval entry={entry} />
           </View>
         ))}

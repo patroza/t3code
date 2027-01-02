@@ -3,6 +3,8 @@ import type { UserInputAttachmentAnswerPayload } from "@t3tools/contracts/provid
 import { questionAnswerEntries } from "@t3tools/shared/questionAnswers";
 import { mSource, msg, type M } from "gt-i18n";
 
+import { markAgentAnswer } from "./agentAnswerFork.ts";
+
 export function userInputRequestQuestions(item: OrchestrationV2TurnItem | undefined) {
   return item?.type === "user_input_request" ? item.questions : undefined;
 }
@@ -26,7 +28,10 @@ export function getQuestionAnswerHistory(
       .filter(Boolean)
       .join(" · ") ||
     entries.flatMap((entry) => entry.attachments.map((file) => file.name)).join(", ");
-  return { entries, preview: preview.replace(/\s+/g, " ").trim() };
+  return {
+    entries,
+    preview: markAgentAnswer(answer, preview.replace(/\s+/g, " ").trim(), resolve),
+  };
 }
 
 export function getQuestionTextPreview(answer: UserInputAttachmentAnswerPayload): string {

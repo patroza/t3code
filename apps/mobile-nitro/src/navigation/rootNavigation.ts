@@ -175,6 +175,11 @@ export function canGoBackInActiveStack(): boolean {
   return active.stack.routes.length > minDepth;
 }
 
+/** Fork: the screen Back leads to, for the list that an answer was started from. */
+export function routeUnderActive(): string | null {
+  return activeTabEntry()?.stack.routes.at(-2)?.name ?? null;
+}
+
 /** Pops the active tab stack when a poppable screen is open. */
 export function goBackInActiveStack(): void {
   if (container === null || !container.isReady()) return;

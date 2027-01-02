@@ -22,6 +22,7 @@ import {
   splitUserMessageFileQuotes,
   withLiteralBareMarkers,
 } from "@t3tools/client-runtime/user-message";
+import { withSnoozeTellNotice } from "@t3tools/client-runtime/state/question-snooze";
 import { Link } from "@tanstack/react-router";
 import { SideThreadsOpenContext } from "../../hooks/useSideThreadTrigger";
 import { useThreadTitle } from "../../state/threadTitles";
@@ -119,6 +120,7 @@ import {
   userMessageFileLabel,
   writeVideoSize,
 } from "./TimelineUserMessageRow.logic";
+import { MessageSenderCaption } from "./MessageSenderCaption";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
@@ -749,7 +751,11 @@ function UserTimelineRow({
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
-  const userMessage = resolveUserMessagePresentation(row.message);
+  const userMessage = withSnoozeTellNotice(
+    row.message.id,
+    resolveUserMessagePresentation(row.message),
+    m,
+  );
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
@@ -1205,7 +1211,9 @@ function UserTimelineRow({
         >
           <T>Sent by T3 Code</T>
         </p>
-      ) : null}
+      ) : (
+        <MessageSenderCaption message={row.message} />
+      )}
       {/* The row's heading already names the guest for screen readers. */}
       {userMessage.guestName !== undefined ? (
         <div aria-hidden>

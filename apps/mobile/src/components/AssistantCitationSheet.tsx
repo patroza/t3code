@@ -10,7 +10,7 @@ import { T, useGT } from "gt-react-native";
 import { Platform, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOpenLinkedThread } from "../features/threads/useOpenLinkedThread";
-import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
+import { placeRequestAtom, quotePlace } from "@t3tools/client-runtime/state/question-place";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../state/atom-registry";
 import { environmentThreadDetails } from "../state/threads";
@@ -131,7 +131,7 @@ export function AssistantCitationSheet(props: {
                       ?.projection.visibleTurnItems ?? []),
               );
               const key = scopedThreadKey(target);
-              requestThreadMessageJump(key, target.messageId);
+              appAtomRegistry.set(placeRequestAtom, quotePlace(target, Date.now()));
               if (threadRef === null || key !== scopedThreadKey(threadRef)) {
                 openLinkedThread(target);
               }

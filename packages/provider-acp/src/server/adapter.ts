@@ -112,6 +112,8 @@ import {
   toAcpRequestError,
   type AcpMcpOverAcpBridge,
 } from "./mcpOverAcpBridge.ts";
+import { withDirenvRuntime } from "./direnvRuntime.ts";
+import { heldWakeHasWork } from "./heldWakeFork.ts";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -2918,7 +2920,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
-  const { flavor, selfInvocation: self } = options;
+  const { selfInvocation: self } = options;
+  const flavor = withDirenvRuntime(options.flavor);
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
   const resolveExecutable = yield* SpawnExecutableResolution;
   const hostPlatform = yield* HostProcess.Platform;
@@ -3744,6 +3747,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           readonly providerThreadId: ProviderThreadId;
         } | null>(null);
         const wakeBuffer = yield* Ref.make<Array<EffectAcpSchema.SessionNotification>>([]);
+        let lastSessionUpdateAt = 0;
         const noWakeReports = {
           reports: new Map<string, BackgroundWorkReport>(),
           offered: new Set<string>(),
@@ -8475,6 +8479,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         const handleSessionUpdate = Effect.fnUntraced(function* (
           notification: EffectAcpSchema.SessionNotification,
         ) {
+          lastSessionUpdateAt = yield* Clock.currentTimeMillis;
           const context = yield* Ref.get(activeTurn);
           const update = notification.update;
           if (
@@ -14136,12 +14141,29 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (
             followsAgentWorkState &&
             ((agentWork?.state === "running" && !activeForegroundTurn) ||
-              agentWork?.state === "requires_action" ||
-              agentRequests.size > 0)
+              agentWork?.state === "requires_action")
           )
             return true;
-          if ((yield* Ref.get(wakeBuffer)).length > 0) return true;
+          if (agentRequests.size > 0) return true;
           if (yield* Ref.get(continuationRequested)) return true;
+          if (
+            heldWakeHasWork({
+              buffer: yield* Ref.get(wakeBuffer),
+              quietMillis: (yield* Clock.currentTimeMillis) - lastSessionUpdateAt,
+              replyQuietLimit: ACP_OPEN_REPLY_QUIET_LIMIT,
+              toolQuietLimit: flavor.postSettleCommandHold?.timeout ?? "30 minutes",
+              isToolOpen: (merged) => {
+                const tool = flavor.normalizeToolCall?.(merged) ?? merged;
+                const status = extractSubagentUpdate(tool)?.status ?? toolStatus(tool.status);
+                return status === "pending" || status === "running" || status === "waiting";
+              },
+              // As in the post-settle hold, what outlives its prompt without being a command.
+              isTimer: (tool) =>
+                flavor.postSettleCommandHold?.isCommand(tool) === false &&
+                flavor.toolOutlivesPrompt?.(tool) === true,
+            })
+          )
+            return true;
           if (
             yield* hasRunningDetachedOutlivingCommands(rootSessionId, { excludeHoldExpired: true })
           )

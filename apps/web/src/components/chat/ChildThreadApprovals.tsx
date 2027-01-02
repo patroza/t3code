@@ -99,12 +99,14 @@ export function ChildApprovalBody({
   );
 }
 
-function ChildApproval({
+export function ChildApproval({
   entry,
   onOpenThread,
+  heading,
 }: {
   entry: ChildThreadApproval;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  heading?: ReactNode;
 }) {
   const gt = useGT();
   const childLink = (
@@ -118,9 +120,11 @@ function ChildApproval({
       className="rounded-lg border border-border bg-background p-3 text-xs"
     >
       <p className="mb-2 font-medium">
-        <T>
-          Approval needed from <Var>{childLink}</Var>
-        </T>
+        {heading ?? (
+          <T>
+            Approval needed from <Var>{childLink}</Var>
+          </T>
+        )}
       </p>
       <ChildApprovalBody entry={entry} />
     </section>
@@ -130,9 +134,11 @@ function ChildApproval({
 export function ChildThreadApprovals({
   threadRef,
   onOpenThread,
+  headingOf,
 }: {
   threadRef: ScopedThreadRef | null;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+  headingOf?: (entry: ChildThreadApproval) => ReactNode;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
   if (approvals.length === 0) return null;
@@ -147,6 +153,7 @@ export function ChildThreadApprovals({
           ])}
           entry={entry}
           onOpenThread={onOpenThread}
+          heading={headingOf?.(entry)}
         />
       ))}
     </div>

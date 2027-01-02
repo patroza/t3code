@@ -46,6 +46,7 @@ import {
 import type { ProviderChangeRequestSummary } from "@t3tools/source-control-core/server/PullRequestProvider";
 
 import type * as GitHubSchema from "../../schema/github.graphql.ts";
+import { toMergeVerdict } from "./mergeVerdictFork.ts";
 import type {
   TreeEntry,
   PullRequestCommitRollup,
@@ -1181,6 +1182,7 @@ export interface GitHubPullRequestSummary {
   /** Undefined when confirming an absent check requires another page. */
   readonly checksState: PullRequestChecksState | null | undefined;
   readonly mergeability: PullRequestMergeability;
+  readonly mergeAllowed?: boolean;
   /** Null means no stack; absent means not requested. */
   readonly stack?: PullRequestStackMembership | null;
 }
@@ -1237,6 +1239,7 @@ export function toPullRequestSummary(
     reviewDecision: toReviewDecisionWithReviews(pr.reviewDecision, verdictReviewsOf(pr)),
     checksState,
     mergeability: toMergeability(pr.mergeable),
+    ...toMergeVerdict(pr),
     ...("stack" in pr ? { stack: toStackMembership(pr) ?? null } : {}),
   };
 }
@@ -1428,6 +1431,7 @@ export function toPullRequestCore(
     mergedBy: toActor(pr.mergedBy),
     viewerAccess: {
       canWrite: toCanWrite(repository.viewerPermission),
+      ...(repository.viewerPermission === "ADMIN" ? { adminMerge: true } : {}),
       approvalAdvisory:
         repository.viewerPermission === "READ" || repository.viewerPermission === "TRIAGE",
       canDeleteBranch: toCanWrite(pr.headRepository?.viewerPermission) && pr.headRef !== null,
@@ -2187,6 +2191,7 @@ export function buildLabelRequest(labels: ReadonlyArray<string>): {
 }
 
 export interface GitHubViewerAccess {
+  readonly adminMerge?: boolean;
   readonly autoMergeAllowed: boolean;
   readonly canWrite: boolean;
   readonly canDeleteBranch?: boolean;
@@ -2210,6 +2215,7 @@ export function toViewerPermissions(
   return {
     autoMergeAllowed: repository.autoMergeAllowed,
     canWrite: toCanWrite(repository.viewerPermission),
+    ...(repository.viewerPermission === "ADMIN" ? { adminMerge: true } : {}),
     canDeleteBranch: toCanWrite(repository.pullRequest?.headRepository?.viewerPermission),
     canTriage: toCanTriage(repository.viewerPermission),
     ...toPullRequestViewerFields(repository.pullRequest),

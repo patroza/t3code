@@ -1,7 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { citationFromViewedThread } from "@t3tools/client-runtime/citation-source";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
+import { placeRequestAtom, quotePlace } from "@t3tools/client-runtime/state/question-place";
 import { fileQuotePreview } from "@t3tools/client-runtime/user-message";
 import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
@@ -148,9 +148,8 @@ export function goToCitedMessage(
     appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(current))?.projection
       .visibleTurnItems ?? [],
   );
-  const key = scopedThreadKey(citation);
-  requestThreadMessageJump(key, citation.messageId);
-  if (key === scopedThreadKey(current)) return;
+  appAtomRegistry.set(placeRequestAtom, quotePlace(citation, Date.now()));
+  if (scopedThreadKey(citation) === scopedThreadKey(current)) return;
   navigation.push("Thread", {
     environmentId: citation.environmentId,
     threadId: citation.threadId,

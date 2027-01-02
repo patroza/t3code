@@ -1,3 +1,5 @@
+import { withInstantAnswers } from "@t3tools/client-runtime/state/instant-answers";
+import { openRequestsOf, withOpenRequests } from "@t3tools/client-runtime/state/open-requests";
 import {
   createCaptainRequestAtoms,
   createRunningCaptainAtom,
@@ -54,10 +56,12 @@ export const olderSettledThreads = createOlderSettledThreadAtoms(
     hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   },
 );
-const threadCommands = createThreadEnvironmentAtoms(
-  connectionAtomRuntime,
-  threadFamilies.snapshotAtom,
-  environmentShell.commandHistoryAtom,
+const threadCommands = withInstantAnswers(
+  createThreadEnvironmentAtoms(
+    connectionAtomRuntime,
+    threadFamilies.snapshotAtom,
+    environmentShell.commandHistoryAtom,
+  ),
 );
 type Triage = "settle" | "unsettle" | "snooze" | "unsnooze" | "pin";
 /** The last one sent in each thread, until its reply. */
@@ -91,8 +95,9 @@ export const threadEnvironment = {
 };
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
-  environmentThreads.stateAtom,
+export const environmentThreadDetails = withOpenRequests(
+  createEnvironmentThreadDetailAtoms(environmentThreads.stateAtom),
+  (environmentId) => threadEnvironment.snapshotAtom(environmentId),
 );
 
 // The host can finish a message's run before its dispatch reply arrives. An ended run proves the
@@ -138,7 +143,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  pendingRequestsAtom: openRequestsOf(environmentThreadDetails).awakeRequestsAtom,
 });
 
 export const { captainRequestThreadsAtom, captainRequestsAtom, shownCaptainRequestAtom } =

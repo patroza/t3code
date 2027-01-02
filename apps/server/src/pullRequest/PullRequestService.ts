@@ -1,3 +1,5 @@
+import * as GitHubAuth from "@t3tools/source-control-github/server/appInstallationAuth";
+import { actionToken, checkAdminMerge } from "../github/GitHubActionHandlers.ts";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { parseDiffFilePaths } from "@t3tools/source-control-core/server/diffFileRevisions";
 import * as Cache from "effect/Cache";
@@ -19,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { mergeVerdictOf } from "@t3tools/contracts/mergeVerdictFork";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   PullRequestOperationError,
@@ -99,6 +102,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import type { SourceControlProviderContext } from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
+  type CheckedRemark,
   type ProviderArtifacts,
   type ProviderChangeRequest,
   type ProviderChangeRequestDetail,
@@ -114,6 +118,7 @@ import {
   type ProviderChangeRequestWatchFingerprint,
   type PullRequestProviderApi,
   type ProviderRepositoryRef,
+  type ReadRemarks,
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
@@ -296,6 +301,11 @@ export class PullRequestService extends Context.Service<
     readonly watchFingerprint: (
       input: PullRequestRef,
     ) => Effect.Effect<ProviderChangeRequestWatchFingerprint | null, PullRequestError>;
+    /** Fork: null where the host cannot say whose words a remark holds. */
+    readonly readRemarks?: (
+      input: PullRequestRef,
+      asks: Parameters<ReadRemarks>[1],
+    ) => Effect.Effect<ReadonlyArray<CheckedRemark> | null, PullRequestError>;
     readonly activity: (
       input: PullRequestRef,
       mode?: "conversation" | ProviderRemarkCursor,
@@ -736,6 +746,14 @@ function withRateLimitBackoff(
           listChangeRequestStats: wrap("listChangeRequestStats", api.listChangeRequestStats),
         }),
     getChangeRequest: wrap("getChangeRequest", api.getChangeRequest),
+    ...(api.getChangeRequestHeadSha === undefined
+      ? {}
+      : {
+          getChangeRequestHeadSha: interactive(
+            "getChangeRequestHeadSha",
+            api.getChangeRequestHeadSha,
+          ),
+        }),
     ...(api.forgetChangeRequestReads === undefined
       ? {}
       : { forgetChangeRequestReads: api.forgetChangeRequestReads }),
@@ -766,6 +784,7 @@ function withRateLimitBackoff(
             api.getChangeRequestWatchFingerprint,
           ),
         }),
+    ...(api.readRemarks === undefined ? {} : { readRemarks: wrap("readRemarks", api.readRemarks) }),
     // A long-lived feed, not a read: the quota guard would hold its lease for hours.
     ...(api.changeRequestEvents === undefined
       ? {}
@@ -2329,7 +2348,8 @@ const make = Effect.gen(function* () {
   const withRoutingCredential: PullRequestService["Service"]["withRoutingCredential"] = Effect.fn(
     "PullRequestService.withRoutingCredential",
   )(function* (input, operation) {
-    if (input.expectedAccountId === undefined) return yield* operation;
+    const personal = yield* actionToken;
+    if (input.expectedAccountId === undefined && personal === undefined) return yield* operation;
     const rejected = () =>
       new PullRequestOperationError({
         operation: "routeIdentity",
@@ -2339,19 +2359,29 @@ const make = Effect.gen(function* () {
     const api = yield* registry.get(project.api.kind);
     if (
       api?.withVerifiedCredential === undefined ||
-      input.host?.toLowerCase() !== project.host.toLowerCase()
+      (personal === undefined
+        ? input.host?.toLowerCase() !== project.host.toLowerCase()
+        : project.api.kind !== "github" || project.host.toLowerCase() !== "github.com")
     ) {
       return yield* rejected();
     }
-    const result = yield* api
+    const pin = personal === undefined ? undefined : GitHubAuth.clientPin(personal);
+    const verified = api
       .withVerifiedCredential(
         { cwd: project.project.workspaceRoot, host: project.host, repository: project.repository },
         (identity) =>
-          identity.accountId === input.expectedAccountId
+          (
+            pin
+              ? identity.credentialFingerprint === pin.credentialFingerprint
+              : identity.accountId === input.expectedAccountId
+          )
             ? operation.pipe(Effect.provideService(routingCredential, identity), Effect.result)
             : Effect.fail(rejected()),
       )
       .pipe(Effect.catchTags({ PullRequestProviderError: () => Effect.fail(rejected()) }));
+    const result = yield* pin === undefined
+      ? verified
+      : verified.pipe(Effect.provideService(GitHubAuth.PinnedGitHubCredential, pin));
     return yield* Effect.fromResult(result);
   });
 
@@ -2424,6 +2454,7 @@ const make = Effect.gen(function* () {
     ...(changeRequest.rebaseRequired === undefined
       ? {}
       : { rebaseRequired: changeRequest.rebaseRequired }),
+    ...mergeVerdictOf(changeRequest),
     ...(changeRequest.stack === undefined ? {} : { stack: changeRequest.stack }),
     ...(changeRequest.headSha?.trim() ? { headSha: changeRequest.headSha.trim() } : {}),
     ...(changeRequest.autoMergeEnabled === undefined
@@ -2842,6 +2873,7 @@ const make = Effect.gen(function* () {
           "runAction",
           input.action === "update-branch",
         ).pipe(
+          Effect.tap(checkAdminMerge(input, project.api.kind)),
           Effect.flatMap((viewer): Effect.Effect<ActionOutcome, PullRequestError> => {
             const stackRebase = input.stackNumber !== undefined && input.action === "update-branch";
             if (
@@ -2905,6 +2937,7 @@ const make = Effect.gen(function* () {
                       ? {}
                       : { expectedStackHeads: input.expectedStackHeads }),
                     ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
+                    ...(input.adminMerge ? { adminMerge: true } : {}),
                     ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
                     ...(input.updateMethod === undefined
                       ? {}
@@ -2974,15 +3007,21 @@ const make = Effect.gen(function* () {
       host: project.host,
     };
     // A low quota or a pause refuses the full read and so stops the write. Keep it that way.
+    // Fork (github-app-auth): only a full commit OID may skip the head read.
     const seen =
       typeof seenHead === "string" &&
+      /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(seenHead) &&
       project.api.admitsRead !== undefined &&
       (yield* project.api.admitsRead(ref));
     const head = seen
       ? seenHead
-      : (yield* project.api
-          .getChangeRequest({ ...ref, number: input.number })
-          .pipe(Effect.mapError(toPullRequestError(operation)))).headSha;
+      : yield* (
+          project.api.getChangeRequestHeadSha !== undefined
+            ? project.api.getChangeRequestHeadSha({ ...ref, number: input.number })
+            : project.api
+                .getChangeRequest({ ...ref, number: input.number })
+                .pipe(Effect.map((current) => current.headSha ?? null))
+        ).pipe(Effect.mapError(toPullRequestError(operation)));
     if (typeof head === "string" && isHeadSha(head, expected)) return head;
     return yield* new PullRequestOperationError({
       operation,
@@ -3250,6 +3289,16 @@ const make = Effect.gen(function* () {
       onFailure: (resolutionError) => ({ resolutionError }),
       onSuccess: () => ({}),
     });
+  });
+
+  const readRemarks: NonNullable<PullRequestService["Service"]["readRemarks"]> = Effect.fn(
+    "PullRequestService.readRemarks",
+  )(function* (input, asks) {
+    const { api, project, repository, host } = yield* requireProject(input);
+    if (api.readRemarks === undefined) return null;
+    return yield* api
+      .readRemarks({ cwd: project.workspaceRoot, repository, host, number: input.number }, asks)
+      .pipe(Effect.mapError(toPullRequestError("readRemarks")));
   });
 
   // Hosts permit reactions from any reader; reading the PR already checks access.
@@ -5392,6 +5441,7 @@ const make = Effect.gen(function* () {
             api.changeRequestEvents === undefined &&
             api.getChangeRequestChecks !== undefined,
         ),
+    readRemarks,
     watchFingerprint: credentialCached((input) =>
       Cache.get(watchFingerprintCache, refCacheKey(input)),
     ),

@@ -25,6 +25,7 @@ import {
   splitUserMessageFileQuotes,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
+import { withSnoozeTellNotice } from "@t3tools/client-runtime/state/question-snooze";
 import {
   isJsonToolText,
   threadReadTarget,
@@ -705,7 +706,7 @@ const AutomationMessage = memo(function AutomationMessage(props: {
     message.projectedItem?.item.type === "user_message"
       ? message.projectedItem.item.modelSwitch
       : undefined;
-  const presentation = resolveUserMessagePresentation(message);
+  const presentation = withSnoozeTellNotice(message.id, resolveUserMessagePresentation(message), m);
   const taskTitle = useScheduledTaskTitle(threadRef.environmentId, presentation.scheduledTaskId);
   const body = splitUserMessageFileQuotes(
     withSecretNames(presentation.text),
@@ -886,7 +887,7 @@ const UserMessage = memo(function UserMessage(props: {
       </View>
     );
   }
-  const presentation = resolveUserMessagePresentation(message);
+  const presentation = withSnoozeTellNotice(message.id, resolveUserMessagePresentation(message), m);
   const body = splitUserMessageFileQuotes(
     withSecretNames(
       withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []),

@@ -41,10 +41,13 @@ import type {
   PullRequestViewerPermissions,
   PullRequestVisibility,
 } from "@t3tools/contracts/pullRequest";
+import type { MergeVerdict } from "@t3tools/contracts/mergeVerdictFork";
 import {
   type SourceControlProviderKind,
   SourceControlProviderKind as SourceControlProviderKindSchema,
 } from "@t3tools/contracts/sourceControl";
+import type { ReadRemarks } from "./pullRequestRemarksFork.ts";
+export type * from "./pullRequestRemarksFork.ts";
 
 export class PullRequestProviderError extends Schema.TaggedError<PullRequestProviderError>()(
   "PullRequestProviderError",
@@ -92,7 +95,7 @@ export interface PullRequestProviderFailure {
   readonly accessHint?: string | undefined;
 }
 
-export interface ProviderChangeRequest {
+export interface ProviderChangeRequest extends MergeVerdict {
   readonly stack?: PullRequestStackMembership;
   readonly number: number;
   readonly title: string;
@@ -119,7 +122,7 @@ export interface ProviderChangeRequest {
   readonly visibility?: PullRequestVisibility;
 }
 
-export interface ProviderChangeRequestSummary {
+export interface ProviderChangeRequestSummary extends MergeVerdict {
   readonly number: number;
   readonly title: string;
   readonly url: string;
@@ -526,6 +529,11 @@ export interface PullRequestProviderApi {
     readonly number?: number;
   }) => Effect.Effect<void>;
 
+  /** Head commit SHA alone, for pinning writes without reading checks or workflow runs. */
+  readonly getChangeRequestHeadSha?: (
+    input: ProviderRepositoryRef & { readonly number: number },
+  ) => Effect.Effect<string | null, PullRequestProviderError>;
+
   readonly getChangeRequestPreview?: (
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<
@@ -571,6 +579,8 @@ export interface PullRequestProviderApi {
   readonly getChangeRequestArtifacts?: (
     input: ProviderArtifactsInput,
   ) => Effect.Effect<ProviderArtifacts, PullRequestProviderError>;
+
+  readonly readRemarks?: ReadRemarks;
 
   readonly getReviewThreadComments?: (
     input: ProviderRepositoryRef & {
@@ -667,6 +677,7 @@ export interface PullRequestProviderApi {
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
       /** Hosts that can pin a merge to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
+      readonly adminMerge?: boolean;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
       readonly updateMethod?: PullRequestUpdateMethod;
