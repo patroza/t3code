@@ -13,12 +13,18 @@ import {
   toggleSelection,
   type SelectionDraft,
 } from "./pullRequestSelection.ts";
+import { isForkSingleAssigneeTracker } from "./issueSelectionFork.ts";
 
 type Labelled = Pick<IssueDetail, "labels">;
 type Assigned = Pick<IssueDetail, "tracker" | "assignees">;
 
 function singleAssignee({ tracker }: Assigned) {
-  return tracker === "linear" || tracker === "jira" || tracker === "azure-devops";
+  return (
+    tracker === "linear" ||
+    tracker === "jira" ||
+    tracker === "azure-devops" ||
+    isForkSingleAssigneeTracker(tracker)
+  );
 }
 
 const sameLogin = (a: IssueActor, b: IssueActor) => a.login.toLowerCase() === b.login.toLowerCase();

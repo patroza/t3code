@@ -12,6 +12,10 @@ import {
 } from "@t3tools/issue-tracker-linear/shared/issueUrl";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
+import {
+  mayContainForkStandaloneIssueLink,
+  parseForkStandaloneIssueLink,
+} from "./issueLinksFork.ts";
 import type { EnvironmentProject } from "./state/shell.ts";
 
 type LinkProject = Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">;
@@ -61,10 +65,13 @@ function parseIssueLink(
   return null;
 }
 
-function parseStandaloneIssueLink(url: string) {
+function parseStandaloneIssueLink(url: string, trackers?: IssueTrackerConnectionList) {
   try {
-    const link = parseLinearIssueUrl(new URL(url));
-    return link === null ? null : { tracker: LINEAR_KIND, link };
+    const parsed = new URL(url);
+    const link = parseLinearIssueUrl(parsed);
+    return link === null
+      ? parseForkStandaloneIssueLink(parsed, trackers)
+      : { tracker: LINEAR_KIND, link };
   } catch {
     return null;
   }
@@ -82,7 +89,7 @@ const LINEAR_LINK_HINT_PATTERN = new RegExp(
 
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
-  return LINEAR_LINK_HINT_PATTERN.test(text);
+  return LINEAR_LINK_HINT_PATTERN.test(text) || mayContainForkStandaloneIssueLink(text);
 }
 
 /**
@@ -96,7 +103,7 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   trackers: IssueTrackerConnectionList | undefined,
   preferredProjectId: string | undefined,
 ): { readonly project: Project; readonly ref: IssueRef } | null {
-  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url);
+  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url, trackers);
   if (parsed === null || trackers === undefined) return null;
   const { tracker, link } = parsed;
   const accounts = new Set(

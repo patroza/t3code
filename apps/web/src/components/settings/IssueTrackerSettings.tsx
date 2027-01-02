@@ -21,6 +21,7 @@ import { issueTrackerEnvironment } from "../../state/issueTrackers";
 import { useProjects, useServerConfigs } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { JiraIcon, LinearIcon } from "../Icons";
+import { FORK_TRACKER_ICONS } from "../issue/multicaIconFork";
 import { cn } from "~/lib/utils";
 
 import { Badge } from "../ui/badge";
@@ -40,6 +41,7 @@ type TrackerIcon = ElementType<{ className?: string }>;
 const TRACKER_ICONS: Partial<Record<string, TrackerIcon>> = {
   jira: JiraIcon,
   linear: LinearIcon,
+  ...FORK_TRACKER_ICONS,
 };
 
 /**

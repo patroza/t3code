@@ -67,6 +67,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
+import { discoverForkStandaloneIssueUrl } from "./standaloneTrackersFork.ts";
 
 const DEFAULT_LIST_LIMIT = 50;
 const SCOPE_CONCURRENCY = 4;
@@ -1015,9 +1016,16 @@ const make = Effect.gen(function* () {
   const resolveUrl: IssueService["Service"]["resolveUrl"] = Effect.fn("IssueService.resolveUrl")(
     function* (url, preferredProjectId) {
       const recognized = sourceControlDefinitions.parseIssueUrl(url);
+      const standaloneTrackers = recognized === null ? yield* registry.standalone : [];
+      const initialStandalone =
+        recognized === null ? findStandaloneIssueUrl(standaloneTrackers, url) : null;
+      const gitHost =
+        recognized ?? (initialStandalone === null ? yield* parseOnProjectHost(url) : null);
       const standalone =
-        recognized === null ? findStandaloneIssueUrl(yield* registry.standalone, url) : null;
-      const gitHost = recognized ?? (standalone === null ? yield* parseOnProjectHost(url) : null);
+        initialStandalone ??
+        (gitHost === null
+          ? yield* discoverForkStandaloneIssueUrl(url, standaloneTrackers, bindings)
+          : null);
       const parsed =
         gitHost === null
           ? standalone
