@@ -186,7 +186,10 @@ it.effect("a session closed in the middle of its work resumes its own conversati
 
     const next = (yield* h.open).harness.session;
     assert.isTrue(yield* next.preparedCompactionBlocked!(h.applyInput.providerThread));
-    assert.isNull(yield* next.applyPreparedCompaction!(h.applyInput));
+    assert.strictEqual(
+      yield* next.applyPreparedCompaction!(h.applyInput),
+      h.applyInput.providerThread,
+    );
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 

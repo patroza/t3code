@@ -168,8 +168,32 @@ export function createLeadAsks(input: {
     return { asksOf, atom: (lead: ScopedThreadRef) => family(lead.environmentId)(lead.threadId) };
   };
   const { asksOf, atom: asksAtom } = createAsks(askedNow);
+  /** Follows a moved lead's confirmed continuation so its children stay listed under it. */
+  const followedParent = (
+    get: Atom.AtomContext,
+    parent: ScopedThreadRef,
+  ): ScopedThreadRef | undefined => {
+    let current = parent;
+    for (let steps = 0; steps < MAX_MOVES; steps++) {
+      const shell = get(input.threadIndexAtom(current.environmentId)).get(current.threadId);
+      if (shell === undefined || !isLeadThread(shell) || shell.handoff?.state !== "departed") {
+        return steps === 0 ? undefined : current;
+      }
+      const next: ScopedThreadRef = {
+        environmentId: shell.handoff.environmentId,
+        threadId: shell.handoff.threadId,
+      };
+      const target = get(input.threadIndexAtom(next.environmentId)).get(next.threadId);
+      if (target?.movedFrom === undefined || threadKey(target.movedFrom) !== threadKey(current)) {
+        return steps === 0 ? undefined : current;
+      }
+      current = next;
+    }
+    return current;
+  };
   return {
     asksAtom,
+    followedParent,
     /** The same for what the user put away. Its rows ask only that. */
     snoozedAsksAtom: createAsks(snoozedRow).atom,
     /** Adds the threads the user put under a lead to the tree, under the key `leadAsks` reads. */

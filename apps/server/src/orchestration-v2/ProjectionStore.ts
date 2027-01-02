@@ -138,6 +138,7 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import { dropsDelegatedTask } from "./ThreadMoveGuardFork.ts";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
@@ -1728,7 +1729,9 @@ function preserveRunRecordedFields(
       ? { explicitQueue: current.explicitQueue }
       : {}),
     // A captain can take over a thread mid-run, after a lifecycle write read the run.
-    ...(next.delegatedTaskId === undefined && current.delegatedTaskId !== undefined
+    ...(next.delegatedTaskId === undefined &&
+    current.delegatedTaskId !== undefined &&
+    !dropsDelegatedTask(next)
       ? { delegatedTaskId: current.delegatedTaskId }
       : {}),
     // Only a submission sets the output; a lifecycle write carries it as it was when read.
@@ -4005,7 +4008,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 requested_at = excluded.requested_at,
                 completed_at = excluded.completed_at,
                 payload_json = ${keepRecordedRunOutput(
-                  keepRecordedRunField(
+                  ((base) =>
+                    dropsDelegatedTask(event.payload)
+                      ? base
+                      : keepRecordedRunField(base, "$.delegatedTaskId"))(
                     keepRecordedRunField(
                       keepRecordedRunField(
                         keepRecordedRunField(
@@ -4016,7 +4022,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       ),
                       "$.explicitQueue",
                     ),
-                    "$.delegatedTaskId",
                   ),
                 )}
             `);
