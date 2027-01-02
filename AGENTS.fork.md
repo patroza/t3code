@@ -128,6 +128,10 @@ to `paths` in the app's `tsconfig.json`, for tests use `undeclaredImports()`
   something deployable changed. Merges made meanwhile share one candidate. Label a PR
   `release:now` only when a person asked for it to go out now. By hand:
   `gh workflow run fork-candidate.yml --ref fork/dev`.
+- The same run builds the server once (`Server Build`) and keeps `t3-server-SHA.tar.gz` for 14
+  days. Everybody can download it, so `scripts/fork-check-server-build.mjs` stops the run when the
+  build holds a key, a home folder, a tailnet name or a private address that the public source
+  doesn't.
 - A red candidate releases nothing, and its run summary names the merges since the last green one
   with the command that halves the range. Fix or revert on `fork/dev` with a `release:now` PR.
   Nothing can be released around a red merge, because a release contains every earlier merge.
