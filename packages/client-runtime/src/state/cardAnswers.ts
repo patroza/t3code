@@ -287,11 +287,32 @@ export function createCardAnswers(deps: {
     registry.get(cardDrafts.atom(thread, requestId));
   const isInUse = (runId: RunId) =>
     Object.values(registry.get(cardAnswerBoxesAtom)).some(({ edit }) => edit.runId === runId);
-  /** In the thread's message field, on the card, or in the box that answers the card. */
-  const isBegun = (thread: ScopedThreadRef, requestId: string) =>
-    begunDrafts(thread, requestId).length > 0 ||
-    begunIn(cardDraftsOf(thread, requestId)).length > 0 ||
-    boxAnswering(registry.get(cardAnswerBoxesAtom), requestId) !== null;
+  /** A field that was emptied keeps its "", while one that was never touched has none. */
+  const isTouched = (drafts: CardDrafts) =>
+    begunIn(drafts).length > 0 ||
+    Object.values(drafts).some(({ customAnswer }) => customAnswer !== undefined);
+  /** Files leave nothing behind when they are taken off an answer. */
+  const hadFiles = new Set<string>();
+  /**
+   * In the thread's message field, on the card, or in the box that answers the card. Also while it
+   * is empty for a moment: without its question, what is typed next would go out as a message.
+   */
+  const isBegun = (thread: ScopedThreadRef, requestId: string) => {
+    const inField = deps.threadDrafts(thread, requestId);
+    // A card's files are in its box, and leaving that empty gives the answer up.
+    if (
+      !isUserCardId(requestId) &&
+      Object.values(inField).some(({ attachmentCount = 0 }) => attachmentCount > 0)
+    ) {
+      hadFiles.add(requestId);
+    }
+    return (
+      hadFiles.has(requestId) ||
+      isTouched(inField) ||
+      isTouched(cardDraftsOf(thread, requestId)) ||
+      boxAnswering(registry.get(cardAnswerBoxesAtom), requestId) !== null
+    );
+  };
   registry.set(storedQuestionsSource, {
     phaseAtom: deps.connectionPhaseAtom,
     shellStatusAtom: deps.shellStatusAtom,

@@ -1422,6 +1422,12 @@ it("keeps the card of a begun answer, and only that, while the server is away", 
   test.written.set(runId, { text: "Half an answer", files: [] });
   test.cards.leaveBox(lead);
   expect(isShown()).toBe(true);
+  // Emptied to write it anew. Leaving the box like that gives the answer up.
+  test.cards.openBox(lead, { thread, request, questionId: "answer", fromList: false });
+  test.written.delete(runId);
+  expect(isShown()).toBe(true);
+  test.cards.leaveBox(lead);
+  expect(isShown()).toBe(false);
 
   // Started again without a connection, the text is read a moment after the first look.
   const next = setup(accepted, offline);
@@ -1430,6 +1436,57 @@ it("keeps the card of a begun answer, and only that, while the server is away", 
   expect(next.registry.get(own)?.userCards).toEqual([]);
   next.cards.start();
   await vi.waitFor(() => expect(next.registry.get(own)?.userCards).toHaveLength(1));
+});
+
+it("keeps a question in the message field while its answer is written anew offline", () => {
+  const id = RuntimeRequestId.make("in-field");
+  const asked = { ...open("later"), id };
+  const isOver = Atom.make(false).pipe(Atom.keepAlive);
+  const details = withOpenRequests(
+    {
+      pendingRequestsAtom: (_ref: typeof thread) => Atom.make<PendingThreadRequests | null>(null),
+      stateAtom: () => Atom.make({ status: "cached" as const }),
+      updatedAtAtom: () => Atom.make(null),
+      structureValueAtom: () => Atom.make(null),
+    },
+    () =>
+      Atom.make((get) => ({
+        threads: [
+          {
+            ...v2ThreadShell,
+            pendingRuntimeRequest: get(isOver)
+              ? null
+              : {
+                  id,
+                  kind: "user_input",
+                  createdAt: DateTime.makeUnsafe(createdAt),
+                  open: [asked],
+                },
+          },
+        ],
+      })) as unknown as Atom.Atom<OrchestrationV2ShellSnapshot>,
+  );
+  const returns = Atom.make(1).pipe(Atom.keepAlive);
+  const test = setup(accepted, { connected: false, returns });
+  const inThread = details.pendingRequestsAtom(thread);
+  const isShown = () => {
+    test.registry.update(returns, (count) => count + 1);
+    return test.registry.get(inThread)?.userInputs.length === 1;
+  };
+  expect(isShown()).toBe(false);
+  for (const customAnswer of ["Only on Fri", "", "Any day"]) {
+    test.inField.set(id, { answer: { customAnswer } });
+    expect(isShown()).toBe(true);
+  }
+  // A file alone is an answer too, and taking it off leaves no draft at all.
+  test.inField.clear();
+  expect(isShown()).toBe(false);
+  test.inField.set(id, { answer: { attachmentCount: 1 } });
+  expect(isShown()).toBe(true);
+  test.inField.clear();
+  expect(isShown()).toBe(true);
+  test.registry.set(isOver, true);
+  expect(isShown()).toBe(false);
 });
 
 it("a snoozed question that ends elsewhere still turns what was written into a message", () => {
