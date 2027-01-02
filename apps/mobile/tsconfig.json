@@ -4,6 +4,14 @@
     "allowImportingTsExtensions": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true
+    "noImplicitOverride": true,
+    "paths": {
+      // Packages in pnpm's shared store cannot see types they do not declare.
+      "react": ["./node_modules/@types/react/index"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-dom": ["./node_modules/@types/react-dom/index"],
+      "react-dom/*": ["./node_modules/@types/react-dom/*"],
+      "@react-navigation/core": ["../../node_modules/.pnpm/node_modules/@react-navigation/core"]
+    }
   }
 }

@@ -9,7 +9,12 @@
     "erasableSyntaxOnly": false,
     "jsx": "react-jsx",
     "lib": ["ESNext", "DOM"],
-    "types": []
+    "types": [],
+    "paths": {
+      // Packages in pnpm's shared store cannot see the React types this app installs.
+      "react": ["./node_modules/@types/react/index"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
   },
   "include": ["src", "scripts"]
 }

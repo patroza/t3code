@@ -1,0 +1,705 @@
+{
+  "da1ad3fb996c4c30": "Odpowiedz samodzielnie",
+  "244d40554d372410": "To pytanie jest zamknięte. Odpowiedź nie została wysłana. ✕ zamienia ją w wiadomość.",
+  "e43bcbd6c88b6a2a": ["Odpowiedź na: ", ["question"]],
+  "afb07ff43a8a44ab": ["Odpowiedź „", ["option"], "” na: ", ["question"]],
+  "0c0e07de9f72217e": "Wróć do zwykłej wiadomości",
+  "e72fde0355deef79": "Wyślij odpowiedź",
+  "80f7630ac601bc2b": "Pokaż w rozmowie",
+  "8f1a2389b4177224": ["Otwórz pytanie: ", ["line"]],
+  "16dc0a75ca7d53e2": "Nie znaleziono tej wiadomości w rozmowie",
+  "f21fecfafa0f1279": "Oczekuje na wysłanie",
+  "edb27978bbcf0233": "Cofnij",
+  "e2db01cec7ce378d": "Podsumowanie",
+  "720f25616c25c759": "Co mnie ominęło?",
+  "6e42a4e913e182a4": "Ukryj podsumowanie",
+  "6fa53b4a7534e09b": "Regularne raporty",
+  "de6d53cdc666ad24": ["Regularne raporty: ", ["pace"]],
+  "643ddfd975bc9612": "Szybkie dodawanie",
+  "a92c74a00136f85a": ["Szybkie dodawanie, oczekuje: ", ["count"]],
+  "94f315f0f7536df0": "To urządzenie nie mogło zapisać wiadomości. Twój tekst nadal tu jest.",
+  "2db47c7f2ef37043": "Wybierz wątek prowadzący",
+  "d3b725b9ba4b87ba": "Myśl, zadanie, zrzut ekranu…",
+  "a74d7a68715bb43d": "Brak połączenia. Wiadomość zostanie wysłana, gdy komputer się połączy.",
+  "3187fb3e64f60ef0": "Dodaj obrazy",
+  "f9b708f6c037b2b7": ["Oczekuje na ", ["lead"]],
+  "3da518e295deeb0d": "Edytuj",
+  "518a515747ed47cb": "Tutaj pojawią się wątki uruchomione przez prowadzącego.",
+  "abbb3161e8223d98": "Ukryj własną pracę wątku prowadzącego",
+  "f459607f63fb4903": "Pokaż własną pracę wątku prowadzącego",
+  "2fdd5ce45936fe75": "Pytanie do Ciebie",
+  "cc0b43d7283a7ce9": "Czeka na coś, co możesz zrobić tylko Ty.",
+  "06d8268516f82d24": "Workflow na jego komputerze czeka na Twoją odpowiedź.",
+  "b81daff902d87761": "Poprzednie pytanie",
+  "8c11569d8dc73d24": [["index"], " z ", ["count"]],
+  "5df4ae7aee07f400": "Następne pytanie",
+  "4b4347a583a51a97": "Potrzebuje Ciebie",
+  "6643fa315f3a9bb4": "Teraz nic się nie dzieje.",
+  "57788d155c9aa913": "Nowy wątek prowadzący",
+  "82e7fb284046b02f": "Nie udało się odłożyć pytania",
+  "ad5f537b2742ba1f": "Odłóż i powiadom wątek · To nie odpowiedź",
+  "2599197bf5c7f520": "Kontynuuje inne zadania; to nie jest odpowiedź",
+  "3acf49a03e021336": "Odłóż pytanie",
+  "1b9fa2cc86bdb137": "Nie udało się przywrócić pytania",
+  "5d941e754e3b1b2f": "Uśpione",
+  "67651f74df159cb7": "Wątek powiadomiony",
+  "b998a797a70a7555": "Nie udało się zaktualizować wątku prowadzącego",
+  "0ac30a624daf1f25": "Ten wątek prowadzący już nie istnieje.",
+  "0c2408352fbf45df": "Nie udało się wysłać wiadomości.",
+  "8aad7fe2a3a2a681": ["Nie udało się wysłać do ", ["lead"]],
+  "abe2ef6ea80fad54": "Wiadomość wróciła do szybkiego dodawania.",
+  "8a04351c1c6977cb": "Ta wiadomość jest już wysyłana.",
+  "b5f85ff916789856": "Do wątku prowadzącego",
+  "6fa5007a6d5f7dc2": "Nie udało się zapytać wątku prowadzącego",
+  "d9f2026c04e5dde9": "Scal jako administrator",
+  "d0bd49a7b51ea82d": "Pominąć wymagane recenzje, kontrole i kolejkę scalania?",
+  "f3e1b519bac6935c": "Działania na PR-ach GitHub na tym urządzeniu",
+  "b71a331e44fbecbd": "Wysyła Twój token do wybranego serwera przy działaniach na PR-ach i sprawdzaniu uprawnień na GitHub.com. Kontrole w tle używają konta serwera.",
+  "c6ccd6adb1eecab8": "Zapisano. Wpisz nowy token, aby go zastąpić",
+  "93feeede8aa09e82": "Osobisty token dostępu",
+  "f3884f4e29e50718": "Zaloguj przez GitHub",
+  "21acacd3d18b43a5": "Skopiuj kod i otwórz GitHub",
+  "e0c923ae93cca5ea": "Połączono z GitHub",
+  "863b77e7fe9c78c6": "Logowanie do GitHub nie powiodło się. Spróbuj ponownie.",
+  "ebb4217c774f2306": "Dane logowania serwera",
+  "0831af80e09befc9": "Przenieś razem z jego wątkami…",
+  "5c78ea36b55f3eba": "Pokaż przenoszenie",
+  "635775cc5ba36778": "Wątki przenoszą się z rozmową i kodem, także z niezatwierdzonymi zmianami. Pozostawione kopie stają się tylko do odczytu.",
+  "b7e516bfb83821e4": "Przenieś na",
+  "3b76dbf2d6f2743f": "Co się przenosi",
+  "20081e4d6efb3209": [["name"], ", wybrano"],
+  "fa7d3cddfedbba78": ["Projekt dla wątków na ", ["machine"]],
+  "a9040b9c218bf5e7": "Dodaj tam projekt",
+  "eef559e1fd1b2b7a": "Lider",
+  "69c66d062b9f0648": ["Zostaje na ", ["machine"]],
+  "5052e3f0a358c82a": ["Wkrótce przeniesie się na ", ["machine"]],
+  "ff2467a9f365a60d": "Do tego czasu nie zaczyna nowej tury. Nowe wiadomości czekają i przenoszą się razem z nim.",
+  "15b6b31e1bad4bbe": "1 plik",
+  "77160d499a814870": [["count"], " plików"],
+  "77c66060c64338f3": "Twoja odpowiedź nie została wysłana",
+  "d5d33a49c91a61b5": "Nie wysłano: na to pytanie już odpowiedziano albo je wycofano.",
+  "c37cfca8e204dc7c": "Odpowiedź niewysłana: jej wątku nie ma na liście",
+  "c1e04ee240740d68": "Ten wątek został przeniesiony na inny komputer. Odpowiedz na jego pytanie tam.",
+  "5ddade4fe685db07": "Nie udało się wysłać odpowiedzi.",
+  "478146a89eb4dd1d": ["Już niezałączone: ", ["files"]],
+  "9562adf61ceedeec": "Brak połączenia z serwerem. Odpowiedź zostanie wysłana, gdy wróci.",
+  "2d6e452047110e7f": "Obrazy są jeszcze przesyłane.",
+  "e60866d059861ba2": "Serwer jeszcze nie podał, czy to urządzenie może odpowiadać.",
+  "e6fa9c10c9207341": "Serwer jeszcze nie potwierdził odpowiedzi. To urządzenie nadal próbuje.",
+  "e27dddaf8402b3c4": "Serwer jeszcze się wczytuje. Odpowiedź zostanie wysłana zaraz potem.",
+  "71ab1c31d344a13c": "Odpowiedzi niewysłane: ich serwer został usunięty",
+  "81c6d70a53719e40": "Nie wysłano: aplikacja została zamknięta przed przesłaniem obrazów. Sprawdź je i odpowiedz ponownie.",
+  "72ff747e29619182": "Nie wysłano: obrazy wymagają połączenia. Odpowiedź nadal jest w polu wiadomości.",
+  "cd2a41f216cb3f27": "Nie udało się przesłać obrazów.",
+  "6fc5633eb3e02a15": "Obraz jest jeszcze przygotowywany. Spróbuj ponownie.",
+  "22d221d53ba82d19": "Połączenie zostało utracone przed potwierdzeniem. Zdecyduj ponownie.",
+  "2a4819f61d7e87ea": "Nie wysłano: brak połączenia. Zdecyduj ponownie później.",
+  "f5b2ea0e3dcc64fb": "Serwer tego nie potwierdził. Zdecyduj ponownie, jeśli nadal jest otwarte.",
+  "ade88bec7c02e984": "Sprawdź w wątku, czy Twoja decyzja została uwzględniona.",
+  "e842b6ae62f785a9": "To nie było już otwarte.",
+  "1ee6b37fe433061d": "To zostało już odrzucone.",
+  "2f505e8639657825": "To zostało już zatwierdzone.",
+  "35e69a6d0e44fc20": "To zostało już rozstrzygnięte lub wycofane",
+  "81fccddc24520010": "Twoja decyzja nie została uwzględniona",
+  "649680a3f4cc0e37": "To pytanie jest zamknięte, więc odpowiedź nie została wysłana. Nadal tu jest.",
+  "fde18c6f8b0427f7": "Nagranie jeszcze się nie zakończyło. Najpierw je zatrzymaj.",
+  "d45f9093f75d8fa1": "Jego folder nie jest repozytorium Git albo nie ma jeszcze żadnego commita.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " wątek"],
+        "few": [["count"], " wątki"],
+        "many": [["count"], " wątków"],
+        "other": [["count"], " wątku"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " z ", ["total"], " wątków"],
+  "9132c4a40d14f8e7": [
+    "Zostaje na ",
+    ["machine"],
+    ": ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " starsza wiadomość"],
+        "few": [["count"], " starsze wiadomości"],
+        "many": [["count"], " starszych wiadomości"],
+        "other": [["count"], " starszej wiadomości"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Zostaje na ", ["machine"], ": pliki ignorowane przez Git."],
+  "0018cccbb2cfc7f4": ["Zostaje na ", ["machine"], ": obrazy i pliki w wiadomościach."],
+  "70dc4d4c22904743": "Wątek bez znanego tytułu",
+  "ed39677ee9239b06": "Zostaje na innym komputerze",
+  "47c47916c46c9322": "Jego komputer nie potwierdził, że nadal tu należy.",
+  "72ef5cba32924076": [["machine"], " – brak potwierdzenia, że nadal tu należy."],
+  "8e27feb13afa18d9": [
+    "Komputer wątku ",
+    ["title"],
+    " nie potwierdził, że ten wątek nadal tu należy."
+  ],
+  "94d36bbb141b8d89": [["machine"], " – brak potwierdzenia, że ", ["title"], " nadal tu należy."],
+  "987ffa3c28ace030": ["Z ", ["machine"], " na ", ["place"]],
+  "dfc7a40462acfd5d": ["Przenoszenie ", ["title"], " na ", ["place"]],
+  "ad57a44ed43a271a": ["Przeniesiono na ", ["place"]],
+  "f5b5396031ce2850": ["Częściowo przeniesiono na ", ["place"]],
+  "7448849efa0aea7e": ["Zatrzymano przenoszenie na ", ["place"]],
+  "61441f547b5f858c": ["Nie przeniesiono na ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Przenoszenie ", ["count"], " wątku na ", ["place"]],
+        "few": ["Przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "many": ["Przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "other": ["Przenoszenie ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Przeniesiono ", ["count"], " wątek na ", ["place"]],
+        "few": ["Przeniesiono ", ["count"], " wątki na ", ["place"]],
+        "many": ["Przeniesiono ", ["count"], " wątków na ", ["place"]],
+        "other": ["Przeniesiono ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": ["Przeniesiono ", ["moved"], " z ", ["count"], " wątków na ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Zatrzymano przenoszenie ", ["count"], " wątku na ", ["place"]],
+        "few": ["Zatrzymano przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "many": ["Zatrzymano przenoszenie ", ["count"], " wątków na ", ["place"]],
+        "other": ["Zatrzymano przenoszenie ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Nie przeniesiono ", ["count"], " wątku na ", ["place"]],
+        "few": ["Nie przeniesiono ", ["count"], " wątków na ", ["place"]],
+        "many": ["Nie przeniesiono ", ["count"], " wątków na ", ["place"]],
+        "other": ["Nie przeniesiono ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "b2411cf5fed82fd2": "Czeka, aż skończą jego subagenci",
+  "e89de3c42d10eee8": ["Już nie na ", ["machine"]],
+  "e10f6ebe7222a81b": ["Nie rozpoczęto na ", ["machine"]],
+  "847e1063bba2c785": [["machine"], ": brak połączenia"],
+  "af575f62d404f2af": "Nie udało się przenieść",
+  "543f899ab0683d16": ["Wstrzymano, aż ", ["place"], " odpowie"],
+  "239fa5c9632e1335": ["Przenoszenie na ", ["place"], "…"],
+  "06b6618cfc2df6a5": "Czeka na twoją odpowiedź",
+  "f183e5ee0e30d2ad": "Przeniesienie czeka, aż odpowiesz w tym wątku.",
+  "d053b2676c5ffa49": "Kończy swoją turę",
+  "40f4f3d2d43ff3b3": ["Pracuje od ", ["time"]],
+  "dada7911584850ff": ["Pracuje dalej na ", ["machine"]],
+  "4ba6c6745f138052": "Wstrzymany, aż pozostałe skończą",
+  "6e091eb76f054db7": "Wkrótce się przeniesie",
+  "f25836a5ce185d11": ["Przeniesie się po: ", ["title"]],
+  "c62ab7cede6c923a": "Nowy od rozpoczęcia, więc nie należy do tego przenoszenia.",
+  "3efe509556dc41db": [
+    ["title"],
+    " był właśnie przenoszony i może już być na ",
+    ["place"],
+    ". Czeka, żeby nigdy nie działał podwójnie."
+  ],
+  "7c96f5a62c7ca285": "Jeśli zatrzymasz, nieprzeniesiony wątek zostanie tam, gdzie jest.",
+  "2f635bb1623ced0b": [
+    "Jeśli zatrzymasz, nieprzeniesione wątki (",
+    ["count"],
+    ") zostaną tam, gdzie są."
+  ],
+  "29001049547e457c": [
+    "To, co przeniesiono, zostaje na ",
+    ["place"],
+    " i nadal raportuje swojemu liderowi."
+  ],
+  "461d39f98440aaec": "Wiadomości, które czekały, ruszą wtedy, z wyjątkiem wstrzymanych.",
+  "107852318473379a": "To, czego nie udało się przenieść, pracuje dalej na miejscu i nadal raportuje swojemu liderowi.",
+  "b43a8f6b5d8860ed": [
+    "Ta aplikacja nie jest połączona z ",
+    ["machines"],
+    ". Tamtejsze wątki mogą jeszcze zostać przeniesione na ",
+    ["place"],
+    "."
+  ],
+  "64cdfcc1588521f1": [["place"], " nie odpowiada"],
+  "03decfcac2bb43dd": ["Przenoszenie będzie kontynuowane samo, gdy ", ["place"], " wróci."],
+  "9c4dcf852beca433": ["Przeniesiono ", ["moved"], " z ", ["total"]],
+  "4529d33717ce0510": ["Gotowe: przeniesiono ", ["moved"], " z ", ["total"]],
+  "feac8a665223dec4": ["Kończenie: nadal pracuje ", ["count"], " z ", ["total"]],
+  "5519f6af3b7993c9": ["Przenoszenie: przeniesiono ", ["moved"], " z ", ["total"]],
+  "2379eb97cd1a2d68": [
+    "Oczekiwanie, aż ",
+    ["title"],
+    " zakończy turę. W tym czasie przenoszone wątki nie zaczynają nowej. Nowe wiadomości czekają i przenoszą się razem z nimi."
+  ],
+  "6fb1c5ec57f05094": [
+    "Liczba wątków, które muszą zakończyć turę: ",
+    ["count"],
+    ". W tym czasie przenoszone wątki nie zaczynają nowej. Nowe wiadomości czekają i przenoszą się razem z nimi."
+  ],
+  "1a9936e5b0c38c5f": [
+    "Oczekiwanie, aż ",
+    ["title"],
+    " zakończy turę. Nowe wiadomości czekają i przenoszą się razem z nim."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Liczba wątków, które muszą zakończyć turę: ",
+    ["count"],
+    ". Nowe wiadomości czekają i przenoszą się razem z nimi."
+  ],
+  "fff7c923551dab70": ["Rozpocznij na ", ["machines"]],
+  "2392a3aff89b00c3": ["Zatrzymaj, zostaw ", ["count"], " na ", ["machine"]],
+  "08e015ea4f2d7749": ["Zatrzymaj, zostaw ", ["count"], " na miejscu"],
+  "29bb38800e651e89": "Zatrzymaj tury i przenieś teraz",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Zatrzymać ", ["count"], " trwającą turę?"],
+        "few": ["Zatrzymać ", ["count"], " trwające tury?"],
+        "many": ["Zatrzymać ", ["count"], " trwających tur?"],
+        "other": ["Zatrzymać ", ["count"], " trwającej tury?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": to, nad czym agent właśnie pracuje, przepadnie, razem z uruchomionymi poleceniami i podagentami. Dotychczasowa rozmowa i kod przeniosą się także. Po przeniesieniu agent dowie się o tym i sam będzie kontynuować."
+  ],
+  "2a0f3a6da283f667": "Czekaj dalej",
+  "04a9d614c5f42031": "Zatrzymaj i przenieś",
+  "46d2df0534a0508e": "Wybierz ponownie",
+  "da520b96b652f9d4": ["Teraz na ", ["machine"]],
+  "aa28d99a6f49bd39": "Wątki właśnie się zmieniły, więc nic nie rozpoczęto. Sprawdź listę i spróbuj ponownie.",
+  "355c8660a703d88f": "Nie udało się przenieść wątków.",
+  "de0dadded2d808b3": "Nowy od otwarcia tego okna.",
+  "c23cc784007ea8ac": "Pracuje. Przeniesienie czeka na koniec tury.",
+  "50ebef22f7c0efe5": "Czeka na twoją odpowiedź. Przeniesienie czeka na koniec tury.",
+  "ebd78056abdc17e4": "Pracuje. Przeniesie się po zakończeniu tury.",
+  "68509e8168607094": "Czeka na twoją odpowiedź. Przeniesie się po zakończeniu tury.",
+  "c0c5c8673e99f12f": "Dlatego zostaje, chyba że go wybierzesz.",
+  "73e459cdb8fd2e4a": [
+    "Jego powiązanie z ",
+    ["parent"],
+    " może nie zostać zaktualizowane, bo ",
+    ["from"],
+    " nie może nic zmienić na jego komputerze."
+  ],
+  "0c2868d1998af7ae": "Tylko ten lider",
+  "d010c5cf3d6538c2": "Tylko ten wątek",
+  "b51f211e031f7c1b": ["Także jego wątki na ", ["machine"]],
+  "4e5fdbf162236fb1": "Wszystkie jego wątki, wszędzie",
+  "c1b5a80e24894a30": "Wybierz wątki",
+  "0dbe8ea295c305b2": "Wątki zmieniły się od otwarcia tego okna.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " jest nowy."],
+        "few": [["count"], " są nowe."],
+        "many": [["count"], " jest nowych."],
+        "other": [["count"], " jest nowego."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Już ich tu nie ma: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Wciąż czekam na odpowiedź o wątkach na: ", ["machines"], "…"],
+  "a46ab664f242f00d": [["title"], " zostaje i nadal raportuje do: ", ["parent"], "."],
+  "0d2943de40d66046": "Wątki, które zostają, nadal raportują swojemu liderowi.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " nie jest połączony z ",
+    ["machine"],
+    ". Tamtejsze wątki, które nadal tu należą, mogą raportować, ale tylko gdy ",
+    ["from"],
+    " jest włączony, a ich lider nie może nimi kierować."
+  ],
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " nie jest połączony z ",
+    ["machine"],
+    ". Tamtejsze wątki mogą nadal raportować, ale tylko gdy ",
+    ["from"],
+    " jest włączony, a ich lider nie może nimi kierować."
+  ],
+  "2e446a706d876978": [
+    "Nie pokazano: ",
+    ["titles"],
+    ". Powiązanie z wątkiem nadrzędnym jest tam nieaktualne albo wskazuje komputer, którego ta aplikacja nie widzi."
+  ],
+  "655417a81dda68e3": "Przeniesiony wątek dostaje nowy identyfikator. Uprawnienia, które inne narzędzia nadały staremu identyfikatorowi, nie przechodzą.",
+  "602d4a9fcb8d72e0": "Przeniesione wątki dostają nowe identyfikatory. Uprawnienia, które inne narzędzia nadały starym identyfikatorom, nie przechodzą.",
+  "a6dc48c5eab922b7": [
+    "Wiadomość do ",
+    ["title"],
+    " nadal czeka na wysłanie z tego urządzenia. Najpierw ją wyślij lub odrzuć."
+  ],
+  "f502b95be30aac2e": "Komputer wybrany do tego przeniesienia nie jest połączony. Wybierz inny.",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Przenieś ", ["count"], " wątek na ", ["place"]],
+        "few": ["Przenieś ", ["count"], " wątki na ", ["place"]],
+        "many": ["Przenieś ", ["count"], " wątków na ", ["place"]],
+        "other": ["Przenieś ", ["count"], " wątku na ", ["place"]]
+      }
+    ]
+  ],
+  "1bb7680e323a9e24": [
+    "Wątki na ",
+    ["machines"],
+    " najpierw się wstrzymują: każdy kończy bieżącą turę i nie zaczyna nowej. Gdy wszystkie na danej maszynie skończą, przenoszą się i kontynuują tam."
+  ],
+  "1f2af75eb913d69f": "Wątek najpierw się wstrzymuje: kończy bieżącą turę i nie zaczyna nowej. Potem przenosi się i kontynuuje tam.",
+  "000953a446b8351c": "Te wątki najpierw się wstrzymują: każdy kończy bieżącą turę i nie zaczyna nowej. Gdy wszystkie skończą, przenoszą się i kontynuują tam.",
+  "80d51bfa9816e393": [
+    "Na ",
+    ["machines"],
+    " może być więcej wątków, których ta aplikacja nie widzi."
+  ],
+  "519e3655d9ab463c": [
+    "Na innych komputerach może być więcej wątków. Aby je tu zobaczyć, zaktualizuj T3 Code na ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Na innych komputerach może być więcej wątków, których ta aplikacja nie widzi.",
+  "ea0773c081002859": "Sprawdzanie, czy można go przenieść…",
+  "b1ea3a90eef4aaa9": ["Jest już na ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Nie można przenieść. Ta aplikacja nie jest połączona z jego komputerem.",
+  "b43fb573a98a8d29": ["Nie można przenieść. Ta aplikacja nie jest połączona z ", ["machine"], "."],
+  "fd184c881052a5c2": ["Nie można przenieść. Najpierw zaktualizuj T3 Code na ", ["machine"], "."],
+  "0cfc611f6d4b2b94": [
+    "Nie można przenieść. ",
+    ["machine"],
+    " nie jest połączony z ",
+    ["destination"],
+    "."
+  ],
+  "d916d08c3084f85b": [
+    "Nie można przenieść. Połączenie z ",
+    ["machine"],
+    " do ",
+    ["destination"],
+    " wygasło."
+  ],
+  "2c5b3a6d3b73848e": [
+    "Nie można przenieść. Połączenie z ",
+    ["machine"],
+    " do ",
+    ["destination"],
+    " jest tylko do odczytu."
+  ],
+  "381c4c0208c14607": [
+    "Teraz nie można przenieść. ",
+    ["destination"],
+    " nie odpowiada na wywołania z ",
+    ["machine"],
+    "."
+  ],
+  "7c42275739f4f0b4": "Nie można przenieść. Jego folder nie jest repozytorium Git.",
+  "6e9df8b643621cf8": "Nie można przenieść. Przybył przez ograniczone połączenie. Najpierw zmień go w zwykły wątek.",
+  "52f40813acddb906": "Nie można przenieść. Jest zarchiwizowany.",
+  "e39fce1a8230c33d": ["Przeniósł się na ", ["place"], "."],
+  "787fc9dddb4c7fdc": "Już się przenosi.",
+  "5c7db24602b29292": "Już go tam nie ma.",
+  "66a8acf4b6c2ef79": ["Najpierw wybierz jego projekt na ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["Nie można przenieść. ", ["reason"]],
+  "b599bc1ac49dd940": "Nie udało się odczytać tokenu GitHub na tym urządzeniu.",
+  "9be82608fe3bdf9e": "Zaktualizuj ten serwer, aby używać osobistego tokenu GitHub do działań na PR-ach.",
+  "030bedd3e6cfd5cc": ["Napisano ", ["count"], " min temu"],
+  "dd5efdddddd6da73": ["Napisano ", ["count"], " godz. temu"],
+  "6481c7a6b099ae37": ["Napisano ", ["count"], " dni temu"],
+  "498919a0542a5d2b": "Cel",
+  "00bbfdf5e258e2a7": "Twoje decyzje",
+  "78e7cccf9c0eddea": "Przekazane przez innych, nie powiedziane tutaj",
+  "abf3fdbc383aa365": "Staje się regułą lint lub testem",
+  "6433592d313b2f51": "Twoje życzenia pilnowane przez automatyczne sprawdzenie",
+  "045f41f4d52165fc": "Pilnowane przez sprawdzenie, twoja zgoda przekazana przez innych",
+  "283503c969f382f8": "Obiecane tobie",
+  "b8588ea30fd2e316": "Zasady i ograniczenia",
+  "916d651290c896fc": "Gotowe, gdy",
+  "205b14582f4ddf74": "Otwarte pytania",
+  "c5c1bceea2ab8bc2": "Twoje pozostałe wiadomości",
+  "2b94a27eac058d2c": ["Twoje starsze wiadomości, których jeszcze brakuje: ", ["count"]],
+  "2c263f1a5d684292": "Aby je poprawić, powiedz liderowi.",
+  "08fc96b31db27031": ["Nieobecność: ", ["count"], " godz."],
+  "378d2800c4358e80": ["Nieobecność: ", ["count"], " dn."],
+  "013b7a823698fe85": ["Ostatnia wizyta: ", ["count"], " godz. temu"],
+  "3e8f6c6a074c87d9": ["Ostatnia wizyta: ", ["count"], " dn. temu"],
+  "8ef52dfb6285131a": "Co 30 minut",
+  "d42125309694d44f": "Co 4 godziny",
+  "5be07b7ce368da64": "Własny harmonogram",
+  "b8e9c11aff6bf9e7": "Pisze notatkę przekazania przed rozpoczęciem od nowa. Możesz pisać dalej.",
+  "63fe7c5cafde808a": "Zaczyna od nowa z notatką przekazania",
+  "0f83bbbe1a41a5e1": ["Zaczęto od nowa o ", ["time"]],
+  "ea64ffa221fdca3e": "Zacznie od nowa później, gdy ta rozmowa będzie długa",
+  "d0b71a6a2c291a80": "Zakończ prowadzenie: zmień w zwykły wątek",
+  "1ea942767758594d": "Zmień w wątek prowadzący",
+  "5489e8ff79b12c60": "Nie zaczynaj od nowa, gdy rozmowa się wydłuży (zapisywanie…)",
+  "0504ac1a4148444f": "Nie zaczynaj od nowa, gdy rozmowa się wydłuży",
+  "38cf270e97e502eb": "Zacznij od nowa, gdy rozmowa się wydłuży (zapisywanie…)",
+  "05d4ff0c8f9ac0a1": "Zacznij od nowa, gdy rozmowa się wydłuży",
+  "10fff980f40428a9": "Przenieś pod wątek prowadzący",
+  "d6f9e6e87d5d05e8": "Usuń spod wątku prowadzącego",
+  "453be88841fb5fbd": ["Czeka na #", ["number"]],
+  "6a68fed1a6783ab3": [["pullRequest"], ": konflikty"],
+  "8b0c14b20c47c840": [["pullRequest"], ": kontrole nie przechodzą"],
+  "ebf8544aa10b522b": [["pullRequest"], ": zażądano zmian"],
+  "97eae7ba39be587f": [["pullRequest"], ": wersja robocza"],
+  "eaaa8bdac0d45eee": [["pullRequest"], ": kontrole w toku"],
+  "9bfa1191cd64ef14": [["pullRequest"], " w trakcie przeglądu"],
+  "4c92e424d61f5631": [["pullRequest"], ": jeszcze nie można scalić"],
+  "a58a43b3055ded95": [["pullRequest"], ": zatwierdzono"],
+  "1ff182eca0e55dc3": [["pullRequest"], ": otwarty"],
+  "a945c9e97b49e602": [["pullRequest"], ": kontrole zaliczone"],
+  "1a5920da8337d470": [["pullRequest"], ": brak kontroli"],
+  "65044c54c94edd3a": [["pullRequest"], ": scalono"],
+  "f47ae629ff485c0e": ["Gotowe pull requesty: ", ["count"]],
+  "33c6046b170b5be7": ["Gotowe: ", ["ready"], " z ", ["count"]],
+  "15e37de378f13b0f": ["Inne otwarte: ", ["count"]],
+  "01506eaffa949741": "Czeka na odpowiedź na odłożone pytanie",
+  "a8f0966637fdbc4a": "Nic już nie czeka",
+  "a19759dd2f78ac85": ["Czeka na ", ["machine"]],
+  "a18593e05f80b743": ["Brak połączenia z ", ["machine"]],
+  "13392ea7d64b130b": ["Zaktualizuj T3 Code na ", ["machine"]],
+  "aed395b885491bcc": [["machine"], " nie zezwala na zmianę"],
+  "d6796a4230d51729": "Każdy komputer, z którego przyszedł ten lider, musi pozostać włączony, aż to się skończy",
+  "39828dfc6b4695f9": [["machine"], " musi pozostać włączony, aż to się skończy"],
+  "f52c785a67a8acaa": ["Te komputery muszą pozostać włączone, aż to się skończy: ", ["machines"]],
+  "bc4a8040fe52e7c0": "Żaden wątek nie pracuje",
+  "4af5cfa691f2d7fc": "1 wątek pracuje",
+  "5f93186c4e2967fe": ["Pracujące wątki: ", ["count"]],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " czeka"],
+        "few": [["count"], " czekają"],
+        "many": [["count"], " czeka"],
+        "other": [["count"], " czeka"]
+      }
+    ]
+  ],
+  "d15a75b3e4f823e1": "1 wątek czeka na ciebie",
+  "0a2d2c2ed88f3a05": ["Wątki czekające na ciebie: ", ["count"]],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " w toku"],
+        "few": [["count"], " w toku"],
+        "many": [["count"], " w toku"],
+        "other": [["count"], " w toku"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktywny"],
+        "few": [["count"], " aktywne"],
+        "many": [["count"], " aktywnych"],
+        "other": [["count"], " aktywnych"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktywny wątek"],
+        "few": [["count"], " aktywne wątki"],
+        "many": [["count"], " aktywnych wątków"],
+        "other": [["count"], " aktywnego wątku"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["łącznie ", ["count"], " wątek"],
+        "few": ["łącznie ", ["count"], " wątki"],
+        "many": ["łącznie ", ["count"], " wątków"],
+        "other": ["łącznie ", ["count"], " wątku"]
+      }
+    ]
+  ],
+  "cd5ecc149906cb2e": "Gotowe do scalenia",
+  "c52b64720ac5b154": "Aktywne",
+  "837877995e6e6075": "Aktualizacje z wątków są wstrzymane",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktualizacja czeka od ", ["time"]],
+        "few": [["count"], " aktualizacje czekają od ", ["time"]],
+        "many": [["count"], " aktualizacji czeka od ", ["time"]],
+        "other": [["count"], " aktualizacji czeka od ", ["time"]]
+      }
+    ]
+  ],
+  "e33e526a47f7ef55": "Gałąź",
+  "c5fc2d75a8e09dbd": "Ścieżka",
+  "6a8b89b94e69fc3b": "Kopiuj",
+  "98dcbd6627771439": ["Czeka na ciebie: ", ["count"]],
+  "b263624cb94bf0f4": "Odpowiedzi oczekujące na wysłanie",
+  "e95cd5ecc849799f": ["Czeka od: ", ["time"]],
+  "fe50b273069d5d9e": ["Uśpiony do ", ["time"]],
+  "5a9ab87ac2f84e6a": "Nie udało się wczytać jego wątków",
+  "cdbbd782683c74e3": "Zablokowane",
+  "7775d20679220be9": "Wątki prowadzące",
+  "e880d677d084e7c1": "Zakończone w ciągu ostatnich 24 godzin",
+  "daeb26c3751a3f38": "Nieosiągalne komputery",
+  "62580a33fad60aa7": ["Odłożone: ", ["count"]],
+  "6939b9c7ff78839a": "Odłożyłeś to pytanie. Wątek kontynuuje bez niego.",
+  "3231c95cc113eb0d": ["Odłożyłeś to pytanie do ", ["time"], ". Wątek kontynuuje bez niego."],
+  "15f72dcada241494": "Zostaje na tym komputerze",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " starsza wiadomość agentów"],
+        "few": [["count"], " starsze wiadomości agentów"],
+        "many": [["count"], " starszych wiadomości agentów"],
+        "other": [["count"], " starszej wiadomości agentów"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Obrazy i pliki w wiadomościach",
+  "9145467939bfdfc8": "Pliki ignorowane przez Git",
+  "93eddcd766ccd7c7": ["Odpowiedź agenta: ", ["answer"]],
+  "d0658380bc59b404": "Własność",
+  "54e490eb92751d43": "Moje obejmują",
+  "1d76513f510afdad": "Cudze obejmują",
+  "7f60478938b920bb": "Wybierz nazwę użytkownika z listy serwera.",
+  "37f3edd173d440af": "Przejęcie nie powiodło się",
+  "6a0d7e110341798c": "np. patroza",
+  "06c4a175a54bbe95": "Wspólne środowisko · ",
+  "3ec9e1e28f7646c9": "Kim jesteś?",
+  "89f28d23d9cb23cf": " używa zamkniętej listy tożsamości. Wpisz co najmniej",
+  "7cc99e1be2995f9a": " znaki, a potem wybierz dopasowanie z listy.",
+  "9fc78ddbc999bdc4": "Zapisz tożsamość",
+  "47641ec82e8ea4e8": "Filtruj wątki według własności",
+  "acae86e207cfdb14": "Brałeś udział",
+  "bf26161b2ba060c9": ["Źródło ", ["value0"]],
+  "3979310f441ddd5c": "Ktokolwiek",
+  "55438dfcab2d85b3": "Moje + bez autora",
+  "1050031d78f6d691": "Tylko moje",
+  "87509e21a5f20a61": "Cudze",
+  "2b08f4ae07f780a7": "Utworzone lub z udziałem",
+  "e99415bce01b1962": "Utworzone",
+  "9ed48a7311f97650": "Z udziałem",
+  "739de0b4be26d671": "To pytanie jest zamknięte. Odpowiedź nie została wysłana. ✕ zamienia ją w wiadomość.",
+  "ee811e77a6901013": "Oczekuje na wysłanie",
+  "87d0b7005cf0bc62": "Podsumowanie",
+  "831099352345f09e": "Co mnie ominęło?",
+  "0e0dfbd1589906d3": "Regularne raporty",
+  "a5060e6a344b5097": "Proces dostawcy dla tego żądania nie jest już dostępny. Przerwij lub uruchom ponownie, aby kontynuować.",
+  "562fe6e0296eb650": "Brak połączonego serwera. Powiadomienia przychodzą z Twoich serwerów, więc najpierw połącz się z jednym z nich.",
+  "d5a2930edcdb210a": [
+    "Nie mogą Cię jeszcze powiadamiać: ",
+    ["servers"],
+    ". Aby to zmienić, dodaj tam lead_push do T3CODE_FEATURE_FLAGS i uruchom serwer ponownie."
+  ],
+  "923c72977cebba85": "Nie udało się zarejestrować tego telefonu. Sprawdź połączenie i spróbuj ponownie.",
+  "2ae936d54b1a1b06": "projekt Expo aplikacji nie ma jeszcze klucza push Apple",
+  "ddb589b76697da2b": "ten telefon nie jest zarejestrowany; wyłącz i włącz przełącznik",
+  "7a22c57e6a7c79f6": "nie można połączyć się z Expo",
+  "efb358f01c583be2": "Expo go nie przyjęło",
+  "abcbce8f98300f68": "serwer nie odpowiedział",
+  "dfcb3c61087f8f3d": "wysłano",
+  "949a1fa50635b19b": "Powiadomienie testowe",
+  "fd7819bbd3b873ad": "Nie połączono z żadnym serwerem, który wysyła powiadomienia.",
+  "be27c667135b625c": "Raz na każde pytanie lub zatwierdzenie w Twoich wątkach prowadzących.",
+  "0a84570707e92b85": [
+    "Jeszcze nieaktualne na ",
+    ["servers"],
+    ". Zmieni się, gdy aplikacja się połączy."
+  ],
+  "d222e8732b8215cc": [
+    "Nadal włączone na ",
+    ["servers"],
+    ", brak połączenia. Wyłączy się, gdy aplikacja się połączy."
+  ],
+  "3686b1609d86912c": "Powiadamiaj, gdy wątek prowadzący mnie potrzebuje",
+  "e7797d8e462ec976": "Pokaż pytanie",
+  "6d3d42362c36c662": "Możesz wtedy odpowiedzieć w powiadomieniu, także na Apple Watch. Tekst przechodzi przez Expo i Apple.",
+  "e11605f0602dcc0f": "Jego treść przechodzi wtedy przez Expo i Apple. W przeciwnym razie tylko nazwa wątku prowadzącego.",
+  "a37f38535c1cb889": "Wyślij powiadomienie testowe",
+  "cb30932a95bfc0cc": "Szybko dodaj do wątku prowadzącego",
+  "da5c18215568f19e": ["Pytanie od: ", ["title"]],
+  "33b272aae68c999b": "Tutaj pojawią się wątki uruchomione przez prowadzącego.",
+  "47ec85ca745f85a0": "Ukryj własną pracę wątku prowadzącego",
+  "1ea3b1694c2f2528": "Pokaż własną pracę wątku prowadzącego",
+  "85dce58cc95211df": "Show",
+  "7ba7c1447d41ae5e": "Tutaj pojawiają się pytania i prośby o zgodę z Twoich wątków.",
+  "6bc7d41e095831d3": "Pokaż wszystkie",
+  "f31784c61ddfecd0": "Odłóż i powiadom wątek",
+  "e224270d31014405": "Thread told",
+  "f7881d53cbdad141": "Przywróć teraz",
+  "030e370a1667e1cb": [
+    "Nie potwierdzono, że odpowiedź dotarła: ",
+    ["answer"],
+    ". Odpowiedz ponownie lub sprawdź w aplikacji."
+  ],
+  "b351a6e19f4449f1": [
+    "Serwer nie przyjął Twojej odpowiedzi: ",
+    ["answer"],
+    ". Odpowiedz ponownie lub otwórz aplikację."
+  ],
+  "9a726dafca1759f6": "Odpowiedz",
+  "2809aeaf6482b9b8": "Twoja odpowiedź",
+  "f58ff73750aa6f7f": ["Opcja ", ["number"]],
+  "2a75a0477e58f02c": ["Projekty: ", ["projects"]],
+  "456391911a213df0": "Otwórz powiadomienie z pytaniem na zegarku.",
+  "e760329c0e9dbb9c": "Już odpowiedziano lub wycofano pytanie.",
+  "4c83162efcd1b256": "Odebrano odpowiedź.",
+  "1ddfed2822bafe43": "Pytanie niedostępne. Sprawdź połączenie z iPhonem.",
+  "202fa9f9f96f2462": "Otwórz to na iPhonie.",
+  "b6da199eb8d94a0c": "Nie udało się wysłać tej odpowiedzi. Otwórz na iPhonie.",
+  "572194cf9563f720": "Odpowiedź niepotwierdzona. Sprawdź na iPhonie.",
+  "35a8e5fe2c173d70": "Wczytywanie pełnej karty…",
+  "378900e654104cae": "Tylko skrócony podgląd. Połącz się z iPhonem, aby wczytać pełną kartę.",
+  "3a0b3810dc9cb962": "Wcześniejsze wiadomości",
+  "200717d7b03faca4": "Nie udało się wczytać wiadomości. Sprawdź połączenie z iPhonem.",
+  "0ae32ae5b49bc042": "Zawiera obraz. Otwórz na iPhonie, aby zobaczyć.",
+  "466831d08dffd01e": "Zawiera obrazy. Otwórz na iPhonie, aby zobaczyć.",
+  "38c44edd0ea80fb8": ["Pokaż tylko ", ["project"], ", potrzebuje cię"],
+  "1cbfaef1298f4455": ["Pokaż tylko ", ["project"]],
+  "da2273786067e5b6": "Co i dokąd się przenosi",
+  "f4597ff1649b538f": ["Spróbuj ponownie: ", ["title"]]
+}

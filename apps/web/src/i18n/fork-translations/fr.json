@@ -1,0 +1,684 @@
+{
+  "15b6b31e1bad4bbe": "1 fichier",
+  "77160d499a814870": [["count"], " fichiers"],
+  "77c66060c64338f3": "Votre réponse n’a pas été envoyée",
+  "d5d33a49c91a61b5": "Non envoyée : cette question a déjà reçu une réponse ou a été retirée.",
+  "c37cfca8e204dc7c": "Réponse non envoyée : son fil n’est pas dans la liste",
+  "c1e04ee240740d68": "Ce fil a été déplacé vers une autre machine. Répondez à sa question là-bas.",
+  "c6fddc4b4b84daae": "Cette connexion ne peut pas envoyer de réponses.",
+  "5ddade4fe685db07": "La réponse n'a pas pu être envoyée.",
+  "478146a89eb4dd1d": ["N’est plus joint : ", ["files"]],
+  "9562adf61ceedeec": "Pas de connexion à son serveur. Elle sera envoyée dès son retour.",
+  "2d6e452047110e7f": "Ses images sont encore en cours d’envoi.",
+  "e60866d059861ba2": "Son serveur n’a pas encore indiqué si cet appareil peut répondre.",
+  "e6fa9c10c9207341": "Son serveur ne l’a pas encore confirmée. Cet appareil continue d’essayer.",
+  "e27dddaf8402b3c4": "Son serveur est encore en cours de chargement. Elle sera envoyée juste après.",
+  "71ab1c31d344a13c": "Réponses non envoyées : leur serveur a été supprimé",
+  "81c6d70a53719e40": "Non envoyé : l’application a été fermée avant le téléversement des images. Vérifiez-les et répondez à nouveau.",
+  "72ff747e29619182": "Non envoyé : les images nécessitent une connexion. Votre réponse est toujours dans le champ de message.",
+  "cd2a41f216cb3f27": "Les images n’ont pas pu être téléversées.",
+  "6fc5633eb3e02a15": "Une image est encore en préparation. Réessayez.",
+  "22d221d53ba82d19": "La connexion a été perdue avant la confirmation. Décidez à nouveau.",
+  "2a4819f61d7e87ea": "Non envoyé : aucune connexion. Décidez à nouveau plus tard.",
+  "f5b2ea0e3dcc64fb": "Le serveur ne l’a pas confirmé. Décidez à nouveau si c’est encore ouvert.",
+  "ade88bec7c02e984": "Vérifiez dans le fil si votre décision a compté.",
+  "e842b6ae62f785a9": "Ce n’était plus ouvert.",
+  "1ee6b37fe433061d": "Cela avait déjà été refusé.",
+  "2f505e8639657825": "Cela avait déjà été approuvé.",
+  "35e69a6d0e44fc20": "Cela avait déjà été décidé ou retiré",
+  "81fccddc24520010": "Votre décision n’a pas compté",
+  "649680a3f4cc0e37": "Cette question est fermée, votre réponse n’a donc pas été envoyée. Elle est toujours ici.",
+  "fde18c6f8b0427f7": "Votre enregistrement n’est pas encore terminé. Arrêtez-le d’abord.",
+  "d45f9093f75d8fa1": "Son dossier n’est pas un dépôt Git ou n’a pas encore de commit.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " fils sur ", ["total"]],
+  "9132c4a40d14f8e7": [
+    "Reste sur ",
+    ["machine"],
+    " : ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ancien message"],
+        "other": [["count"], " anciens messages"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Reste sur ", ["machine"], " : les fichiers ignorés par Git."],
+  "0018cccbb2cfc7f4": ["Reste sur ", ["machine"], " : les images et fichiers des messages."],
+  "70dc4d4c22904743": "Fil sans titre connu",
+  "ed39677ee9239b06": "Reste sur une autre machine",
+  "47c47916c46c9322": "Sa machine n’a pas confirmé qu’il a encore sa place ici.",
+  "72ef5cba32924076": [["machine"], " n’a pas confirmé qu’il a encore sa place ici."],
+  "8e27feb13afa18d9": [
+    "La machine de ",
+    ["title"],
+    " n’a pas confirmé que ce fil a encore sa place ici."
+  ],
+  "94d36bbb141b8d89": [["machine"], " n’a pas confirmé que ", ["title"], " a encore sa place ici."],
+  "987ffa3c28ace030": ["De ", ["machine"], " à ", ["place"]],
+  "69c66d062b9f0648": ["Reste sur ", ["machine"]],
+  "dfc7a40462acfd5d": ["Déplacement de ", ["title"], " vers ", ["place"]],
+  "ad57a44ed43a271a": ["Déplacé vers ", ["place"]],
+  "f5b5396031ce2850": ["Déplacé en partie vers ", ["place"]],
+  "7448849efa0aea7e": ["Déplacement vers ", ["place"], " arrêté"],
+  "61441f547b5f858c": ["Non déplacé vers ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Déplacement de ", ["count"], " fil vers ", ["place"]],
+        "other": ["Déplacement de ", ["count"], " fils vers ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " fil déplacé vers ", ["place"]],
+        "other": [["count"], " fils déplacés vers ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " fils sur ", ["count"], " déplacés vers ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Déplacement de ", ["count"], " fil vers ", ["place"], " arrêté"],
+        "other": ["Déplacement de ", ["count"], " fils vers ", ["place"], " arrêté"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " fil non déplacé vers ", ["place"]],
+        "other": [["count"], " fils non déplacés vers ", ["place"]]
+      }
+    ]
+  ],
+  "b2411cf5fed82fd2": "Attend la fin de ses sous-agents",
+  "e89de3c42d10eee8": ["N’est plus sur ", ["machine"]],
+  "e10f6ebe7222a81b": ["Pas commencé sur ", ["machine"]],
+  "847e1063bba2c785": [["machine"], " n’est pas connectée"],
+  "af575f62d404f2af": "Impossible à déplacer",
+  "543f899ab0683d16": ["En pause jusqu’à ce que ", ["place"], " réponde"],
+  "239fa5c9632e1335": ["Déplacement vers ", ["place"], "…"],
+  "06b6618cfc2df6a5": "Attend votre réponse",
+  "f183e5ee0e30d2ad": "Le déplacement attend votre réponse dans ce fil.",
+  "d053b2676c5ffa49": "Termine son tour",
+  "40f4f3d2d43ff3b3": ["Travaille depuis ", ["time"]],
+  "dada7911584850ff": ["Continue à travailler sur ", ["machine"]],
+  "4ba6c6745f138052": "En pause jusqu’à ce que les autres aient fini",
+  "6e091eb76f054db7": "Bientôt déplacé",
+  "f25836a5ce185d11": ["Part après ", ["title"]],
+  "c62ab7cede6c923a": "Nouveau depuis le début, donc hors de ce déplacement.",
+  "3efe509556dc41db": [
+    ["title"],
+    " était en plein déplacement et est peut-être déjà sur ",
+    ["place"],
+    ". Il attend, pour ne jamais s’exécuter deux fois."
+  ],
+  "7c96f5a62c7ca285": "Si vous arrêtez, le fil qui n’a pas été déplacé reste où il est.",
+  "2f635bb1623ced0b": [
+    "Si vous arrêtez, les ",
+    ["count"],
+    " fils qui n’ont pas été déplacés restent où ils sont."
+  ],
+  "29001049547e457c": [
+    "Ce qui a été déplacé reste sur ",
+    ["place"],
+    " et rend toujours compte à son responsable."
+  ],
+  "461d39f98440aaec": "Les messages en attente démarrent alors, sauf ceux mis en pause.",
+  "107852318473379a": "Ce qui n’a pas pu être déplacé continue où il est et rend toujours compte à son responsable.",
+  "b43a8f6b5d8860ed": [
+    "Cette app n’est pas connectée à ",
+    ["machines"],
+    ". Les fils qui s’y trouvent peuvent encore être déplacés vers ",
+    ["place"],
+    "."
+  ],
+  "64cdfcc1588521f1": [["place"], " ne répond pas"],
+  "03decfcac2bb43dd": ["Le déplacement reprend tout seul quand ", ["place"], " revient."],
+  "9c4dcf852beca433": [["moved"], " sur ", ["total"], " déplacés"],
+  "4529d33717ce0510": ["Terminé : ", ["moved"], " sur ", ["total"], " déplacés"],
+  "feac8a665223dec4": ["Finalisation : ", ["count"], " sur ", ["total"], " encore au travail"],
+  "5519f6af3b7993c9": ["Déplacement : ", ["moved"], " sur ", ["total"], " déplacés"],
+  "2379eb97cd1a2d68": [
+    "En attente de la fin du tour de ",
+    ["title"],
+    ". D’ici là, les fils à déplacer n’en commencent pas d’autre. Les nouveaux messages attendent et partent avec eux."
+  ],
+  "6fb1c5ec57f05094": [
+    "En attente de la fin du tour de ",
+    ["count"],
+    " fils. D’ici là, les fils à déplacer n’en commencent pas d’autre. Les nouveaux messages attendent et partent avec eux."
+  ],
+  "1a9936e5b0c38c5f": [
+    "En attente de la fin du tour de ",
+    ["title"],
+    ". Les nouveaux messages attendent et partent avec lui."
+  ],
+  "e86dfd3bf8d455d8": [
+    "En attente de la fin du tour de ",
+    ["count"],
+    " fils. Les nouveaux messages attendent et partent avec eux."
+  ],
+  "fff7c923551dab70": ["Démarrer sur ", ["machines"]],
+  "2392a3aff89b00c3": ["Arrêter, en garder ", ["count"], " sur ", ["machine"]],
+  "08e015ea4f2d7749": ["Arrêter, en laisser ", ["count"], " où ils sont"],
+  "29bb38800e651e89": "Arrêter les tours et déplacer maintenant",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Arrêter ", ["count"], " tour en cours ?"],
+        "other": ["Arrêter ", ["count"], " tours en cours ?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    " : ce que l’agent est en train de faire est perdu, avec ses commandes en cours et ses sous-agents. La conversation et le code existants suivent. Après le déplacement, l’agent en est informé et continue de lui-même."
+  ],
+  "2a0f3a6da283f667": "Continuer d’attendre",
+  "04a9d614c5f42031": "Arrêter et déplacer",
+  "46d2df0534a0508e": "Choisir à nouveau",
+  "da520b96b652f9d4": ["Déplacé vers ", ["machine"]],
+  "aa28d99a6f49bd39": "Les fils viennent de changer, rien n’a donc démarré. Vérifiez la liste et réessayez.",
+  "355c8660a703d88f": "Impossible de déplacer les fils.",
+  "de0dadded2d808b3": "Nouveau depuis l’ouverture.",
+  "c23cc784007ea8ac": "Travaille. Le déplacement attend la fin de son tour.",
+  "50ebef22f7c0efe5": "Attend votre réponse. Le déplacement attend la fin de son tour.",
+  "ebd78056abdc17e4": "Travaille. Part à la fin de son tour.",
+  "68509e8168607094": "Attend votre réponse. Part à la fin de son tour.",
+  "c0c5c8673e99f12f": "Il reste donc, sauf si vous le choisissez.",
+  "73e459cdb8fd2e4a": [
+    "Son lien avec ",
+    ["parent"],
+    " ne sera peut-être pas mis à jour, car ",
+    ["from"],
+    " ne peut rien modifier sur sa machine."
+  ],
+  "0c2868d1998af7ae": "Seulement ce responsable",
+  "d010c5cf3d6538c2": "Seulement ce fil",
+  "b51f211e031f7c1b": ["Aussi ses fils sur ", ["machine"]],
+  "4e5fdbf162236fb1": "Tous ses fils, partout",
+  "c1b5a80e24894a30": "Choisir les fils",
+  "0dbe8ea295c305b2": "Les fils ont changé depuis l’ouverture.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " est nouveau."],
+        "other": [["count"], " sont nouveaux."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Plus ici : ", ["titles"], "."],
+  "aaea1cb8a32fcf51": [
+    "En attente de la réponse de ",
+    ["machines"],
+    " sur les fils qui s’y trouvent…"
+  ],
+  "a46ab664f242f00d": [["title"], " reste et rend toujours compte à ", ["parent"], "."],
+  "0d2943de40d66046": "Les fils qui restent rendent toujours compte à leur responsable.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " n’est pas liée à ",
+    ["machine"],
+    ". Les fils de là-bas qui ont encore leur place ici peuvent rendre compte, mais seulement tant que ",
+    ["from"],
+    " est allumée, et leur responsable ne peut pas les diriger."
+  ],
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " n’est pas liée à ",
+    ["machine"],
+    ". Les fils de là-bas peuvent encore rendre compte, mais seulement tant que ",
+    ["from"],
+    " est allumée, et leur responsable ne peut pas les diriger."
+  ],
+  "2e446a706d876978": [
+    "Non affiché : ",
+    ["titles"],
+    ". Le lien vers le fil parent y est obsolète, ou désigne une machine que cette app ne peut pas voir."
+  ],
+  "655417a81dda68e3": "Le fil déplacé reçoit un nouvel identifiant. Les droits accordés à l’ancien identifiant par d’autres outils ne sont pas repris.",
+  "602d4a9fcb8d72e0": "Les fils déplacés reçoivent de nouveaux identifiants. Les droits accordés aux anciens identifiants par d’autres outils ne sont pas repris.",
+  "a6dc48c5eab922b7": [
+    "Un message pour ",
+    ["title"],
+    " attend encore d’être envoyé depuis cet appareil. Envoyez-le ou supprimez-le d’abord."
+  ],
+  "f502b95be30aac2e": "La machine choisie pour ce déplacement n’est pas liée. Choisissez-en une autre.",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Déplacer ", ["count"], " fil vers ", ["place"]],
+        "other": ["Déplacer ", ["count"], " fils vers ", ["place"]]
+      }
+    ]
+  ],
+  "1bb7680e323a9e24": [
+    "Les fils sur ",
+    ["machines"],
+    " se mettent d’abord en pause : chacun finit son tour en cours et n’en commence pas d’autre. Une fois tous ceux d’une machine au repos, ils partent et continuent là-bas."
+  ],
+  "1f2af75eb913d69f": "Le fil se met d’abord en pause : il finit son tour en cours et n’en commence pas d’autre. Puis il part et continue là-bas.",
+  "000953a446b8351c": "Ces fils se mettent d’abord en pause : chacun finit son tour en cours et n’en commence pas d’autre. Une fois tous au repos, ils partent et continuent là-bas.",
+  "80d51bfa9816e393": [
+    "Il y a peut-être d’autres fils sur ",
+    ["machines"],
+    ", que cette app ne peut pas voir."
+  ],
+  "519e3655d9ab463c": [
+    "Il y a peut-être d’autres fils sur d’autres machines. Pour les voir ici, mettez à jour T3 Code sur ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Il y a peut-être d’autres fils sur d’autres machines, que cette app ne peut pas voir.",
+  "ea0773c081002859": "Vérification de la possibilité de déplacement…",
+  "b1ea3a90eef4aaa9": ["Déjà sur ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "Impossible à déplacer. Cette app n’est pas connectée à sa machine.",
+  "b43fb573a98a8d29": ["Impossible à déplacer. Cette app n’est pas connectée à ", ["machine"], "."],
+  "fd184c881052a5c2": [
+    "Impossible à déplacer. Mettez d’abord à jour T3 Code sur ",
+    ["machine"],
+    "."
+  ],
+  "0cfc611f6d4b2b94": [
+    "Impossible à déplacer. ",
+    ["machine"],
+    " n’est pas liée à ",
+    ["destination"],
+    "."
+  ],
+  "d916d08c3084f85b": [
+    "Impossible à déplacer. Le lien de ",
+    ["machine"],
+    " vers ",
+    ["destination"],
+    " a expiré."
+  ],
+  "2c5b3a6d3b73848e": [
+    "Impossible à déplacer. Le lien de ",
+    ["machine"],
+    " vers ",
+    ["destination"],
+    " est en lecture seule."
+  ],
+  "381c4c0208c14607": [
+    "Impossible pour l’instant. ",
+    ["destination"],
+    " ne répond pas à ",
+    ["machine"],
+    "."
+  ],
+  "7c42275739f4f0b4": "Impossible à déplacer. Son dossier n’est pas un dépôt Git.",
+  "6e9df8b643621cf8": "Impossible à déplacer. Il est arrivé par un lien limité. Faites-en d’abord un fil normal.",
+  "52f40813acddb906": "Impossible à déplacer. Il est archivé.",
+  "e39fce1a8230c33d": ["Il a été déplacé vers ", ["place"], "."],
+  "787fc9dddb4c7fdc": "Déplacement déjà en cours.",
+  "5c7db24602b29292": "Il n’est plus là.",
+  "66a8acf4b6c2ef79": ["Choisissez d’abord son projet sur ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["Impossible à déplacer. ", ["reason"]],
+  "b599bc1ac49dd940": "Impossible de lire le jeton GitHub sur cet appareil.",
+  "9be82608fe3bdf9e": "Mettez à jour ce serveur pour utiliser un jeton GitHub personnel pour les actions sur les PR.",
+  "030bedd3e6cfd5cc": ["Écrit il y a ", ["count"], " min"],
+  "dd5efdddddd6da73": ["Écrit il y a ", ["count"], " h"],
+  "6481c7a6b099ae37": ["Écrit il y a ", ["count"], " j"],
+  "498919a0542a5d2b": "Objectif",
+  "00bbfdf5e258e2a7": "Vos décisions",
+  "78e7cccf9c0eddea": "Transmis par d’autres, pas dit ici",
+  "abf3fdbc383aa365": "En passe de devenir une règle de lint ou un test",
+  "6433592d313b2f51": "Tes souhaits garantis par une vérification automatique",
+  "045f41f4d52165fc": "Garanti par une vérification, ton accord ayant été transmis par d’autres",
+  "283503c969f382f8": "Promis à toi",
+  "b8588ea30fd2e316": "Règles et limites",
+  "916d651290c896fc": "Terminé quand",
+  "205b14582f4ddf74": "Questions ouvertes",
+  "c5c1bceea2ab8bc2": "Vos autres messages",
+  "2b94a27eac058d2c": ["Vos messages plus anciens encore absents : ", ["count"]],
+  "2c263f1a5d684292": "Pour le corriger, dites-le au responsable.",
+  "08fc96b31db27031": ["Vous avez été absent(e) ", ["count"], " h"],
+  "378d2800c4358e80": ["Vous avez été absent(e) ", ["count"], " j"],
+  "013b7a823698fe85": ["Votre dernière visite remonte à ", ["count"], " h"],
+  "3e8f6c6a074c87d9": ["Votre dernière visite remonte à ", ["count"], " j"],
+  "8ef52dfb6285131a": "Toutes les 30 minutes",
+  "ea11cc4b2e5853c4": "Toutes les heures",
+  "d42125309694d44f": "Toutes les 4 heures",
+  "dacb40d170b2af7d": "Tous les jours",
+  "5be07b7ce368da64": "Planification personnalisée",
+  "b8e9c11aff6bf9e7": "Rédige une note de passation avant de repartir à neuf. Vous pouvez continuer à écrire.",
+  "63fe7c5cafde808a": "Repart à neuf avec la note de passation",
+  "0f83bbbe1a41a5e1": ["Reparti à neuf à ", ["time"]],
+  "ea64ffa221fdca3e": "Repartira à neuf plus tard, quand cette conversation sera longue",
+  "d0b71a6a2c291a80": "Ne plus diriger : en faire un fil normal",
+  "1ea942767758594d": "En faire un fil principal",
+  "5489e8ff79b12c60": "Ne plus repartir à neuf quand la conversation est longue (enregistrement…)",
+  "0504ac1a4148444f": "Ne plus repartir à neuf quand la conversation est longue",
+  "38cf270e97e502eb": "Repartir à neuf quand la conversation est longue (enregistrement…)",
+  "05d4ff0c8f9ac0a1": "Repartir à neuf quand la conversation est longue",
+  "6fa53b4a7534e09b": "Points réguliers",
+  "10fff980f40428a9": "Placer sous un fil principal",
+  "d6f9e6e87d5d05e8": "Retirer de son fil principal",
+  "453be88841fb5fbd": ["En attente de #", ["number"]],
+  "6a68fed1a6783ab3": [["pullRequest"], " : conflits"],
+  "8b0c14b20c47c840": [["pullRequest"], " : vérifications en échec"],
+  "ebf8544aa10b522b": [["pullRequest"], " : modifications demandées"],
+  "97eae7ba39be587f": [["pullRequest"], " est un brouillon"],
+  "eaaa8bdac0d45eee": [["pullRequest"], " : vérifications en cours"],
+  "9bfa1191cd64ef14": [["pullRequest"], " en revue"],
+  "4c92e424d61f5631": [["pullRequest"], " : fusion pas encore possible"],
+  "a58a43b3055ded95": [["pullRequest"], " approuvée"],
+  "1ff182eca0e55dc3": [["pullRequest"], " ouverte"],
+  "a945c9e97b49e602": [["pullRequest"], " : vérifications réussies"],
+  "1a5920da8337d470": [["pullRequest"], " : aucune vérification"],
+  "65044c54c94edd3a": [["pullRequest"], " fusionnée"],
+  "f47ae629ff485c0e": [["count"], " pull requests prêtes"],
+  "33c6046b170b5be7": [["ready"], " sur ", ["count"], " prêtes"],
+  "15e37de378f13b0f": ["+ ", ["count"], " ouvertes"],
+  "01506eaffa949741": "Attend une réponse que vous avez reportée",
+  "a8f0966637fdbc4a": "Plus rien en suspens",
+  "a19759dd2f78ac85": ["En attente de ", ["machine"]],
+  "a18593e05f80b743": ["Non lié à ", ["machine"]],
+  "13392ea7d64b130b": ["Mettez à jour T3 Code sur ", ["machine"]],
+  "aed395b885491bcc": [["machine"], " n’autorise pas la modification"],
+  "d6796a4230d51729": "Toutes les machines d’où vient ce responsable doivent rester allumées jusqu’à la fin",
+  "39828dfc6b4695f9": [["machine"], " doit rester allumée jusqu’à la fin"],
+  "f52c785a67a8acaa": ["Ces machines doivent rester allumées jusqu’à la fin : ", ["machines"]],
+  "bc4a8040fe52e7c0": "Aucun fil en cours",
+  "4af5cfa691f2d7fc": "1 fil en cours",
+  "5f93186c4e2967fe": [["count"], " fils en cours"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " à traiter"],
+        "other": [["count"], " à traiter"]
+      }
+    ]
+  ],
+  "d15a75b3e4f823e1": "1 fil a besoin de vous",
+  "0a2d2c2ed88f3a05": [["count"], " fils ont besoin de vous"],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en cours"],
+        "other": [["count"], " en cours"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " actif"],
+        "other": [["count"], " actifs"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil actif"],
+        "other": [["count"], " fils actifs"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil au total"],
+        "other": [["count"], " fils au total"]
+      }
+    ]
+  ],
+  "cd5ecc149906cb2e": "Prête à fusionner",
+  "c52b64720ac5b154": "Actifs",
+  "f8d9f7cd7fdae259": "Clos",
+  "837877995e6e6075": "Les nouvelles des fils sont en pause",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nouvelle en attente depuis ", ["time"]],
+        "other": [["count"], " nouvelles en attente depuis ", ["time"]]
+      }
+    ]
+  ],
+  "720f25616c25c759": "Fais-moi un point",
+  "ec4f6e28432c3506": "Reporter jusqu’à",
+  "9b51a3499fc09585": "Personnalisé…",
+  "a3f19ba5f71bb931": "Rouvrir",
+  "675a7f43fe2f3eea": "Renommer",
+  "90b4f7b247511d54": "Copier l’ID du fil",
+  "e94e473de6830d10": "Groupe",
+  "56b266bf0bdd0a1c": "Ajouter au groupe",
+  "ab1555e69ea98628": "Nouveau fil sur une branche",
+  "14d96e3d6fdce978": "Jamais",
+  "338147cdb95ab166": "Continuer sur une autre machine",
+  "d49a2e7210b8429e": "Archiver",
+  "52bae2226f9ab016": "Supprimer",
+  "98dcbd6627771439": ["En attente de votre part : ", ["count"]],
+  "b263624cb94bf0f4": "Réponses en attente d’envoi",
+  "d87f14c8d9a1e099": "Vue d’ensemble",
+  "e95cd5ecc849799f": ["En attente depuis : ", ["time"]],
+  "fe50b273069d5d9e": ["Reporté jusqu’au ", ["time"]],
+  "5a9ab87ac2f84e6a": "Impossible de charger ses fils",
+  "cdbbd782683c74e3": "Bloqués",
+  "7775d20679220be9": "Fils principaux",
+  "e880d677d084e7c1": "Terminés ces dernières 24 heures",
+  "daeb26c3751a3f38": "Machines injoignables",
+  "62580a33fad60aa7": ["Reportées : ", ["count"]],
+  "6939b9c7ff78839a": "Vous avez reporté cette question. Le fil continue sans elle.",
+  "3231c95cc113eb0d": [
+    "Vous avez reporté cette question jusqu'à ",
+    ["time"],
+    ". Le fil continue sans elle."
+  ],
+  "15f72dcada241494": "Reste sur cette machine",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " ancien message d’agents"],
+        "other": [["count"], " anciens messages d’agents"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Images et fichiers dans les messages",
+  "9145467939bfdfc8": "Fichiers ignorés par Git",
+  "93eddcd766ccd7c7": ["Réponse d'un agent : ", ["answer"]],
+  "45e4e9049e9dc0ad": "Non envoyé : une image n’a pas pu être téléversée. Réessayez ou retirez-la.",
+  "a579cd1f44bbc670": [["count"], " fils principaux ont besoin de vous"],
+  "6626ccc2b62a7fcd": "Un fil principal a besoin de vous",
+  "0f47594a4ce02381": "Ceci est une notification de test.",
+  "1fb3f603895408cb": "Impossible de copier le message.",
+  "8eaff608da1ee8c6": "Message non envoyé : son fil a été supprimé",
+  "dda0b75fc5854fda": "Supprimer",
+  "2618a283331d09d7": "Messages non envoyés : leur serveur a été retiré",
+  "5424d5138af8973e": "Copier les messages",
+  "e72fde0355deef79": "Envoyer la réponse",
+  "0831af80e09befc9": "Déplacer avec ses fils…",
+  "5c78ea36b55f3eba": "Afficher le déplacement",
+  "635775cc5ba36778": "Les fils partent avec leur conversation et leur code, y compris les modifications non validées. Les copies laissées sur place passent en lecture seule.",
+  "b7e516bfb83821e4": "Déplacer vers",
+  "d417702e67772eb7": "Aucune machine liée",
+  "3b76dbf2d6f2743f": "Ce qui part",
+  "fa7d3cddfedbba78": ["Projet pour les fils de ", ["machine"]],
+  "a9040b9c218bf5e7": "Y ajouter le projet",
+  "da2273786067e5b6": "Ce qui part et où",
+  "eef559e1fd1b2b7a": "Responsable",
+  "f4597ff1649b538f": ["Réessayer ", ["title"]],
+  "5052e3f0a358c82a": ["Bientôt déplacé vers ", ["machine"]],
+  "ff2467a9f365a60d": "D’ici là, il ne commence pas d’autre tour. Les nouveaux messages attendent et partent avec lui.",
+  "84a9d0e6db2c7bc1": "Impossible de modifier le message en attente",
+  "536f91dea2e1d4a8": "Le message a déjà été envoyé",
+  "fc4eae88ab1f120b": "Messages en attente d’envoi",
+  "5774c981ef9e5263": "En attente depuis plus d’un jour. L’envoyer maintenant ?",
+  "cd2db73d2df078e1": "Non envoyé : ce fil a été supprimé",
+  "e3ab2e2511c53475": "Envoi en cours",
+  "908d2d99ebaa76da": "Attend le message ci-dessus",
+  "f21fecfafa0f1279": "En attente d’envoi",
+  "c3d386bf6a480d24": ["En attente de ", ["server"]],
+  "723b241b812b4771": "Modifier le message en attente",
+  "920137d28261dc08": "Supprimer le message en attente",
+  "ef1957baebbff96e": "Cet appareil n’a pas pu conserver le message",
+  "c086d0c1dc1413fa": "Il est de retour dans l’éditeur. Libérez de l’espace ou envoyez-le une fois connecté.",
+  "cb95ee112325eaf6": "Saisissez votre nom d’utilisateur, puis choisissez une correspondance dans la liste.",
+  "d861d64bf98ae014": "Cette identité ne figure pas dans la carte de ce serveur. Continuez à saisir pour voir les correspondances.",
+  "760fa78aef152ab9": "Impossible de revendiquer l’identité sur ce serveur.",
+  "b7061cab3405f012": "Impossible de revendiquer l’identité.",
+  "2f6e7b88f42fcc41": ["Environnement partagé · ", ["environment"]],
+  "8c0a7a34047e0220": [
+    ["environment"],
+    " utilise une carte d’identités fermée. Saisissez au moins ",
+    ["count"],
+    " caractères de votre nom d’utilisateur, puis choisissez une correspondance. Les noms libres ne sont pas autorisés."
+  ],
+  "6a0d7e110341798c": "p. ex. patroza",
+  "3b46699ed6e48d62": [
+    "Saisissez ",
+    ["count"],
+    "+ caractères pour rechercher dans la carte (",
+    ["people"],
+    " personnes)."
+  ],
+  "6d337b48a25e58b3": "Enregistrer l’identité",
+  "3ec9e1e28f7646c9": "Qui êtes-vous ?",
+  "b0897c3d8ae3f29c": "Aucune correspondance pour cette recherche.",
+  "4137fb5e0d7e6b45": ["Démarré par ", ["username"]],
+  "7684b101184554d3": ["Démarré par ", ["username"], ", 1 autre participant"],
+  "f3385ce74b54d96c": ["Démarré par ", ["username"], ", ", ["count"], " autres participants"],
+  "86ddee790ce50e43": [["label"], ". Vous avez participé"],
+  "acae86e207cfdb14": "Vous avez participé",
+  "3b891b88ea6b149c": ["Source ", ["channel"]],
+  "b6aab15c255e764e": " · Vous",
+  "ee811e77a6901013": "En attente d’envoi",
+  "195c821293a523d6": "Reprendre",
+  "87d0b7005cf0bc62": "Résumé",
+  "6e42a4e913e182a4": "Masquer le résumé",
+  "831099352345f09e": "Fais-moi un point",
+  "0e0dfbd1589906d3": "Points réguliers",
+  "958d31c6922f5d88": "Votre système ne l'a pas affichée. Autorisez les notifications de T3 Code dans ses réglages. D'ici là, votre téléphone les reçoit.",
+  "8f530b2f4d886137": "Votre navigateur bloque les notifications. Autorisez-les pour cette page et réessayez. Elles nécessitent HTTPS.",
+  "3686b1609d86912c": "M'avertir quand un fil principal a besoin de moi",
+  "f55c88e8195db033": "Ne compter cet ordinateur que lorsque j'utilise T3 Code",
+  "1f132f4031c5a49c": "Pour les questions et approbations sous vos fils principaux, sur l'ordinateur utilisé en dernier. Quand vous n'y êtes plus, votre téléphone les reçoit.",
+  "c1fdf6172f13b859": "Envoyer une notification de test",
+  "4b96538ed2e3e69a": "Pour un ordinateur partagé. Les jeux, les vidéos ou d'autres personnes qui l'utilisent n'y feront pas arriver les notifications des fils principaux.",
+  "cb30932a95bfc0cc": "Ajout rapide à un fil principal",
+  "7c367476b396a01e": "Impossible d’ajouter les images. Réessayez.",
+  "94f315f0f7536df0": "Cet appareil n’a pas pu conserver le message. Votre texte est toujours là.",
+  "f37cf4d4b5beb04d": ["Envoyé à ", ["lead"]],
+  "6351989a8767a9bc": ["Enregistré pour ", ["lead"]],
+  "d659282c0f120590": "Il part dès que sa machine est connectée.",
+  "793faeb0698acfdc": "Message au fil principal",
+  "d3b725b9ba4b87ba": "Une idée, une tâche, une capture d’écran…",
+  "4188ef53a7b02ef1": "Images",
+  "3187fb3e64f60ef0": "Ajouter des images",
+  "2db47c7f2ef37043": "Choisir un fil principal",
+  "103941b9c14d282c": "Ajout rapide",
+  "23d2a660fee957e4": "Envoyer",
+  "25454717546d2308": "Arrêter le fil principal et ses fils",
+  "abbb3161e8223d98": "Masquer le travail du fil principal",
+  "f459607f63fb4903": "Afficher le travail du fil principal",
+  "7c6fd55409764427": "Fils du fil principal",
+  "33b272aae68c999b": "Les fils lancés par le fil principal s'affichent ici.",
+  "2fdd5ce45936fe75": "Question pour toi",
+  "da5c18215568f19e": ["Question de ", ["title"]],
+  "8c11569d8dc73d24": [["index"], " sur ", ["count"]],
+  "e43bcbd6c88b6a2a": ["Réponse à : ", ["question"]],
+  "afb07ff43a8a44ab": ["Réponse avec « ", ["option"], " » à : ", ["question"]],
+  "0c0e07de9f72217e": "Revenir à un message normal",
+  "6993cc125d497918": "Répondre soi-même",
+  "74a70575448e22cd": "Répondre",
+  "b21db68f074d210f": "En attente d'une action que toi seul peux faire.",
+  "5446be9ca1be05f9": "Un workflow sur sa machine attend ta réponse.",
+  "739de0b4be26d671": "Cette question est fermée. Votre réponse n’a pas été envoyée. ✕ en fait un message.",
+  "16dc0a75ca7d53e2": "Message introuvable dans la conversation",
+  "ff1728d6a7065373": "En cours",
+  "1b7c524fccf06537": "Attend ton action",
+  "355c9ec3afb1d483": "Rien en cours pour le moment.",
+  "29f0824614831f53": "Vue d’ensemble",
+  "57788d155c9aa913": "Nouveau fil principal",
+  "80f7630ac601bc2b": "Afficher dans la conversation",
+  "82e7fb284046b02f": "Impossible de reporter la question",
+  "3acf49a03e021336": "Reporter la question",
+  "1b9fa2cc86bdb137": "Impossible de faire revenir la question",
+  "85ccdfc36db00153": "Reporter la question",
+  "7ff0a4d9ddfdac44": "Reporter et prévenir le fil",
+  "6b46c763d420ac23": "Continue le reste du travail ; ce n'est pas une réponse",
+  "e224270d31014405": "Fil prévenu",
+  "f7881d53cbdad141": "Faire revenir maintenant",
+  "b998a797a70a7555": "Impossible de mettre à jour le fil principal",
+  "92e91e900c5f4296": "Seuls du texte et des images peuvent être ajoutés ici.",
+  "6fa5007a6d5f7dc2": "Impossible d’interroger le fil principal",
+  "ac06379a44c32f70": "Configurez un fournisseur pour lancer un fil principal",
+  "a15e5b4ba0192b0e": [
+    "Fusionner la PR nº ",
+    ["number"],
+    " en tant qu’administrateur avec ",
+    ["method"],
+    " ? Les revues, les vérifications et la file de fusion obligatoires peuvent être ignorées."
+  ],
+  "d9f2026c04e5dde9": "Fusionner en tant qu’administrateur",
+  "1ab4ee4a90a21bb3": "Fils principaux : ajout rapide",
+  "2c062c43ede825f1": ["Identité de ", ["client"]],
+  "58b98f53ebce98d3": "Impossible d’enregistrer l’identité.",
+  "bae6185cea3dbcb6": "Identité",
+  "f3e1b519bac6935c": "Actions sur les PR GitHub sur cet appareil",
+  "b71a331e44fbecbd": "Envoie votre jeton au serveur sélectionné pour les actions et autorisations des PR sur GitHub.com. Les vérifications en arrière-plan utilisent le compte du serveur.",
+  "c6ccd6adb1eecab8": "Enregistré. Saisissez un nouveau jeton pour le remplacer.",
+  "93feeede8aa09e82": "Jeton d’accès personnel",
+  "e9475d20a782ee07": "GitHub CLI local actif",
+  "3bd2f62f5af04e64": "Utiliser GitHub CLI local",
+  "ebb4217c774f2306": "Identifiants du serveur",
+  "55438dfcab2d85b3": "Les miens + non attribués",
+  "1050031d78f6d691": "Seulement les miens",
+  "87509e21a5f20a61": "Les autres",
+  "2b08f4ae07f780a7": "Créé ou participé",
+  "e99415bce01b1962": "Créé",
+  "9ed48a7311f97650": "Participé",
+  "72938170c3291408": ["Filtrer les fils par propriétaire : ", ["owner"]],
+  "5e0c0354a6c8b204": "Propriétaire",
+  "882899ce03a4baa3": "Rôle",
+  "10523afeb5245e9a": "Projets épinglés",
+  "38c44edd0ea80fb8": ["Afficher uniquement ", ["project"], ", a besoin de vous"],
+  "1cbfaef1298f4455": ["Afficher uniquement ", ["project"]]
+}

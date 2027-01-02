@@ -1,0 +1,677 @@
+{
+  "da1ad3fb996c4c30": "Responder a mano",
+  "244d40554d372410": "Esta pregunta está cerrada. Tu respuesta no se envió. ✕ la convierte en un mensaje.",
+  "e43bcbd6c88b6a2a": ["Respondiendo: ", ["question"]],
+  "afb07ff43a8a44ab": ["Respondiendo con «", ["option"], "»: ", ["question"]],
+  "0c0e07de9f72217e": "Volver a un mensaje normal",
+  "e72fde0355deef79": "Enviar respuesta",
+  "80f7630ac601bc2b": "Mostrar en la conversación",
+  "8f1a2389b4177224": ["Abrir la pregunta: ", ["line"]],
+  "16dc0a75ca7d53e2": "No se encontró este mensaje en la conversación",
+  "f21fecfafa0f1279": "A la espera de enviarse",
+  "edb27978bbcf0233": "Retirar",
+  "e2db01cec7ce378d": "Resumen",
+  "720f25616c25c759": "Ponme al día",
+  "6e42a4e913e182a4": "Descartar el resumen",
+  "6fa53b4a7534e09b": "Informes periódicos",
+  "de6d53cdc666ad24": ["Informes periódicos: ", ["pace"]],
+  "643ddfd975bc9612": "Añadir rápido",
+  "a92c74a00136f85a": ["Añadir rápido, ", ["count"], " en espera"],
+  "94f315f0f7536df0": "Este dispositivo no pudo guardar el mensaje. Tu texto sigue aquí.",
+  "2db47c7f2ef37043": "Elige un hilo líder",
+  "d3b725b9ba4b87ba": "Una idea, una tarea, una captura…",
+  "a74d7a68715bb43d": "Sin conexión. El mensaje se envía cuando su equipo se conecte.",
+  "3187fb3e64f60ef0": "Añadir imágenes",
+  "f9b708f6c037b2b7": ["En espera de ", ["lead"]],
+  "3da518e295deeb0d": "Editar",
+  "518a515747ed47cb": "Los hilos que inicia el líder aparecen aquí.",
+  "abbb3161e8223d98": "Ocultar el trabajo propio del líder",
+  "f459607f63fb4903": "Mostrar el trabajo propio del líder",
+  "2fdd5ce45936fe75": "Pregunta para ti",
+  "cc0b43d7283a7ce9": "Espera algo que solo tú puedes hacer.",
+  "06d8268516f82d24": "Un flujo de trabajo en su equipo espera tu respuesta.",
+  "b81daff902d87761": "Pregunta anterior",
+  "8c11569d8dc73d24": [["index"], " de ", ["count"]],
+  "5df4ae7aee07f400": "Siguiente pregunta",
+  "4b4347a583a51a97": "Te necesitan",
+  "6643fa315f3a9bb4": "Ahora mismo no hay nada en curso.",
+  "57788d155c9aa913": "Nuevo hilo líder",
+  "82e7fb284046b02f": "No se pudo posponer la pregunta",
+  "ad5f537b2742ba1f": "Posponer y avisar al hilo · No es una respuesta",
+  "2599197bf5c7f520": "Sigue con otro trabajo; no es una respuesta",
+  "3acf49a03e021336": "Posponer pregunta",
+  "1b9fa2cc86bdb137": "No se pudo recuperar la pregunta",
+  "5d941e754e3b1b2f": "Pospuesto",
+  "67651f74df159cb7": "Hilo avisado",
+  "b998a797a70a7555": "No se pudo actualizar el hilo líder",
+  "0ac30a624daf1f25": "Este hilo líder ya no existe.",
+  "0c2408352fbf45df": "No se pudo enviar el mensaje.",
+  "8aad7fe2a3a2a681": ["No se pudo enviar a ", ["lead"]],
+  "abe2ef6ea80fad54": "Tu mensaje está de nuevo en Añadir rápido.",
+  "8a04351c1c6977cb": "Este mensaje ya se está enviando.",
+  "b5f85ff916789856": "A un hilo líder",
+  "6fa5007a6d5f7dc2": "No se pudo preguntar al líder",
+  "d9f2026c04e5dde9": "Fusionar como administrador",
+  "d0bd49a7b51ea82d": "¿Omitir las revisiones, las comprobaciones y la cola de fusión obligatorias?",
+  "f3e1b519bac6935c": "Acciones de PR de GitHub en este dispositivo",
+  "b71a331e44fbecbd": "Envía tu token al servidor seleccionado para acciones y permisos de PR en GitHub.com. Las comprobaciones en segundo plano usan la cuenta del servidor.",
+  "c6ccd6adb1eecab8": "Guardado. Escribe un token nuevo para reemplazarlo",
+  "93feeede8aa09e82": "Token de acceso personal",
+  "f3884f4e29e50718": "Iniciar sesión con GitHub",
+  "21acacd3d18b43a5": "Copiar código y abrir GitHub",
+  "e0c923ae93cca5ea": "GitHub conectado",
+  "863b77e7fe9c78c6": "Error al iniciar sesión en GitHub. Vuelve a intentarlo.",
+  "ebb4217c774f2306": "Credenciales del servidor",
+  "0831af80e09befc9": "Mover con sus hilos…",
+  "5c78ea36b55f3eba": "Mostrar el traslado",
+  "635775cc5ba36778": "Los hilos se mueven con su conversación y su código, incluidos los cambios sin confirmar. Las copias que quedan pasan a ser de solo lectura.",
+  "b7e516bfb83821e4": "Mover a",
+  "3b76dbf2d6f2743f": "Qué se mueve",
+  "20081e4d6efb3209": [["name"], ", seleccionado"],
+  "fa7d3cddfedbba78": ["Proyecto para los hilos de ", ["machine"]],
+  "a9040b9c218bf5e7": "Añadir el proyecto allí",
+  "eef559e1fd1b2b7a": "Líder",
+  "69c66d062b9f0648": ["Se queda en ", ["machine"]],
+  "5052e3f0a358c82a": ["Se mueve pronto a ", ["machine"]],
+  "ff2467a9f365a60d": "Hasta entonces no empieza otro turno. Los mensajes nuevos esperan y se mueven con él.",
+  "15b6b31e1bad4bbe": "1 archivo",
+  "77160d499a814870": [["count"], " archivos"],
+  "77c66060c64338f3": "Tu respuesta no se envió",
+  "d5d33a49c91a61b5": "No enviada: esta pregunta ya se respondió o se retiró.",
+  "c37cfca8e204dc7c": "Respuesta no enviada: su hilo no está en la lista",
+  "c1e04ee240740d68": "Este hilo se movió a otro equipo. Responde a su pregunta allí.",
+  "5ddade4fe685db07": "No se pudo enviar la respuesta.",
+  "478146a89eb4dd1d": ["Ya no está adjunto: ", ["files"]],
+  "9562adf61ceedeec": "Sin conexión con su servidor. Se enviará en cuanto vuelva.",
+  "2d6e452047110e7f": "Sus imágenes aún se están subiendo.",
+  "e60866d059861ba2": "Su servidor aún no ha indicado si este dispositivo puede responder.",
+  "e6fa9c10c9207341": "Su servidor aún no la ha confirmado. Este dispositivo sigue intentándolo.",
+  "e27dddaf8402b3c4": "Su servidor aún se está cargando. Se enviará justo después.",
+  "71ab1c31d344a13c": "Respuestas no enviadas: se eliminó su servidor",
+  "81c6d70a53719e40": "No enviado: la aplicación se cerró antes de subir las imágenes. Revísalas y responde de nuevo.",
+  "72ff747e29619182": "No enviado: las imágenes necesitan conexión. Tu respuesta sigue en el cuadro de mensaje.",
+  "cd2a41f216cb3f27": "No se pudieron subir las imágenes.",
+  "6fc5633eb3e02a15": "Aún se está preparando una imagen. Inténtalo de nuevo.",
+  "22d221d53ba82d19": "Se perdió la conexión antes de la confirmación. Decide de nuevo.",
+  "2a4819f61d7e87ea": "No enviado: no hay conexión. Decide de nuevo más tarde.",
+  "f5b2ea0e3dcc64fb": "El servidor no lo ha confirmado. Decide de nuevo si sigue abierto.",
+  "ade88bec7c02e984": "Comprueba en el hilo si tu decisión contó.",
+  "e842b6ae62f785a9": "Ya no estaba abierto.",
+  "1ee6b37fe433061d": "Ya se había rechazado.",
+  "2f505e8639657825": "Ya se había aprobado.",
+  "35e69a6d0e44fc20": "Esto ya se había decidido o retirado",
+  "81fccddc24520010": "Tu decisión no contó",
+  "649680a3f4cc0e37": "Esta pregunta está cerrada, así que tu respuesta no se envió. Sigue aquí.",
+  "fde18c6f8b0427f7": "Tu grabación aún no ha terminado. Detenla primero.",
+  "d45f9093f75d8fa1": "Su carpeta no es un repositorio Git o todavía no tiene ningún commit.",
+  "f139489631e2484b": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " hilo"],
+        "other": [["count"], " hilos"]
+      }
+    ]
+  ],
+  "e53f6691dec169c8": [["count"], " de ", ["total"], " hilos"],
+  "9132c4a40d14f8e7": [
+    "Se queda en ",
+    ["machine"],
+    ": ",
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensaje antiguo"],
+        "other": [["count"], " mensajes antiguos"]
+      }
+    ],
+    "."
+  ],
+  "c6a908935a3d206c": ["Se queda en ", ["machine"], ": archivos que Git ignora."],
+  "0018cccbb2cfc7f4": ["Se queda en ", ["machine"], ": imágenes y archivos de los mensajes."],
+  "70dc4d4c22904743": "Hilo sin título conocido",
+  "ed39677ee9239b06": "Se queda en otro equipo",
+  "47c47916c46c9322": "Su equipo no ha confirmado que siga perteneciendo aquí.",
+  "72ef5cba32924076": [["machine"], " no ha confirmado que siga perteneciendo aquí."],
+  "8e27feb13afa18d9": [
+    "El equipo de ",
+    ["title"],
+    " no ha confirmado que ese hilo siga perteneciendo aquí."
+  ],
+  "94d36bbb141b8d89": [
+    ["machine"],
+    " no ha confirmado que ",
+    ["title"],
+    " siga perteneciendo aquí."
+  ],
+  "987ffa3c28ace030": ["De ", ["machine"], " a ", ["place"]],
+  "dfc7a40462acfd5d": ["Moviendo ", ["title"], " a ", ["place"]],
+  "ad57a44ed43a271a": ["Movido a ", ["place"]],
+  "f5b5396031ce2850": ["Movido en parte a ", ["place"]],
+  "7448849efa0aea7e": ["Traslado a ", ["place"], " detenido"],
+  "61441f547b5f858c": ["No se movió a ", ["place"]],
+  "5d612a15dfa562bd": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Moviendo ", ["count"], " hilo a ", ["place"]],
+        "other": ["Moviendo ", ["count"], " hilos a ", ["place"]]
+      }
+    ]
+  ],
+  "455f6eca9a4d8eec": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " hilo movido a ", ["place"]],
+        "other": [["count"], " hilos movidos a ", ["place"]]
+      }
+    ]
+  ],
+  "e60184b29774f305": [["moved"], " de ", ["count"], " hilos movidos a ", ["place"]],
+  "92f086b853757060": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Traslado de ", ["count"], " hilo a ", ["place"], " detenido"],
+        "other": ["Traslado de ", ["count"], " hilos a ", ["place"], " detenido"]
+      }
+    ]
+  ],
+  "5795e8a2b7d82860": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " hilo no movido a ", ["place"]],
+        "other": [["count"], " hilos no movidos a ", ["place"]]
+      }
+    ]
+  ],
+  "b2411cf5fed82fd2": "Esperando a que terminen sus subagentes",
+  "e89de3c42d10eee8": ["Ya no está en ", ["machine"]],
+  "e10f6ebe7222a81b": ["No iniciado en ", ["machine"]],
+  "847e1063bba2c785": [["machine"], " no está conectado"],
+  "af575f62d404f2af": "No se pudo mover",
+  "543f899ab0683d16": ["En pausa hasta que ", ["place"], " responda"],
+  "239fa5c9632e1335": ["Moviendo a ", ["place"], "…"],
+  "06b6618cfc2df6a5": "Espera tu respuesta",
+  "f183e5ee0e30d2ad": "El traslado espera hasta que respondas en este hilo.",
+  "d053b2676c5ffa49": "Terminando su turno",
+  "40f4f3d2d43ff3b3": ["Trabajando desde hace ", ["time"]],
+  "dada7911584850ff": ["Sigue trabajando en ", ["machine"]],
+  "4ba6c6745f138052": "En pausa hasta que terminen los demás",
+  "6e091eb76f054db7": "Se mueve pronto",
+  "f25836a5ce185d11": ["Se mueve después de ", ["title"]],
+  "c62ab7cede6c923a": "Nuevo desde el inicio, así que no forma parte de este traslado.",
+  "3efe509556dc41db": [
+    ["title"],
+    " se estaba moviendo y quizá ya esté en ",
+    ["place"],
+    ". Espera, para no ejecutarse nunca dos veces."
+  ],
+  "7c96f5a62c7ca285": "Si lo detienes, el hilo que no se ha movido se queda donde está.",
+  "2f635bb1623ced0b": [
+    "Si lo detienes, los ",
+    ["count"],
+    " hilos que no se han movido se quedan donde están."
+  ],
+  "29001049547e457c": [
+    "Lo que se ha movido se queda en ",
+    ["place"],
+    " y sigue informando a su líder."
+  ],
+  "461d39f98440aaec": "Los mensajes que esperaban empiezan entonces, salvo los que están en espera.",
+  "107852318473379a": "Lo que no se pudo mover sigue trabajando donde está y sigue informando a su líder.",
+  "b43a8f6b5d8860ed": [
+    "Esta app no está conectada a ",
+    ["machines"],
+    ". Los hilos de allí aún pueden moverse a ",
+    ["place"],
+    "."
+  ],
+  "64cdfcc1588521f1": [["place"], " no responde"],
+  "03decfcac2bb43dd": ["El traslado sigue solo cuando ", ["place"], " vuelva."],
+  "9c4dcf852beca433": [["moved"], " de ", ["total"], " movidos"],
+  "4529d33717ce0510": ["Listo: ", ["moved"], " de ", ["total"], " movidos"],
+  "feac8a665223dec4": ["Terminando: ", ["count"], " de ", ["total"], " siguen trabajando"],
+  "5519f6af3b7993c9": ["Moviendo: ", ["moved"], " de ", ["total"], " movidos"],
+  "2379eb97cd1a2d68": [
+    "Esperando a que ",
+    ["title"],
+    " termine su turno. Mientras tanto, los hilos que se mueven no empiezan otro. Los mensajes nuevos esperan y se mueven con ellos."
+  ],
+  "6fb1c5ec57f05094": [
+    "Esperando a que ",
+    ["count"],
+    " hilos terminen sus turnos. Mientras tanto, los hilos que se mueven no empiezan otro. Los mensajes nuevos esperan y se mueven con ellos."
+  ],
+  "1a9936e5b0c38c5f": [
+    "Esperando a que ",
+    ["title"],
+    " termine su turno. Los mensajes nuevos esperan y se mueven con él."
+  ],
+  "e86dfd3bf8d455d8": [
+    "Esperando a que ",
+    ["count"],
+    " hilos terminen sus turnos. Los mensajes nuevos esperan y se mueven con ellos."
+  ],
+  "fff7c923551dab70": ["Iniciar en ", ["machines"]],
+  "2392a3aff89b00c3": ["Detener, dejar ", ["count"], " en ", ["machine"]],
+  "08e015ea4f2d7749": ["Detener, dejar ", ["count"], " donde están"],
+  "29bb38800e651e89": "Detener turnos y mover ahora",
+  "dc0c67dec7f07934": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["¿Detener ", ["count"], " turno en curso?"],
+        "other": ["¿Detener ", ["count"], " turnos en curso?"]
+      }
+    ]
+  ],
+  "0b6c9168ad732fd8": [
+    ["titles"],
+    ": se pierde lo que el agente está haciendo, junto con sus comandos en ejecución y subagentes. La conversación y el código hasta ahora se mueven también. Después del traslado, el agente recibe el aviso y continúa solo."
+  ],
+  "2a0f3a6da283f667": "Seguir esperando",
+  "04a9d614c5f42031": "Detener y mover",
+  "46d2df0534a0508e": "Elegir de nuevo",
+  "da520b96b652f9d4": ["Movido a ", ["machine"]],
+  "aa28d99a6f49bd39": "Los hilos acaban de cambiar, así que no se ha iniciado nada. Revisa la lista e inténtalo de nuevo.",
+  "355c8660a703d88f": "No se pudieron mover los hilos.",
+  "de0dadded2d808b3": "Nuevo desde que abriste esto.",
+  "c23cc784007ea8ac": "Trabajando. El traslado espera a que termine su turno.",
+  "50ebef22f7c0efe5": "Espera tu respuesta. El traslado espera a que termine su turno.",
+  "ebd78056abdc17e4": "Trabajando. Se mueve cuando termine su turno.",
+  "68509e8168607094": "Espera tu respuesta. Se mueve cuando termine su turno.",
+  "c0c5c8673e99f12f": "Por eso se queda, a menos que lo elijas.",
+  "73e459cdb8fd2e4a": [
+    "Puede que su enlace con ",
+    ["parent"],
+    " no se actualice, porque ",
+    ["from"],
+    " no puede cambiar nada en su equipo."
+  ],
+  "0c2868d1998af7ae": "Solo este líder",
+  "d010c5cf3d6538c2": "Solo este hilo",
+  "b51f211e031f7c1b": ["También sus hilos en ", ["machine"]],
+  "4e5fdbf162236fb1": "Todos sus hilos, en todas partes",
+  "c1b5a80e24894a30": "Elegir hilos",
+  "0dbe8ea295c305b2": "Los hilos han cambiado desde que abriste esto.",
+  "fe5d30d455063664": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " es nuevo."],
+        "other": [["count"], " son nuevos."]
+      }
+    ]
+  ],
+  "cfba0c60897b2860": ["Ya no están aquí: ", ["titles"], "."],
+  "aaea1cb8a32fcf51": ["Aún se está preguntando a ", ["machines"], " por los hilos que hay allí…"],
+  "a46ab664f242f00d": [["title"], " se queda y sigue informando a ", ["parent"], "."],
+  "0d2943de40d66046": "Los hilos que se quedan siguen informando a su líder.",
+  "d7cbd94de03fb01a": [
+    ["place"],
+    " no está enlazado con ",
+    ["machine"],
+    ". Los hilos de allí que sigan perteneciendo aquí pueden informar, pero solo mientras ",
+    ["from"],
+    " esté encendido, y su líder no puede dirigirlos."
+  ],
+  "e2dc48d5c5a6e10b": [
+    ["place"],
+    " no está enlazado con ",
+    ["machine"],
+    ". Los hilos de allí pueden seguir informando, pero solo mientras ",
+    ["from"],
+    " esté encendido, y su líder no puede dirigirlos."
+  ],
+  "2e446a706d876978": [
+    "No se muestra: ",
+    ["titles"],
+    ". Allí el enlace al hilo principal está desactualizado o nombra una máquina que esta app no puede ver."
+  ],
+  "655417a81dda68e3": "El hilo movido recibe un nuevo ID de hilo. Los permisos que otras herramientas dieron al ID anterior no se transfieren.",
+  "602d4a9fcb8d72e0": "Los hilos movidos reciben nuevos ID de hilo. Los permisos que otras herramientas dieron a los ID anteriores no se transfieren.",
+  "a6dc48c5eab922b7": [
+    "Un mensaje para ",
+    ["title"],
+    " todavía espera a enviarse desde este dispositivo. Envíalo o descártalo primero."
+  ],
+  "f502b95be30aac2e": "La máquina elegida para este traslado no está enlazada. Elige otra.",
+  "7b6983672049406f": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": ["Mover ", ["count"], " hilo a ", ["place"]],
+        "other": ["Mover ", ["count"], " hilos a ", ["place"]]
+      }
+    ]
+  ],
+  "1bb7680e323a9e24": [
+    "Los hilos de ",
+    ["machines"],
+    " se pausan primero: cada uno termina su turno actual y no empieza otro. Cuando todos los de una máquina estén inactivos, se mueven y continúan allí."
+  ],
+  "1f2af75eb913d69f": "El hilo se pausa primero: termina su turno actual y no empieza otro. Después se mueve y continúa allí.",
+  "000953a446b8351c": "Estos hilos se pausan primero: cada uno termina su turno actual y no empieza otro. Cuando todos estén inactivos, se mueven y continúan allí.",
+  "80d51bfa9816e393": ["Puede haber más hilos en ", ["machines"], " que esta app no puede ver."],
+  "519e3655d9ab463c": [
+    "Puede haber más hilos en otros equipos. Para verlos aquí, actualiza T3 Code en ",
+    ["machines"],
+    "."
+  ],
+  "9ff31e2987f22567": "Puede haber más hilos en otros equipos que esta app no puede ver.",
+  "ea0773c081002859": "Comprobando si se puede mover…",
+  "b1ea3a90eef4aaa9": ["Ya está en ", ["destination"], "."],
+  "4dfed21c7cf0b8c7": "No se puede mover. Esta app no está conectada a su equipo.",
+  "b43fb573a98a8d29": ["No se puede mover. Esta app no está conectada a ", ["machine"], "."],
+  "fd184c881052a5c2": ["No se puede mover. Actualiza primero T3 Code en ", ["machine"], "."],
+  "0cfc611f6d4b2b94": [
+    "No se puede mover. ",
+    ["machine"],
+    " no está enlazado con ",
+    ["destination"],
+    "."
+  ],
+  "d916d08c3084f85b": [
+    "No se puede mover. El enlace de ",
+    ["machine"],
+    " a ",
+    ["destination"],
+    " caducó."
+  ],
+  "2c5b3a6d3b73848e": [
+    "No se puede mover. El enlace de ",
+    ["machine"],
+    " a ",
+    ["destination"],
+    " es de solo lectura."
+  ],
+  "381c4c0208c14607": [
+    "Ahora no se puede mover. ",
+    ["destination"],
+    " no responde a ",
+    ["machine"],
+    "."
+  ],
+  "7c42275739f4f0b4": "No se puede mover. Su carpeta no es un repositorio Git.",
+  "6e9df8b643621cf8": "No se puede mover. Llegó por un enlace limitado. Conviértelo primero en un hilo normal.",
+  "52f40813acddb906": "No se puede mover. Está archivado.",
+  "e39fce1a8230c33d": ["Se ha movido a ", ["place"], "."],
+  "787fc9dddb4c7fdc": "Ya se está moviendo.",
+  "5c7db24602b29292": "Ya no está ahí.",
+  "66a8acf4b6c2ef79": ["Elige primero su proyecto en ", ["destination"], "."],
+  "71b623ae2f5bcc57": ["No se puede mover. ", ["reason"]],
+  "b599bc1ac49dd940": "No se pudo leer el token de GitHub en este dispositivo.",
+  "9be82608fe3bdf9e": "Actualiza este servidor para usar un token personal de GitHub en las acciones de PR.",
+  "030bedd3e6cfd5cc": ["Escrito hace ", ["count"], " min"],
+  "dd5efdddddd6da73": ["Escrito hace ", ["count"], " h"],
+  "6481c7a6b099ae37": ["Escrito hace ", ["count"], " d"],
+  "498919a0542a5d2b": "Objetivo",
+  "00bbfdf5e258e2a7": "Tus decisiones",
+  "78e7cccf9c0eddea": "Transmitido por otros, no dicho aquí",
+  "abf3fdbc383aa365": "En camino a ser regla de lint o prueba",
+  "6433592d313b2f51": "Tus deseos que asegura una comprobación automática",
+  "045f41f4d52165fc": "Asegurado por una comprobación, con tu sí transmitido por otros",
+  "283503c969f382f8": "Prometido a ti",
+  "b8588ea30fd2e316": "Reglas y límites",
+  "916d651290c896fc": "Terminado cuando",
+  "205b14582f4ddf74": "Preguntas abiertas",
+  "c5c1bceea2ab8bc2": "Tus otros mensajes",
+  "2b94a27eac058d2c": ["Mensajes tuyos más antiguos que aún faltan: ", ["count"]],
+  "2c263f1a5d684292": "Para corregirlo, díselo al líder.",
+  "08fc96b31db27031": ["Has estado fuera ", ["count"], " h"],
+  "378d2800c4358e80": ["Has estado fuera ", ["count"], " d"],
+  "013b7a823698fe85": ["Estuviste aquí por última vez hace ", ["count"], " h"],
+  "3e8f6c6a074c87d9": ["Estuviste aquí por última vez hace ", ["count"], " d"],
+  "8ef52dfb6285131a": "Cada 30 minutos",
+  "d42125309694d44f": "Cada 4 horas",
+  "5be07b7ce368da64": "Horario personalizado",
+  "b8e9c11aff6bf9e7": "Escribe una nota de traspaso antes de empezar de cero. Puedes seguir escribiendo.",
+  "63fe7c5cafde808a": "Empieza de cero con la nota de traspaso",
+  "0f83bbbe1a41a5e1": ["Empezó de cero a las ", ["time"]],
+  "ea64ffa221fdca3e": "Empezará de cero más adelante, cuando esta conversación sea larga",
+  "d0b71a6a2c291a80": "Dejar de liderar: convertir en hilo normal",
+  "1ea942767758594d": "Convertir en hilo líder",
+  "5489e8ff79b12c60": "Dejar de empezar de cero cuando se alargue (guardando…)",
+  "0504ac1a4148444f": "Dejar de empezar de cero cuando se alargue",
+  "38cf270e97e502eb": "Empezar de cero cuando se alargue (guardando…)",
+  "05d4ff0c8f9ac0a1": "Empezar de cero cuando se alargue",
+  "10fff980f40428a9": "Poner bajo un hilo líder",
+  "d6f9e6e87d5d05e8": "Sacar de su hilo líder",
+  "453be88841fb5fbd": ["Esperando #", ["number"]],
+  "6a68fed1a6783ab3": [["pullRequest"], ": conflictos"],
+  "8b0c14b20c47c840": [["pullRequest"], ": comprobaciones con fallos"],
+  "ebf8544aa10b522b": [["pullRequest"], ": cambios solicitados"],
+  "97eae7ba39be587f": [["pullRequest"], " es un borrador"],
+  "eaaa8bdac0d45eee": [["pullRequest"], ": comprobaciones en curso"],
+  "9bfa1191cd64ef14": [["pullRequest"], " en revisión"],
+  "4c92e424d61f5631": [["pullRequest"], ": aún no se puede fusionar"],
+  "a58a43b3055ded95": [["pullRequest"], " aprobada"],
+  "1ff182eca0e55dc3": [["pullRequest"], " abierta"],
+  "a945c9e97b49e602": [["pullRequest"], ": comprobaciones superadas"],
+  "1a5920da8337d470": [["pullRequest"], ": sin comprobaciones"],
+  "65044c54c94edd3a": [["pullRequest"], " fusionada"],
+  "f47ae629ff485c0e": [["count"], " pull requests listas"],
+  "33c6046b170b5be7": [["ready"], " de ", ["count"], " listas"],
+  "15e37de378f13b0f": [["count"], " más abiertas"],
+  "01506eaffa949741": "Espera una respuesta que pospusiste",
+  "a8f0966637fdbc4a": "Nada pendiente",
+  "a19759dd2f78ac85": ["Esperando a ", ["machine"]],
+  "a18593e05f80b743": ["Sin vincular con ", ["machine"]],
+  "13392ea7d64b130b": ["Actualiza T3 Code en ", ["machine"]],
+  "aed395b885491bcc": [["machine"], " no permite el cambio"],
+  "d6796a4230d51729": "Todas las máquinas de las que vino este líder deben seguir encendidas hasta que esto termine",
+  "39828dfc6b4695f9": [["machine"], " debe seguir encendida hasta que esto termine"],
+  "f52c785a67a8acaa": [
+    "Estas máquinas deben seguir encendidas hasta que esto termine: ",
+    ["machines"]
+  ],
+  "bc4a8040fe52e7c0": "Ningún hilo trabajando",
+  "4af5cfa691f2d7fc": "1 hilo trabajando",
+  "5f93186c4e2967fe": [["count"], " hilos trabajando"],
+  "06e971d5c7ca32ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " para ti"],
+        "other": [["count"], " para ti"]
+      }
+    ]
+  ],
+  "d15a75b3e4f823e1": "1 hilo te necesita",
+  "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],
+  "406df0cffa1db4a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en curso"],
+        "other": [["count"], " en curso"]
+      }
+    ]
+  ],
+  "2de8f0d8af16be82": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " activo"],
+        "other": [["count"], " activos"]
+      }
+    ]
+  ],
+  "05b24cc878f0f13e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo activo"],
+        "other": [["count"], " hilos activos"]
+      }
+    ]
+  ],
+  "cff2d287a922d380": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo en total"],
+        "other": [["count"], " hilos en total"]
+      }
+    ]
+  ],
+  "cd5ecc149906cb2e": "Lista para fusionar",
+  "c52b64720ac5b154": "Activos",
+  "837877995e6e6075": "Las novedades de los hilos están en pausa",
+  "b1dfaebd1b4670f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " novedad en espera desde ", ["time"]],
+        "other": [["count"], " novedades en espera desde ", ["time"]]
+      }
+    ]
+  ],
+  "e33e526a47f7ef55": "Rama",
+  "c5fc2d75a8e09dbd": "Ruta",
+  "6a8b89b94e69fc3b": "Copiar",
+  "98dcbd6627771439": ["Esperan tu respuesta: ", ["count"]],
+  "b263624cb94bf0f4": "Respuestas pendientes de envío",
+  "e95cd5ecc849799f": ["En espera desde: ", ["time"]],
+  "fe50b273069d5d9e": ["Pospuesto hasta ", ["time"]],
+  "5a9ab87ac2f84e6a": "No se pudieron cargar sus hilos",
+  "cdbbd782683c74e3": "Bloqueados",
+  "7775d20679220be9": "Hilos líderes",
+  "e880d677d084e7c1": "Terminados en las últimas 24 horas",
+  "daeb26c3751a3f38": "Máquinas inaccesibles",
+  "62580a33fad60aa7": ["Pospuestas: ", ["count"]],
+  "6939b9c7ff78839a": "Pospusiste esta pregunta. El hilo sigue sin ella.",
+  "3231c95cc113eb0d": ["Pospusiste esta pregunta hasta ", ["time"], ". El hilo sigue sin ella."],
+  "15f72dcada241494": "Se queda en este equipo",
+  "bf7a924516433e53": [
+    [
+      "_gt_1",
+      "plural",
+      {
+        "one": [["count"], " mensaje antiguo de agentes"],
+        "other": [["count"], " mensajes antiguos de agentes"]
+      }
+    ]
+  ],
+  "eec5fedcca373ce1": "Imágenes y archivos de los mensajes",
+  "9145467939bfdfc8": "Archivos que Git ignora",
+  "93eddcd766ccd7c7": ["Respondido por un agente: ", ["answer"]],
+  "d0658380bc59b404": "Propiedad",
+  "54e490eb92751d43": "Míos incluye",
+  "1d76513f510afdad": "Suyos incluye",
+  "7f60478938b920bb": "Elige un nombre de usuario del mapa del servidor.",
+  "37f3edd173d440af": "No se pudo reclamar",
+  "6a0d7e110341798c": "p. ej., patroza",
+  "06c4a175a54bbe95": "Entorno compartido · ",
+  "3ec9e1e28f7646c9": "¿Quién eres?",
+  "89f28d23d9cb23cf": " usa un mapa de identidades cerrado. Escribe al menos",
+  "7cc99e1be2995f9a": " caracteres y elige una coincidencia.",
+  "9fc78ddbc999bdc4": "Guardar identidad",
+  "47641ec82e8ea4e8": "Filtrar hilos por propiedad",
+  "acae86e207cfdb14": "Participaste",
+  "bf26161b2ba060c9": ["Origen ", ["value0"]],
+  "3979310f441ddd5c": "Cualquiera",
+  "55438dfcab2d85b3": "Míos + sin atribuir",
+  "1050031d78f6d691": "Solo míos",
+  "87509e21a5f20a61": "Suyos",
+  "2b08f4ae07f780a7": "Creados o con participación",
+  "e99415bce01b1962": "Creados",
+  "9ed48a7311f97650": "Con participación",
+  "739de0b4be26d671": "Esta pregunta está cerrada. Tu respuesta no se envió. ✕ la convierte en un mensaje.",
+  "ee811e77a6901013": "A la espera de enviarse",
+  "87d0b7005cf0bc62": "Resumen",
+  "831099352345f09e": "Ponme al día",
+  "0e0dfbd1589906d3": "Informes periódicos",
+  "a5060e6a344b5097": "El proceso del proveedor de esta solicitud ya no está disponible. Interrumpe o reinicia la ejecución para continuar.",
+  "562fe6e0296eb650": "No hay ningún servidor conectado. Las notificaciones vienen de tus servidores, así que conéctate primero a uno.",
+  "d5a2930edcdb210a": [
+    "Aún no pueden avisarte: ",
+    ["servers"],
+    ". Para cambiarlo, añade allí lead_push a T3CODE_FEATURE_FLAGS y reinicia el servidor."
+  ],
+  "923c72977cebba85": "No se pudo registrar este teléfono. Comprueba tu conexión e inténtalo de nuevo.",
+  "2ae936d54b1a1b06": "el proyecto de Expo de la app aún no tiene una clave push de Apple",
+  "ddb589b76697da2b": "este teléfono no está registrado; desactiva y vuelve a activar el interruptor",
+  "7a22c57e6a7c79f6": "no se pudo contactar con Expo",
+  "efb358f01c583be2": "Expo no la aceptó",
+  "abcbce8f98300f68": "el servidor no respondió",
+  "dfcb3c61087f8f3d": "enviada",
+  "949a1fa50635b19b": "Notificación de prueba",
+  "fd7819bbd3b873ad": "No hay conectado ningún servidor que envíe notificaciones.",
+  "be27c667135b625c": "Una vez por cada pregunta o aprobación en tus hilos líderes.",
+  "0a84570707e92b85": [
+    "Aún sin actualizar en ",
+    ["servers"],
+    ". Se actualizará cuando la app lo alcance."
+  ],
+  "d222e8732b8215cc": [
+    "Sigue activado en ",
+    ["servers"],
+    ", sin conexión ahora. Se desactivará cuando la app lo alcance."
+  ],
+  "3686b1609d86912c": "Avisarme cuando un hilo líder me necesite",
+  "e7797d8e462ec976": "Mostrar la pregunta",
+  "6d3d42362c36c662": "Así puedes responder en la propia notificación, también en un Apple Watch. El texto pasa por Expo y Apple.",
+  "e11605f0602dcc0f": "Su texto pasa entonces por Expo y Apple. Si no, solo el nombre del hilo líder.",
+  "a37f38535c1cb889": "Enviar una notificación de prueba",
+  "cb30932a95bfc0cc": "Añadir rápido a un hilo líder",
+  "da5c18215568f19e": ["Pregunta de ", ["title"]],
+  "33b272aae68c999b": "Los hilos que inicia el líder aparecen aquí.",
+  "47ec85ca745f85a0": "Ocultar el trabajo propio del líder",
+  "1ea3b1694c2f2528": "Mostrar el trabajo propio del líder",
+  "85dce58cc95211df": "Show",
+  "7ba7c1447d41ae5e": "Las preguntas y aprobaciones de tus hilos aparecen aquí.",
+  "6bc7d41e095831d3": "Mostrar todo",
+  "f31784c61ddfecd0": "Posponer y avisar al hilo",
+  "e224270d31014405": "Thread told",
+  "f7881d53cbdad141": "Recuperar ahora",
+  "030e370a1667e1cb": [
+    "No se pudo confirmar que llegara tu respuesta: ",
+    ["answer"],
+    ". Responde de nuevo o compruébalo en la app."
+  ],
+  "b351a6e19f4449f1": [
+    "El servidor no aceptó tu respuesta: ",
+    ["answer"],
+    ". Responde de nuevo o abre la app."
+  ],
+  "9a726dafca1759f6": "Responder",
+  "2809aeaf6482b9b8": "Tu respuesta",
+  "f58ff73750aa6f7f": ["Opción ", ["number"]],
+  "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
+  "456391911a213df0": "Abre una notificación de pregunta en el reloj.",
+  "e760329c0e9dbb9c": "Ya se respondió o retiró.",
+  "4c83162efcd1b256": "Respuesta recibida.",
+  "1ddfed2822bafe43": "Pregunta no disponible. Comprueba la conexión al iPhone.",
+  "202fa9f9f96f2462": "Ábrelo en tu iPhone.",
+  "b6da199eb8d94a0c": "No se pudo enviar esa respuesta. Ábrelo en tu iPhone.",
+  "572194cf9563f720": "Respuesta sin confirmar. Compruébala en el iPhone.",
+  "35a8e5fe2c173d70": "Cargando tarjeta completa…",
+  "378900e654104cae": "Solo vista previa abreviada. Conecta tu iPhone para cargar la tarjeta completa.",
+  "3a0b3810dc9cb962": "Mensajes anteriores",
+  "200717d7b03faca4": "No se pudieron cargar los mensajes. Comprueba la conexión con tu iPhone.",
+  "0ae32ae5b49bc042": "Incluye una imagen. Ábrelo en el iPhone para verla.",
+  "466831d08dffd01e": "Incluye imágenes. Ábrelo en el iPhone para verlas.",
+  "38c44edd0ea80fb8": ["Mostrar solo ", ["project"], ", te necesita"],
+  "1cbfaef1298f4455": ["Mostrar solo ", ["project"]],
+  "da2273786067e5b6": "Qué se mueve y adónde",
+  "f4597ff1649b538f": ["Intentar ", ["title"], " de nuevo"]
+}

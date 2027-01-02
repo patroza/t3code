@@ -1,0 +1,197 @@
+name: Fork Release
+# The previous release is read back from this title: the run's own head_sha is the branch tip, which
+# can be newer than the candidate it releases.
+run-name: "Fork Release ${{ inputs.sha }}"
+
+# Release actions, split out of Fork Candidate on purpose.
+#
+# Fork Candidate answers exactly one question: "is this SHA valid?" Its conclusion is what the
+# machines promote on, so a release action must never be able to turn it red: a failed EAS dispatch
+# would otherwise strand server, Discord, desktop and VS Code deployment of a perfectly good commit.
+#
+# Fork Candidate dispatches this as its last job. A workflow_run trigger does not work: GitHub starts
+# none for a run that GITHUB_TOKEN started, which is every candidate Fork Candidate Plan starts.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Exact green fork/dev SHA to release"
+        required: true
+        type: string
+      release_branch:
+        description: "Branch that must contain the SHA"
+        required: false
+        type: string
+        default: fork/dev
+
+concurrency:
+  # Per branch, superseding: a newer candidate contains everything an older one does.
+  #
+  # Cancelling can only ever over-scope a later release, never under-scope it: a
+  # cancelled run is not "successful", so the next release still measures from
+  # the last SHA that genuinely released. Releasing a superset is wasteful;
+  # missing a change is not recoverable.
+  group: fork-release-${{ inputs.release_branch }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    env:
+      RELEASE_SHA: ${{ inputs.sha }}
+      RELEASE_REF: ${{ inputs.release_branch }}
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+
+      - name: Confirm the SHA is green
+        # Anyone can dispatch any SHA. The candidate that dispatched this is still finishing, so wait.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for ((attempt = 1; ; attempt++)); do
+            green="$(
+              gh api --method GET \
+                "repos/${GITHUB_REPOSITORY}/actions/workflows/fork-candidate.yml/runs" \
+                -f branch="${RELEASE_REF}" -f event=workflow_dispatch -f head_sha="${RELEASE_SHA}" -f per_page=30 \
+                --jq "[.workflow_runs[] | select(.head_sha == \"${RELEASE_SHA}\" and .head_branch == \"${RELEASE_REF}\" and .event == \"workflow_dispatch\" and .status == \"completed\" and .conclusion == \"success\")] | length"
+            )"
+            [[ "${green}" -ge 1 || "${attempt}" -ge "${GREEN_ATTEMPTS:-12}" ]] && break
+            sleep 10
+          done
+          if [[ "${green}" -lt 1 ]]; then
+            echo "error: no successful Fork Candidate run for ${RELEASE_SHA} on ${RELEASE_REF}" >&2
+            exit 1
+          fi
+          echo "Fork Candidate is green for ${RELEASE_SHA}."
+
+      - id: previous
+        name: Find previous released SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Compare against the last SHA this workflow released, not the last one
+          # that merely passed CI: a commit whose release was skipped must still
+          # be represented in the next release's scope. Runs from before the title
+          # carried the SHA released their own head_sha.
+          previous_sha="$(
+            gh api --method GET \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/fork-release.yml/runs" \
+              -f branch="${RELEASE_REF}" -f per_page=100 \
+              --jq "[.workflow_runs[] | select(.status == \"completed\" and .conclusion == \"success\" and .head_branch == \"${RELEASE_REF}\") | ([.display_title | scan(\"[0-9a-f]{40}\")][0] // .head_sha) | select(. != \"${RELEASE_SHA}\")] | first // \"\""
+          )"
+          # An older candidate can be rerun, or finish, after a newer one was released. Fail rather
+          # than exit 0: a success would become the "previous" release and hide newer changes.
+          if [[ -n "${previous_sha}" ]]; then
+            previous_sha="$(
+              bash scripts/previous-release.sh \
+                "${previous_sha}" "${RELEASE_SHA}" "refs/remotes/origin/${RELEASE_REF}"
+            )"
+          fi
+          echo "sha=${previous_sha}" >>"${GITHUB_OUTPUT}"
+
+      - id: classify
+        name: Classify release scope
+        env:
+          PREVIOUS_SHA: ${{ steps.previous.outputs.sha }}
+        run: |
+          # Same script the smart-host poller runs, so this report and the fleet
+          # promotion cannot disagree about what a diff means.
+          deploy=true server=true discord=true vscode=true mobile=true desktop=true
+          web_hot_swap=false
+          basis="no previous released SHA; assuming every target changed"
+          if [[ "${PREVIOUS_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            if ! git cat-file -e "${PREVIOUS_SHA}^{commit}" 2>/dev/null; then
+              git fetch --quiet origin "${PREVIOUS_SHA}" || true
+            fi
+            if git cat-file -e "${PREVIOUS_SHA}^{commit}" 2>/dev/null; then
+              classification="$(
+                scripts/classify-deployment-diff.sh "${PREVIOUS_SHA}" "${RELEASE_SHA}"
+              )"
+              printf '%s\n' "${classification}" >&2
+              for key in deploy server discord vscode mobile desktop web_hot_swap; do
+                value="$(sed -n "s/^${key}=//p" <<<"${classification}")"
+                [[ "${value}" =~ ^(true|false)$ ]] || continue
+                printf -v "${key}" '%s' "${value}"
+              done
+              basis="classified against the previous released SHA"
+            else
+              basis="previous released SHA unavailable; assuming every target changed"
+            fi
+          fi
+          # A non-runtime-only range promotes nothing, exactly as the poller
+          # decides, so report every target as held rather than as released.
+          if [[ "${deploy}" == "false" ]]; then
+            server=false; discord=false; vscode=false; desktop=false; mobile=false
+          fi
+          for key in deploy server discord vscode mobile desktop web_hot_swap; do
+            echo "${key}=${!key}" >>"${GITHUB_OUTPUT}"
+          done
+          echo "basis=${basis}" >>"${GITHUB_OUTPUT}"
+          {
+            echo "changed_files<<EOF"
+            if [[ "${PREVIOUS_SHA}" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${PREVIOUS_SHA}^{commit}" 2>/dev/null; then
+              git diff --name-only "${PREVIOUS_SHA}" "${RELEASE_SHA}" | head -40
+            fi
+            echo "EOF"
+          } >>"${GITHUB_OUTPUT}"
+
+      - name: Dispatch mobile releases
+        if: steps.classify.outputs.mobile == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Respect disabled workflows without preventing other release destinations.
+          bash scripts/dispatch-mobile-releases.sh
+
+      - name: Report
+        if: always()
+        env:
+          PREVIOUS_SHA: ${{ steps.previous.outputs.sha }}
+          BASIS: ${{ steps.classify.outputs.basis }}
+          DEPLOY: ${{ steps.classify.outputs.deploy }}
+          SERVER: ${{ steps.classify.outputs.server }}
+          DISCORD: ${{ steps.classify.outputs.discord }}
+          VSCODE: ${{ steps.classify.outputs.vscode }}
+          MOBILE: ${{ steps.classify.outputs.mobile }}
+          DESKTOP: ${{ steps.classify.outputs.desktop }}
+          WEB_HOT_SWAP: ${{ steps.classify.outputs.web_hot_swap }}
+          CHANGED_FILES: ${{ steps.classify.outputs.changed_files }}
+        run: |
+          mark() { [[ "$1" == "true" ]] && echo "**yes**" || echo "no"; }
+          server_note="restart"
+          [[ "${WEB_HOT_SWAP}" == "true" ]] && server_note="web hot-swap, no restart"
+          {
+            printf '### Fork Release — `%s`\n\n' "${RELEASE_SHA:0:12}"
+            printf 'Range: `%s` → `%s` on `%s`\n\n' \
+              "${PREVIOUS_SHA:0:12}" "${RELEASE_SHA:0:12}" "${RELEASE_REF}"
+            printf '_%s._\n\n' "${BASIS}"
+            if [[ "${DEPLOY}" == "false" ]]; then
+              printf '> Non-runtime-only range: the poller records it as evaluated and promotes nothing.\n\n'
+            fi
+            printf '| Target | Selected | Promoted by |\n'
+            printf '| --- | --- | --- |\n'
+            printf '| Server (%s) | %s | smart-host poller |\n' "${server_note}" "$(mark "${SERVER}")"
+            printf '| Discord bot | %s | smart-host poller |\n' "$(mark "${DISCORD}")"
+            printf '| Desktop | %s | smart-host poller |\n' "$(mark "${DESKTOP}")"
+            printf '| VS Code | %s | smart-host poller |\n' "$(mark "${VSCODE}")"
+            printf '| Mobile (EAS) | %s | this workflow |\n\n' "$(mark "${MOBILE}")"
+            printf 'Classified by `scripts/classify-deployment-diff.sh`, the same script the poller\n'
+            printf 'runs, so this report and the fleet cannot disagree about what a diff means.\n\n'
+            printf '**Caveat:** the poller diffs against the last SHA it actually *deployed*, which is\n'
+            printf 'not always the last released SHA — a promotion it skipped or that failed part-way\n'
+            printf 'leaves its baseline behind this one. When they diverge the poller selects a\n'
+            printf 'superset of the rows above, never a subset.\n'
+            if [[ -n "${CHANGED_FILES}" ]]; then
+              printf '\n<details><summary>Changed files</summary>\n\n```text\n%s\n```\n\n</details>\n' \
+                "${CHANGED_FILES}"
+            fi
+          } >>"${GITHUB_STEP_SUMMARY}"

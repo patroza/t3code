@@ -2,6 +2,7 @@ import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
 import { cachedTestInclude } from "./scripts/lib/cached-tests.ts";
+import { undeclaredImports } from "./packages/shared/src/testing/undeclaredImportsFork.ts";
 import { testWorkerLimit } from "./packages/shared/src/testing/workerLimit.ts";
 
 const fromRoot = (path: string) => NodeURL.fileURLToPath(new URL(path, import.meta.url));
@@ -9,6 +10,7 @@ const fromRoot = (path: string) => NodeURL.fileURLToPath(new URL(path, import.me
 // The whole vite.config.ts of every package without test settings of its own, and the base of the
 // root config. `vp run` loads it once per package, so keep lint, format and other slow imports out.
 export default defineConfig({
+  plugins: [undeclaredImports()],
   run: {
     tasks: {
       test: {
