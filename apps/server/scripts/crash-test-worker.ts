@@ -25,6 +25,7 @@ import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStor
 import * as EffectOutbox from "../src/orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
+import * as ProgressBuffer from "../src/orchestration-v2/ProgressBuffer.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
@@ -83,6 +84,7 @@ const makeFileLayers = (path: string) => {
 
 const runStreamMode = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
+  const sql = yield* SqlClient.SqlClient;
   const now = DateTime.makeUnsafe("2026-12-23T12:00:00.000Z");
   const projectId = ProjectId.make("project-crash");
   const threadId = ThreadId.make("thread-crash");
@@ -195,6 +197,11 @@ const runStreamMode = Effect.gen(function* () {
         turnItemUpdatedEvent(`e-stream-i-${chunk}`, streamingItem, chunkTime),
       ],
     });
+    if (chunk === 20) {
+      // Deterministic real ProgressBuffer flush boundary under the default 10s window.
+      yield* ProgressBuffer.flush(sql, threadId);
+      process.stdout.write(`FLUSHED:${chunk}\n`);
+    }
     process.stdout.write(`CHUNK:${chunk}\n`);
   }
   yield* Effect.sleep("10 seconds");
