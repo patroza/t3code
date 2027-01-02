@@ -1017,6 +1017,8 @@ export function createLeadThreadAtoms<R, E>(
       ref: ScopedThreadRef,
     ) => Atom.Atom<ReadonlyArray<OrchestrationV2ThreadShell>>;
     readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+    /** The same for the thread that is open, which can know more than the list. */
+    readonly ownRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
     /** The load of a thread, which starts over when this is refreshed. */
     readonly threadStateAtom: ThreadStateAtom;
     readonly connectionPhaseAtom: (
@@ -1511,7 +1513,7 @@ export function createLeadThreadAtoms<R, E>(
   const cardsFamily = Atom.family((key: string) => {
     const lead = parseThreadKey(key);
     return Atom.make((get): ReadonlyArray<LeadCard> => {
-      const cards: Array<LeadCard> = (get(input.pendingRequestsAtom(lead))?.userCards ?? []).map(
+      const cards: Array<LeadCard> = (get(input.ownRequestsAtom(lead))?.userCards ?? []).map(
         (question) => ({
           id: question.requestId,
           thread: lead,
@@ -1644,7 +1646,7 @@ export function createLeadThreadAtoms<R, E>(
   /** Whether a question of the thread's own holds the composer, which leaves no room for others. */
   const composerAsksFamily = Atom.family((key: string) =>
     Atom.make(
-      (get) => (get(input.pendingRequestsAtom(parseThreadKey(key)))?.userInputs.length ?? 0) > 0,
+      (get) => (get(input.ownRequestsAtom(parseThreadKey(key)))?.userInputs.length ?? 0) > 0,
     ),
   );
 

@@ -113,6 +113,7 @@ const surfaces = (threads: Threads, options: { readonly smartOffline?: boolean }
           approvals: [],
           userInputs: ref.threadId === lead.threadId ? [] : [question],
         }),
+      ownRequestsAtom: () => Atom.make(null),
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) => Atom.make(select(null)),
       scheduledTasksLive: () => Atom.make(AsyncResult.initial()),

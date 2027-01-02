@@ -61,10 +61,10 @@ function entryCount({ thread, kind }: Ask, isCounted: (requestId: string) => boo
  */
 export const waitingCount = (get: <A>(atom: Atom.Atom<A>) => A, ask: Ask): number => {
   const { answered } = get(cardAnswersAtom);
-  const { isStored, wasKnown, mayShow } = get(storedQuestionsAtom(ask.environmentId));
+  const { isStored, wasKnown } = get(storedQuestionsAtom(ask.environmentId));
   // At the start of the app no number was on screen yet, so it waits like the list.
   const waits = isStored && !wasKnown;
-  return entryCount(ask, (id) => !answered.has(id) && (!waits || mayShow(id)));
+  return entryCount(ask, (id) => !waits && !answered.has(id));
 };
 
 interface WaitingAsk {

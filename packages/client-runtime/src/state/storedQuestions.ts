@@ -12,7 +12,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 
 // Both count from the start or the last return, whatever the connection does meanwhile.
-/** A server that cannot be reached must not hide for long what may well be open. */
+/** How long a list is "on its way", and the number from before the return stays. */
 const CONNECTING_MS = 5_000;
 /** A phone may still report the connection it had while it slept. */
 const AWAY_MS = 1_000;
@@ -54,13 +54,12 @@ const refreshIn = (get: Atom.AtomContext, ms: number) => {
 };
 
 interface StoredQuestions {
-  /** True until the server has confirmed what is shown. */
+  /** True while the server's word is waited for. */
   readonly isStored: boolean;
   /** False also once the wait is over without the server's word. */
   readonly isConfirmed: boolean;
-  /** Whether a question may show. One that did stays until the server has the word on it. */
-  readonly mayShow: (requestId: string) => boolean;
-  readonly hasShown: () => boolean;
+  /** The connection is known to work since the return, so a live thread is up to date. */
+  readonly isAnswering: boolean;
   /** The user has seen this machine's numbers since the app started, so a return keeps them. */
   readonly wasKnown: boolean;
 }
@@ -74,35 +73,15 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
   let returns: number | null = null;
   /** The list read live at the return, which a dead connection does as well: the count it had. */
   let liveAtReturn: number | null = null;
+  /** The same for the connection, whatever its list does. */
+  let connectedAtReturn: number | null = null;
+  let isAnswering = false;
   let lastAnswered = 0;
   let since: number | null = null;
-  /** Shown once, it stays: a connection that comes and goes must not hide it again. */
+  /** A connection that comes and goes does not start the wait again. */
   let isOverdue = false;
   let wasKnown = false;
-  const knownFor = (ids: Set<string>, confirmed: boolean) => ({
-    isStored: false,
-    isConfirmed: confirmed,
-    mayShow: (id: string) => {
-      ids.add(id);
-      return true;
-    },
-    hasShown: () => ids.size > 0,
-    wasKnown: true,
-  });
-  // By question: one that was not on screen yet still waits for the server.
-  const answersFor = (ids: Set<string>) => ({
-    stored: {
-      isStored: true,
-      isConfirmed: false,
-      mayShow: (id: string) => ids.has(id),
-      hasShown: () => ids.size > 0,
-      wasKnown,
-    },
-    known: knownFor(ids, true),
-    /** The server did not say in time. An open thread shows its question then, the lists do not. */
-    unconfirmed: knownFor(ids, false),
-  });
-  let answers = answersFor(new Set());
+  let wasKnownAtReturn = false;
   const isStoredNow = (get: Atom.AtomContext): boolean => {
     const connections = get(connectionsAtom);
     if (connections === null) return false;
@@ -121,21 +100,33 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
         isConfirmed = false;
         // Read only later, it may have been answered already: once for each return.
         const before = Math.min(lastAnswered, answered);
-        liveAtReturn = isLive ? before + Math.max(returned - returns, 1) - 1 : null;
+        const unproven = before + Math.max(returned - returns, 1) - 1;
+        liveAtReturn = isLive ? unproven : null;
+        connectedAtReturn = connected ? unproven : null;
+        isAnswering = false;
         since = now();
         isOverdue = false;
       }
-      // At the start too: the lists may have been read before the connections were known.
-      answers = answersFor(new Set());
+      wasKnownAtReturn = wasKnown;
       returns = returned;
     }
     lastAnswered = answered;
     if (!isLive) liveAtReturn = null;
-    if (isLive && (liveAtReturn === null || answered > liveAtReturn)) isConfirmed = true;
-    if (isLive && !isConfirmed && connections.isInView?.() !== false) {
+    if (!connected) connectedAtReturn = null;
+    if (connected && (connectedAtReturn === null || answered > connectedAtReturn)) {
+      isAnswering = true;
+    }
+    if (isLive && (liveAtReturn === null || answered > liveAtReturn)) {
+      isConfirmed = true;
+      isAnswering = true;
+    }
+    if (connected && !(isLive ? isConfirmed : isAnswering) && connections.isInView?.() !== false) {
       const unproven = since + PROVEN_MS - now();
-      if (unproven <= 0) isConfirmed = true;
-      else refreshIn(get, unproven);
+      if (unproven > 0) refreshIn(get, unproven);
+      else {
+        isAnswering = true;
+        isConfirmed ||= isLive;
+      }
     }
     if (isConfirmed || isOverdue) {
       wasKnown ||= connected;
@@ -152,9 +143,23 @@ export const storedQuestionsAtom = Atom.family((environmentId: EnvironmentId) =>
     return true;
   };
   return Atom.make((get): StoredQuestions => {
-    if (isStoredNow(get)) return answers.stored;
-    return isConfirmed || get(connectionsAtom) === null ? answers.known : answers.unconfirmed;
-  }).pipe(Atom.keepAlive);
+    const isStored = isStoredNow(get);
+    return {
+      isStored,
+      isConfirmed: isConfirmed || get(connectionsAtom) === null,
+      isAnswering,
+      wasKnown: isStored ? wasKnownAtReturn : true,
+    };
+  }).pipe(
+    Atom.keepAlive,
+    Atom.withEquality<StoredQuestions>(
+      (left, right) =>
+        left.isStored === right.isStored &&
+        left.isConfirmed === right.isConfirmed &&
+        left.isAnswering === right.isAnswering &&
+        left.wasKnown === right.wasKnown,
+    ),
+  );
 });
 
 /** Whether a question of a thread stays in its message field although only the stored copy has it. */

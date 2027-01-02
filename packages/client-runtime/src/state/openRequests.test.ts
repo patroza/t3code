@@ -12,7 +12,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import type { ThreadStructure } from "./models.ts";
 import { openRequestsOf, requestsFromRow, withOpenRequests } from "./openRequests.ts";
-import { storedQuestionsSource } from "./storedQuestions.ts";
+import { storedQuestionsAtom, storedQuestionsSource } from "./storedQuestions.ts";
 import type { PendingThreadRequests } from "./threadRequests.ts";
 
 const ref = { environmentId: EnvironmentId.make("m"), threadId: ThreadId.make("t") };
@@ -46,6 +46,7 @@ it("shows a question from the list until the thread knows it", () => {
           return get(loaded);
         }),
       updatedAtAtom: () => updatedAt,
+      stateAtom: () => Atom.make({ status: "live" as const }),
       structureValueAtom: () => known as unknown as Atom.Atom<ThreadStructure["runtimeRequests"]>,
     },
     () => snapshot as Atom.Atom<OrchestrationV2ShellSnapshot | null>,
@@ -88,7 +89,7 @@ it("shows a question from the list until the thread knows it", () => {
   assert.deepEqual(shown(), ["later?"]);
 });
 
-it("shows nothing from the stored copy until the server was heard, unless it is away", () => {
+it("shows nothing from the stored copy until the server was heard, also while it is away", () => {
   vi.useFakeTimers();
   try {
     const phase = Atom.make<EnvironmentConnectionPhase>("connecting").pipe(Atom.keepAlive);
@@ -102,6 +103,7 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
       {
         pendingRequestsAtom: (_ref: typeof ref) => Atom.make(null),
         updatedAtAtom: () => Atom.make(null),
+        stateAtom: () => Atom.make({ status: "cached" as const }),
         structureValueAtom: () => Atom.make(null),
       },
       () =>
@@ -160,12 +162,11 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     registry.set(status, "cached");
     registry.set(phase, "reconnecting");
     assert.deepEqual(isShown(), none);
-    // The server is away, so what may be open is not kept from the user.
+    // However long the server is away, what is open may have been answered meanwhile.
     vi.advanceTimersByTime(5_000);
-    assert.deepEqual(isShown(), both);
-    // Shown once, a connection that comes back does not hide it again.
+    assert.deepEqual(isShown(), none);
     registry.set(phase, "connected");
-    assert.deepEqual(isShown(), both);
+    assert.deepEqual(isShown(), none);
     registry.set(status, "live");
     assert.deepEqual(isShown(), both);
 
@@ -173,33 +174,41 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
     begun = true;
     registry.set(returns, 3);
     assert.deepEqual(isShown(), [false, true]);
+    registry.set(status, "cached");
+    registry.set(phase, "offline");
+    vi.advanceTimersByTime(60_000);
+    assert.deepEqual(isShown(), [false, true]);
 
     // A connection that comes and goes does not start the wait again.
     begun = false;
     registry.set(status, "cached");
     registry.set(returns, 4);
     let waited = 0;
-    for (; isShown().includes(false) && waited < 300; waited += 4) {
+    const isWaiting = () => registry.get(storedQuestionsAtom(ref.environmentId)).isStored;
+    for (; isWaiting() && waited < 300; waited += 4) {
       registry.set(phase, waited % 8 === 0 ? "connected" : "connecting");
       vi.advanceTimersByTime(4_000);
     }
     assert.isAtMost(waited, 32);
     registry.set(phase, "connected");
+    assert.deepEqual(isShown(), none);
+    registry.set(status, "live");
     assert.deepEqual(isShown(), both);
+    registry.set(status, "cached");
 
-    // Opened without a connection, twice: what was on screen stays while the list loads slowly.
+    // Opened without a connection, twice, and then the list loads slowly.
     registry.set(phase, "offline");
     registry.set(returns, 5);
     vi.advanceTimersByTime(1_000);
-    assert.deepEqual(isShown(), both);
+    assert.deepEqual(isShown(), none);
     registry.set(returns, 6);
     vi.advanceTimersByTime(3_000);
     registry.set(phase, "connecting");
-    assert.deepEqual(isShown(), both);
+    assert.deepEqual(isShown(), none);
     registry.set(phase, "connected");
-    vi.advanceTimersByTime(20_000);
-    assert.deepEqual(isShown(), both);
-    // One that was not on screen waits for the server.
+    vi.advanceTimersByTime(60_000);
+    assert.deepEqual(isShown(), none);
+    // One that was never on screen waits for the server as well.
     const other = openRequestsOf(details).askedRequestsAtom(unseen);
     registry.mount(other);
     registry.mount(details.pendingRequestsAtom(unseen));
@@ -246,6 +255,86 @@ it("shows nothing from the stored copy until the server was heard, unless it is 
   }
 });
 
+it("believes the open thread before its list, but only over a connection that answers", () => {
+  // The wait is kept for each machine, so this one is not the other test's.
+  const ref = { environmentId: EnvironmentId.make("late-list"), threadId: ThreadId.make("t") };
+  vi.useFakeTimers();
+  try {
+    const phase = Atom.make<EnvironmentConnectionPhase>("connected").pipe(Atom.keepAlive);
+    const list = Atom.make<EnvironmentShellStatus>("live").pipe(Atom.keepAlive);
+    const returns = Atom.make(0).pipe(Atom.keepAlive);
+    const resumes = Atom.make(0).pipe(Atom.keepAlive);
+    const thread = Atom.make<{ readonly status: "live" | "cached"; readonly unconfirmed?: true }>({
+      status: "live",
+    }).pipe(Atom.keepAlive);
+    const asked = requestsFromRow([...asks("answered", 1).open, ...asks("open", 2).open]);
+    const loaded = Atom.make(asked).pipe(Atom.keepAlive);
+    const details = withOpenRequests(
+      {
+        pendingRequestsAtom: (_ref: typeof ref) => loaded,
+        stateAtom: () => thread,
+        updatedAtAtom: () => Atom.make(at(10)),
+        structureValueAtom: () => Atom.make(null),
+      },
+      // The stored list still has both.
+      () =>
+        Atom.make({
+          threads: [
+            {
+              id: ref.threadId,
+              updatedAt: at(5),
+              pendingRuntimeRequest: {
+                ...asks("answered", 1),
+                open: [...asks("answered", 1).open, ...asks("open", 2).open],
+              },
+            },
+          ],
+        } as unknown as OrchestrationV2ShellSnapshot),
+    );
+    const registry = AtomRegistry.make();
+    registry.set(storedQuestionsSource, {
+      phaseAtom: () => phase,
+      shellStatusAtom: () => list,
+      returnsAtom: returns,
+      connectionStateAtom: () =>
+        Atom.make((get) =>
+          AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, confirmedResumes: get(resumes) }),
+        ),
+      isBegun: () => false,
+    });
+    const views = [details.pendingRequestsAtom(ref), openRequestsOf(details).ownRequestsAtom(ref)];
+    views.forEach((view) => registry.mount(view));
+    const shown = () =>
+      views.map((view) => registry.get(view)?.userInputs.map(({ requestId }) => String(requestId)));
+    const all = (...ids: Array<string>) => [ids, ids];
+    assert.deepEqual(shown(), all("answered", "open"));
+
+    // Awake on a dead connection, where thread and list still read live. Then it is replaced.
+    registry.set(returns, 1);
+    vi.advanceTimersByTime(14_000);
+    assert.deepEqual(shown(), all());
+    registry.set(phase, "reconnecting");
+    registry.set(list, "synchronizing");
+    registry.set(thread, { status: "cached" });
+    vi.advanceTimersByTime(60_000);
+    registry.set(phase, "connected");
+    assert.deepEqual(shown(), all());
+    registry.set(thread, { status: "live", unconfirmed: true });
+    assert.deepEqual(shown(), all());
+    registry.set(loaded, requestsFromRow(asks("open", 2).open));
+    registry.set(thread, { status: "live" });
+    assert.deepEqual(shown(), all("open"));
+
+    // The same connection answers after the next return, and the list is still on its way.
+    registry.set(returns, 2);
+    assert.deepEqual(shown(), all());
+    registry.set(resumes, 1);
+    assert.deepEqual(shown(), all("open"));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("does not know whether a question is over while the row leaves its long list out", () => {
   const updatedAt = Atom.make(at(5)).pipe(Atom.keepAlive);
   const { open: _leftOut, ...long } = asks("ninth", 10);
@@ -253,6 +342,7 @@ it("does not know whether a question is over while the row leaves its long list 
     {
       pendingRequestsAtom: (_ref: typeof ref) => Atom.make(requestsFromRow([])),
       updatedAtAtom: () => updatedAt,
+      stateAtom: () => Atom.make({ status: "live" as const }),
       structureValueAtom: () => Atom.make(null),
     },
     () =>
@@ -276,6 +366,7 @@ it("drops what is over from a thread that is behind a row with only the ids", ()
     {
       pendingRequestsAtom: (_ref: typeof ref) => Atom.make(stored),
       updatedAtAtom: () => Atom.make(at(5)),
+      stateAtom: () => Atom.make({ status: "live" as const }),
       structureValueAtom: () => Atom.make(null),
     },
     () =>

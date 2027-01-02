@@ -19,7 +19,10 @@ import type { ThreadStructure } from "./models.ts";
 import { everyRequestOf, snoozedRequestOf } from "./questionSnooze.ts";
 import { isBegunAtom, storedQuestionsAtom } from "./storedQuestions.ts";
 import { derivePendingThreadRequests, type PendingThreadRequests } from "./threadRequests.ts";
+import type { EnvironmentThreadState } from "./threadState.ts";
 
+type ThreadSync = Pick<EnvironmentThreadState, "status"> &
+  Partial<Pick<EnvironmentThreadState, "unconfirmed">>;
 type OpenRequests = NonNullable<OrchestrationV2PendingRuntimeRequestSummary["open"]>;
 
 interface RowRequests {
@@ -59,6 +62,8 @@ interface OpenRequestAtoms {
   readonly earlyRequestsAtom: RequestsAtom;
   /** For cards and lists: loads a thread only when its row does not hold its questions. */
   readonly askedRequestsAtom: RequestsAtom;
+  /** For the cards of the thread that is open: the same, as far as the thread itself knows better. */
+  readonly ownRequestsAtom: RequestsAtom;
   /** Everything still open, also what the user put away: that waits for an answer as before. */
   readonly openRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<KnownRequests | null>;
   /** What the loaded thread asks, without what the user put away. */
@@ -85,8 +90,6 @@ const only = (
         userCards: userCards.filter(isKept),
       };
 };
-const isEmpty = ({ approvals, userInputs, userCards = [] }: PendingThreadRequests) =>
-  approvals.length + userInputs.length + userCards.length === 0;
 const AS_IS: StillAsked = { of: (requests) => requests };
 
 // Beside the details, so that these keep upstream's type.
@@ -100,6 +103,7 @@ export const openRequestsOf = (details: {
   openRequestAtoms.get(details) ?? {
     earlyRequestsAtom: () => NOTHING,
     askedRequestsAtom: details.pendingRequestsAtom,
+    ownRequestsAtom: details.pendingRequestsAtom,
     openRequestsAtom: details.pendingRequestsAtom,
     awakeRequestsAtom: details.pendingRequestsAtom,
     snoozedRequestsAtom: () => NOTHING,
@@ -109,6 +113,7 @@ export const openRequestsOf = (details: {
 export function withOpenRequests<
   Details extends {
     readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+    readonly stateAtom: (ref: ScopedThreadRef) => Atom.Atom<ThreadSync>;
     readonly updatedAtAtom: (ref: ScopedThreadRef) => Atom.Atom<DateTime.Utc | null>;
     readonly structureValueAtom: (
       ref: ScopedThreadRef,
@@ -215,16 +220,27 @@ export function withOpenRequests<
       ),
     );
   });
+  /** A thread that was opened again reads as live before the server has confirmed it. */
+  const isLiveFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const { status, unconfirmed } = get(details.stateAtom(parseThreadKey(key)));
+      return status === "live" && unconfirmed !== true;
+    }),
+  );
+  /**
+   * An answered question must not come back from this device's copy, however long the server is
+   * away. Its list confirms what is open, and so does the thread itself when the list is late.
+   */
   const stillAskedFamily = Atom.family((key: string) =>
     Atom.make((get): StillAsked => {
       const ref = parseThreadKey(key);
-      const { isStored, mayShow } = get(storedQuestionsAtom(ref.environmentId));
+      const { isConfirmed, isAnswering } = get(storedQuestionsAtom(ref.environmentId));
+      const isHeard = isConfirmed || (isAnswering && get(isLiveFamily(key)));
       const isBegun = get(isBegunAtom);
       const listed = get(listedFamily(key));
       const ids = listed && new Set(listed);
       const isListed = ({ requestId }: { readonly requestId: string }) =>
-        (ids === null || ids.has(requestId)) &&
-        (mayShow(requestId) || (isStored && isBegun(ref, requestId)));
+        (ids === null || ids.has(requestId)) && (isHeard || isBegun(ref, requestId));
       return { of: (requests) => only(requests, isListed) };
     }),
   );
@@ -273,23 +289,25 @@ export function withOpenRequests<
   const awakeFamily = Atom.family((key: string) =>
     Atom.make((get) => withoutSnoozed(get, key, get(openFamily(key)), false)),
   );
-  /** For cards and lists. `read` runs only when something may show, as it can load a thread. */
+  /** For lists, which wait for the server's list. `read` can load a thread. */
   const whatMayShow = (
     get: Atom.AtomContext,
     key: string,
     read: () => PendingThreadRequests | null | undefined,
-  ): PendingThreadRequests | null => {
-    const stored = get(storedQuestionsAtom(parseThreadKey(key).environmentId));
-    if (stored.isStored && !stored.hasShown()) return null;
-    const requests = read() ?? null;
-    const shown = requests && only(requests, ({ requestId }) => stored.mayShow(requestId));
-    // The lists take an empty answer for a request without a card. Null says that it is not known yet.
-    return stored.isStored && shown !== null && isEmpty(shown) ? null : shown;
-  };
+  ): PendingThreadRequests | null =>
+    get(storedQuestionsAtom(parseThreadKey(key).environmentId)).isConfirmed
+      ? (read() ?? null)
+      : null;
   const askedFamily = Atom.family((key: string) =>
     Atom.make((get) =>
       whatMayShow(get, key, () => get(rowFamily(key))?.requests ?? get(awakeFamily(key))),
     ),
+  );
+  const ownFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const { isConfirmed } = get(storedQuestionsAtom(parseThreadKey(key).environmentId));
+      return get((isConfirmed ? askedFamily : awakeFamily)(key));
+    }),
   );
   const putAwayFamily = Atom.family((key: string) =>
     Atom.make((get) => whatMayShow(get, key, () => get(snoozedFamily(key))?.requests)),
@@ -302,6 +320,7 @@ export function withOpenRequests<
   openRequestAtoms.set(wrapped, {
     earlyRequestsAtom: (ref) => earlyFamily(threadKey(ref)),
     askedRequestsAtom: (ref) => askedFamily(threadKey(ref)),
+    ownRequestsAtom: (ref) => ownFamily(threadKey(ref)),
     openRequestsAtom: (ref) => allFamily(threadKey(ref)),
     awakeRequestsAtom: (ref) => awakeFamily(threadKey(ref)),
     snoozedRequestsAtom: (ref) => putAwayFamily(threadKey(ref)),
