@@ -23,7 +23,6 @@ import {
 import { createEnvironmentQueriesAtom } from "./environmentQueries.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as Persistence from "../platform/persistence.ts";
-import { observeMulticaConnections } from "../issueLinksFork.ts";
 
 /**
  * Standalone issue trackers (Linear, Jira) per environment: which are connected, as whom, which
@@ -34,16 +33,12 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
 ) {
   const commandScheduler = createAtomCommandScheduler();
-  const rawConnections = createEnvironmentRpcQueryAtomFamily(runtime, {
+  const connections = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:issue-trackers:connections",
     tag: WS_METHODS.issueTrackersList,
   });
-  const connections = (target: Parameters<typeof rawConnections>[0]) =>
-    Atom.map(rawConnections(target), (result) =>
-      observeMulticaConnections(target.environmentId, result),
-    );
-  const refresh = (environmentId: Parameters<typeof rawConnections>[0]["environmentId"]) =>
-    rawConnections({ environmentId, input: {} });
+  const refresh = (environmentId: Parameters<typeof connections>[0]["environmentId"]) =>
+    connections({ environmentId, input: {} });
   // Connect, disconnect and bind all edit one environment's tracker state; serialized so a
   // disconnect cannot race the bind of a project to the tracker being removed.
   const serialPerEnvironment = {

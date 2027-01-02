@@ -427,7 +427,6 @@ export const make = Effect.gen(function* () {
   });
 
   const tracker: StandaloneIssueTrackerApi & {
-    readonly knownAppHosts: ReadonlySet<string>;
     readonly resolveSelfHostedIssueUrl: (
       url: URL,
     ) => Effect.Effect<ReturnType<typeof parseMulticaIssueUrl>>;
@@ -435,8 +434,7 @@ export const make = Effect.gen(function* () {
     kind: MulticaApi.KIND,
     capabilities: CAPABILITIES,
     standalone: DESCRIPTOR,
-    knownAppHosts: api.knownAppHosts,
-    parseIssueUrl: (url) => parseMulticaIssueUrl(url, api.knownAppHosts),
+    parseIssueUrl: (url) => parseMulticaIssueUrl(url),
     resolveSelfHostedIssueUrl: Effect.fn("MulticaIssueTracker.resolveSelfHostedIssueUrl")(
       function* (url) {
         const appOrigin = yield* api

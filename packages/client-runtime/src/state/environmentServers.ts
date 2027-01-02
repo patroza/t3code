@@ -55,7 +55,6 @@ import {
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
-import { syncMulticaKnownHosts } from "../issueLinksFork.ts";
 
 const cachedConfigSnapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
   version: 1,
@@ -309,9 +308,6 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     }).pipe(
       Stream.map((event): Update => (current) => {
         const next = applyServerConfigProjection(current, event);
-        if (Option.isSome(next)) {
-          syncMulticaKnownHosts(supervisor.target.environmentId, next.value.config.multicaAppHosts);
-        }
         return fetchedCatalogs.length === 0
           ? next
           : Option.map(next, (projection) =>

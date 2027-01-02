@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { describe, expect, it } from "vite-plus/test";
+import * as Atom from "effect/reactivity/Atom";
+import * as Layer from "effect/Layer";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   IssueTrackerAccountId,
@@ -12,23 +13,21 @@ import {
   mayContainStandaloneIssueLink,
   resolveIssueLinkTarget,
 } from "./issueLinks.ts";
-import {
-  observeMulticaConnections,
-  resetMulticaKnownHostsForTest,
-  syncMulticaKnownHosts,
-} from "./issueLinksFork.ts";
+import { createIssueTrackerEnvironmentAtoms } from "./state/issueTrackers.ts";
 
-const ENV_ID = EnvironmentId.make("env-1");
+const ENV_A = EnvironmentId.make("env-a");
+const ENV_B = EnvironmentId.make("env-b");
 const PROJECT_A = ProjectId.make("proj-a");
 const PROJECT_B = ProjectId.make("proj-b");
 const MULTICA = IssueTrackerKind.make("multica");
 
-const projects = [
-  { id: PROJECT_A, environmentId: ENV_ID, repositoryIdentity: null },
-  { id: PROJECT_B, environmentId: ENV_ID, repositoryIdentity: null },
+const projectsEnvA = [
+  { id: PROJECT_A, environmentId: ENV_A, repositoryIdentity: null },
+  { id: PROJECT_B, environmentId: ENV_A, repositoryIdentity: null },
 ];
+const projectsEnvB = [{ id: PROJECT_A, environmentId: ENV_B, repositoryIdentity: null }];
 
-const trackers: IssueTrackerConnectionList = {
+const trackersEnvA: IssueTrackerConnectionList = {
   trackers: [
     {
       tracker: MULTICA,
@@ -80,70 +79,59 @@ const trackers: IssueTrackerConnectionList = {
   },
 };
 
-afterEach(() => {
-  resetMulticaKnownHostsForTest();
-});
+const trackersEnvB: IssueTrackerConnectionList = {
+  trackers: [
+    {
+      ...trackersEnvA.trackers[0]!,
+      connected: false,
+      account: null,
+      workspace: undefined,
+      scopes: [],
+    },
+  ],
+  accounts: [],
+  bindings: {},
+  accountBindings: {},
+};
 
-describe("Multica standalone issue links", () => {
-  it("recognizes Multica Cloud (incl. www and digit-leading prefixes) without firing on arbitrary hosts", () => {
+describe("Multica standalone issue links & stable connections atom", () => {
+  it("keeps createIssueTrackerEnvironmentAtoms().connections memoized with stable atom identity", () => {
+    const runtime = Atom.runtime(Layer.empty as never);
+    const env = createIssueTrackerEnvironmentAtoms(runtime);
+    const first = env.connections({ environmentId: ENV_A, input: {} });
+    const second = env.connections({ environmentId: ENV_A, input: {} });
+    const other = env.connections({ environmentId: ENV_B, input: {} });
+    expect(first).toBe(second);
+    expect(first).not.toBe(other);
+  });
+
+  it("identifies Multica Cloud and self-hosted issue URL candidates on cold start without firing on prose or GitHub issue URLs", () => {
     expect(mayContainStandaloneIssueLink("See https://multica.ai/acme/issues/ACM-12")).toBe(true);
     expect(mayContainStandaloneIssueLink("See https://www.multica.ai/acme/issues/3D-12")).toBe(
       true,
     );
-    expect(mayContainStandaloneIssueLink("See https://example.com/acme/issues/ACM-12")).toBe(false);
+    expect(
+      mayContainStandaloneIssueLink("See https://app.multica.internal/eng/issues/ENG-99"),
+    ).toBe(true);
+    expect(mayContainStandaloneIssueLink("See https://github.com/org/repo/issues/123")).toBe(false);
+    expect(mayContainStandaloneIssueLink("Plain prose without any issue URL")).toBe(false);
+
     expect(isStandaloneIssueLink("https://multica.ai/acme/issues/ACM-12")).toBe(true);
     expect(isStandaloneIssueLink("https://www.multica.ai/acme/issues/3D-12")).toBe(true);
-    expect(isStandaloneIssueLink("https://example.com/acme/issues/ACM-12")).toBe(false);
+    expect(isStandaloneIssueLink("https://app.multica.internal/eng/issues/ENG-99")).toBe(true);
+    expect(isStandaloneIssueLink("https://github.com/org/repo/issues/123")).toBe(false);
   });
 
-  it("gates real web/desktop (mayContainStandaloneIssueLink) and mobile (isStandaloneIssueLink) paths on synced self-hosted hosts and evicts on disconnect", () => {
+  it("resolves Cloud and self-hosted links per environment, isolates separate environments, and reflects disconnect/reconnect", () => {
     const selfHostedUrl = "https://app.multica.internal/eng/issues/ENG-99";
-    const unrelatedUrl = "https://unrelated.example.com/eng/issues/ENG-99";
+    const cloudWwwUrl = "https://www.multica.ai/acme/issues/3D-12";
+    const unrelatedUrl = "https://unknown.example.com/acme/issues/ACM-12";
 
-    // Cold start before ServerConfig or connections arrive: self-hosted host is unknown.
-    expect(mayContainStandaloneIssueLink(`See ${selfHostedUrl}`)).toBe(false);
-    expect(isStandaloneIssueLink(selfHostedUrl)).toBe(false);
-
-    // ServerConfig.multicaAppHosts arrives on connect: both web/desktop and mobile gates open.
-    syncMulticaKnownHosts(ENV_ID, ["app.multica.internal"]);
-    expect(mayContainStandaloneIssueLink(`See ${selfHostedUrl}`)).toBe(true);
-    expect(isStandaloneIssueLink(selfHostedUrl)).toBe(true);
-    expect(mayContainStandaloneIssueLink(`See ${unrelatedUrl}`)).toBe(false);
-    expect(isStandaloneIssueLink(unrelatedUrl)).toBe(false);
-
-    // Once connections load (e.g. via issueTrackerEnvironment.connections), resolution succeeds.
-    observeMulticaConnections(ENV_ID, AsyncResult.success(trackers));
-    const selfHosted = resolveIssueLinkTarget({
-      url: selfHostedUrl,
-      projects,
-      trackers,
-    });
-    expect(selfHosted?.project.id).toBe(PROJECT_B);
-    expect(selfHosted?.ref).toEqual({
-      projectId: PROJECT_B,
-      tracker: MULTICA,
-      host: "multica.ai",
-      scope: "eng",
-      key: "ENG-99",
-    });
-
-    // Disconnecting the self-hosted account evicts its host so it no longer triggers probes.
-    observeMulticaConnections(
-      ENV_ID,
-      AsyncResult.success({
-        ...trackers,
-        accounts: [],
-      }),
-    );
-    expect(mayContainStandaloneIssueLink(`See ${selfHostedUrl}`)).toBe(false);
-    expect(isStandaloneIssueLink(selfHostedUrl)).toBe(false);
-  });
-
-  it("resolves Cloud (incl. www) and rejects foreign hosts", () => {
+    // Environment A resolves Cloud (incl. www) and its configured self-hosted host.
     const cloud = resolveIssueLinkTarget({
-      url: "https://www.multica.ai/acme/issues/3D-12",
-      projects,
-      trackers,
+      url: cloudWwwUrl,
+      projects: projectsEnvA,
+      trackers: trackersEnvA,
     });
     expect(cloud?.project.id).toBe(PROJECT_A);
     expect(cloud?.ref).toEqual({
@@ -154,11 +142,57 @@ describe("Multica standalone issue links", () => {
       key: "3D-12",
     });
 
-    const foreign = resolveIssueLinkTarget({
-      url: "https://unknown.example.com/acme/issues/ACM-12",
-      projects,
-      trackers,
+    const selfHostedEnvA = resolveIssueLinkTarget({
+      url: selfHostedUrl,
+      projects: projectsEnvA,
+      trackers: trackersEnvA,
     });
-    expect(foreign).toBeNull();
+    expect(selfHostedEnvA?.project.id).toBe(PROJECT_B);
+    expect(selfHostedEnvA?.ref).toEqual({
+      projectId: PROJECT_B,
+      tracker: MULTICA,
+      host: "multica.ai",
+      scope: "eng",
+      key: "ENG-99",
+    });
+
+    // Environment B has no Multica connection: zero cross-environment leakage.
+    expect(
+      resolveIssueLinkTarget({
+        url: selfHostedUrl,
+        projects: projectsEnvB,
+        trackers: trackersEnvB,
+      }),
+    ).toBeNull();
+
+    // Unrelated host never matches even when Multica is connected.
+    expect(
+      resolveIssueLinkTarget({
+        url: unrelatedUrl,
+        projects: projectsEnvA,
+        trackers: trackersEnvA,
+      }),
+    ).toBeNull();
+
+    // Disconnecting the self-hosted account immediately stops matching; reconnecting restores it.
+    const disconnected: IssueTrackerConnectionList = {
+      ...trackersEnvA,
+      accounts: [],
+      accountBindings: {},
+    };
+    expect(
+      resolveIssueLinkTarget({
+        url: selfHostedUrl,
+        projects: projectsEnvA,
+        trackers: disconnected,
+      }),
+    ).toBeNull();
+    expect(
+      resolveIssueLinkTarget({
+        url: selfHostedUrl,
+        projects: projectsEnvA,
+        trackers: trackersEnvA,
+      })?.project.id,
+    ).toBe(PROJECT_B);
   });
 });

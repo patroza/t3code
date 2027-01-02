@@ -20,9 +20,7 @@ import {
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import {
-  MULTICA_HOST,
   MULTICA_KIND,
-  canonicalMulticaAppHost,
   defaultMulticaAppOrigin,
   normalizeMulticaAppOrigin,
   normalizeMulticaServerOrigin,
@@ -220,8 +218,6 @@ export interface MulticaIssuesPage {
 export class MulticaApi extends Context.Service<
   MulticaApi,
   {
-    /** Configured Multica app hosts (always includes Cloud `multica.ai` plus resolved self-hosted app hosts). */
-    readonly knownAppHosts: ReadonlySet<string>;
     readonly serverOrigin: (
       credential?: IssueTrackerCredential,
     ) => Effect.Effect<string, IssueTrackerError>;
@@ -318,54 +314,25 @@ export const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
   const appOriginByServer = new Map<string, string>();
-  /** Verified self-hosted app hosts keyed by account (`"primary"` or accountId) so disconnects evict cleanly. */
-  const appHostByAccount = new Map<string, string>();
-  const knownAppHosts = new Set<string>([MULTICA_HOST]);
-
-  const rebuildKnownAppHosts = () => {
-    knownAppHosts.clear();
-    knownAppHosts.add(MULTICA_HOST);
-    for (const host of appHostByAccount.values()) {
-      knownAppHosts.add(host);
-    }
-  };
-
-  const recordAccountAppOrigin = (accountKey: string, origin: string) => {
-    const parsed = URL.parse(origin);
-    if (parsed === null) return;
-    const normalized = canonicalMulticaAppHost(parsed.host);
-    if (normalized !== MULTICA_HOST) {
-      appHostByAccount.set(accountKey, normalized);
-      rebuildKnownAppHosts();
-    }
-  };
-
-  const clearAccountAppOrigin = (accountKey: string) => {
-    if (appHostByAccount.delete(accountKey)) {
-      rebuildKnownAppHosts();
-    }
-  };
-
-  const currentAccountKey = IssueTrackerHost.IssueTrackerAccount.pipe(
-    Effect.map((accountId) => accountId ?? "primary"),
-  );
 
   const site = (operation: string, credential?: IssueTrackerCredential) =>
     credential !== undefined
       ? toSite(operation, credential)
-      : Effect.gen(function* () {
-          const accountKey = yield* currentAccountKey;
-          const stored = yield* host.credentials.get(KIND);
-          if (Option.isNone(stored)) {
-            clearAccountAppOrigin(accountKey);
-            return yield* fail(
-              operation,
-              "unauthenticated",
-              "Multica is not connected. Add your server URL and personal access token in Settings.",
-            );
-          }
-          return yield* toSite(operation, stored.value);
-        });
+      : host.credentials.get(KIND).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  fail(
+                    operation,
+                    "unauthenticated",
+                    "Multica is not connected. Add your server URL and personal access token in Settings.",
+                  ),
+                ),
+              onSome: (stored) => toSite(operation, stored),
+            }),
+          ),
+        );
 
   const withTimeout = <A>(operation: string, effect: Effect.Effect<A, IssueTrackerError>) =>
     effect.pipe(
@@ -486,13 +453,9 @@ export const make = Effect.gen(function* () {
   const resolveAppOrigin: MulticaApi["Service"]["resolveAppOrigin"] = Effect.fn(
     "MulticaApi.resolveAppOrigin",
   )(function* (credential) {
-    const accountKey = yield* currentAccountKey;
     const resolved = yield* site("resolveAppOrigin", credential);
     const cached = appOriginByServer.get(resolved.serverOrigin);
-    if (cached !== undefined) {
-      recordAccountAppOrigin(accountKey, cached);
-      return cached;
-    }
+    if (cached !== undefined) return cached;
     const fallback = defaultMulticaAppOrigin(resolved.serverOrigin);
     const configResult = yield* json("config", "GET", "/api/config", AppConfigSchema, {
       credential,
@@ -501,11 +464,10 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => ({ ok: false as const, config: null })),
     );
     const appOrigin = normalizeMulticaAppOrigin(configResult.config?.daemon_app_url) ?? fallback;
-    // Only cache and register the app host when /api/config actually succeeded so a transient
-    // error never poisons split-origin self-hosted deployments with the API host.
+    // Only cache when /api/config actually succeeded so a transient error never poisons
+    // split-origin self-hosted deployments with the API host.
     if (configResult.ok) {
       appOriginByServer.set(resolved.serverOrigin, appOrigin);
-      recordAccountAppOrigin(accountKey, appOrigin);
     }
     return appOrigin;
   });
@@ -517,7 +479,6 @@ export const make = Effect.gen(function* () {
   });
 
   return MulticaApi.of({
-    knownAppHosts,
     serverOrigin,
     resolveAppOrigin,
     getMe: Effect.fn("MulticaApi.getMe")((credential) =>

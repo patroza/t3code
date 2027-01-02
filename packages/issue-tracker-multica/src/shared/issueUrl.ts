@@ -75,25 +75,8 @@ export function multicaIssueUrl(
   return `${origin}/${encodeURIComponent(workspaceSlug)}/issues/${encodeURIComponent(identifier)}`;
 }
 
-/**
- * Parses `https://<appHost>/<workspaceSlug>/issues/<PREFIX>-<n>`.
- * Restricted to Multica Cloud (`multica.ai` / `www.multica.ai`) plus any explicitly configured
- * self-hosted `allowedHosts` so unrelated hosts are never claimed as Multica links.
- */
-export function parseMulticaIssueUrl(
-  url: URL,
-  allowedHosts?: ReadonlySet<string> | ReadonlyArray<string>,
-) {
+function parseMulticaIssuePath(url: URL) {
   if (!isAllowedProtocol(url)) return null;
-  const workspace = canonicalMulticaAppHost(url.host);
-  const isCloud = workspace === MULTICA_HOST;
-  if (!isCloud) {
-    if (allowedHosts === undefined) return null;
-    const allowed = Array.isArray(allowedHosts)
-      ? allowedHosts.some((host) => canonicalMulticaAppHost(host) === workspace)
-      : (allowedHosts as ReadonlySet<string>).has(workspace);
-    if (!allowed) return null;
-  }
   const segments = url.pathname.replace(/\/+$/u, "").split("/");
   if (segments.length !== 4) return null;
   const [, workspaceSlug, resource, rawKey] = segments;
@@ -108,8 +91,39 @@ export function parseMulticaIssueUrl(
   }
   return {
     host: MULTICA_HOST,
-    workspace,
+    workspace: canonicalMulticaAppHost(url.host),
     scope: workspaceSlug,
     key: rawKey.toUpperCase(),
   };
+}
+
+/**
+ * Cheap structural check for a Multica issue URL (`/<workspaceSlug>/issues/<PREFIX>-<n>`).
+ * Used only to decide whether to read T3's per-environment connection metadata, never to claim a
+ * link without matching a configured Multica account.
+ */
+export function parseMulticaIssueCandidateUrl(url: URL) {
+  return parseMulticaIssuePath(url);
+}
+
+/**
+ * Parses `https://<appHost>/<workspaceSlug>/issues/<PREFIX>-<n>`.
+ * Restricted to Multica Cloud (`multica.ai` / `www.multica.ai`) plus any explicitly supplied
+ * configured self-hosted `allowedHosts`.
+ */
+export function parseMulticaIssueUrl(
+  url: URL,
+  allowedHosts?: ReadonlySet<string> | ReadonlyArray<string>,
+) {
+  const parsed = parseMulticaIssuePath(url);
+  if (parsed === null) return null;
+  const isCloud = parsed.workspace === MULTICA_HOST;
+  if (!isCloud) {
+    if (allowedHosts === undefined) return null;
+    const allowed = Array.isArray(allowedHosts)
+      ? allowedHosts.some((host) => canonicalMulticaAppHost(host) === parsed.workspace)
+      : (allowedHosts as ReadonlySet<string>).has(parsed.workspace);
+    if (!allowed) return null;
+  }
+  return parsed;
 }

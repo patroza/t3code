@@ -356,8 +356,6 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
-import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
-import { forkMulticaAppHosts } from "./issue/standaloneTrackersFork.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -2535,7 +2533,6 @@ export const layerServerConfigWsRpc = (options: {
             questionSnooze: yield* leadThreadsEnabled,
             questionSnoozeTell: yield* leadThreadsEnabled,
           },
-          ...(yield* forkMulticaAppHosts(IssueTrackerRegistry.IssueTrackerRegistry)),
           ...Option.match(scratchWorkspaceRoot, {
             onNone: () => ({}),
             onSome: (root) => ({ scratchWorkspaceRoot: root }),

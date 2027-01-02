@@ -326,21 +326,10 @@ describe("MulticaIssueTracker", () => {
           Effect.gen(function* () {
             const first = yield* tracker.probeCredential(SELF_HOSTED_STORED);
             expect(first.workspace).toBe("api.multica.internal");
-            // Transient /api/config failure must NOT register the unverified fallback host.
-            expect(
-              tracker.parseIssueUrl(new URL("https://api.multica.internal/acme/issues/ACM-5")),
-            ).toBeNull();
             const second = yield* tracker.probeCredential(SELF_HOSTED_STORED);
             expect(second.workspace).toBe("app.multica.internal");
-            // Now that the self-hosted app host is known, parseIssueUrl accepts it and still rejects unrelated hosts.
-            expect(
-              tracker.parseIssueUrl(new URL("https://app.multica.internal/acme/issues/3D-5")),
-            ).toEqual({
-              host: MULTICA_HOST,
-              workspace: "app.multica.internal",
-              scope: "acme",
-              key: "3D-5",
-            });
+            // Synchronous parseIssueUrl remains Cloud-only; self-hosted hosts are matched via live
+            // account discovery so disconnected/probed accounts never pollute a global host set.
             expect(
               tracker.parseIssueUrl(new URL("https://unrelated.example.com/acme/issues/ACM-5")),
             ).toBeNull();
