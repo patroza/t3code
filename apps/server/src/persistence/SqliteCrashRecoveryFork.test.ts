@@ -22,8 +22,10 @@ function spawnAndKillOnLine(
   shouldKill: (line: string) => boolean,
 ): Promise<{ readonly lastLine: string; readonly stderr: string }> {
   return new Promise((resolve, reject) => {
+    const { T3CODE_PROGRESS_WINDOW_MS: _ignored, ...defaultEnv } = process.env;
     const child = NodeChildProcess.spawn(process.execPath, [workerScript, ...args], {
       cwd: serverCwd,
+      env: defaultEnv,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let buffer = "";
@@ -116,8 +118,11 @@ it.effect(
       assert.equal(finishedMsg?.text, "Finished answer before crash.");
       assert.equal(finishedMsg?.streaming, false);
       assert.equal(approval?.status, "resolved");
+      // Flushed at the real ProgressBuffer.flush boundary (chunk 20) under the default 10s window;
+      // chunks 21..25 remained buffered in memory before SIGKILL.
       assert.isDefined(streamingMsg);
-      assert.include(streamingMsg!.text, `chunk-${killedAtChunk}`);
+      assert.include(streamingMsg!.text, "chunk-20");
+      assert.notInclude(streamingMsg!.text, `chunk-${killedAtChunk}`);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

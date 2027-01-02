@@ -39,6 +39,7 @@ import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as ThreadFamilyTool from "../../mcp/ThreadFamilyTool.ts";
 import * as ThreadImportPartTool from "../../mcp/ThreadImportPartTool.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import * as EventStore from "../../orchestration-v2/EventStore.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
@@ -323,6 +324,7 @@ export const makeNetwork = Effect.fn("makeNetwork")(function* () {
         links: Context.get(linking, PeerLinks.PeerLinks),
         sql: Context.get(core, SqlClient.SqlClient),
         sink: Context.get(core, EventSink.EventSinkV2),
+        eventStore: Context.get(core, EventStore.EventStoreV2),
         orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
         projections: Context.get(core, ProjectionStore.ProjectionStoreV2),
         family,
