@@ -18,6 +18,7 @@ vi.mock("../../state/sourceControl.ts", () => ({}));
 vi.mock("../../state/threads.ts", () => ({}));
 vi.mock("../../ui/Grouped.tsx", () => ({}));
 vi.mock("../../ui/Icon.tsx", () => ({}));
+vi.mock("../../ui/MenuButton.tsx", () => ({}));
 vi.mock("../../ui/theme.ts", () => ({}));
 vi.mock("../../ui/uikit.ts", () => ({}));
 vi.mock("./controls.tsx", () => ({ SettingsPage: () => null }));
