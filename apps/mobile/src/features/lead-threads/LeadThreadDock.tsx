@@ -8,6 +8,7 @@ import {
   type LeadRowChild,
   leadBarSummary,
   type LeadBarPart,
+  unshownLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigation } from "@react-navigation/native";
@@ -23,6 +24,7 @@ import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../state/entities";
 import { cardAnswers } from "../../state/cardAnswers";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "../threads/useOpenLinkedThread";
 import { askPlace, FoldedCard, OnTyping, PlaceHeading, PlaceJump, useCardFold } from "./CardFold";
@@ -209,6 +211,7 @@ export function LeadCardView(props: {
   readonly onAnswerManually: (questionId: string) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const openThread = useOpenLinkedThread();
   const navigation = useNavigation();
   const { card } = props;
@@ -219,7 +222,7 @@ export function LeadCardView(props: {
       openThread(card.thread);
     });
   const [drafts, setDrafts] = useAtom(cardDraftsAtom(card.id));
-  const { own, question, workflows } = card;
+  const { own, question, workflows, unshown } = card;
   const label = own
     ? gt`Question for you`
     : question === null
@@ -242,14 +245,30 @@ export function LeadCardView(props: {
       {question === null ? (
         <View className="gap-2.5">
           <Text textRole="body">
-            {workflows.length === 0
-              ? gt`It waits for something only you can do.`
-              : gt`A workflow on its machine waits for your answer.`}
+            {unshown !== undefined
+              ? m(unshownLabel(unshown))
+              : workflows.length === 0
+                ? gt`It waits for something only you can do.`
+                : gt`A workflow on its machine waits for your answer.`}
           </Text>
           {card.waitsFor === null ? null : (
             <Text textRole="footnote" className="text-foreground-secondary">
               {card.waitsFor}
             </Text>
+          )}
+          {unshown?.reason === "unloaded" ? (
+            <Button
+              label={gt`Try again`}
+              tone="primary"
+              onPress={() => leadThreads.retryUnshown(appAtomRegistry, card.thread)}
+            />
+          ) : null}
+          {unshown === undefined ? null : (
+            <Button
+              label={gt`Open thread`}
+              tone={unshown.reason === "unloaded" ? "secondary" : "primary"}
+              onPress={showPlace}
+            />
           )}
           {workflows.map(({ runId, title }) => (
             <Button
@@ -306,7 +325,7 @@ function Questions(props: {
           fold();
         }}
         pager={
-          page.count > 1 ? (
+          page.hasOthers ? (
             <>
               <PagerButton
                 label={gt`Previous question`}
@@ -367,7 +386,8 @@ function Dock(props: {
   const { maxHeight } = props;
   const composerAsks = useAtomValue(leadThreads.composerAsksAtom(props.threadRef));
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: maxHeight.value }));
-  const summary = leadBarSummary(rows, lead, m);
+  const needsYou = useAtomValue(leadThreads.countsAtom(props.threadRef))["needs-you"];
+  const summary = leadBarSummary(rows, needsYou, lead, m);
   return (
     // Opaque, because the timeline scrolls underneath.
     <Animated.View

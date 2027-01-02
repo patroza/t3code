@@ -397,17 +397,26 @@ it("says what needs the user before what is at work", () => {
   expect(leadStatus({ ...counts, "needs-you": 1 }, "", asking).needsYou).toBe(true);
   expect(leadStatus(counts, "", row).needsYou).toBe(false);
 
-  const bar = (over: Partial<typeof counts>, lead = row) => {
+  const bar = (
+    over: Partial<typeof counts>,
+    lead: typeof row | null = row,
+    questions = over["needs-you"] ?? 0,
+  ) => {
     const rows = Object.entries({ ...counts, ...over }).flatMap(([state, count]) =>
       Array.from({ length: count }, () => ({ state: state as keyof typeof counts })),
     );
-    const { parts, spoken } = leadBarSummary(rows, lead, mSource);
+    const { parts, spoken } = leadBarSummary(rows, questions, lead, mSource);
     return [parts.map(({ text }) => text).join(""), spoken];
   };
   const none = { ready: 0, working: 0, open: 0, settled: 0 };
   expect(bar({ "needs-you": 1 })).toEqual([
-    "1 needs you · 2 working · 2 active / 6",
-    "1 thread needs you, 2 threads working, 2 threads active, 6 threads in total",
+    "1 needs you · 2 working · 2 active · 6 threads",
+    "1 waiting for you, 2 threads working, 2 threads active, 6 threads in total",
+  ]);
+  // One thread with two open questions: the number is that of the lead's row.
+  expect(bar({ ...none, "needs-you": 1 }, null, 2)).toEqual([
+    "2 need you · 1 thread",
+    "2 waiting for you, 1 thread in total",
   ]);
   // The lead asks something itself, so no thread in the list does.
   expect(bar({}, asking)[0]).toBe("Needs you · 2 working · 2 active / 5");
@@ -432,6 +441,11 @@ it("pages the cards around, from the first when the selected one is gone", () =>
   expect(leadCardPage([], null)).toBeNull();
   expect(leadCardPage(cards, "gone")).toMatchObject({ card: { id: "a" }, position: 1, count: 3 });
   expect(leadCardPage(cards, "c")).toMatchObject({ previousId: "b", nextId: "a" });
+  const long = cards.map((card) =>
+    card.id === "b" ? { ...card, unshown: { reason: "unloaded" as const, count: 9 } } : card,
+  );
+  expect(leadCardPage(long, "b")).toMatchObject({ position: "2–10", count: 11 });
+  expect(leadCardPage(long, "c")).toMatchObject({ position: 11, count: 11 });
 });
 
 it("lists threads on linked machines, and answers only where this app is connected", () => {
@@ -518,6 +532,7 @@ it("lists threads on linked machines, and answers only where this app is connect
                 ? undefined
                 : { environmentId: laptop, threadId: ThreadId.make("before") },
         } as EnvironmentThreadShell),
+      threadStateAtom: () => Atom.make(AsyncResult.initial()),
       pendingRequestsAtom: () => Atom.make({ approvals: [], userInputs: asked }),
       connectionPhaseAtom: (id) => Atom.make(id === vps ? undefined : ("connected" as const)),
       visibleTurnItemsAtom: () => Atom.make([]),
@@ -607,6 +622,7 @@ const leadAtoms = (
       snapshotAtom: (id) =>
         Atom.make({ threads: threads[id] ?? [] } as unknown as OrchestrationV2ShellSnapshot),
       descendantSubagentsAtom: () => Atom.make([]),
+      threadStateAtom: () => Atom.make(AsyncResult.initial()),
       pendingRequestsAtom: () => Atom.make(null),
       connectionPhaseAtom: () => Atom.make("connected" as const),
       visibleTurnItemsAtom: () => Atom.make([]),

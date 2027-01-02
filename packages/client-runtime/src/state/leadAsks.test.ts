@@ -107,6 +107,7 @@ const surfaces = (threads: Threads, options: { readonly smartOffline?: boolean }
       snoozedLeadAsksAtom: shells.snoozedLeadAsksAtom,
       snoozedRequestsAtom: () => Atom.make(null),
       workflowsLiveAcross: () => Atom.make([{ result: AsyncResult.success(waiting) }]),
+      threadStateAtom: () => Atom.make(AsyncResult.initial()),
       pendingRequestsAtom: (ref) =>
         Atom.make({
           approvals: [],

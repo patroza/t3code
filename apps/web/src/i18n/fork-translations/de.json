@@ -421,8 +421,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 Thread braucht dich",
-  "0a2d2c2ed88f3a05": [["count"], " Threads brauchen dich"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -490,6 +488,26 @@
   "338147cdb95ab166": "Auf einem anderen Rechner fortsetzen",
   "d49a2e7210b8429e": "Archivieren",
   "52bae2226f9ab016": "Löschen",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Die Frage konnte nicht geladen werden.",
+        "other": ["Die ", ["count"], " Fragen konnten nicht geladen werden."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Die Frage kann nur im Thread selbst angezeigt werden.",
+        "other": [["count"], " Fragen können nur im Thread selbst angezeigt werden."]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["Wartet auf dich: ", ["count"]],
   "b263624cb94bf0f4": "Antworten, die noch gesendet werden",
   "d87f14c8d9a1e099": "Übersicht",
@@ -633,6 +651,7 @@
   "74a70575448e22cd": "Antworten",
   "b21db68f074d210f": "Es wartet auf etwas, das nur du tun kannst.",
   "5446be9ca1be05f9": "Ein Workflow auf dem zugehörigen Rechner wartet auf deine Antwort.",
+  "ded43a280aed9f20": "Thread öffnen",
   "739de0b4be26d671": "Diese Frage ist geschlossen. Deine Antwort wurde nicht gesendet. ✕ macht daraus eine Nachricht.",
   "16dc0a75ca7d53e2": "Diese Nachricht ist in der Unterhaltung nicht zu finden",
   "ff1728d6a7065373": "In Arbeit",

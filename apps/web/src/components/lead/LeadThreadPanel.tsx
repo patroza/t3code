@@ -188,7 +188,8 @@ function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
   const m = useMessages();
   const navigate = useNavigate();
   const rows = useAtomValue(leadThreads.childrenAtom(threadRef));
-  const summary = leadBarSummary(rows, useQuietThreadShell(threadRef), m);
+  const needsYou = useAtomValue(leadThreads.countsAtom(threadRef))["needs-you"];
+  const summary = leadBarSummary(rows, needsYou, useQuietThreadShell(threadRef), m);
   const [workShown, setWorkShown] = useAtom(leadThreads.workShownAtom(threadRef));
   const open: OpenChild = (child) => {
     if (child.readOnly && child.machine !== null) {
@@ -254,7 +255,8 @@ function Panel({ threadRef }: { threadRef: ScopedThreadRef }) {
         const heading = (
           <>
             <span>{m(label)}</span>
-            <span className="tabular-nums">{group.length}</span>
+            {/* The bar above counts questions, which a number of threads would seem to contradict. */}
+            {state === "needs-you" ? null : <span className="tabular-nums">{group.length}</span>}
           </>
         );
         const list = <ChildRows label={m(label)} rows={group} onOpen={open} />;

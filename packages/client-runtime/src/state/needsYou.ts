@@ -10,8 +10,11 @@ import { ledByTag, ledByTagOf } from "@t3tools/shared/leadThreads";
 import { snoozedTold, snoozedUntil } from "@t3tools/shared/questionSnooze";
 import { isUserCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
-import { type M, msg, type Msg } from "gt-i18n";
+import { type M, msg, type Msg, part, plural } from "gt-i18n";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { type CardAnswer, cardAnswersAtom } from "./cardAnswerState.ts";
@@ -25,6 +28,7 @@ import { requestsFromRow } from "./openRequests.ts";
 import type { PlaceRequest } from "./questionPlace.ts";
 import { snoozedLabel, snoozedRow } from "./questionSnooze.ts";
 import { steadyPhaseAtom, storedQuestionsAtom } from "./storedQuestions.ts";
+import type { EnvironmentThreadState } from "./threadState.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import type {
   PendingThreadRequests,
@@ -91,6 +95,27 @@ export interface NeedsYou {
   /** Some of what waits has not loaded yet. */
   readonly loading: boolean;
 }
+
+/** Open questions of a thread that the list cannot show, so it says so instead of hiding them. */
+export interface UnshownQuestions {
+  /** "unloaded": the thread does not load. "no-card": it has, and only it can show them. */
+  readonly reason: "unloaded" | "no-card";
+  readonly count: number;
+}
+
+/** What a card says instead of the questions. */
+export const unshownLabel = ({ reason, count }: UnshownQuestions): Msg | string =>
+  reason === "unloaded"
+    ? msg`${plural({ count }, { one: part`Its question could not be loaded.`, other: part`Its ${{ count }} questions could not be loaded.` })}`
+    : msg`${plural({ count }, { one: part`Its question can only be shown in the thread itself.`, other: part`${{ count }} of its questions can only be shown in the thread itself.` })}`;
+
+export type ThreadStateAtom = (
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentThreadState, unknown>>;
+
+/** How long a question may be on its way before the list says that it does not come. */
+const LOADS_WITHIN_MS = 10_000;
 
 const NO_ENTRIES: ReadonlyArray<NeedsYouEntry> = [];
 
@@ -165,6 +190,7 @@ export function createNeedsYou(input: {
   ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
   readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
   readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+  readonly threadStateAtom: ThreadStateAtom;
   readonly leadAsksAtom: (lead: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadAsk>>;
   readonly snoozedRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
   readonly snoozedLeadAsksAtom: (lead: ScopedThreadRef) => Atom.Atom<ReadonlyArray<LeadAsk>>;
@@ -177,12 +203,18 @@ export function createNeedsYou(input: {
     beside: EnvironmentId | null,
   ) => LeadCard;
   readonly isAnswered: (get: Atom.AtomContext, ask: Ask) => boolean;
+  /** What the loaded thread says of this request, which its row may not say yet. Null: nothing. */
+  readonly requestState: (
+    get: Atom.AtomContext,
+    ask: Ask,
+    requestId: string,
+  ) => "pending" | "over" | null;
 }) {
   const phaseAtom = steadyPhaseAtom(input.connectionPhaseAtom);
+  const isReached = (get: Atom.AtomContext, environmentId: EnvironmentId) =>
+    get(phaseAtom(environmentId)) === "connected";
   const connected = (get: Atom.AtomContext) =>
-    [...get(input.serverConfigsAtom).keys()].filter(
-      (environmentId) => get(phaseAtom(environmentId)) === "connected",
-    );
+    [...get(input.serverConfigsAtom).keys()].filter((id) => isReached(get, id));
 
   /** Without a lead, an agent may answer first. Its row says when it is up to the user. */
   const isForUser = (get: Atom.AtomContext, { environmentId, thread, kind }: Ask) => {
@@ -299,6 +331,101 @@ export function createNeedsYou(input: {
     }),
   );
 
+  const overdueFamily = Atom.family((_key: string) =>
+    Atom.make((get) => {
+      // oxlint-disable-next-line effecttsgo/global-timers -- a synchronous Atom refresh must be cancellable
+      const timer = setTimeout(() => get.setSelf(true), LOADS_WITHIN_MS);
+      get.addFinalizer(() => clearTimeout(timer));
+      return false;
+    }).pipe(Atom.setIdleTTL(0)),
+  );
+  /** Read only while a question is missing. A change of the thread that alters nothing stays here. */
+  const loadFamily = Atom.family((key: string) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    return Atom.make((get): "loading" | "failed" | "behind" | "current" => {
+      const result = get(input.threadStateAtom(environmentId, threadId));
+      const state = AsyncResult.getOrElse(result, () => null);
+      if (state === null) return AsyncResult.isFailure(result) ? "failed" : "loading";
+      if (state.status === "deleted") return "failed";
+      if (Option.isNone(state.data)) return Option.isSome(state.error) ? "failed" : "loading";
+      const row = get(input.snapshotAtom(environmentId))?.threads.find(({ id }) => id === threadId);
+      const isCurrent =
+        state.status === "live" &&
+        state.unconfirmed !== true &&
+        row !== undefined &&
+        !DateTime.isLessThan(state.data.value.updatedAt, row.updatedAt);
+      return isCurrent ? "current" : Option.isSome(state.error) ? "failed" : "behind";
+    }).pipe(Atom.setIdleTTL(0));
+  });
+  const NOTHING_MISSING = { unshown: null, loading: false, waits: false } as const;
+  /** What is missing of a thread's questions. Every list asks here, so that none hides one. */
+  const missingOf = (
+    get: Atom.AtomContext,
+    ask: Ask,
+    requests: PendingThreadRequests | null,
+    snoozed = false,
+  ): {
+    readonly unshown: UnshownQuestions | null;
+    readonly loading: boolean;
+    /** Whether the row has something else that never gets a card, like a secret or a link. */
+    readonly waits: boolean;
+  } => {
+    const { answered } = get(cardAnswersAtom);
+    const { isStored } = get(storedQuestionsAtom(ask.environmentId));
+    const miss = (ids: ReadonlyArray<string>) => {
+      if (ids.length === 0) return NOTHING_MISSING;
+      if (isStored) return { ...NOTHING_MISSING, loading: true };
+      const say = (reason: UnshownQuestions["reason"], count: number) => ({
+        ...NOTHING_MISSING,
+        unshown: { reason, count },
+      });
+      // The row of a question that was put away has all there is.
+      if (snoozed) return say("no-card", ids.length);
+      const key = threadKey({ environmentId: ask.environmentId, threadId: ask.thread.id });
+      const load = get(loadFamily(key));
+      // A thread loads without what is over, so one it does not list may only be over in the row.
+      const listed =
+        load === "current"
+          ? ids.filter((id) => input.requestState(get, ask, id) === "pending").length
+          : 0;
+      if (listed === ids.length) return say("no-card", listed);
+      // One that is current and does not list it proves that it is over, so only the row is waited for.
+      if (load === "failed" || (load !== "current" && get(overdueFamily(key)))) {
+        return say("unloaded", ids.length);
+      }
+      return { ...(listed === 0 ? NOTHING_MISSING : say("no-card", listed)), loading: true };
+    };
+    const { id, open, openIds, userOnly } = ask.thread.pendingRuntimeRequest ?? {};
+    const inRow = openIds ?? open?.map((one) => one.id) ?? [];
+    if (requests === null) {
+      const ids = new Set<string>(id === undefined ? inRow : [id, ...inRow]);
+      return miss([...ids].filter((one) => !answered.has(one)));
+    }
+    const shown = new Set<string>(
+      [...requests.approvals, ...(requests.userCards ?? []), ...requests.userInputs].map(
+        ({ requestId }) => requestId,
+      ),
+    );
+    const isMissing = (one: string) =>
+      !shown.has(one) && !answered.has(one) && input.requestState(get, ask, one) !== "over";
+    // The server has not confirmed all of it.
+    if (isStored) return miss(inRow.filter(isMissing));
+    // Its thread is still behind the row, or cannot be shown here. A lone one without a card comes
+    // with neither list.
+    const isPlain = open === undefined && openIds === undefined;
+    // A secret or link card is no request of its thread, and an older server sends it as plain.
+    const isSecret = userOnly === true && id !== undefined && !isUserCardId(id);
+    const isLone = shown.size === 0 && isPlain && ask.kind === "question" && !isSecret;
+    const missing = miss((isLone && id !== undefined ? [id] : (openIds ?? [])).filter(isMissing));
+    const isUnlisted = id !== undefined && openIds !== undefined && !openIds.includes(id);
+    const isSaid = missing.loading || missing.unshown !== null;
+    return {
+      ...missing,
+      // A kind of request without a card, unless the row is only behind.
+      waits: (isUnlisted || (shown.size === 0 && !isSaid)) && !input.isAnswered(get, ask),
+    };
+  };
+
   const entriesOf = (get: Atom.AtomContext, snoozed: boolean): NeedsYou => {
     const oneMachine = connected(get).length < 2;
     const entries: Array<NeedsYouEntry & { readonly at: number }> = [];
@@ -311,14 +438,15 @@ export function createNeedsYou(input: {
       const add = (
         question: ThreadPendingUserInput | null,
         approval: ThreadPendingApproval | null,
+        unshown?: UnshownQuestions,
       ) => {
-        const card = { ...input.askCard(get, ask, question, beside), own: isLead };
+        const card = { ...input.askCard(get, ask, question, beside), own: isLead, unshown };
         const request = question ?? approval;
         const until =
           snoozed && request !== null ? snoozedUntil(ask.thread, request.requestId) : null;
         const told = snoozed && request !== null && snoozedTold(ask.thread, request.requestId);
         entries.push({
-          key: `${key}:${request?.requestId ?? "wait"}`,
+          key: `${key}:${request?.requestId ?? (unshown ? "unshown" : "wait")}`,
           lead,
           card,
           approval,
@@ -335,37 +463,21 @@ export function createNeedsYou(input: {
       const requests = get(
         snoozed ? input.snoozedRequestsAtom(thread) : input.pendingRequestsAtom(thread),
       );
-      if (requests === null) {
-        loading = true;
-        continue;
-      }
-      const questions = [...(requests.userCards ?? []), ...requests.userInputs];
-      for (const approval of requests.approvals) add(null, approval);
+      const questions = [...(requests?.userCards ?? []), ...(requests?.userInputs ?? [])];
+      for (const approval of requests?.approvals ?? []) add(null, approval);
       for (const question of questions) add(question, null);
-      const { id, open, openIds } = ask.thread.pendingRuntimeRequest ?? {};
-      const { answered } = get(cardAnswersAtom);
-      const shown = new Set<string>(
-        [...requests.approvals, ...questions].map(({ requestId }) => requestId),
-      );
-      const isMissing = (one: string) => !shown.has(one) && !answered.has(one);
-      const { isStored } = get(storedQuestionsAtom(ask.environmentId));
-      // Its thread is still behind the row, or the server has not confirmed all of it.
-      if (openIds?.some(isMissing) || (isStored && open?.some((one) => isMissing(one.id)))) {
-        loading = true;
-      }
-      if (isStored) continue;
-      // A secret or link card beside questions, which only its thread can show.
-      const isUnlisted = id !== undefined && openIds !== undefined && !openIds.includes(id);
-      // A kind of request without a card, unless the row is only behind.
-      const isEmpty = requests.approvals.length + questions.length === 0;
-      if ((isEmpty || isUnlisted) && !input.isAnswered(get, ask)) {
-        add(null, null);
-      }
+      const missing = missingOf(get, ask, requests, snoozed);
+      if (missing.loading) loading = true;
+      if (missing.unshown !== null) add(null, null, missing.unshown);
+      if (missing.waits) add(null, null);
     }
     return { entries: entries.sort((left, right) => left.at - right.at), loading };
   };
 
   return {
+    missingOf,
+    /** Questions of a machine that cannot be reached are in no number and no list. */
+    isReached,
     /** What the user put away, the next to come back first. Lists hold it with their cards. */
     snoozedAtom: Atom.make((get) =>
       get(snoozedCountAtom) === 0 ? NO_ENTRIES : entriesOf(get, true).entries,
@@ -439,6 +551,11 @@ export function createNeedsYou(input: {
       get(countAtom) === 0 && get(cardAnswersAtom).late.length === 0 ? get(snoozedCountAtom) : 0,
     ),
     lateAnswersAtom: (thread: ScopedThreadRef) => lateAnswersFamily(threadKey(thread)),
+    /** Loads the thread of an entry that could not be shown once more. */
+    retryUnshown: (registry: AtomRegistry.AtomRegistry, thread: ScopedThreadRef) => {
+      registry.refresh(input.threadStateAtom(thread.environmentId, thread.threadId));
+      registry.refresh(overdueFamily(threadKey(thread)));
+    },
     /** Reads the details of the threads that ask, so only for a list on screen. */
     needsYouAtom: Atom.make((get) => entriesOf(get, false)),
   };

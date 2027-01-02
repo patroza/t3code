@@ -32,6 +32,7 @@ import { serverEnvironment } from "./server.ts";
 import {
   environmentProjects,
   environmentThreadDetails,
+  environmentThreads,
   environmentThreadShells,
   threadEnvironment,
   threadFamilies,
@@ -42,6 +43,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   snapshotAtom: threadEnvironment.snapshotAtom,
   descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
   pendingRequestsAtom: openRequestsOf(environmentThreadDetails).askedRequestsAtom,
+  threadStateAtom: environmentThreads.stateAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
   leadAsksAtom: environmentThreadShells.leadAsksAtom,

@@ -480,8 +480,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 tråd behöver dig",
-  "0a2d2c2ed88f3a05": [["count"], " trådar behöver dig"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -512,6 +510,16 @@
       }
     ]
   ],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
+      }
+    ]
+  ],
   "cff2d287a922d380": [
     [
       "count",
@@ -538,6 +546,26 @@
   "e33e526a47f7ef55": "Gren",
   "c5fc2d75a8e09dbd": "Sökväg",
   "6a8b89b94e69fc3b": "Kopiera",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Frågan kunde inte läsas in.",
+        "other": ["De ", ["count"], " frågorna kunde inte läsas in."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Frågan kan bara visas i själva tråden.",
+        "other": [["count"], " av frågorna kan bara visas i själva tråden."]
+      }
+    ]
+  ],
   "98dcbd6627771439": [["count"], " väntar på dig"],
   "b263624cb94bf0f4": "Svar som väntar på att skickas",
   "e95cd5ecc849799f": ["Väntar sedan ", ["time"]],

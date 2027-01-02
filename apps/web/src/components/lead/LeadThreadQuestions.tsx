@@ -14,6 +14,7 @@ import {
   cardDraftsAtom,
   type LeadCard,
   leadCardPage,
+  unshownLabel,
 } from "@t3tools/client-runtime/state/lead-threads";
 import {
   buildPendingUserInputAnswers,
@@ -37,6 +38,7 @@ import { type ReactNode, useState } from "react";
 
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import { cardAnswers } from "../../state/cardAnswersFork";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { leadThreads, useIsLeadThread } from "../../state/leadThreads";
 import { useEnvironmentScope } from "../../state/session";
 import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
@@ -262,28 +264,27 @@ function Questions({
     askPlace(card);
     if (!card.own) onOpenThread(card.thread.threadId, card.thread.environmentId);
   };
-  const pager =
-    page.count > 1 ? (
-      <span className="flex shrink-0 items-center text-xs font-normal text-muted-foreground tabular-nums">
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={gt`Previous question`}
-          onClick={() => setSelectedId(page.previousId)}
-        >
-          <ChevronLeftIcon className="size-3.5" />
-        </Button>
-        {gt`${{ index: page.position }} of ${{ count: page.count }}`}
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={gt`Next question`}
-          onClick={() => setSelectedId(page.nextId)}
-        >
-          <ChevronRightIcon className="size-3.5" />
-        </Button>
-      </span>
-    ) : null;
+  const pager = page.hasOthers ? (
+    <span className="flex shrink-0 items-center text-xs font-normal text-muted-foreground tabular-nums">
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={gt`Previous question`}
+        onClick={() => setSelectedId(page.previousId)}
+      >
+        <ChevronLeftIcon className="size-3.5" />
+      </Button>
+      {gt`${{ index: page.position }} of ${{ count: page.count }}`}
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={gt`Next question`}
+        onClick={() => setSelectedId(page.nextId)}
+      >
+        <ChevronRightIcon className="size-3.5" />
+      </Button>
+    </span>
+  ) : null;
   if (card.question === null) {
     return <WaitCard key={card.id} card={card} onShowPlace={showPlace} pager={pager} />;
   }
@@ -321,7 +322,8 @@ export function WaitCard({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const { thread, workflows } = card;
+  const m = useMessages();
+  const { thread, workflows, unshown } = card;
   return (
     <section
       aria-label={gt`${{ title: card.title }} needs you`}
@@ -340,7 +342,9 @@ export function WaitCard({
         {pager}
       </div>
       <p className="text-sm">
-        {workflows.length === 0 ? (
+        {unshown !== undefined ? (
+          m(unshownLabel(unshown))
+        ) : workflows.length === 0 ? (
           <T>It waits for something only you can do.</T>
         ) : (
           <T>A workflow on its machine waits for your answer.</T>
@@ -348,6 +352,22 @@ export function WaitCard({
       </p>
       {card.waitsFor === null ? null : (
         <p className="text-xs text-muted-foreground">{card.waitsFor}</p>
+      )}
+      {unshown === undefined ? null : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {unshown.reason === "unloaded" ? (
+            <Button size="sm" onClick={() => leadThreads.retryUnshown(appAtomRegistry, thread)}>
+              <T>Try again</T>
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            variant={unshown.reason === "unloaded" ? "outline" : "default"}
+            onClick={onShowPlace}
+          >
+            <T>Open thread</T>
+          </Button>
+        </div>
       )}
       {workflows.length === 0 ? null : (
         <div className="mt-2 flex flex-wrap gap-2">

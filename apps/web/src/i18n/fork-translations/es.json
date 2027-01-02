@@ -420,8 +420,6 @@
       }
     ]
   ],
-  "d15a75b3e4f823e1": "1 hilo te necesita",
-  "0a2d2c2ed88f3a05": [["count"], " hilos te necesitan"],
   "406df0cffa1db4a0": [
     [
       "count",
@@ -489,6 +487,26 @@
   "338147cdb95ab166": "Continuar en otra máquina",
   "d49a2e7210b8429e": "Archivar",
   "52bae2226f9ab016": "Eliminar",
+  "17650bb5e26409ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "No se pudo cargar su pregunta.",
+        "other": ["No se pudieron cargar sus ", ["count"], " preguntas."]
+      }
+    ]
+  ],
+  "0715d49255ca89c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Su pregunta solo se puede mostrar en el propio hilo.",
+        "other": [["count"], " de sus preguntas solo se pueden mostrar en el propio hilo."]
+      }
+    ]
+  ],
   "98dcbd6627771439": ["Esperan tu respuesta: ", ["count"]],
   "b263624cb94bf0f4": "Respuestas pendientes de envío",
   "d87f14c8d9a1e099": "Resumen",
@@ -622,6 +640,7 @@
   "74a70575448e22cd": "Responder",
   "b21db68f074d210f": "Espera algo que solo tú puedes hacer.",
   "5446be9ca1be05f9": "Un flujo de trabajo en su equipo espera tu respuesta.",
+  "ded43a280aed9f20": "Abrir hilo",
   "739de0b4be26d671": "Esta pregunta está cerrada. Tu respuesta no se envió. ✕ la convierte en un mensaje.",
   "16dc0a75ca7d53e2": "No se encontró este mensaje en la conversación",
   "ff1728d6a7065373": "En curso",

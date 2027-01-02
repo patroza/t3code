@@ -15,6 +15,7 @@ import { resolveUserMessagePresentation } from "../userMessage.ts";
 import { userCardId } from "@t3tools/shared/userCards";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -105,13 +106,22 @@ const detailOf = ({ pendingRuntimeRequest: request }: Shell): PendingThreadReque
       };
 };
 
+type LoadedThread = Atom.Type<
+  ReturnType<Parameters<typeof createLeadThreadAtoms>[1]["threadStateAtom"]>
+>;
+const loadedThread = (over: object): LoadedThread =>
+  AsyncResult.success({ data: Option.none(), error: Option.none(), ...over } as never);
+
 const open = (
   initial: Threads,
   options: {
     readonly offline?: boolean;
+    /** What the loaded threads still list as open. */
+    readonly pending?: ReadonlyArray<string>;
     readonly off?: boolean;
     readonly details?: Record<string, PendingThreadRequests | null>;
     readonly answered?: ReadonlyArray<string>;
+    readonly loads?: Record<string, Atom.Atom<LoadedThread>>;
   } = {},
 ) => {
   const environments = [here, smart];
@@ -198,13 +208,23 @@ const open = (
         }),
       workflowsLiveAcross: () => Atom.make([]),
       pendingRequestsAtom: openRequestsOf(details).askedRequestsAtom,
+      threadStateAtom: (_environmentId, threadId) =>
+        options.loads?.[threadId] ??
+        Atom.make(
+          options.details?.[threadId] === null
+            ? AsyncResult.initial()
+            : loadedThread({ status: "live", data: Option.some({ updatedAt: minute(59) }) }),
+        ),
       visibleTurnItemsAtom: () => Atom.make([]),
       structureValueAtom: (_ref, select) =>
         Atom.make(
           select({
             runs: [],
             messages: [],
-            runtimeRequests: (options.answered ?? []).map((id) => ({ id, status: "resolved" })),
+            runtimeRequests: [
+              ...(options.answered ?? []).map((id) => ({ id, status: "resolved" })),
+              ...(options.pending ?? []).map((id) => ({ id, status: "pending" })),
+            ],
           } as never),
         ),
       scheduledTasksLive: () => Atom.make(AsyncResult.initial()),
@@ -271,6 +291,8 @@ const open = (
       ]),
     leadCards: (id: string) =>
       registry.get(leads.cardsAtom({ environmentId: here, threadId: ThreadId.make(id) })),
+    retry: (id: string) =>
+      leads.retryUnshown(registry, { environmentId: here, threadId: ThreadId.make(id) }),
     update: (threads: Threads) => registry.set(rows, threads),
   };
 };
@@ -346,7 +368,12 @@ it("drops an answered card before its row catches up", () => {
   expect(answered.rows()).toEqual([]);
   expect(answered.leadCards("Lead")).toEqual([]);
   // A request no client has a card for still gets a way to its thread.
-  expect(open(rows, { details: { Child: NOTHING } }).rows()).toHaveLength(1);
+  const pending = [userCardId("1")];
+  expect(open(rows, { details: { Child: NOTHING }, pending }).rows()).toHaveLength(1);
+  // A thread loads without what is over, so its row is only behind when it does not list it.
+  const over = open(rows, { details: { Child: NOTHING } });
+  expect(over.list()).toEqual({ entries: [], loading: true });
+  expect(over.leadCards("Lead")).toEqual([]);
   expect(open(rows, { details: { Child: null } }).list()).toEqual({ entries: [], loading: true });
 });
 
@@ -549,7 +576,14 @@ it("keeps the number over a return, while the list waits for the server", () => 
       here: [lead("Checkout"), thread("Rates", { ...under("Checkout"), ...listed([a]) })],
       smart: [thread("Long", { ...far, ...behind })],
     },
-    { details: { Long: { ...NOTHING, userCards: [card(b, 2)] } } },
+    {
+      details: { Long: { ...NOTHING, userCards: [card(b, 2)] } },
+      loads: {
+        Long: Atom.make(
+          loadedThread({ status: "synchronizing", data: Option.some({ updatedAt: minute(0) }) }),
+        ),
+      },
+    },
   );
   const returns = Atom.make(0).pipe(Atom.keepAlive);
   const resumes = Atom.make(0).pipe(Atom.keepAlive);
@@ -613,7 +647,7 @@ it("keeps the number over a return, while the list waits for the server", () => 
   expect(state()).toEqual({ ...all, listed: 2, loading: true });
 
   // A phone that still says offline for a moment when it wakes.
-  const phases = (phase: "offline" | "connecting" | "connected") => {
+  const phases = (phase: EnvironmentConnectionPhase) => {
     for (const machine of [here, smart]) app.registry.set(app.phaseAtom(machine), phase);
   };
   phases("offline");
@@ -638,6 +672,167 @@ it("keeps the number over a return, while the list waits for the server", () => 
   expect(state().button).toBe(3);
   vi.advanceTimersByTime(1_000);
   expect(state().button).toBeNull();
+
+  // A connection that turns out to have failed: both go together, after that second.
+  phases("connected");
+  expect(state().button).toBe(3);
+  app.registry.set(returns, 5);
+  phases("error");
+  expect(state()).toEqual({ ...all, listed: 0, loading: true });
+  vi.advanceTimersByTime(1_000);
+  expect(state()).toMatchObject({ button: null, rows: 0, listed: 0, loading: false });
+  // It had failed before this return, so nothing comes up just to go again.
+  app.registry.set(returns, 6);
+  expect(state().button).toBeNull();
+
+  // Nothing was open at a return, so the next question has nothing to wait for.
+  phases("connected");
+  app.update({ here: [lead("Checkout")] });
+  app.registry.set(returns, 7);
+  app.registry.set(resumes, 7);
+  vi.advanceTimersByTime(60_000);
+  app.registry.set(returns, 8);
+  vi.advanceTimersByTime(1_000);
+  app.registry.set(resumes, 8);
+  vi.advanceTimersByTime(60_000);
+  app.update({ here: [lead("Checkout"), thread("Rates", { ...under("Checkout"), ...asks(9) })] });
+  expect(state()).toMatchObject({ button: 1, listed: 1, loading: false });
+});
+
+it("says which questions it cannot show, and never hides one", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const ids = ["a", "b", "c"].map(userCardId);
+  const long = (...known: ReadonlyArray<string>): Partial<Shell> => ({
+    updatedAt: minute(5),
+    pendingRuntimeRequest: {
+      ...asks(1).pendingRuntimeRequest!,
+      id: RuntimeRequestId.make(known[0]!),
+      openIds: known.map((id) => RuntimeRequestId.make(id)),
+    },
+  });
+  const at = (updatedAt: DateTime.Utc) =>
+    loadedThread({ status: "live", data: Option.some({ updatedAt }) });
+  const load = Atom.make(loadedThread({ status: "synchronizing" })).pipe(Atom.keepAlive);
+  const partly = Atom.make(at(minute(4))).pipe(Atom.keepAlive);
+  const app = open(
+    {
+      here: [
+        lead("Checkout"),
+        thread("Gone", { ...under("Checkout"), ...long(...ids) }),
+        thread("Partly", { ...under("Checkout"), ...long(...ids) }),
+      ],
+    },
+    {
+      details: { Gone: null, Partly: { ...NOTHING, userCards: [card(ids[0]!, 1)] } },
+      loads: { Gone: load, Partly: partly },
+      pending: ids,
+    },
+  );
+  app.mount();
+  const unshown = () =>
+    app
+      .list()
+      .entries.flatMap(({ card: { title, unshown: why } }) =>
+        why === undefined ? [] : [[title, why.reason, why.count]],
+      );
+  const shown = () =>
+    app.list().entries.reduce((sum, { card: { unshown: why } }) => sum + (why?.count ?? 1), 0);
+
+  expect(app.list()).toMatchObject({ entries: [{ card: { title: "Partly" } }], loading: true });
+  // The thread has caught up and still has no card for the two others.
+  app.registry.set(partly, at(minute(5)));
+  expect(unshown()).toEqual([["Partly", "no-card", 2]]);
+  // One that cannot be loaded says so at once, one that hangs after a while.
+  app.registry.set(load, loadedThread({ status: "empty", error: Option.some({}) }));
+  expect(unshown()).toContainEqual(["Gone", "unloaded", 3]);
+  expect(app.list().loading).toBe(false);
+  expect(shown()).toBe(app.count());
+  // The cards at the lead are the same ones.
+  const atLead = app.leadCards("Checkout").map(({ title, unshown: why }) => [title, why?.count]);
+  expect(atLead).toHaveLength(3);
+  expect(atLead).toEqual(
+    expect.arrayContaining([
+      ["Gone", 3],
+      ["Partly", undefined],
+      ["Partly", 2],
+    ]),
+  );
+  app.registry.set(load, loadedThread({ status: "synchronizing" }));
+  expect(app.list().loading).toBe(true);
+  vi.advanceTimersByTime(10_000);
+  expect(unshown()).toContainEqual(["Gone", "unloaded", 3]);
+  app.retry("Gone");
+  expect(app.list().loading).toBe(true);
+  // All answered on this device, while the row still has them.
+  app.registry.set(load, loadedThread({ status: "empty", error: Option.some({}) }));
+  app.registry.set(cardAnswersAtom, {
+    ...app.registry.get(cardAnswersAtom),
+    answered: new Set(ids),
+  });
+  expect(app.list()).toEqual({ entries: [], loading: false });
+  expect(app.leadCards("Checkout").filter(({ unshown: why }) => why !== undefined)).toEqual([]);
+});
+
+it("never says that a question which is over in its thread could not be loaded", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const child = (over: Partial<Shell> = {}) => ({
+    here: [lead("Checkout"), thread("Child", { ...under("Checkout"), ...over })],
+  });
+  const asked = asks(1).pendingRuntimeRequest!;
+  // A row that is too long for its questions, and one of an older server.
+  for (const request of [{ ...asked, openIds: [asked.id] }, asked]) {
+    const app = open(child({ pendingRuntimeRequest: request }), { details: { Child: NOTHING } });
+    app.mount();
+    expect(app.list()).toEqual({ entries: [], loading: true });
+    vi.advanceTimersByTime(60_000);
+    expect(app.list()).toEqual({ entries: [], loading: true });
+    expect(app.leadCards("Checkout")).toEqual([]);
+    app.update(child());
+    expect(app.list()).toEqual({ entries: [], loading: false });
+  }
+  // A secret or link card is never among the requests of its thread, so its row decides.
+  const secret = { ...asked, id: RuntimeRequestId.make("secret-card"), userOnly: true };
+  const app = open(child({ pendingRuntimeRequest: secret }), { details: { Child: NOTHING } });
+  expect(app.list()).toMatchObject({ entries: [{ card: { title: "Child" } }], loading: false });
+  expect(app.leadCards("Checkout").map(({ unshown }) => unshown)).toEqual([undefined]);
+});
+
+it("shows a secret or link card beside questions at the lead too", () => {
+  const [question, secret] = [userCardId("question"), "secret-card"];
+  const app = open(
+    {
+      here: [
+        lead("Checkout"),
+        thread("Child", {
+          ...under("Checkout"),
+          pendingRuntimeRequest: {
+            ...asks(1).pendingRuntimeRequest!,
+            id: RuntimeRequestId.make(secret),
+            openIds: [RuntimeRequestId.make(question)],
+          },
+        }),
+      ],
+    },
+    { details: { Child: { ...NOTHING, userCards: [card(question, 1)] } }, pending: [question] },
+  );
+  expect(app.leadCards("Checkout").map((one) => one.question?.requestId ?? null)).toEqual([
+    question,
+    null,
+  ]);
+  expect(app.list().entries).toHaveLength(2);
+  expect(app.leadCount("Checkout").needsYou).toBe(2);
+});
+
+it("leaves a lead's own questions out of its number while its machine cannot be reached", () => {
+  const app = open({
+    here: [lead("Checkout", asks(1)), thread("Child", { ...under("Checkout"), ...asks(2) })],
+  });
+  expect(app.leadCount("Checkout").needsYou).toBe(2);
+  app.registry.set(app.phaseAtom(here), "error");
+  expect(app.button()).toBeNull();
+  expect(app.leadCount("Checkout").needsYou).toBe(0);
 });
 
 it("offers short snoozes first, once each, counted from the press", () => {

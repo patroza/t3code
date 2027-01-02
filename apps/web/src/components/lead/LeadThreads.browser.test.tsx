@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   catchUp: vi.fn(),
   dismissCatchUp: vi.fn(),
   childrenAtom: null as unknown,
+  countsAtom: null as unknown,
   cardsAtom: null as unknown,
   composerAsksAtom: null as unknown,
   workShownAtom: null as unknown,
@@ -106,6 +107,7 @@ vi.mock("../../state/leadThreads", async (original) => ({
     startsFreshLaterAtom: () => state.startsFreshLaterAtom,
     deliverUpdates: state.deliverUpdates,
     childrenAtom: () => state.childrenAtom,
+    countsAtom: () => state.countsAtom,
     cardsAtom: () => state.cardsAtom,
     composerAsksAtom: () => state.composerAsksAtom,
     workShownAtom: () => state.workShownAtom,
@@ -219,6 +221,7 @@ const asking = (id: string, title: string, question: string): LeadChild => ({
 
 it("lists a lead's threads and sends an answer to the thread that asked", async () => {
   state.send.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.countsAtom = Atom.make({ "needs-you": 3 });
   state.childrenAtom = Atom.make<ReadonlyArray<LeadChild>>([
     asking("tone", "Rewrite checkout messages", "Which tone?"),
     asking("shipping", "Add free shipping", "Which subtotal?"),
@@ -286,10 +289,10 @@ it("lists a lead's threads and sends an answer to the thread that asked", async 
   await expect
     .element(
       screen.getByRole("heading", {
-        name: "2 threads need you, 2 threads active, 4 threads in total",
+        name: "3 waiting for you, 2 threads active, 4 threads in total",
       }),
     )
-    .toHaveTextContent("2 need you · 2 active / 4");
+    .toHaveTextContent("3 need you · 2 active · 4 threads");
   await expect.element(screen.getByRole("list", { name: "Ready to merge" })).toBeInTheDocument();
   await expect.element(screen.getByText("PR #3414 in review")).toBeInTheDocument();
   await expect.element(screen.getByText("Branch and workspace")).not.toBeInTheDocument();
