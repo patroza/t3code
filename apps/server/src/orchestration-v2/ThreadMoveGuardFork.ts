@@ -157,6 +157,14 @@ export const leavesTaskWhenDropped = (
   const { delegatedTaskId: _task, ...rest } = run;
   return rest;
 };
+
+/** Whether a cancelled cut note is intentionally leaving its delegated task. */
+export const dropsDelegatedTask = (
+  run: Pick<OrchestrationV2Run, "status" | "userMessageId" | "delegatedTaskId">,
+): boolean =>
+  run.status === "cancelled" &&
+  run.delegatedTaskId === undefined &&
+  cutOf(run.userMessageId) !== undefined;
 /** The word that a turn was cut off comes before all else that waits. */
 export const cutFirst = (
   runs: ReadonlyArray<OrchestrationV2Run>,

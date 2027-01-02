@@ -269,7 +269,6 @@
     " väntar fortfarande på att skickas från den här enheten. Skicka eller släng det först."
   ],
   "f502b95be30aac2e": "Datorn som valts för flytten är inte länkad. Välj en annan.",
-  "3329d8fa70ab9e51": "Flytta trådar",
   "7b6983672049406f": [
     [
       "_gt_1",
@@ -610,7 +609,6 @@
   "2fdd5ce45936fe75": "Fråga till dig",
   "da5c18215568f19e": ["Fråga från ", ["title"]],
   "8c11569d8dc73d24": [["index"], " av ", ["count"]],
-  "839e60c3680e1461": [["title"], " behöver dig"],
   "e43bcbd6c88b6a2a": ["Svarar på: ", ["question"]],
   "afb07ff43a8a44ab": ["Svarar med ”", ["option"], "” på: ", ["question"]],
   "0c0e07de9f72217e": "Tillbaka till ett vanligt meddelande",

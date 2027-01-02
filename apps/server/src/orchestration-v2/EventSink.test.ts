@@ -454,7 +454,7 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
       title: "Which option?",
       completedAt: null,
       requestId: request.id,
-      questions: [],
+      questions: [{ id: "choice", header: "Choice", question: "Which option?", options: [] }],
     });
     let eventSeq = 0;
     const events = (
@@ -473,7 +473,12 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
         threadId,
         occurredAt: now,
       }));
+    const otherRequest = RuntimeRequestId.make("request:other");
+    const otherNode = NodeId.make("node:other");
+    const otherItem = TurnItemId.make("item:other");
+    const answers = { choice: "Apply" };
     const question = (status: {
+      readonly other?: boolean;
       readonly request: OrchestrationV2RuntimeRequest["status"];
       readonly node: OrchestrationV2ExecutionNode["status"];
       readonly item: OrchestrationV2TurnItem["status"];
@@ -483,6 +488,8 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
           type: "runtime-request.updated",
           payload: {
             ...request,
+            ...(status.other && { id: otherRequest, nodeId: otherNode }),
+            ...(status.request === "resolved" && { answers }),
             status: status.request,
             resolvedAt: status.request === "pending" ? null : now,
           },
@@ -491,6 +498,7 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
           type: "node.updated",
           payload: {
             ...node,
+            ...(status.other && { id: otherNode, runtimeRequestId: otherRequest }),
             status: status.node,
             completedAt: status.node === "waiting" ? null : now,
           },
@@ -499,6 +507,15 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
           type: "turn-item.updated",
           payload: {
             ...item,
+            ...(status.other && {
+              id: otherItem,
+              requestId: otherRequest,
+              nodeId: otherNode,
+              ordinal: 2,
+            }),
+            ...(status.item === "completed" && {
+              questionAnswer: { requestId: request.id, answers, attachmentsByQuestionId: {} },
+            }),
             status: status.item,
             completedAt: status.item === "waiting" ? null : now,
           },
@@ -515,6 +532,7 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
       events: [
         threadCreatedEvent("question-race:thread", thread),
         ...question({ request: "pending", node: "waiting", item: "waiting" }),
+        ...question({ other: true, request: "pending", node: "waiting", item: "waiting" }),
       ],
     });
     // The turn's terminal read the question as pending, then the user's answer committed first.
@@ -531,7 +549,30 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
       events: staleCancellation,
     });
     assert.deepEqual(stored, []);
+    // A live Codex form closes in three separate adapter events.
+    for (const event of question({ request: "cancelled", node: "cancelled", item: "cancelled" })) {
+      assert.deepEqual(
+        yield* sink.write({ guardPendingRequestCancellations: true, events: [event] }),
+        [],
+      );
+    }
+    for (const event of question({
+      other: true,
+      request: "cancelled",
+      node: "cancelled",
+      item: "cancelled",
+    })) {
+      yield* sink.write({ guardPendingRequestCancellations: true, events: [event] });
+    }
     const projection = yield* projections.getThreadProjection(threadId);
+    const card = projection.turnItems.find((entry) => entry.id === item.id);
+    assert.deepEqual(card?.type === "user_input_request" && card.questionAnswer?.answers, answers);
+    assert.equal(
+      projection.runtimeRequests.find((entry) => entry.id === otherRequest)?.status,
+      "cancelled",
+    );
+    assert.equal(projection.nodes.find((entry) => entry.id === otherNode)?.status, "cancelled");
+    assert.equal(projection.turnItems.find((entry) => entry.id === otherItem)?.status, "cancelled");
     assert.equal(
       projection.runtimeRequests.find((entry) => entry.id === request.id)?.status,
       "resolved",
@@ -545,6 +586,125 @@ const isLiveStreamBufferError = Schema.is(LiveStreamBufferError);
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 describe("EventSinkV2 batching and isolation", () => {
+  it.effect(
+    "publishes an active step, rebuilds it from its item and pins its root on restart",
+    () =>
+      Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:step");
+        const runId = RunId.make("run:step");
+        const rootNodeId = NodeId.make("node:step-root");
+        const nodeId = NodeId.make("node:step");
+        const attempt = {
+          id: RunAttemptId.make("attempt:step"),
+          runId,
+          rootNodeId,
+          attemptOrdinal: 1,
+          reason: "initial",
+          status: "running",
+          startedAt: now,
+          completedAt: null,
+          providerInstanceId: TEST_PROVIDER_INSTANCE_ID,
+          providerThreadId: ProviderThreadId.make("provider-thread:step"),
+          providerTurnId: null,
+        } as const;
+        yield* sink.write({
+          events: [
+            threadCreatedEvent("step:thread", makeThread(threadId, now)),
+            runEvent(
+              "step:run",
+              "run.created",
+              makeRun(threadId, runId, now, {
+                rootNodeId,
+                activeAttemptId: attempt.id,
+                status: "running",
+              }),
+            ),
+            {
+              id: EventId.make("step:attempt"),
+              type: "run-attempt.created",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: attempt,
+            },
+          ],
+        });
+        const node = makeNode(threadId, nodeId, now, {
+          runId,
+          rootNodeId,
+          parentNodeId: rootNodeId,
+          kind: "tool_call",
+        });
+        const item = makeTurnItem(threadId, TurnItemId.make("item:step"), now, {
+          type: "command_execution",
+          runId,
+          nodeId,
+          status: "running",
+          title: "Test",
+          input: "pwd",
+          completedAt: null,
+        });
+        const committed = yield* sink.withProviderBatch(
+          Effect.gen(function* () {
+            const events = yield* sink.write({
+              skipUnchangedNode: true,
+              events: [nodeUpdatedEvent("step:node", node)],
+            });
+            yield* sink.write({ events: [turnItemUpdatedEvent("step:item", item)] });
+            return events;
+          }),
+        );
+        assert.equal(committed[0]?.event.type, "node.updated");
+        const sql = yield* SqlClient.SqlClient;
+        const stored = sql`SELECT node_id FROM orchestration_v2_projection_nodes WHERE node_id = ${nodeId}`;
+        assert.isEmpty(yield* stored);
+        assert.deepEqual(
+          yield* sink.withProviderBatch(
+            sink.write({
+              skipUnchangedNode: true,
+              events: [nodeUpdatedEvent("step:repeat", node)],
+            }),
+          ),
+          [],
+        );
+        assert.deepEqual(
+          (yield* store.getThreadRecords(threadId, ["nodes"], { nodeIds: [nodeId] })).nodes,
+          [node],
+        );
+        assert.deepEqual((yield* store.getThreadProjection(threadId)).nodes, [node]);
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("step:restart"),
+              type: "run-attempt.updated",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: { ...attempt, status: "superseded", completedAt: now },
+            },
+            {
+              id: EventId.make("step:replacement"),
+              type: "run-attempt.created",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: {
+                ...attempt,
+                id: RunAttemptId.make("attempt:replacement"),
+                rootNodeId: NodeId.make("node:replacement-root"),
+                attemptOrdinal: 2,
+              },
+            },
+          ],
+        });
+        assert.lengthOf(yield* stored, 1);
+        assert.deepEqual((yield* store.getThreadProjection(threadId)).nodes, [node]);
+      }).pipe(Effect.provide(Layer.fresh(layerTest))),
+  );
+
   it.effect("does not start a provider batch while another process locks the database", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -667,70 +827,6 @@ describe("EventSinkV2 batching and isolation", () => {
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
-  const fileSink = Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const db = yield* fs.makeTempFileScoped({ suffix: ".sqlite" });
-    return {
-      fileLayer: EventSink.layer.pipe(
-        Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
-        Layer.provide(NodeCrypto.layerDigest),
-        Layer.provideMerge(SqlitePersistence.layerFromPath(db)),
-      ),
-      readWal: fs.readFile(`${db}-wal`),
-    };
-  });
-
-  it.effect("commits each tool transition once in live and replay order", () =>
-    Effect.gen(function* () {
-      const { fileLayer, readWal } = yield* fileSink;
-      yield* Effect.gen(function* () {
-        const sink = yield* EventSink.EventSinkV2;
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const sql = yield* SqlClient.SqlClient;
-        const now = yield* DateTime.now;
-        const threadId = ThreadId.make("paired");
-        const nodeId = NodeId.make("node");
-        const itemId = TurnItemId.make("tool");
-        const created = threadCreatedEvent("created", makeThread(threadId, now));
-        const [start] = yield* sink.write({ events: [created] });
-        yield* sql`PRAGMA wal_autocheckpoint = 0`;
-        yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
-        const stream = sink.stream({ threadId, afterSequence: start!.sequence });
-        const read = stream.pipe(Stream.take(4), Stream.runCollect);
-        const live = yield* read.pipe(Effect.forkScoped({ startImmediately: true }));
-        const expected = [];
-        let sequence = start!.sequence;
-        for (const status of ["running", "completed"] as const) {
-          const node = makeNode(threadId, nodeId, now, { kind: "tool_call", status });
-          const item = makeDynamicToolItem(threadId, itemId, now, { nodeId, status });
-          const events = [
-            nodeUpdatedEvent(`node:${status}`, node),
-            turnItemUpdatedEvent(`item:${status}`, item),
-          ];
-          const pair = events.map((event) => ({ sequence: ++sequence, commandId: null, event }));
-          assert.deepEqual(yield* sink.write({ events, skipUnchangedNode: true }), pair);
-          expected.push(...pair);
-          const records = yield* projections.getThreadRecords(threadId, ["nodes", "turnItems"]);
-          assert.deepEqual(records.nodes, [node]);
-          assert.deepEqual(records.turnItems, [item]);
-        }
-        const bytes = yield* readWal;
-        const wal = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        // SQLite records the new database size only on a transaction's last frame.
-        const headerBytes = 32;
-        const frameSize = 24 + wal.getUint32(8);
-        assert.equal((wal.byteLength - headerBytes) % frameSize, 0);
-        let commits = 0;
-        for (let offset = headerBytes; offset < wal.byteLength; offset += frameSize) {
-          if (wal.getUint32(offset + 4) !== 0) commits++;
-        }
-        assert.equal(commits, 2);
-        assert.deepEqual(yield* Fiber.join(live), expected);
-        assert.deepEqual(yield* read, expected);
-      }).pipe(Effect.provide(fileLayer));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
   it.effect(
     "isolates a rejected progress write and skips repeated tool state without touching its thread",
     () =>
@@ -757,7 +853,14 @@ describe("EventSinkV2 batching and isolation", () => {
           (spy) => Effect.sync(() => spy.mockRestore()),
         );
 
-        const { fileLayer } = yield* fileSink;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "progress-retry-" });
+        const stores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
+          Layer.provide(NodeCrypto.layerDigest),
+          Layer.provideMerge(SqlitePersistence.layerFromPath(path.join(dir, "statev2.sqlite"))),
+        );
+
         yield* Effect.gen(function* () {
           const sink = yield* EventSink.EventSinkV2;
           const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -773,7 +876,7 @@ describe("EventSinkV2 batching and isolation", () => {
           const nodes = threads.map((thread) =>
             nodeUpdatedEvent(
               `node-cache:${thread.id}`,
-              makeNode(thread.id, NodeId.make(`node:${thread.id}`), now, { kind: "tool_call" }),
+              makeNode(thread.id, NodeId.make(`node:${thread.id}`), now),
               now,
             ),
           );
@@ -802,20 +905,10 @@ describe("EventSinkV2 batching and isolation", () => {
           yield* Deferred.await(acquired);
 
           atomicBatches.length = 0;
-          const rejectedNode = nodes[2]!;
-          const duplicate = turnItemUpdatedEvent(
-            first.id,
-            makeDynamicToolItem(rejectedNode.threadId, TurnItemId.make("rejected-item"), now, {
-              nodeId: rejectedNode.payload.id,
-            }),
-          );
           const writers = yield* Effect.forEach(
-            [
-              writeProgress(nodes[1]!),
-              sink.write({ events: [rejectedNode, duplicate], skipUnchangedNode: true }),
-              writeProgress(repeat),
-            ],
-            (write) => write.pipe(Effect.exit, Effect.forkScoped({ startImmediately: true })),
+            [nodes[1]!, { ...nodes[2]!, id: first.id }, repeat],
+            (event) =>
+              writeProgress(event).pipe(Effect.exit, Effect.forkScoped({ startImmediately: true })),
           );
           yield* TestClock.adjust(0);
           // A writer waiting behind the group must see its valid members, even on rollback.
@@ -828,13 +921,10 @@ describe("EventSinkV2 batching and isolation", () => {
           const [valid, rejected, skipped] = yield* Effect.forEach(writers, Fiber.join);
           assert.isTrue(yield* Fiber.join(next));
 
-          const ids = [nodes[1]!.id, rejectedNode.id, duplicate.id, repeat.id];
+          const ids = [nodes[1]!.id, first.id, repeat.id];
           assert.deepEqual(
             atomicBatches.map((params) => ids.filter((id) => params.has(id))),
-            [ids, [nodes[1]!.id], [rejectedNode.id, duplicate.id], [repeat.id]],
-          );
-          assert.isEmpty(
-            yield* sql`SELECT ordinal FROM orchestration_v2_turn_item_positions WHERE thread_id = ${rejectedNode.threadId}`,
+            [ids, ...ids.map((id) => [id])],
           );
           assert.deepEqual(
             valid,
@@ -890,7 +980,7 @@ describe("EventSinkV2 batching and isolation", () => {
               cleanup ? DateTime.add(now, { minutes: 3 }) : at,
             );
           }
-        }).pipe(Effect.provide(fileLayer));
+        }).pipe(Effect.provide(EventSink.layer.pipe(Layer.provideMerge(stores))));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -957,19 +1047,7 @@ describe("EventSinkV2 batching and isolation", () => {
 
       const writeEvent = (event: OrchestrationV2DomainEvent) =>
         sink.write({ events: [event] }).pipe(Effect.forkScoped({ startImmediately: true }));
-      const tool = nodeUpdatedEvent(
-        "busy-tool",
-        makeNode(busy.id, NodeId.make("tool:busy"), now, { kind: "tool_call" }),
-      );
-      const item = turnItemUpdatedEvent(
-        "busy-item",
-        makeDynamicToolItem(busy.id, TurnItemId.make("item:busy"), now, {
-          nodeId: tool.payload.id,
-        }),
-      );
-      const sameThread = yield* sink
-        .write({ events: [tool, item], skipUnchangedNode: true })
-        .pipe(Effect.forkScoped({ startImmediately: true }));
+      const sameThread = yield* writeEvent({ ...busyNode, id: EventId.make("busy-command") });
       const otherThread = yield* writeEvent(
         nodeUpdatedEvent(
           "independent",
@@ -1002,8 +1080,7 @@ describe("EventSinkV2 batching and isolation", () => {
           "independent",
           "busy-provider-2",
           "busy-provider-3",
-          "busy-tool",
-          "busy-item",
+          "busy-command",
           "busy-child",
         ],
       );
@@ -3099,5 +3176,39 @@ describe("EventSinkV2 commit ordering and interruption consistency", () => {
           );
         }).pipe(Effect.provide(layerWorkerSink(wrappedOutbox)));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("changes only the named run field when the run settled after the command read it", () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:run-field");
+      const snapshot = makeRun(threadId, RunId.make("run:run-field"), now, { status: "running" });
+      yield* sink.write({
+        events: [
+          threadCreatedEvent("event:run-field:thread", makeThread(threadId, now)),
+          runEvent("event:run-field:run", "run.created", snapshot),
+        ],
+      });
+      yield* sink.write({
+        events: [
+          runEvent("event:run-field:settled", "run.updated", { ...snapshot, status: "completed" }),
+        ],
+      });
+
+      yield* sink.commitCommand({
+        commandId: CommandId.make("command:run-field"),
+        threadId,
+        commandType: "thread.captain.assign",
+        acceptedAt: now,
+        effects: [],
+        events: [runEvent("event:run-field:command", "run.updated", snapshot)],
+        runFieldUpdates: new Map([[snapshot.id, "delegatedCompletion"]]),
+      });
+
+      const projection = yield* projections.getThreadProjection(threadId);
+      assert.equal(projection.runs[0]?.status, "completed");
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 });

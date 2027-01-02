@@ -358,7 +358,6 @@
     " nadal czeka na wysłanie z tego urządzenia. Najpierw ją wyślij lub odrzuć."
   ],
   "f502b95be30aac2e": "Komputer wybrany do tego przeniesienia nie jest połączony. Wybierz inny.",
-  "3329d8fa70ab9e51": "Przenieś wątki",
   "7b6983672049406f": [
     [
       "_gt_1",
@@ -629,6 +628,7 @@
   "87d0b7005cf0bc62": "Podsumowanie",
   "831099352345f09e": "Co mnie ominęło?",
   "0e0dfbd1589906d3": "Regularne raporty",
+  "a5060e6a344b5097": "Proces dostawcy dla tego żądania nie jest już dostępny. Przerwij lub uruchom ponownie, aby kontynuować.",
   "562fe6e0296eb650": "Brak połączonego serwera. Powiadomienia przychodzą z Twoich serwerów, więc najpierw połącz się z jednym z nich.",
   "d5a2930edcdb210a": [
     "Nie mogą Cię jeszcze powiadamiać: ",
@@ -661,7 +661,6 @@
   "e11605f0602dcc0f": "Jego treść przechodzi wtedy przez Expo i Apple. W przeciwnym razie tylko nazwa wątku prowadzącego.",
   "a37f38535c1cb889": "Wyślij powiadomienie testowe",
   "cb30932a95bfc0cc": "Szybko dodaj do wątku prowadzącego",
-  "839e60c3680e1461": [["title"], " potrzebuje Ciebie"],
   "da5c18215568f19e": ["Pytanie od: ", ["title"]],
   "33b272aae68c999b": "Tutaj pojawią się wątki uruchomione przez prowadzącego.",
   "47ec85ca745f85a0": "Ukryj własną pracę wątku prowadzącego",

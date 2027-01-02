@@ -2268,3 +2268,332 @@ it.live.each([{ honest: false }, { honest: true }])(
       }),
     ).pipe(Effect.provide(layerTestHost)),
 );
+
+it.live(
+  "sendOpenResults leaves relayed tasks to FamilyLinks across restart and cleanup while forwarding non-relayed tasks",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        const lead = yield* createLead(a, "thread:lead");
+        const child = yield* adopt(a, lead, "thread:child");
+        yield* say(a, lead, "Begin");
+        yield* finished(a, lead);
+        const release = yield* holdTurns(a);
+        yield* say(a, child, "Work");
+        yield* until(a, lead, (records) => records.subagents.length === 1);
+        const appTask = (yield* a.projections.getThreadRecords(lead, ["subagents"])).subagents[0]!;
+
+        // Record an open claimed delivery for both the app-owned child task and a native task
+        // that FamilyLinks does not pack (childOf === null).
+        const { runs } = yield* a.projections.getThreadRecords(lead, ["runs"]);
+        const ownerRun = runs.at(-1)!;
+        const nativeTaskId = NodeId.make("node:zzzz:mixed");
+        const now = yield* DateTime.now;
+        // Move while the child is still running so FamilyLinks keeps its { type: "relay" } row active.
+        const there = yield* move(a, lead, b);
+        yield* release;
+        yield* until(a, lead, (records) =>
+          records.subagents.every(({ result }) => result !== null),
+        );
+        const completedAppTask = (yield* a.projections.getThreadRecords(lead, ["subagents"]))
+          .subagents[0]!;
+
+        // Simulate open claimed deliveries on the departed copy while the relay row is still active.
+        yield* a.sink.write({
+          events: [
+            {
+              type: "subagent.updated",
+              threadId: lead,
+              id: EventId.make("event:mixed:app-claimed"),
+              occurredAt: now,
+              payload: {
+                ...completedAppTask,
+                runId: ownerRun.id,
+                result: "APP_RELAYED_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "subagent.updated",
+              threadId: lead,
+              id: EventId.make("event:mixed:native-claimed"),
+              occurredAt: now,
+              payload: {
+                ...completedAppTask,
+                id: nativeTaskId,
+                runId: ownerRun.id,
+                origin: "app_owned",
+                childThreadId: null,
+                remoteChild: undefined,
+                result: "NATIVE_FORWARDED_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "run.updated",
+              threadId: lead,
+              runId: ownerRun.id,
+              id: EventId.make("event:mixed:delivery"),
+              occurredAt: now,
+              payload: {
+                ...ownerRun,
+                delegatedCompletion: {
+                  disposition: "open",
+                  nextGeneration: 2,
+                  delivery: {
+                    generation: 1,
+                    messageId: MessageId.make("message:mixed:delivery"),
+                    taskIds: [appTask.id, nativeTaskId],
+                  },
+                },
+              },
+            },
+          ],
+        });
+
+        // Start handoff recovery before FamilyLinks finishes relaying.
+        yield* (yield* a.handoff).start_();
+        yield* until(b, there, (records) =>
+          records.messages.some((message) => message.text.includes("NATIVE_FORWARDED_RESULT")),
+        );
+
+        // Native task is forwarded and acknowledged by sendOpenResults; app-owned task is NOT
+        // sent as plain text or prematurely acknowledged by sendOpenResults.
+        const beforeRelay = yield* until(
+          a,
+          lead,
+          (records) =>
+            records.subagents.find((s) => s.id === nativeTaskId)?.completionDelivery?.state ===
+            "acknowledged",
+        );
+        expect(
+          beforeRelay.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state,
+        ).toBe("claimed");
+        expect(yield* saidTo(b, there, "APP_RELAYED_RESULT")).toHaveLength(0);
+
+        // Now FamilyLinks relays and cleans up; app-owned task is acknowledged on the departed copy.
+        yield* settle(a, b);
+        const afterRelay = yield* a.projections.getThreadRecords(lead, ["subagents", "runs"]);
+        expect(
+          afterRelay.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state,
+        ).toBe("acknowledged");
+        expect(afterRelay.runs.every((run) => run.delegatedCompletion?.delivery == null)).toBe(
+          true,
+        );
+
+        // FamilyLinks delivered APP_RELAYED_RESULT once structurally; a subsequent restart after
+        // relay cleanup sends no duplicate plain-text message.
+        expect(yield* saidTo(b, there, "APP_RELAYED_RESULT")).toHaveLength(1);
+        yield* (yield* a.handoff).start_();
+        yield* settle(a, b);
+        expect(yield* saidTo(b, there, "APP_RELAYED_RESULT")).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "sendOpenResults still forwards a regular move's claimed result if the peer later upgrades to familyLinks",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        // Beta currently advertises familyLinks: true (e.g. after upgrading).
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        const parent = yield* create(a, "thread:regular-upgrade");
+        const child = yield* adopt(a, parent, "thread:child-upgrade");
+        yield* say(a, parent, "Begin");
+        yield* finished(a, parent);
+        const release = yield* holdTurns(a);
+        yield* say(a, child, "Work");
+        yield* until(a, parent, (records) => records.subagents.length === 1);
+        const appTask = (yield* a.projections.getThreadRecords(parent, ["subagents"]))
+          .subagents[0]!;
+        const { runs } = yield* a.projections.getThreadRecords(parent, ["runs"]);
+        const ownerRun = runs.at(-1)!;
+        const now = yield* DateTime.now;
+
+        const there = yield* move(a, parent, b);
+        // Simulate an original regular move that persisted no FamilyLinks relay row.
+        yield* a.sql`
+          DELETE FROM t3_fork_family_updates
+          WHERE moved_thread_id = ${parent} AND change_json LIKE '%"type":"relay"%'`;
+
+        yield* release;
+        yield* until(a, parent, (records) =>
+          records.subagents.every(({ result }) => result !== null),
+        );
+        const latestTask = (yield* a.projections.getThreadRecords(parent, ["subagents"]))
+          .subagents[0]!;
+
+        yield* a.sink.write({
+          events: [
+            {
+              type: "subagent.updated",
+              threadId: parent,
+              id: EventId.make("event:upgrade:task"),
+              occurredAt: now,
+              payload: {
+                ...latestTask,
+                runId: ownerRun.id,
+                result: "UPGRADED_PEER_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "run.updated",
+              threadId: parent,
+              runId: ownerRun.id,
+              id: EventId.make("event:upgrade:delivery"),
+              occurredAt: now,
+              payload: {
+                ...ownerRun,
+                delegatedCompletion: {
+                  disposition: "open",
+                  nextGeneration: 2,
+                  delivery: {
+                    generation: 1,
+                    messageId: MessageId.make("message:upgrade:delivery"),
+                    taskIds: [appTask.id],
+                  },
+                },
+              },
+            },
+          ],
+        });
+
+        // Recovery must still forward and acknowledge UPGRADED_PEER_RESULT instead of suppressing it.
+        yield* (yield* a.handoff).start_();
+        yield* until(b, there, (records) =>
+          records.messages.some((message) => message.text.includes("UPGRADED_PEER_RESULT")),
+        );
+        const after = yield* until(
+          a,
+          parent,
+          (records) =>
+            records.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state ===
+            "acknowledged",
+        );
+        expect(after.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state).toBe(
+          "acknowledged",
+        );
+        expect(yield* saidTo(b, there, "UPGRADED_PEER_RESULT")).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "failed local relay ack keeps relay ownership and retries without duplicate destination wake, and ownership read errors fail closed",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const net = yield* makeNetwork();
+        const a = yield* net.machine("Alpha");
+        const b = yield* net.machine("Beta");
+        yield* net.link(a, b);
+        const lead = yield* createLead(a, "thread:lead-ack-fail");
+        const child = yield* adopt(a, lead, "thread:child-ack-fail");
+        yield* say(a, lead, "Begin");
+        yield* finished(a, lead);
+        const release = yield* holdTurns(a);
+        yield* say(a, child, "Work");
+        yield* until(a, lead, (records) => records.subagents.length === 1);
+        const appTask = (yield* a.projections.getThreadRecords(lead, ["subagents"])).subagents[0]!;
+        const { runs } = yield* a.projections.getThreadRecords(lead, ["runs"]);
+        const ownerRun = runs.at(-1)!;
+        const now = yield* DateTime.now;
+
+        const there = yield* move(a, lead, b);
+        yield* release;
+        yield* until(a, lead, (records) =>
+          records.subagents.every(({ result }) => result !== null),
+        );
+        const completedAppTask = (yield* a.projections.getThreadRecords(lead, ["subagents"]))
+          .subagents[0]!;
+
+        yield* a.sink.write({
+          events: [
+            {
+              type: "subagent.updated",
+              threadId: lead,
+              id: EventId.make("event:ack-fail:task"),
+              occurredAt: now,
+              payload: {
+                ...completedAppTask,
+                runId: ownerRun.id,
+                result: "ACK_RETRY_RESULT",
+                completedAt: now,
+                completionDelivery: { state: "claimed", observedByRunId: null },
+              },
+            },
+            {
+              type: "run.updated",
+              threadId: lead,
+              runId: ownerRun.id,
+              id: EventId.make("event:ack-fail:delivery"),
+              occurredAt: now,
+              payload: {
+                ...ownerRun,
+                delegatedCompletion: {
+                  disposition: "open",
+                  nextGeneration: 2,
+                  delivery: {
+                    generation: 1,
+                    messageId: MessageId.make("message:ack-fail:delivery"),
+                    taskIds: [appTask.id],
+                  },
+                },
+              },
+            },
+          ],
+        });
+
+        // Force local relay acknowledgement to fail while peer delivery succeeds.
+        yield* a.sql`
+          CREATE TRIGGER fail_relay_ack BEFORE INSERT ON orchestration_command_receipts
+          WHEN NEW.command_id LIKE 'command:family-relay:ack:%'
+          BEGIN SELECT RAISE(ABORT, 'ack failed'); END`;
+        yield* Effect.flatMap(a.family, (links) => links.look);
+
+        // Peer received ACK_RETRY_RESULT once, but relay row stays alive because local ack failed.
+        expect(yield* saidTo(b, there, "ACK_RETRY_RESULT")).toHaveLength(1);
+        const keptRows = yield* a.sql`
+          SELECT id FROM t3_fork_family_updates
+          WHERE moved_thread_id = ${lead} AND change_json LIKE '%"type":"relay"%'`;
+        expect(keptRows).toHaveLength(1);
+
+        // Concurrent sendOpenResults sees persisted relay ownership and does NOT send a duplicate.
+        yield* (yield* a.handoff).start_();
+        expect(yield* saidTo(b, there, "ACK_RETRY_RESULT")).toHaveLength(1);
+
+        // Allow local ack to succeed; retry acknowledges and drops relay row with no duplicate wake.
+        yield* a.sql`DROP TRIGGER fail_relay_ack`;
+        yield* a.sql`UPDATE t3_fork_family_updates SET next_at = '' WHERE moved_thread_id = ${lead}`;
+        yield* settle(a, b);
+        const after = yield* a.projections.getThreadRecords(lead, ["subagents", "runs"]);
+        expect(after.subagents.find((s) => s.id === appTask.id)?.completionDelivery?.state).toBe(
+          "acknowledged",
+        );
+        const droppedRows = yield* a.sql`
+          SELECT id FROM t3_fork_family_updates
+          WHERE moved_thread_id = ${lead} AND change_json LIKE '%"type":"relay"%'`;
+        expect(droppedRows).toEqual([]);
+        expect(yield* saidTo(b, there, "ACK_RETRY_RESULT")).toHaveLength(1);
+
+        // Relay ownership read failure must fail closed rather than returning an empty set.
+        yield* a.sql`DROP TABLE t3_fork_family_updates`;
+        const readResult = yield* Effect.flatMap(a.family, (links) =>
+          Effect.result(links.relayedTaskIds(lead, b.environmentId)),
+        );
+        expect(readResult._tag).toBe("Failure");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);

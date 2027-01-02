@@ -8,7 +8,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { antigravityServerTokenEnvironment } from "../antigravityServerTokenFork.ts";
 import { makeAntigravityMcpStartup } from "./AntigravityMcpStartupFork.ts";
 
 /** A profile with one server, and an agy that refuses requests without its token. */
@@ -24,7 +23,7 @@ const makeAgy = Effect.fn(function* (
     '{"mcpServers":{"company":{"command":"x"}}}',
   );
   const logFile = path.join(profile, "agy.log");
-  const token = antigravityServerTokenEnvironment(logFile).ANTIGRAVITY_SERVER_CSRF_TOKEN;
+  const token = "test-csrf-token";
   let requests = 0;
   const server = yield* Effect.acquireRelease(
     Effect.promise(
@@ -33,7 +32,8 @@ const makeAgy = Effect.fn(function* (
           const listener = NodeHttp.createServer((request, response) => {
             requests += 1;
             const { code, status } = answer(requests);
-            response.statusCode = request.headers["x-codeium-csrf-token"] === token ? code : 401;
+            response.statusCode =
+              request.headers["x-antigravity-csrf-token"] === token ? code : 401;
             response.setHeader("Content-Type", "application/json");
             response.end(`{"states":[{"spec":{"serverName":"company"},"status":"${status}"}]}`);
           });
@@ -52,7 +52,7 @@ const makeAgy = Effect.fn(function* (
     logFile,
     `I1225 12:00:00.000000 1 server.go:1863] Language server listening on random port at ${address.port} for HTTP\n`,
   );
-  return { profile, logFile, requests: () => requests };
+  return { profile, logFile, token, requests: () => requests };
 });
 
 const prompt = { prompt: [{ type: "text" as const, text: "hello" }] };
@@ -64,7 +64,7 @@ describe("makeAntigravityMcpStartup", () => {
         request === 1 ? { code: 401 } : { code: 200, status: "MCP_SERVER_STATUS_READY" },
       );
       const startup = makeAntigravityMcpStartup(yield* Effect.scope);
-      yield* startup.waitForAntigravityProfileMcpServers(agy.profile, agy.logFile);
+      yield* startup.waitForAntigravityProfileMcpServers(agy.profile, agy.logFile, agy.token);
       assert.equal(agy.requests(), 2);
       assert.deepEqual(startup.withMcpNote(prompt), prompt);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -74,7 +74,7 @@ describe("makeAntigravityMcpStartup", () => {
     Effect.gen(function* () {
       const agy = yield* makeAgy(() => ({ code: 200, status: "MCP_SERVER_STATUS_PENDING" }));
       const first = makeAntigravityMcpStartup(yield* Effect.scope, 500);
-      yield* first.waitForAntigravityProfileMcpServers(agy.profile, agy.logFile);
+      yield* first.waitForAntigravityProfileMcpServers(agy.profile, agy.logFile, agy.token);
       const noted = first.withMcpNote(prompt).prompt;
       assert.lengthOf(noted, 2);
       assert.include(JSON.stringify(noted[1]), "company");
@@ -86,7 +86,7 @@ describe("makeAntigravityMcpStartup", () => {
 
       const next = makeAntigravityMcpStartup(yield* Effect.scope);
       const startedAt = yield* Clock.currentTimeMillis;
-      yield* next.waitForAntigravityProfileMcpServers(agy.profile, agy.logFile);
+      yield* next.waitForAntigravityProfileMcpServers(agy.profile, agy.logFile, agy.token);
       assert.isBelow((yield* Clock.currentTimeMillis) - startedAt, 5_000);
       assert.lengthOf(next.withMcpNote(prompt).prompt, 2);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

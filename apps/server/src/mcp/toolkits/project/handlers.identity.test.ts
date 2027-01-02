@@ -66,6 +66,7 @@ const harness = (launched: Array<ThreadLaunch.ThreadLaunchInput>) =>
               title: launch.title,
               modelSelection: launch.modelSelection,
             },
+            messages: [],
             runs: [],
           },
           resumed: false,

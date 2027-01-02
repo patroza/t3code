@@ -9,7 +9,6 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
-import { antigravityServerToken } from "../antigravityServerTokenFork.ts";
 import {
   antigravityProfileMcpPollSchedule,
   readAntigravityProfileMcpNames,
@@ -42,7 +41,10 @@ type McpCheck =
   | { readonly settled: ReadonlySet<string> }
   | { readonly settled?: never; readonly refusal: string; readonly final?: boolean };
 
-const checkMcpServers = Effect.fn("checkAntigravityMcpServers")(function* (logFile: string) {
+const checkMcpServers = Effect.fn("checkAntigravityMcpServers")(function* (
+  logFile: string,
+  csrfToken?: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const log = yield* fs.readFileString(logFile).pipe(Effect.orElseSucceed(() => undefined));
   // This agy does not log where T3 asked, so there is never anything to wait for.
@@ -60,7 +62,7 @@ const checkMcpServers = Effect.fn("checkAntigravityMcpServers")(function* (logFi
     {
       headers: {
         "Connect-Protocol-Version": "1",
-        "x-codeium-csrf-token": antigravityServerToken(logFile),
+        ...(csrfToken === undefined ? {} : { "x-antigravity-csrf-token": csrfToken }),
       },
       body: HttpBody.text("{}", "application/json"),
     },
@@ -108,6 +110,7 @@ export const makeAntigravityMcpStartup = (scope: Scope.Scope, limitMs = FIRST_PR
   const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravityMcpServers")(function* (
     profileDirectory: string,
     logFile: string,
+    csrfToken?: string,
   ) {
     const names = yield* readAntigravityProfileMcpNames(profileDirectory);
     if (names.length === 0) return;
@@ -117,7 +120,7 @@ export const makeAntigravityMcpStartup = (scope: Scope.Scope, limitMs = FIRST_PR
     let refusal: string | undefined = "no answer yet";
     let gaveUp = false;
     let settled: ReadonlySet<string> = new Set();
-    const check = checkMcpServers(logFile).pipe(
+    const check = checkMcpServers(logFile, csrfToken).pipe(
       Effect.flatMap((result) =>
         Effect.map(Clock.currentTimeMillis, (now) => {
           refusal = result.settled === undefined ? result.refusal : undefined;

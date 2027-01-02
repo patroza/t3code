@@ -42,6 +42,7 @@ import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
 import * as PullRequestsHandlers from "../mcp/toolkits/pullRequests/handlers.ts";
 import { PullRequestsToolkit } from "../mcp/toolkits/pullRequests/tools.ts";
+import * as AgentPullRequestEnds from "../orchestration-v2/AgentPullRequestEnds.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import {
   type PullRequestTestThread,
@@ -188,6 +189,7 @@ const makeToolkitHarness = Effect.fn("makeGitHubAgentPrRoutingHarness")(function
 
   const layerDependencies = Layer.mergeAll(
     options.authLayer,
+    AgentPullRequestEnds.layer,
     Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
     Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
     Layer.mock(ProjectService.ProjectService)({
@@ -1225,6 +1227,7 @@ describe("GitHubAgentPrRouting", () => {
 
     const layerDependencies = Layer.mergeAll(
       options.authLayer,
+      AgentPullRequestEnds.layer,
       Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
       Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
       projectServiceLayer,

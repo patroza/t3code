@@ -186,6 +186,8 @@ export class ThreadDeparture extends Context.Service<
     readonly left: (threadId: ThreadId) => Effect.Effect<void>;
     /** The tasks the copy left behind goes on following, so a move does not wait for them. */
     readonly followed: FamilyLinks.FamilyLinks["Service"]["followed"];
+    /** The task ids whose completion delivery is relayed structurally by FamilyLinks. */
+    readonly relayedTasks: FamilyLinks.FamilyLinks["Service"]["relayedTaskIds"];
     /** Whether the user stopped the family's move while this thread was being asked to leave. */
     readonly isStopped: (threadId: ThreadId, family: string) => Effect.Effect<boolean>;
     /** Whether the whole family is quiet and it is this thread's turn to leave. */
@@ -743,6 +745,7 @@ const make = Effect.gen(function* () {
     giveUp,
     left: family.left,
     followed: family.followed,
+    relayedTasks: family.relayedTaskIds,
     isStopped: isAt("stopping"),
     isNext: isAt("leaving"),
   });

@@ -265,7 +265,6 @@
     " is still waiting to send from this device. Send or discard it first."
   ],
   "f502b95be30aac2e": "The machine chosen for this move is not linked. Choose another one.",
-  "3329d8fa70ab9e51": "Move threads",
   "7b6983672049406f": [
     [
       "_gt_1",
@@ -600,7 +599,6 @@
   "2fdd5ce45936fe75": "Question for you",
   "da5c18215568f19e": ["Question from ", ["title"]],
   "8c11569d8dc73d24": [["index"], " of ", ["count"]],
-  "839e60c3680e1461": [["title"], " needs you"],
   "e43bcbd6c88b6a2a": ["Answering: ", ["question"]],
   "afb07ff43a8a44ab": ["Answering with “", ["option"], "”: ", ["question"]],
   "0c0e07de9f72217e": "Back to a normal message",

@@ -347,7 +347,6 @@
     " ainda está aguardando envio neste dispositivo. Envie ou descarte primeiro."
   ],
   "f502b95be30aac2e": "A máquina escolhida para esta mudança não está vinculada. Escolha outra.",
-  "3329d8fa70ab9e51": "Mover threads",
   "7b6983672049406f": [
     [
       "_gt_1",
@@ -602,6 +601,7 @@
   "87d0b7005cf0bc62": "Resumo",
   "831099352345f09e": "Me atualize",
   "0e0dfbd1589906d3": "Relatos regulares",
+  "a5060e6a344b5097": "O processo do provedor desta solicitação não está mais disponível. Interrompa ou reinicie a execução para continuar.",
   "562fe6e0296eb650": "Nenhum servidor está conectado. As notificações vêm dos seus servidores, então conecte-se a um primeiro.",
   "d5a2930edcdb210a": [
     "Ainda não podem avisar você: ",
@@ -634,7 +634,6 @@
   "e11605f0602dcc0f": "O texto dela passa então pelo Expo e pela Apple. Caso contrário, só o nome do thread líder.",
   "a37f38535c1cb889": "Enviar uma notificação de teste",
   "cb30932a95bfc0cc": "Adição rápida a um thread líder",
-  "839e60c3680e1461": [["title"], " precisa de você"],
   "da5c18215568f19e": ["Pergunta de ", ["title"]],
   "33b272aae68c999b": "Os threads iniciados pelo líder aparecem aqui.",
   "47ec85ca745f85a0": "Ocultar o trabalho do próprio líder",

@@ -101,7 +101,7 @@ it.each([
   ["../../../../web/src/components/lead/NeedsYou.tsx", "<OverviewGroup"],
   ["./LeadThreadDock.tsx", "<PlaceHeading"],
   ["./NeedsYouScreen.tsx", "onShowPlace={showPlace}"],
-  ["../threads/ChildThreadApprovals.tsx", "heading={leadHeading(entry)}"],
+  ["../threads/ChildThreadApprovals.tsx", "{leadHeading(entry) ?? ("],
   ["./LeadThreadDock.tsx", "<PlaceJump"],
   ["../threads/ThreadFeed.tsx", "roomAbove("],
   ["../../../../mobile-nitro/src/features/thread/ThreadScreen.tsx", "roomAbove("],

@@ -1,13 +1,17 @@
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DelegatedFrom,
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DelegatedFrom,
 } from "@t3tools/contracts/orchestrationV2";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   formerLedByTagOf,
+  isInCaptainSystem,
+  isInLeadSystem,
   isLeadThread,
   isLedByTag,
   isWasLedByTag,
   ledByTag,
+  LED_BY_TAG_PREFIX,
   LEAD_THREAD_TAG,
   ledByTagOf,
   PLACED_HERE_TAG,
@@ -45,6 +49,46 @@ const withLeadSince = <Thread extends OrchestrationV2AppThread>(
   return { ...after, leadSince: leadSince ?? now };
 };
 
+export const refuseCaptainForLead = (thread: OrchestrationV2AppThread): string | undefined =>
+  isInLeadSystem(thread)
+    ? "A lead thread or a thread under a lead cannot become a captain."
+    : undefined;
+
+export const refuseTakeoverForLead = (thread: OrchestrationV2AppThread): string | undefined =>
+  isInLeadSystem(thread)
+    ? "A lead thread or a thread under a lead cannot move to a captain."
+    : undefined;
+
+export const targetLeadIdOfTag = (
+  command: Pick<LeadTagCommand, "tag" | "leadParent">,
+): ThreadId | undefined =>
+  command.leadParent?.threadId ??
+  (isLedByTag(command.tag)
+    ? ThreadId.make(command.tag.slice(LED_BY_TAG_PREFIX.length))
+    : undefined);
+
+export const refuseLeadTagForCaptain = (
+  thread: OrchestrationV2AppThread,
+  command: Pick<LeadTagCommand, "tag" | "tagged">,
+  hasCaptainParent: boolean,
+  targetLead?: OrchestrationV2AppThread | null,
+  targetMatchesCaptain = false,
+): string | undefined => {
+  if (!command.tagged) return undefined;
+  const isLeadAction = command.tag === LEAD_THREAD_TAG || isLedByTag(command.tag);
+  if (!isLeadAction) return undefined;
+  if (isInCaptainSystem(thread) || hasCaptainParent) {
+    return "A captain or a thread managed by a captain cannot become a lead or join one.";
+  }
+  if (
+    isLedByTag(command.tag) &&
+    (targetMatchesCaptain || (targetLead != null && isInCaptainSystem(targetLead)))
+  ) {
+    return "A captain or a thread managed by a captain cannot be used as a lead.";
+  }
+  return undefined;
+};
+
 /**
  * Moves a thread under a lead or out again, keeping its id and so everything attached to it.
  * `delegatedFrom` leaves the agent's role alone, unlike a subagent lineage, but takes the thread
@@ -58,6 +102,13 @@ export function withLeadParent<Thread extends OrchestrationV2AppThread>(
   oldPlace: OldPlace | null = null,
 ): Thread {
   const setsLeader = isLedByTag(command.tag);
+  if (
+    command.tagged &&
+    (setsLeader || command.tag === LEAD_THREAD_TAG) &&
+    isInCaptainSystem(before)
+  ) {
+    return before;
+  }
   // An app follows a lead that moved. What the user did with the thread meanwhile stands.
   if (
     command.leadBefore !== undefined &&

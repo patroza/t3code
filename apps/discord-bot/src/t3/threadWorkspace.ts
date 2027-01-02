@@ -59,6 +59,7 @@ export const resolveLaunchWorkspace = Effect.fn("resolveLaunchWorkspace")(functi
   const envMode =
     explicitBase === undefined
       ? resolveNewThreadEnvMode({
+          projectId: input.project.id,
           projectSettings,
           workspaceRoot: input.project.workspaceRoot,
           newProjectsRoot: serverConfig.newProjectsRoot,

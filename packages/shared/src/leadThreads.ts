@@ -104,6 +104,36 @@ export const ledByTag = (leadThreadId: string): string =>
 export const ledByTagOf = (thread: TaggedThread): string | null =>
   ownTags(thread).find(isLedByTag) ?? null;
 
+/** Whether a thread is a lead or managed under a lead (by tag). Works on both server threads and client shells. */
+export const isInLeadSystem = (thread: {
+  readonly tags?: ReadonlyArray<string> | undefined;
+  readonly lineage: { readonly relationshipToParent: string | null };
+  readonly source?: { readonly tags?: ReadonlyArray<string> | undefined } | undefined;
+}): boolean => {
+  const tagged = { tags: thread.tags ?? thread.source?.tags, lineage: thread.lineage };
+  return isLeadThread(tagged) || ledByTagOf(tagged) !== null;
+};
+
+/** Whether a thread is a captain or managed under a captain (locally or remotely). */
+export const isInCaptainSystem = (thread: {
+  readonly captain?: unknown;
+  readonly takenOver?: unknown;
+  readonly delegatedFrom?: { readonly claimId?: string | undefined } | null | undefined;
+  readonly source?:
+    | {
+        readonly captain?: unknown;
+        readonly takenOver?: unknown;
+        readonly delegatedFrom?: { readonly claimId?: string | undefined } | null | undefined;
+      }
+    | undefined;
+}): boolean =>
+  thread.captain != null ||
+  thread.takenOver != null ||
+  thread.delegatedFrom?.claimId !== undefined ||
+  thread.source?.captain != null ||
+  thread.source?.takenOver != null ||
+  thread.source?.delegatedFrom?.claimId !== undefined;
+
 /**
  * The lead's tag of a thread that should name its lead in `delegatedFrom` as well, but does not. A
  * lead under a lead has only the tag on purpose. So has a fork, which copied it, unless the server

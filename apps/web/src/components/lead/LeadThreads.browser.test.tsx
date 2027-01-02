@@ -410,7 +410,7 @@ it("offers a new lead thread in the sidebar header", async () => {
         searchInputRef={createRef()}
         isSearching={false}
         searchHighlight={createSearchHighlight()}
-        onSearchFocus={() => {}}
+        onSearchClick={() => {}}
         searchQuery=""
         searchResultKeys={[]}
         onClearSearch={() => {}}

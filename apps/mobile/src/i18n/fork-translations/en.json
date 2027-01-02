@@ -338,7 +338,6 @@
     " is still waiting to send from this device. Send or discard it first."
   ],
   "f502b95be30aac2e": "The machine chosen for this move is not linked. Choose another one.",
-  "3329d8fa70ab9e51": "Move threads",
   "7b6983672049406f": [
     [
       "_gt_1",
@@ -585,6 +584,7 @@
   "87d0b7005cf0bc62": "Brief",
   "831099352345f09e": "Catch me up",
   "0e0dfbd1589906d3": "Check-ins",
+  "a5060e6a344b5097": "The provider process for this request is no longer available. Interrupt or restart the run to continue.",
   "562fe6e0296eb650": "No server is connected. Notifications come from your servers, so connect to one first.",
   "d5a2930edcdb210a": [
     "Can't notify you yet: ",
@@ -617,7 +617,6 @@
   "e11605f0602dcc0f": "Its text then passes through Expo and Apple. Otherwise only the lead's name does.",
   "a37f38535c1cb889": "Send a test notification",
   "cb30932a95bfc0cc": "Quick add to a lead",
-  "839e60c3680e1461": [["title"], " needs you"],
   "da5c18215568f19e": ["Question from ", ["title"]],
   "33b272aae68c999b": "Threads the lead starts show up here.",
   "47ec85ca745f85a0": "Hide the lead's own work",
