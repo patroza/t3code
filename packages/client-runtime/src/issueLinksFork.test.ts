@@ -31,7 +31,7 @@ const trackers: IssueTrackerConnectionList = {
       scopeNoun: "workspace",
       credential: {
         label: "Personal access token",
-        helpUrl: "https://multica.ai",
+        helpUrl: "https://multica.ai/docs/auth-tokens",
         fields: [{ key: "server", label: "Server URL", placeholder: "api.multica.ai" }],
       },
       connected: true,
@@ -51,7 +51,7 @@ const trackers: IssueTrackerConnectionList = {
       scopeNoun: "workspace",
       credential: {
         label: "Personal access token",
-        helpUrl: "https://multica.ai",
+        helpUrl: "https://multica.ai/docs/auth-tokens",
         fields: [{ key: "server", label: "Server URL", placeholder: "api.multica.ai" }],
       },
       connected: true,
@@ -75,19 +75,20 @@ const trackers: IssueTrackerConnectionList = {
 };
 
 describe("Multica standalone issue links", () => {
-  it("recognizes Multica Cloud and self-hosted issue URLs in pre-check and standalone check", () => {
+  it("recognizes Multica Cloud (incl. www and digit-leading prefixes) without firing on arbitrary hosts", () => {
     expect(mayContainStandaloneIssueLink("See https://multica.ai/acme/issues/ACM-12")).toBe(true);
-    expect(
-      mayContainStandaloneIssueLink("See https://app.multica.internal/eng/issues/ENG-99"),
-    ).toBe(true);
-    expect(mayContainStandaloneIssueLink("Plain prose without any issue URL")).toBe(false);
+    expect(mayContainStandaloneIssueLink("See https://www.multica.ai/acme/issues/3D-12")).toBe(
+      true,
+    );
+    expect(mayContainStandaloneIssueLink("See https://example.com/acme/issues/ACM-12")).toBe(false);
     expect(isStandaloneIssueLink("https://multica.ai/acme/issues/ACM-12")).toBe(true);
-    expect(isStandaloneIssueLink("https://app.multica.internal/eng/issues/ENG-99")).toBe(true);
+    expect(isStandaloneIssueLink("https://www.multica.ai/acme/issues/3D-12")).toBe(true);
+    expect(isStandaloneIssueLink("https://example.com/acme/issues/ACM-12")).toBe(false);
   });
 
-  it("resolves Cloud and self-hosted links to their matching bound project and rejects foreign hosts", () => {
+  it("resolves Cloud (incl. www) and configured self-hosted links, and rejects foreign hosts", () => {
     const cloud = resolveIssueLinkTarget({
-      url: "https://multica.ai/acme/issues/ACM-12",
+      url: "https://www.multica.ai/acme/issues/3D-12",
       projects,
       trackers,
     });
@@ -97,7 +98,7 @@ describe("Multica standalone issue links", () => {
       tracker: MULTICA,
       host: "multica.ai",
       scope: "acme",
-      key: "ACM-12",
+      key: "3D-12",
     });
 
     const selfHosted = resolveIssueLinkTarget({

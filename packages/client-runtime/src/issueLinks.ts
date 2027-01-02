@@ -65,11 +65,13 @@ function parseIssueLink(
   return null;
 }
 
-function parseStandaloneIssueLink(url: string) {
+function parseStandaloneIssueLink(url: string, trackers?: IssueTrackerConnectionList) {
   try {
     const parsed = new URL(url);
     const link = parseLinearIssueUrl(parsed);
-    return link === null ? parseForkStandaloneIssueLink(parsed) : { tracker: LINEAR_KIND, link };
+    return link === null
+      ? parseForkStandaloneIssueLink(parsed, trackers)
+      : { tracker: LINEAR_KIND, link };
   } catch {
     return null;
   }
@@ -101,7 +103,7 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   trackers: IssueTrackerConnectionList | undefined,
   preferredProjectId: string | undefined,
 ): { readonly project: Project; readonly ref: IssueRef } | null {
-  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url);
+  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url, trackers);
   if (parsed === null || trackers === undefined) return null;
   const { tracker, link } = parsed;
   const accounts = new Set(

@@ -21,7 +21,13 @@ import type {
   TrackerIssueSummary,
 } from "@t3tools/source-control-core/server/IssueTracker";
 
-import { MULTICA_HOST, multicaIssueUrl, parseMulticaIssueUrl } from "../shared/issueUrl.ts";
+import {
+  MULTICA_HOST,
+  MULTICA_ISSUE_IDENTIFIER_PATTERN,
+  canonicalMulticaAppHost,
+  multicaIssueUrl,
+  parseMulticaIssueUrl,
+} from "../shared/issueUrl.ts";
 import * as MulticaApi from "./MulticaApi.ts";
 
 const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
@@ -31,7 +37,7 @@ const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
   scopeNoun: "workspace",
   credential: {
     label: "Personal access token",
-    helpUrl: "https://multica.ai",
+    helpUrl: "https://multica.ai/docs/auth-tokens",
     fields: [{ key: "server", label: "Server URL", placeholder: "api.multica.ai" }],
   },
 };
@@ -62,8 +68,10 @@ const VIEWER_PERMISSIONS: IssueViewerPermissions = {
   assignees: true,
 };
 
+type CanonicalStatusCategory = "unstarted" | "started" | "done" | "closed";
+
 const BUILTIN_STATUS_LABELS: Readonly<
-  Record<string, { readonly name: string; readonly category: string }>
+  Record<string, { readonly name: string; readonly category: CanonicalStatusCategory }>
 > = {
   backlog: { name: "Backlog", category: "unstarted" },
   todo: { name: "Todo", category: "unstarted" },
@@ -74,7 +82,35 @@ const BUILTIN_STATUS_LABELS: Readonly<
   cancelled: { name: "Cancelled", category: "closed" },
 };
 
-const CATEGORY_ORDER = ["unstarted", "started", "done", "closed"];
+/**
+ * Multica's `WireCategory` emits the 7 legacy status enum values (`backlog`, `todo`, `in_progress`,
+ * `in_review`, `blocked`, `done`, `cancelled`) on both `/api/issue-statuses` and issue responses;
+ * canonical 4-value categories (`unstarted`, `started`, `done`, `closed`) are also accepted.
+ */
+const WIRE_CATEGORY_TO_CANONICAL: Readonly<Record<string, CanonicalStatusCategory>> = {
+  unstarted: "unstarted",
+  backlog: "unstarted",
+  todo: "unstarted",
+  started: "started",
+  in_progress: "started",
+  in_review: "started",
+  blocked: "started",
+  done: "done",
+  closed: "closed",
+  cancelled: "closed",
+  canceled: "closed",
+};
+
+const CATEGORY_ORDER: ReadonlyArray<CanonicalStatusCategory> = [
+  "unstarted",
+  "started",
+  "done",
+  "closed",
+];
+
+/** Maximum server pages scanned when intersecting multi-label AND filters client-side. */
+const MULTI_LABEL_SCAN_MAX_PAGES = 10;
+const MULTI_LABEL_SCAN_PAGE_SIZE = 100;
 
 const EMOJI_BY_CONTENT: Record<IssueReactionContent, string> = {
   "thumbs-up": "👍",
@@ -115,18 +151,17 @@ function iso(value: string): string {
 
 function normalizeIdentifier(key: string): string | null {
   const trimmed = key.trim();
-  return /^[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*$/.test(trimmed) ? trimmed.toUpperCase() : null;
+  return MULTICA_ISSUE_IDENTIFIER_PATTERN.test(trimmed) ? trimmed.toUpperCase() : null;
 }
 
-function statusCategoryFor(statusKey: string, explicitCategory?: string | null): string {
+function statusCategoryFor(
+  statusKey: string,
+  explicitCategory?: string | null,
+): CanonicalStatusCategory {
   const normalized = explicitCategory?.trim().toLowerCase();
-  if (
-    normalized === "unstarted" ||
-    normalized === "started" ||
-    normalized === "done" ||
-    normalized === "closed"
-  ) {
-    return normalized;
+  if (normalized !== undefined) {
+    const mapped = WIRE_CATEGORY_TO_CANONICAL[normalized];
+    if (mapped !== undefined) return mapped;
   }
   return BUILTIN_STATUS_LABELS[statusKey]?.category ?? "started";
 }
@@ -167,10 +202,7 @@ function toStates(statuses: ReadonlyArray<MulticaApi.MulticaStatus>): ReadonlyAr
     .toSorted((left, right) => {
       const leftRank = CATEGORY_ORDER.indexOf(statusCategoryFor(left.key, left.category));
       const rightRank = CATEGORY_ORDER.indexOf(statusCategoryFor(right.key, right.category));
-      return (
-        (leftRank === -1 ? 1 : leftRank) - (rightRank === -1 ? 1 : rightRank) ||
-        (left.position ?? 0) - (right.position ?? 0)
-      );
+      return leftRank - rightRank || (left.position ?? 0) - (right.position ?? 0);
     })
     .map((status) => toIssueState(status.key, status.name, status.category));
 }
@@ -301,6 +333,11 @@ function findMemberByAssignee(
   );
 }
 
+function hasAllLabels(issue: MulticaApi.MulticaIssue, requiredLabelIds: ReadonlyArray<string>) {
+  const present = new Set((issue.labels ?? []).map((label) => label.id));
+  return requiredLabelIds.every((id) => present.has(id));
+}
+
 export const make = Effect.gen(function* () {
   const api = yield* MulticaApi.MulticaApi;
 
@@ -365,18 +402,43 @@ export const make = Effect.gen(function* () {
     return resolved;
   });
 
+  const fetchIssuesPage = Effect.fn("MulticaIssueTracker.fetchIssuesPage")(function* (
+    workspaceId: string,
+    params: Readonly<Record<string, string | number | undefined>>,
+    useQueryEndpoint: boolean,
+  ) {
+    const run = (query: Readonly<Record<string, string | number | undefined>>) => {
+      if (!useQueryEndpoint) return api.listIssues(workspaceId, query);
+      const body: Record<string, string> = {};
+      for (const [key, value] of Object.entries(query)) {
+        if (value !== undefined) body[key] = String(value);
+      }
+      return api.queryIssues(workspaceId, body);
+    };
+    const page = yield* run(params);
+    // Older Multica servers ignore `created_by_user_id`; fall back to `creator_id` rather than
+    // exposing an unfiltered workspace listing as authored issues.
+    const requestedCreatedBy = params["created_by_user_id"];
+    if (typeof requestedCreatedBy === "string" && page.createdByUserId !== requestedCreatedBy) {
+      const { created_by_user_id: _, ...rest } = params;
+      return yield* run({ ...rest, creator_id: requestedCreatedBy });
+    }
+    return page;
+  });
+
   const tracker: StandaloneIssueTrackerApi = {
     kind: MulticaApi.KIND,
     capabilities: CAPABILITIES,
     standalone: DESCRIPTOR,
-    parseIssueUrl: parseMulticaIssueUrl,
+    parseIssueUrl: (url) => parseMulticaIssueUrl(url, api.knownAppHosts),
 
     probeCredential: Effect.fn("MulticaIssueTracker.probeCredential")(function* (credential) {
       const [me, workspaces, appOrigin] = yield* Effect.all(
         [api.getMe(credential), api.listWorkspaces(credential), api.resolveAppOrigin(credential)],
         { concurrency: 3 },
       );
-      const appHost = URL.parse(appOrigin)?.host.toLowerCase();
+      const rawHost = URL.parse(appOrigin)?.host;
+      const appHost = rawHost === undefined ? undefined : canonicalMulticaAppHost(rawHost);
       return {
         account: me.name.trim() || me.email.trim() || me.id,
         ...(appHost === undefined ? {} : { workspace: appHost }),
@@ -391,31 +453,39 @@ export const make = Effect.gen(function* () {
 
     listIssues: Effect.fn("MulticaIssueTracker.listIssues")(function* (input) {
       const workspace = yield* resolveWorkspace("listIssues", input.scope);
-      const [appOrigin, membersByUserId, statuses, viewer, labels] = yield* Effect.all(
-        [
-          api.resolveAppOrigin(),
-          membersMapFor(workspace.id),
-          statusesMapFor(workspace.id),
-          input.involvement === "all"
-            ? Effect.succeed<MulticaApi.MulticaUser | null>(null)
-            : api.getMe(),
-          input.labels !== undefined && input.labels.length > 0
-            ? api.listLabels(workspace.id)
-            : Effect.succeed<ReadonlyArray<MulticaApi.MulticaLabel>>([]),
-        ],
-        { concurrency: 5 },
-      );
+      const [appOrigin, membersByUserId, statuses, viewer, labels, subscribedIds] =
+        yield* Effect.all(
+          [
+            api.resolveAppOrigin(),
+            membersMapFor(workspace.id),
+            statusesMapFor(workspace.id),
+            input.involvement === "assigned" || input.involvement === "authored"
+              ? api.getMe()
+              : Effect.succeed<MulticaApi.MulticaUser | null>(null),
+            input.labels !== undefined && input.labels.length > 0
+              ? api.listLabels(workspace.id)
+              : Effect.succeed<ReadonlyArray<MulticaApi.MulticaLabel>>([]),
+            input.involvement === "mentioned"
+              ? api.listSubscribedIssueIds(workspace.id)
+              : Effect.succeed<ReadonlyArray<string> | null>(null),
+          ],
+          { concurrency: 6 },
+        );
 
-      let labelIds: string | undefined;
+      // Multica has no "mentioned me" filter; subscribed issues (`GET /api/issues/subscribed`)
+      // match Linear's subscribers and Jira's watchers.
+      if (subscribedIds !== null && subscribedIds.length === 0) {
+        return { items: [], nextCursor: null };
+      }
+
+      const requiredLabelIds: string[] = [];
       if (input.labels !== undefined && input.labels.length > 0) {
         const byName = new Map(labels.map((label) => [label.name.trim().toLowerCase(), label.id]));
-        const ids: string[] = [];
         for (const label of input.labels) {
           const id = byName.get(label.trim().toLowerCase());
           if (id === undefined) return { items: [], nextCursor: null };
-          ids.push(id);
+          if (!requiredLabelIds.includes(id)) requiredLabelIds.push(id);
         }
-        labelIds = ids.join(",");
       }
 
       let assigneeId: string | undefined;
@@ -425,7 +495,15 @@ export const make = Effect.gen(function* () {
         assigneeId = member.user_id;
       }
 
-      const offset =
+      // Intersect `involvement: "assigned"` with an explicit `assignee` filter.
+      if (input.involvement === "assigned" && viewer !== null) {
+        if (assigneeId !== undefined && assigneeId !== viewer.id) {
+          return { items: [], nextCursor: null };
+        }
+        assigneeId = viewer.id;
+      }
+
+      const startOffset =
         input.cursor !== undefined && /^\d+$/u.test(input.cursor) ? Number(input.cursor) : 0;
 
       const statusCategories =
@@ -435,35 +513,76 @@ export const make = Effect.gen(function* () {
             ? "done,closed"
             : undefined;
 
-      const involvementQuery: Record<string, string | undefined> =
-        viewer === null
-          ? {}
-          : input.involvement === "assigned"
-            ? { assignee_id: viewer.id }
-            : input.involvement === "authored"
-              ? { creator_id: viewer.id }
-              : { involves_user_id: viewer.id };
-
-      // If an explicit assignee filter is given alongside assigned involvement, keep assignee_id.
-      const page = yield* api.listIssues(workspace.id, {
-        limit: input.limit,
-        offset,
+      const useQueryEndpoint = subscribedIds !== null;
+      const baseQuery: Record<string, string | number | undefined> = {
         status_categories: statusCategories,
         q: input.query?.trim() || undefined,
-        label_ids: labelIds,
+        // Multica `label_ids` uses SQL ANY (OR semantics), so pass one label server-side and
+        // intersect any additional required labels below.
+        label_ids: requiredLabelIds[0],
         sort: input.sort === "created" ? "created_at" : "updated_at",
         direction: "desc",
-        ...involvementQuery,
+        ...(input.involvement === "authored" && viewer !== null
+          ? { created_by_user_id: viewer.id }
+          : {}),
         ...(assigneeId !== undefined ? { assignee_id: assigneeId } : {}),
-      });
+        ...(subscribedIds !== null ? { ids: subscribedIds.join(",") } : {}),
+      };
 
-      const nextOffset = offset + page.issues.length;
-      const hasMore = page.issues.length > 0 && nextOffset < page.total;
+      if (requiredLabelIds.length <= 1) {
+        const page = yield* fetchIssuesPage(
+          workspace.id,
+          { ...baseQuery, limit: input.limit, offset: startOffset },
+          useQueryEndpoint,
+        );
+        const nextOffset = startOffset + page.issues.length;
+        const hasMore = page.issues.length > 0 && nextOffset < page.total;
+        return {
+          items: page.issues.map((issue) =>
+            toSummary(issue, appOrigin, workspace.slug, membersByUserId, statuses.byKey),
+          ),
+          nextCursor: hasMore ? String(nextOffset) : null,
+        };
+      }
+
+      // Multi-label AND intersection: scan server pages and advance offset past the last
+      // inspected row so pagination never skips or duplicates matches.
+      const matched: MulticaApi.MulticaIssue[] = [];
+      let serverOffset = startOffset;
+      let hasMore = false;
+      const pageSize = Math.max(input.limit, MULTI_LABEL_SCAN_PAGE_SIZE);
+      for (
+        let step = 0;
+        step < MULTI_LABEL_SCAN_MAX_PAGES && matched.length < input.limit;
+        step++
+      ) {
+        const page = yield* fetchIssuesPage(
+          workspace.id,
+          { ...baseQuery, limit: pageSize, offset: serverOffset },
+          useQueryEndpoint,
+        );
+        if (page.issues.length === 0) {
+          hasMore = false;
+          break;
+        }
+        let consumed = 0;
+        for (const issue of page.issues) {
+          consumed += 1;
+          if (hasAllLabels(issue, requiredLabelIds)) {
+            matched.push(issue);
+            if (matched.length >= input.limit) break;
+          }
+        }
+        serverOffset += consumed;
+        hasMore = serverOffset < page.total;
+        if (!hasMore) break;
+      }
+
       return {
-        items: page.issues.map((issue) =>
+        items: matched.map((issue) =>
           toSummary(issue, appOrigin, workspace.slug, membersByUserId, statuses.byKey),
         ),
-        nextCursor: hasMore ? String(nextOffset) : null,
+        nextCursor: hasMore ? String(serverOffset) : null,
       };
     }),
 
@@ -573,6 +692,13 @@ export const make = Effect.gen(function* () {
     getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
 
     create: Effect.fn("MulticaIssueTracker.create")(function* (input) {
+      if (input.assignees.length > 1) {
+        return yield* MulticaApi.fail(
+          "create",
+          "failed",
+          "Multica supports only one assignee per issue.",
+        );
+      }
       const workspace = yield* resolveWorkspace("create", input.scope);
       const [appOrigin, labelIds, members] = yield* Effect.all(
         [
@@ -631,6 +757,13 @@ export const make = Effect.gen(function* () {
     }),
 
     update: Effect.fn("MulticaIssueTracker.update")(function* (input) {
+      if (input.assignees !== undefined && input.assignees.length > 1) {
+        return yield* MulticaApi.fail(
+          "update",
+          "failed",
+          "Multica supports only one assignee per issue.",
+        );
+      }
       const normalized = normalizeIdentifier(input.key);
       if (normalized === null) {
         return yield* MulticaApi.fail(
@@ -730,11 +863,22 @@ export const make = Effect.gen(function* () {
       }
       const workspace = yield* resolveWorkspace("setReaction", input.scope);
       const emoji = EMOJI_BY_CONTENT[input.content];
+      const issue = yield* api.getIssue(workspace.id, normalized);
       if (input.subjectId !== undefined) {
+        const comments = yield* api.listComments(workspace.id, issue.id);
+        const ownsComment = comments.some(
+          (comment) => comment.id === input.subjectId && comment.deleted_at == null,
+        );
+        if (!ownsComment) {
+          return yield* MulticaApi.fail(
+            "setReaction",
+            "not-found",
+            `Comment "${input.subjectId}" was not found on issue ${issue.identifier}.`,
+          );
+        }
         yield* api.setCommentReaction(workspace.id, input.subjectId, emoji, input.reacted);
         return;
       }
-      const issue = yield* api.getIssue(workspace.id, normalized);
       yield* api.setIssueReaction(workspace.id, issue.id, emoji, input.reacted);
     }),
 

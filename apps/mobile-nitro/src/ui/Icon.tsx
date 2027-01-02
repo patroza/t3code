@@ -13,6 +13,7 @@ import {
 import type { ImageLoader } from "nitro-ui-renderer/hybrids";
 
 import { sourceControlMarks } from "../features/settings/sourceControlIcons/index.ts";
+import { FORK_TRACKER_MARKS } from "../features/settings/multicaMarkFork.ts";
 import { fileIcons, glyphIcons } from "./icons/index.ts";
 import { PIERRE_ICON_PAD, pierreSymbolIcons } from "./icons/pierreSymbols.ts";
 import { preloadSymbols } from "./uikit.ts";
@@ -157,9 +158,13 @@ function IconView(props: {
       />
     );
   }
-  const mark = props.name.startsWith(MARK_PREFIX)
-    ? sourceControlMarks[props.name.slice(MARK_PREFIX.length)]
+  const markKey = props.name.startsWith(MARK_PREFIX)
+    ? props.name.slice(MARK_PREFIX.length)
     : undefined;
+  const mark =
+    markKey === undefined
+      ? undefined
+      : (sourceControlMarks[markKey] ?? FORK_TRACKER_MARKS[markKey]);
   if (mark !== undefined && !mark.tinted) {
     return (
       <Image

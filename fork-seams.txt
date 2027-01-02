@@ -50,6 +50,7 @@ apps/mobile-nitro/src/state/composerDrafts.ts  # card-answer-box: a card answer'
 apps/mobile-nitro/src/state/threadRequests.ts  # lead-threads: a card whose answer was refused shows its text again (refusedDrafts, client-runtime state/cardAnswerState.ts)
 apps/mobile-nitro/src/state/threadRun.ts  # card-answer-box: withCardAnswerBoxes lets the message box answer a question card as if it edited a queued message; saving that sends the answer; family-move: no steering while a thread waits for the move (waitsForFamilyMove)
 apps/mobile-nitro/src/state/threads.ts  # open-requests: wraps the thread details in withOpenRequests (client-runtime state/openRequests.ts); instant-answers: withInstantAnswers closes a question or approval at the press and sends through client-runtime's state/cardAnswers.ts; question-snooze: the approvals of child threads leave out those that were put away (awakeRequestsAtom); exports foregroundReturnsAtom for client-runtime's state/storedQuestions.ts
+apps/mobile-nitro/src/ui/Icon.tsx  # multica: checks FORK_TRACKER_MARKS (features/settings/multicaMarkFork.ts) beside sourceControlMarks
 apps/mobile-nitro/src/ui/ScrollPage.tsx  # family-move: insetBehavior lets FamilyMovePage start below the header when it fits on the screen; isNestedScrollingEnabled lets every page scroll back up before its sheet moves
 apps/mobile-nitro/tsconfig.json  # shared-store: paths to the React types that packages in pnpm's shared store do not declare
 apps/mobile/app.config.ts  # tooling: wraps the default export in applyForkMobileConfig (app.config.fork.ts)
@@ -231,6 +232,7 @@ package.json  # tooling: prepare runs scripts/fork-prepare.mjs; pr:ready and dis
 packages/client-runtime/package.json  # identity: subpath exports for state/identity and message-sender; lead-threads: subpath export for state/lead-threads; project-shortcuts: subpath export for state/project-shortcuts; open-requests: exports state/open-requests; lead-wire: exports state/lead-wire; lead-push: exports state/lead-push; lead-notify: exports state/lead-notify; whole-thread-move: subpath export for state/thread-move; family-move: subpath export for family-move; multica: workspace dependency on @t3tools/issue-tracker-multica
 packages/client-runtime/src/connection/index.ts  # vscode: re-exports appendOrchestrationProtocol so headless clients append the orchestration protocol and client capabilities to their WebSocket URL
 packages/client-runtime/src/issueLinks.ts  # multica: delegates standalone URL parsing and pre-check to issueLinksFork.ts
+packages/client-runtime/src/issueSelection.ts  # multica: includes isForkSingleAssigneeTracker (issueSelectionFork.ts) in singleAssignee
 packages/client-runtime/src/platform/homeShellRow.ts  # lead-threads: a lead's two dates (leadSince, leadSpokeAt) are stored as times, which upstream's list must name
 packages/client-runtime/src/platform/index.ts  # github-pr-actions: expose the device GitHub token store
 packages/client-runtime/src/platform/storageDocument.ts  # github-pr-actions: persist optional device token in the connection catalog

@@ -6,7 +6,8 @@ export const MULTICA_HOST = "multica.ai";
 export const MULTICA_CLOUD_API_ORIGIN = "https://api.multica.ai";
 export const MULTICA_CLOUD_APP_ORIGIN = "https://multica.ai";
 
-const ISSUE_IDENTIFIER_PATTERN = /^([A-Za-z][A-Za-z0-9]*)-[1-9][0-9]*$/;
+/** Multica `issuePrefixPattern` is `^[A-Z0-9]{1,10}$` (allows digit-leading prefixes like `3D-12`). */
+export const MULTICA_ISSUE_IDENTIFIER_PATTERN = /^[A-Za-z0-9]{1,10}-[1-9][0-9]*$/;
 const WORKSPACE_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 function isLoopbackHost(hostname: string): boolean {
@@ -17,6 +18,12 @@ function isLoopbackHost(hostname: string): boolean {
 function isAllowedProtocol(url: URL): boolean {
   if (url.protocol === "https:") return true;
   return url.protocol === "http:" && isLoopbackHost(url.hostname);
+}
+
+/** Normalizes Cloud aliases (`www.multica.ai`) to the canonical `multica.ai` workspace host. */
+export function canonicalMulticaAppHost(host: string): string {
+  const lower = host.trim().toLowerCase();
+  return lower === "www.multica.ai" ? MULTICA_HOST : lower;
 }
 
 /**
@@ -70,10 +77,23 @@ export function multicaIssueUrl(
 
 /**
  * Parses `https://<appHost>/<workspaceSlug>/issues/<PREFIX>-<n>`.
- * Keeps the app host as `workspace` so cloud and self-hosted links never collide across accounts.
+ * Restricted to Multica Cloud (`multica.ai` / `www.multica.ai`) plus any explicitly configured
+ * self-hosted `allowedHosts` so unrelated hosts are never claimed as Multica links.
  */
-export function parseMulticaIssueUrl(url: URL) {
+export function parseMulticaIssueUrl(
+  url: URL,
+  allowedHosts?: ReadonlySet<string> | ReadonlyArray<string>,
+) {
   if (!isAllowedProtocol(url)) return null;
+  const workspace = canonicalMulticaAppHost(url.host);
+  const isCloud = workspace === MULTICA_HOST;
+  if (!isCloud) {
+    if (allowedHosts === undefined) return null;
+    const allowed = Array.isArray(allowedHosts)
+      ? allowedHosts.some((host) => canonicalMulticaAppHost(host) === workspace)
+      : (allowedHosts as ReadonlySet<string>).has(workspace);
+    if (!allowed) return null;
+  }
   const segments = url.pathname.replace(/\/+$/u, "").split("/");
   if (segments.length !== 4) return null;
   const [, workspaceSlug, resource, rawKey] = segments;
@@ -82,13 +102,13 @@ export function parseMulticaIssueUrl(url: URL) {
     !WORKSPACE_SLUG_PATTERN.test(workspaceSlug) ||
     resource !== "issues" ||
     rawKey === undefined ||
-    !ISSUE_IDENTIFIER_PATTERN.test(rawKey)
+    !MULTICA_ISSUE_IDENTIFIER_PATTERN.test(rawKey)
   ) {
     return null;
   }
   return {
     host: MULTICA_HOST,
-    workspace: url.host.toLowerCase(),
+    workspace,
     scope: workspaceSlug,
     key: rawKey.toUpperCase(),
   };

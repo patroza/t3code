@@ -20,7 +20,9 @@ import {
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import {
+  MULTICA_HOST,
   MULTICA_KIND,
+  canonicalMulticaAppHost,
   defaultMulticaAppOrigin,
   normalizeMulticaAppOrigin,
   normalizeMulticaServerOrigin,
@@ -121,6 +123,11 @@ export type MulticaIssue = typeof IssueSchema.Type;
 const ListIssuesResponseSchema = Schema.Struct({
   issues: Schema.Array(IssueSchema),
   total: Schema.optional(Schema.Number),
+  created_by_user_id: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
+const SubscribedIssueIdsSchema = Schema.Struct({
+  issue_ids: Schema.Array(Schema.String),
 });
 
 const CommentSchema = Schema.Struct({
@@ -204,9 +211,17 @@ function retryAtFromHeaders(
 
 type Query = Readonly<Record<string, string | number | undefined>>;
 
+export interface MulticaIssuesPage {
+  readonly issues: ReadonlyArray<MulticaIssue>;
+  readonly total: number;
+  readonly createdByUserId?: string | null | undefined;
+}
+
 export class MulticaApi extends Context.Service<
   MulticaApi,
   {
+    /** Configured Multica app hosts (always includes Cloud `multica.ai` plus resolved self-hosted app hosts). */
+    readonly knownAppHosts: ReadonlySet<string>;
     readonly serverOrigin: (
       credential?: IssueTrackerCredential,
     ) => Effect.Effect<string, IssueTrackerError>;
@@ -228,13 +243,17 @@ export class MulticaApi extends Context.Service<
     readonly listLabels: (
       workspaceId: string,
     ) => Effect.Effect<ReadonlyArray<MulticaLabel>, IssueTrackerError>;
+    readonly listSubscribedIssueIds: (
+      workspaceId: string,
+    ) => Effect.Effect<ReadonlyArray<string>, IssueTrackerError>;
     readonly listIssues: (
       workspaceId: string,
       query: Query,
-    ) => Effect.Effect<
-      { readonly issues: ReadonlyArray<MulticaIssue>; readonly total: number },
-      IssueTrackerError
-    >;
+    ) => Effect.Effect<MulticaIssuesPage, IssueTrackerError>;
+    readonly queryIssues: (
+      workspaceId: string,
+      filters: Readonly<Record<string, string>>,
+    ) => Effect.Effect<MulticaIssuesPage, IssueTrackerError>;
     readonly getIssue: (
       workspaceId: string,
       idOrIdentifier: string,
@@ -298,6 +317,28 @@ export const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
   const appOriginByServer = new Map<string, string>();
+  const knownAppHosts = new Set<string>([MULTICA_HOST]);
+
+  const recordAppOrigin = (origin: string) => {
+    const parsed = URL.parse(origin);
+    if (parsed !== null) {
+      knownAppHosts.add(canonicalMulticaAppHost(parsed.host));
+    }
+  };
+
+  // Seed configured primary server host on startup without network calls.
+  yield* host.credentials.get(KIND).pipe(
+    Effect.map(
+      Option.match({
+        onNone: () => undefined,
+        onSome: (stored) => {
+          const origin = normalizeMulticaServerOrigin(stored.fields["server"] ?? "");
+          if (origin !== null) recordAppOrigin(defaultMulticaAppOrigin(origin));
+        },
+      }),
+    ),
+    Effect.orElseSucceed(() => undefined),
+  );
 
   const site = (operation: string, credential?: IssueTrackerCredential) =>
     credential !== undefined
@@ -318,7 +359,18 @@ export const make = Effect.gen(function* () {
           ),
         );
 
-  const send = Effect.fn("MulticaApi.send")(function* (
+  const withTimeout = <A>(operation: string, effect: Effect.Effect<A, IssueTrackerError>) =>
+    effect.pipe(
+      Effect.timeoutOption(REQUEST_TIMEOUT),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(fail(operation, "failed", "Multica did not respond in time.")),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+
+  const executeAndCheck = Effect.fn("MulticaApi.executeAndCheck")(function* (
     operation: string,
     method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,
@@ -346,16 +398,9 @@ export const make = Effect.gen(function* () {
       request = request.pipe(HttpClientRequest.bodyJsonUnsafe(options.body));
     }
     const response = yield* http.execute(request).pipe(
-      Effect.timeoutOption(REQUEST_TIMEOUT),
       Effect.mapError((cause) =>
         fail(operation, "failed", `Could not reach Multica at ${resolved.serverOrigin}.`, {
           cause,
-        }),
-      ),
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.fail(fail(operation, "failed", "Multica did not respond in time.")),
-          onSome: Effect.succeed,
         }),
       ),
     );
@@ -368,7 +413,9 @@ export const make = Effect.gen(function* () {
       onSome: (body) =>
         body.error?.trim() || body.message?.trim() || `Multica returned HTTP ${response.status}.`,
     });
-    if (response.status === 401 || response.status === 403) {
+    // Only 401 means invalid/expired credentials; 403 is a permission/role denial and must not
+    // mark the tracker unconfigured across the workspace.
+    if (response.status === 401) {
       return yield* fail(operation, "unauthenticated", detail);
     }
     if (response.status === 404) {
@@ -383,6 +430,18 @@ export const make = Effect.gen(function* () {
     return yield* fail(operation, "failed", detail);
   });
 
+  const send = (
+    operation: string,
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    options?: {
+      readonly credential?: IssueTrackerCredential | undefined;
+      readonly workspaceId?: string | undefined;
+      readonly query?: Query | undefined;
+      readonly body?: unknown;
+    },
+  ) => withTimeout(operation, executeAndCheck(operation, method, path, options));
+
   const json = <A, I>(
     operation: string,
     method: "GET" | "POST" | "PUT" | "DELETE",
@@ -395,15 +454,18 @@ export const make = Effect.gen(function* () {
       readonly body?: unknown;
     },
   ) =>
-    send(operation, method, path, options).pipe(
-      Effect.flatMap((response) =>
-        HttpClientResponse.schemaBodyJson(schema)(response).pipe(
-          Effect.mapError((cause) =>
-            fail(
-              operation,
-              "failed",
-              `Multica returned an unexpected response: ${Cause.pretty(Cause.fail(cause))}`,
-              { cause },
+    withTimeout(
+      operation,
+      executeAndCheck(operation, method, path, options).pipe(
+        Effect.flatMap((response) =>
+          HttpClientResponse.schemaBodyJson(schema)(response).pipe(
+            Effect.mapError((cause) =>
+              fail(
+                operation,
+                "failed",
+                `Multica returned an unexpected response: ${Cause.pretty(Cause.fail(cause))}`,
+                { cause },
+              ),
             ),
           ),
         ),
@@ -420,15 +482,30 @@ export const make = Effect.gen(function* () {
     const cached = appOriginByServer.get(resolved.serverOrigin);
     if (cached !== undefined) return cached;
     const fallback = defaultMulticaAppOrigin(resolved.serverOrigin);
-    const config = yield* json("config", "GET", "/api/config", AppConfigSchema, {
+    const configResult = yield* json("config", "GET", "/api/config", AppConfigSchema, {
       credential,
-    }).pipe(Effect.orElseSucceed(() => null));
-    const appOrigin = normalizeMulticaAppOrigin(config?.daemon_app_url) ?? fallback;
-    appOriginByServer.set(resolved.serverOrigin, appOrigin);
+    }).pipe(
+      Effect.map((config) => ({ ok: true as const, config })),
+      Effect.orElseSucceed(() => ({ ok: false as const, config: null })),
+    );
+    const appOrigin = normalizeMulticaAppOrigin(configResult.config?.daemon_app_url) ?? fallback;
+    recordAppOrigin(appOrigin);
+    // Only cache when /api/config actually succeeded so a transient error never poisons
+    // split-origin self-hosted deployments with the API host until server restart.
+    if (configResult.ok) {
+      appOriginByServer.set(resolved.serverOrigin, appOrigin);
+    }
     return appOrigin;
   });
 
+  const toIssuesPage = (res: typeof ListIssuesResponseSchema.Type): MulticaIssuesPage => ({
+    issues: res.issues,
+    total: res.total ?? res.issues.length,
+    createdByUserId: res.created_by_user_id,
+  });
+
   return MulticaApi.of({
+    knownAppHosts,
     serverOrigin,
     resolveAppOrigin,
     getMe: Effect.fn("MulticaApi.getMe")((credential) =>
@@ -459,16 +536,22 @@ export const make = Effect.gen(function* () {
         query: { resource_type: "issue" },
       }).pipe(Effect.map((res) => res.labels)),
     ),
+    listSubscribedIssueIds: Effect.fn("MulticaApi.listSubscribedIssueIds")((workspaceId) =>
+      json("listSubscribedIssueIds", "GET", "/api/issues/subscribed", SubscribedIssueIdsSchema, {
+        workspaceId,
+      }).pipe(Effect.map((res) => res.issue_ids)),
+    ),
     listIssues: Effect.fn("MulticaApi.listIssues")((workspaceId, query) =>
       json("listIssues", "GET", "/api/issues", ListIssuesResponseSchema, {
         workspaceId,
         query,
-      }).pipe(
-        Effect.map((res) => ({
-          issues: res.issues,
-          total: res.total ?? res.issues.length,
-        })),
-      ),
+      }).pipe(Effect.map(toIssuesPage)),
+    ),
+    queryIssues: Effect.fn("MulticaApi.queryIssues")((workspaceId, filters) =>
+      json("queryIssues", "POST", "/api/issues/query", ListIssuesResponseSchema, {
+        workspaceId,
+        body: filters,
+      }).pipe(Effect.map(toIssuesPage)),
     ),
     getIssue: Effect.fn("MulticaApi.getIssue")((workspaceId, idOrIdentifier) =>
       json("getIssue", "GET", `/api/issues/${encodeURIComponent(idOrIdentifier)}`, IssueSchema, {
