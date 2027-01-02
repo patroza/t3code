@@ -28,6 +28,7 @@ const EMPTY_INPUT = {} as const;
 /** Source channel of the client running this page. Web is not a device type. */
 function currentClientSourceChannel(): SourceChannel {
   if (typeof navigator === "undefined") return "unknown";
+  const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   return sourceChannelFromDeviceType(
     clientPresentationMetadata({
       appVersion: "0.0.0",
@@ -37,7 +38,8 @@ function currentClientSourceChannel(): SourceChannel {
         platform: navigator.platform,
         maxTouchPoints: navigator.maxTouchPoints,
       },
-      desktopBridge: typeof window === "undefined" ? undefined : window.desktopBridge,
+      desktopBridge:
+        bridge !== undefined && typeof bridge.getClientPlatform === "function" ? bridge : undefined,
     }).deviceType,
   );
 }
