@@ -326,6 +326,10 @@ describe("MulticaIssueTracker", () => {
           Effect.gen(function* () {
             const first = yield* tracker.probeCredential(SELF_HOSTED_STORED);
             expect(first.workspace).toBe("api.multica.internal");
+            // Transient /api/config failure must NOT register the unverified fallback host.
+            expect(
+              tracker.parseIssueUrl(new URL("https://api.multica.internal/acme/issues/ACM-5")),
+            ).toBeNull();
             const second = yield* tracker.probeCredential(SELF_HOSTED_STORED);
             expect(second.workspace).toBe("app.multica.internal");
             // Now that the self-hosted app host is known, parseIssueUrl accepts it and still rejects unrelated hosts.
@@ -626,6 +630,45 @@ describe("MulticaIssueTracker", () => {
         });
 
         yield* run((tracker) =>
+          tracker.comment!({
+            cwd: "/repo",
+            host: MULTICA_HOST,
+            scope: "acme",
+            key: "ACM-99",
+            body: "Shipped",
+          }),
+        );
+        yield* run((tracker) =>
+          tracker.update!({
+            cwd: "/repo",
+            host: MULTICA_HOST,
+            scope: "acme",
+            key: "ACM-99",
+            title: "Renamed",
+            labels: ["feature"],
+            assignees: [],
+          }),
+        );
+        yield* run((tracker) =>
+          tracker.setState!({
+            cwd: "/repo",
+            host: MULTICA_HOST,
+            scope: "acme",
+            key: "ACM-99",
+            state: "Done",
+          }),
+        );
+        yield* run((tracker) =>
+          tracker.setReaction!({
+            cwd: "/repo",
+            host: MULTICA_HOST,
+            scope: "acme",
+            key: "ACM-99",
+            content: "thumbs-up",
+            reacted: true,
+          }),
+        );
+        yield* run((tracker) =>
           tracker.setReaction!({
             cwd: "/repo",
             host: MULTICA_HOST,
@@ -636,6 +679,67 @@ describe("MulticaIssueTracker", () => {
             reacted: false,
           }),
         );
+
+        expect(
+          requests.some(
+            (r) => r.method === "POST" && r.path === "/api/issues/issue-uuid-99/comments",
+          ),
+        ).toBe(true);
+        expect(
+          requests.some(
+            (r) => r.method === "POST" && r.path === "/api/issues/issue-uuid-99/labels",
+          ),
+        ).toBe(true);
+        expect(
+          requests.some(
+            (r) => r.method === "DELETE" && r.path === "/api/issues/issue-uuid-99/labels/lbl-bug",
+          ),
+        ).toBe(true);
+        const updateReq = requests.find(
+          (r) =>
+            r.method === "PUT" &&
+            r.path === "/api/issues/issue-uuid-99" &&
+            typeof r.body === "object" &&
+            r.body !== null &&
+            "title" in r.body,
+        );
+        expect(updateReq?.body).toEqual({
+          title: "Renamed",
+          assignee_type: null,
+          assignee_id: null,
+        });
+        const stateReq = requests.find(
+          (r) =>
+            r.method === "PUT" &&
+            r.path === "/api/issues/issue-uuid-99" &&
+            typeof r.body === "object" &&
+            r.body !== null &&
+            "status" in r.body,
+        );
+        expect(stateReq?.body).toEqual({ status: "done" });
+        expect(
+          requests.some(
+            (r) => r.method === "POST" && r.path === "/api/issues/issue-uuid-99/reactions",
+          ),
+        ).toBe(true);
+        const commentOwnershipReq = requests.find(
+          (r) => r.method === "GET" && r.path === "/api/issues/issue-uuid-99/comments",
+        );
+        expect(commentOwnershipReq?.query.get("summary")).toBe("true");
+        expect(commentOwnershipReq?.query.get("compact")).toBe("true");
+
+        const unknownStateErr = yield* Effect.flip(
+          run((tracker) =>
+            tracker.setState!({
+              cwd: "/repo",
+              host: MULTICA_HOST,
+              scope: "acme",
+              key: "ACM-99",
+              state: "Nonexistent",
+            }),
+          ),
+        );
+        expect(unknownStateErr.reason).toBe("failed");
 
         // Foreign / non-existent comment id is refused without mutating /api/comments/{id}/reactions.
         const foreignCommentErr = yield* Effect.flip(
@@ -676,6 +780,16 @@ describe("MulticaIssueTracker", () => {
           mock(429, { error: "Rate limit exceeded", code: "RATELIMITED" }, { "retry-after": "30" }),
       });
 
+      const notFound = fakeMultica({
+        "GET /api/workspaces": () => [WS_ACME],
+        "GET /api/config": () => ({}),
+        "GET /api/workspaces/ws-uuid-acme/members": () => [],
+        "GET /api/issue-statuses": () => ({ statuses: STATUSES }),
+        "GET /api/me": () => USER_PATRICK,
+        "GET /api/issues/ACM-404": () => mock(404, { error: "issue not found" }),
+      });
+      const invalidUrl = fakeMultica({});
+
       return Effect.gen(function* () {
         const err401 = yield* Effect.flip(
           authFail.run((tracker) => tracker.probeCredential(CLOUD_STORED)),
@@ -696,11 +810,29 @@ describe("MulticaIssueTracker", () => {
         expect(err403.reason).toBe("failed");
         expect(err403.detail).toContain("guest cannot edit issues");
 
+        const err404 = yield* Effect.flip(
+          notFound.run((tracker) =>
+            tracker.getIssue({ cwd: "/repo", host: MULTICA_HOST, scope: "acme", key: "ACM-404" }),
+          ),
+        );
+        expect(err404.reason).toBe("not-found");
+
         const err429 = yield* Effect.flip(
           rateLimited.run((tracker) => tracker.getViewer({ cwd: "/repo", host: MULTICA_HOST })),
         );
         expect(err429.reason).toBe("rate-limited");
         expect(err429.retryAt).toBeDefined();
+
+        const errUrl = yield* Effect.flip(
+          invalidUrl.run((tracker) =>
+            tracker.probeCredential({
+              token: "mul_abc",
+              fields: { server: "http://insecure.example" },
+            }),
+          ),
+        );
+        expect(errUrl.reason).toBe("unauthenticated");
+        expect(invalidUrl.requests).toHaveLength(0);
       });
     },
   );

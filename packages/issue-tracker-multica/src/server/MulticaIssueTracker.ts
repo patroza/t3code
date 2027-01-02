@@ -426,11 +426,28 @@ export const make = Effect.gen(function* () {
     return page;
   });
 
-  const tracker: StandaloneIssueTrackerApi = {
+  const tracker: StandaloneIssueTrackerApi & {
+    readonly knownAppHosts: ReadonlySet<string>;
+    readonly resolveSelfHostedIssueUrl: (
+      url: URL,
+    ) => Effect.Effect<ReturnType<typeof parseMulticaIssueUrl>>;
+  } = {
     kind: MulticaApi.KIND,
     capabilities: CAPABILITIES,
     standalone: DESCRIPTOR,
+    knownAppHosts: api.knownAppHosts,
     parseIssueUrl: (url) => parseMulticaIssueUrl(url, api.knownAppHosts),
+    resolveSelfHostedIssueUrl: Effect.fn("MulticaIssueTracker.resolveSelfHostedIssueUrl")(
+      function* (url) {
+        const appOrigin = yield* api
+          .resolveAppOrigin()
+          .pipe(Effect.orElseSucceed(() => null as string | null));
+        if (appOrigin === null) return null;
+        const appHost = URL.parse(appOrigin)?.host;
+        if (appHost === undefined) return null;
+        return parseMulticaIssueUrl(url, [appHost]);
+      },
+    ),
 
     probeCredential: Effect.fn("MulticaIssueTracker.probeCredential")(function* (credential) {
       const [me, workspaces, appOrigin] = yield* Effect.all(
@@ -865,7 +882,10 @@ export const make = Effect.gen(function* () {
       const emoji = EMOJI_BY_CONTENT[input.content];
       const issue = yield* api.getIssue(workspace.id, normalized);
       if (input.subjectId !== undefined) {
-        const comments = yield* api.listComments(workspace.id, issue.id);
+        const comments = yield* api.listComments(workspace.id, issue.id, {
+          summary: true,
+          compact: true,
+        });
         const ownsComment = comments.some(
           (comment) => comment.id === input.subjectId && comment.deleted_at == null,
         );
