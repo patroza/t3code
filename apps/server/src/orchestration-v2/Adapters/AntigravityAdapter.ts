@@ -30,6 +30,7 @@ import {
   buildAntigravityPrompt,
   legacyAntigravityFamily,
   type AntigravityAcpRuntimeInput,
+  waitForAntigravityProfileMcpServers,
 } from "../../provider/acp/AntigravityAcpSupport.ts";
 import {
   ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
@@ -44,7 +45,6 @@ import {
   readAntigravityPromptBackgroundActivity,
   readAntigravitySubagentTranscript,
 } from "../../provider/acp/AntigravityChildWork.ts";
-import { makeAntigravityMcpStartup } from "../../provider/acp/AntigravityMcpStartupFork.ts";
 import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
 import { antigravitySessionBelongsToOtherWorkspace } from "../../provider/acp/AntigravitySessionFiles.ts";
 import {
@@ -229,7 +229,6 @@ export function makeAntigravityAcpAdapterFlavor(
               "log",
               `acp-server-t3-${yield* options.random.uuidV4()}.log`,
             );
-      const { waitForAntigravityProfileMcpServers, withMcpNote } = makeAntigravityMcpStartup(scope);
       let profileMcpChecked = false;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
       const runtime = yield* options
@@ -299,7 +298,7 @@ export function makeAntigravityAcpAdapterFlavor(
         ) {
           if (startupDone || profileDirectory === undefined || profileMcpLogFile === undefined) {
             reads.reset();
-            return yield* prompt(withMcpNote(payload), promptOptions);
+            return yield* prompt(payload, promptOptions);
           }
           // A steer sent while the first prompt starts up must reach agy after that prompt.
           const dispatched = promptOptions?.dispatched ?? (yield* Deferred.make<void>());
@@ -334,10 +333,9 @@ export function makeAntigravityAcpAdapterFlavor(
               reads.reset();
               const first = startupDone ? undefined : yield* Deferred.make<void>();
               startupActivity = first;
-              const sending = yield* prompt(withMcpNote(payload), {
-                ...promptOptions,
-                dispatched,
-              }).pipe(Effect.forkChild({ startImmediately: true }));
+              const sending = yield* prompt(payload, { ...promptOptions, dispatched }).pipe(
+                Effect.forkChild({ startImmediately: true }),
+              );
               // agy takes concurrent prompts in any order, so a steer behind the first prompt
               // waits until agy works on it. Later prompts bypass the gate entirely.
               yield* Effect.raceFirst(
