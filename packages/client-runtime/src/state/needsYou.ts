@@ -429,7 +429,7 @@ export function createNeedsYou(input: {
   const entriesOf = (get: Atom.AtomContext, snoozed: boolean): NeedsYou => {
     const oneMachine = connected(get).length < 2;
     const entries: Array<NeedsYouEntry & { readonly at: number }> = [];
-    // Back after an outage, its list is still on the way.
+    // Its list is still on the way.
     let loading = [...get(input.serverConfigsAtom).keys()].some(
       (id) => get(input.connectionPhaseAtom(id)) === "connected" && !isReached(get, id),
     );

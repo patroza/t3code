@@ -8,6 +8,7 @@ import {
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 import { openRequestsOf } from "@t3tools/client-runtime/state/open-requests";
 import { getMessages, msg } from "gt-react-native";
+import { AppState } from "react-native";
 
 import * as Dialog from "../components/ui/Dialog";
 import { environmentCatalog } from "../connection/catalog";
@@ -48,6 +49,7 @@ export const cardAnswers = createCardAnswers({
   connectNow: environmentCatalog.retryNow,
   connectionStateAtom: environmentCatalog.stateAtom,
   returnsAtom: foregroundReturnsAtom,
+  isInView: () => AppState.currentState !== "background",
   threadDrafts: ({ environmentId, threadId }, requestId) =>
     withAttachedDrafts(
       appAtomRegistry.get(userInputDraftsByRequestKeyAtom)[

@@ -241,10 +241,13 @@ const open = (
     /** As on screen, where a state is read from before it changes. */
     mount: () => {
       const checkout = { environmentId: here, threadId: ThreadId.make("Checkout") };
-      registry.mount(leads.needsYouButtonAtom);
-      registry.mount(leads.askingRowsAtom);
-      registry.mount(leads.needsYouAtom);
-      registry.mount(leads.countsAtom(checkout));
+      const stops = [
+        registry.mount(leads.needsYouButtonAtom),
+        registry.mount(leads.askingRowsAtom),
+        registry.mount(leads.needsYouAtom),
+        registry.mount(leads.countsAtom(checkout)),
+      ];
+      return () => stops.forEach((stop) => stop());
     },
     read,
     list,
@@ -601,7 +604,9 @@ it("keeps the number over a return, while the list waits for the server", () => 
         }),
       ),
     isBegun: () => false,
+    isInView: () => inView,
   });
+  let inView = true;
   app.mount();
   const state = () => ({
     button: app.button(),
@@ -636,11 +641,13 @@ it("keeps the number over a return, while the list waits for the server", () => 
   app.registry.set(resumes, 1);
   expect(state()).toEqual({ button: 2, lead: 2, rows: 2, listed: 1, loading: true });
 
-  // Back after the connection was lost for long, as on a phone.
+  // Back after the connection was lost for long while the phone was locked.
   answer([]);
+  inView = false;
   app.registry.set(app.phaseAtom(smart), "reconnecting");
   vi.advanceTimersByTime(60_000);
   expect(state()).toEqual({ button: 1, lead: 1, rows: 2, listed: 1, loading: false });
+  inView = true;
   app.registry.set(returns, 2);
   expect(state()).toEqual({ ...all, listed: 0, loading: true });
   app.registry.set(app.phaseAtom(smart), "connected");
@@ -651,9 +658,11 @@ it("keeps the number over a return, while the list waits for the server", () => 
   const phases = (phase: EnvironmentConnectionPhase) => {
     for (const machine of [here, smart]) app.registry.set(app.phaseAtom(machine), phase);
   };
+  inView = false;
   phases("offline");
   app.registry.set(shellStatus, "cached");
   expect(state().button).toBeNull();
+  inView = true;
   app.registry.set(returns, 3);
   for (const [next, ms] of [
     ["connecting", 100],
@@ -668,7 +677,9 @@ it("keeps the number over a return, while the list waits for the server", () => 
   app.registry.set(shellStatus, "live");
   expect(state()).toEqual({ ...all, listed: 2, loading: true });
   // One that stays offline is believed after a second.
+  inView = false;
   phases("offline");
+  inView = true;
   app.registry.set(returns, 4);
   expect(state().button).toBe(3);
   vi.advanceTimersByTime(1_000);
@@ -738,7 +749,7 @@ it("brings no question back after an outage before the server has said what is o
       ),
     isBegun: () => false,
   });
-  app.mount();
+  let stop = app.mount();
   // What is known of a machine outlives a test, so this one starts confirmed.
   app.registry.set(resumes, 1);
   const cards = () => app.leadCards("Checkout").map(({ question }) => question?.requestId);
@@ -811,23 +822,95 @@ it("brings no question back after an outage before the server has said what is o
     expect(app.registry.get(cardDraftsAtom(far))).toEqual(typed);
   }
 
-  // Back in the app while a machine is away: once the number went, it waits for the server too.
+  const waits = (times: ReadonlyArray<number>, expected: object) => {
+    for (const ms of times) {
+      vi.advanceTimersByTime(ms);
+      expect(state()).toMatchObject(expected);
+    }
+  };
+  const gone = { button: null, lead: 0, rows: 0, listed: [] };
+  const held = { button: 3, lead: 3, rows: 3, listed: [], loading: true };
   app.update(rows(false));
   connection("connected", "live");
-  connection("offline", "cached");
+
+  // Back in the app, with a connection that has not answered yet: the number the user left stays
+  // while the server is asked, and the list does not fall back to the old copy.
   app.registry.set(returns, 1);
-  expect(state()).toMatchObject({ button: 3, listed: [] });
-  vi.advanceTimersByTime(1_000);
-  expect(state()).toMatchObject({ button: null, lead: 0, rows: 0, listed: [] });
+  waits([0, 4_900], held);
+  waits([200, 10_000], { ...gone, loading: true });
+  app.registry.set(resumes, 2);
+  expect(state()).toEqual(everything);
+  // The same with a list that does not arrive.
+  app.registry.set(returns, 2);
+  connection("connected", "cached");
+  waits([0, 29_000], held);
+  waits([1_100, 300_000], { ...gone, loading: true });
+  connection("connected", "live");
+  app.registry.set(resumes, 3);
+  expect(state()).toEqual(everything);
+
+  // Back while a machine is away, which the user had seen: its number does not return.
+  connection("offline", "cached");
+  expect(state()).toMatchObject(gone);
+  app.registry.set(returns, 3);
+  waits([0, 1_000], gone);
   for (const next of ["connecting", "connected"] as const) {
     connection(next, "cached");
-    for (const wait of [0, 31_000]) {
-      vi.advanceTimersByTime(wait);
-      expect(state()).toMatchObject({ button: null, lead: 0, rows: 0, listed: [] });
-    }
+    waits([0, 31_000], gone);
   }
   connection("connected", "live");
   expect(state()).toEqual(everything);
+
+  // A check that was not made leaves the connection up, which a failed one would not have.
+  app.registry.set(returns, 4);
+  waits([29_900], { ...gone, loading: true });
+  waits([200], everything);
+  // Answered before a list is on screen again, so there is no other answer to wait for.
+  stop();
+  app.registry.set(returns, 5);
+  app.registry.set(resumes, 4);
+  stop = app.mount();
+  expect(state()).toEqual(everything);
+
+  // Nothing on screen reads it meanwhile. A short break changes nothing then either.
+  for (const [ms, expected] of [
+    [5_000, everything],
+    [11_000, { ...nothing, loading: true }],
+  ] as const) {
+    stop();
+    connection("reconnecting", "cached");
+    vi.advanceTimersByTime(ms);
+    connection("connected", "cached");
+    stop = app.mount();
+    expect(state()).toEqual(expected);
+    connection("connected", "live");
+    expect(state()).toEqual(everything);
+  }
+});
+
+it("shows no stored question at the start until the server has said what is open", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const app = open({ here: [lead("Checkout", listed([userCardId("old")]))] });
+  const shellStatus = Atom.make<"cached" | "live">("cached").pipe(Atom.keepAlive);
+  app.registry.set(storedQuestionsSource, {
+    phaseAtom: app.phaseAtom,
+    shellStatusAtom: () => shellStatus,
+    returnsAtom: Atom.make(100),
+    connectionStateAtom: () => Atom.make(AsyncResult.success(AVAILABLE_CONNECTION_STATE)),
+    isBegun: () => false,
+  });
+  app.registry.set(app.phaseAtom(here), "connecting");
+  app.mount();
+  app.registry.set(app.phaseAtom(here), "connected");
+  for (const ms of [0, 6_000, 31_000, 300_000]) {
+    vi.advanceTimersByTime(ms);
+    expect(app.list()).toEqual({ entries: [], loading: true });
+    expect(app.button()).toBeNull();
+  }
+  app.registry.set(shellStatus, "live");
+  expect(app.button()).toBe(1);
+  expect(app.list().entries).toHaveLength(1);
 });
 
 it("says which questions it cannot show, and never hides one", () => {
