@@ -17,11 +17,14 @@ import { useApprovalHeading } from "../lead-threads/ApprovalHeading";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 
+/** One child thread's approval, answered from where the user is. */
 export function ChildApproval({
   entry,
+  staleNote,
   heading,
 }: {
-  entry: ChildThreadApproval;
+  entry: Pick<ChildThreadApproval, "thread" | "approval">;
+  staleNote?: string;
   heading?: ReactNode;
 }) {
   const gt = useGT();
@@ -30,15 +33,10 @@ export function ChildApproval({
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <View className="mx-3.5 my-2 gap-2">
-      {heading ?? (
-        <AppText className="font-t3-bold text-sm text-foreground">
-          <T>
-            Approval from <Var>{entry.title}</Var>
-          </T>
-        </AppText>
-      )}
+    <View className={heading !== undefined ? "mx-3.5 my-2 gap-2" : "gap-2"}>
+      {heading}
       <PendingApprovalCard
+        staleNote={staleNote}
         environmentId={entry.thread.environmentId}
         canOperateThread={canRespond}
         approval={entry.approval}
@@ -89,15 +87,23 @@ export function ChildThreadApprovals({
     <Animated.View style={heightStyle} className="overflow-hidden">
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
         {approvals.map((entry) => (
-          <ChildApproval
+          <View
             key={JSON.stringify([
               entry.thread.environmentId,
               entry.thread.threadId,
               entry.approval.requestId,
             ])}
-            entry={entry}
-            heading={leadHeading(entry)}
-          />
+            className="mx-3.5 my-2 gap-2"
+          >
+            {leadHeading(entry) ?? (
+              <AppText className="font-t3-bold text-sm text-foreground">
+                <T>
+                  Approval from <Var>{entry.title}</Var>
+                </T>
+              </AppText>
+            )}
+            <ChildApproval entry={entry} />
+          </View>
         ))}
       </ScrollView>
     </Animated.View>

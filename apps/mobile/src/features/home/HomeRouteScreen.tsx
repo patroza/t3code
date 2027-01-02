@@ -184,6 +184,7 @@ export function HomeRouteScreen() {
       ).map((scope) => ({
         key: scope.key,
         label: scope.title,
+        offline: scope.offline,
       })),
     [projectScopes, threads],
   );
