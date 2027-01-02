@@ -389,10 +389,13 @@ export function createNeedsYou(input: {
           ? ids.filter((id) => input.requestState(get, ask, id) === "pending").length
           : 0;
       if (listed === ids.length) return say("no-card", listed);
-      if (load === "failed" || get(overdueFamily(key))) return say("unloaded", ids.length);
+      // One that is current and does not list it proves that it is over, so only the row is waited for.
+      if (load === "failed" || (load !== "current" && get(overdueFamily(key)))) {
+        return say("unloaded", ids.length);
+      }
       return { ...(listed === 0 ? NOTHING_MISSING : say("no-card", listed)), loading: true };
     };
-    const { id, open, openIds } = ask.thread.pendingRuntimeRequest ?? {};
+    const { id, open, openIds, userOnly } = ask.thread.pendingRuntimeRequest ?? {};
     const inRow = openIds ?? open?.map((one) => one.id) ?? [];
     if (requests === null) {
       const ids = new Set<string>(id === undefined ? inRow : [id, ...inRow]);
@@ -410,7 +413,9 @@ export function createNeedsYou(input: {
     // Its thread is still behind the row, or cannot be shown here. A lone one without a card comes
     // with neither list.
     const isPlain = open === undefined && openIds === undefined;
-    const isLone = shown.size === 0 && isPlain && ask.kind === "question";
+    // A secret or link card is no request of its thread, and an older server sends it as plain.
+    const isSecret = userOnly === true && id !== undefined && !isUserCardId(id);
+    const isLone = shown.size === 0 && isPlain && ask.kind === "question" && !isSecret;
     const missing = miss((isLone && id !== undefined ? [id] : (openIds ?? [])).filter(isMissing));
     const isUnlisted = id !== undefined && openIds !== undefined && !openIds.includes(id);
     const isSaid = missing.loading || missing.unshown !== null;

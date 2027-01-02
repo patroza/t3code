@@ -774,6 +774,31 @@ it("says which questions it cannot show, and never hides one", () => {
   expect(app.leadCards("Checkout").filter(({ unshown: why }) => why !== undefined)).toEqual([]);
 });
 
+it("never says that a question which is over in its thread could not be loaded", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const child = (over: Partial<Shell> = {}) => ({
+    here: [lead("Checkout"), thread("Child", { ...under("Checkout"), ...over })],
+  });
+  const asked = asks(1).pendingRuntimeRequest!;
+  // A row that is too long for its questions, and one of an older server.
+  for (const request of [{ ...asked, openIds: [asked.id] }, asked]) {
+    const app = open(child({ pendingRuntimeRequest: request }), { details: { Child: NOTHING } });
+    app.mount();
+    expect(app.list()).toEqual({ entries: [], loading: true });
+    vi.advanceTimersByTime(60_000);
+    expect(app.list()).toEqual({ entries: [], loading: true });
+    expect(app.leadCards("Checkout")).toEqual([]);
+    app.update(child());
+    expect(app.list()).toEqual({ entries: [], loading: false });
+  }
+  // A secret or link card is never among the requests of its thread, so its row decides.
+  const secret = { ...asked, id: RuntimeRequestId.make("secret-card"), userOnly: true };
+  const app = open(child({ pendingRuntimeRequest: secret }), { details: { Child: NOTHING } });
+  expect(app.list()).toMatchObject({ entries: [{ card: { title: "Child" } }], loading: false });
+  expect(app.leadCards("Checkout").map(({ unshown }) => unshown)).toEqual([undefined]);
+});
+
 it("shows a secret or link card beside questions at the lead too", () => {
   const [question, secret] = [userCardId("question"), "secret-card"];
   const app = open(
