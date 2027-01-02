@@ -169,6 +169,7 @@ const open = (
           return shell === undefined ? null : detailOf(shell);
         }),
       updatedAtAtom: () => Atom.make(null),
+      stateAtom: () => Atom.make({ status: "live" as const }),
       structureValueAtom: () => Atom.make(null),
     },
     snapshotAtom,
@@ -208,6 +209,7 @@ const open = (
           return snoozed?.open === undefined ? null : requestsFromRow(snoozed.open);
         }),
       workflowsLiveAcross: () => Atom.make([]),
+      ownRequestsAtom: openRequestsOf(details).ownRequestsAtom,
       pendingRequestsAtom: openRequestsOf(details).askedRequestsAtom,
       threadStateAtom: (_environmentId, threadId) =>
         options.loads?.[threadId] ??

@@ -228,19 +228,13 @@ export function createCardAnswers(deps: {
   readonly threadDrafts: (thread: ScopedThreadRef, requestId: string) => CardDrafts;
 }) {
   const { registry } = deps;
-  const begunDrafts = (thread: ScopedThreadRef, requestId: string) =>
-    Object.entries(deps.threadDrafts(thread, requestId)).filter(
+  const begunIn = (drafts: CardDrafts) =>
+    Object.entries(drafts).filter(
       ([, { customAnswer = "", selectedOptionValues = [], attachmentCount = 0 }]) =>
         customAnswer.trim() !== "" || selectedOptionValues.length > 0 || attachmentCount > 0,
     );
-  registry.set(storedQuestionsSource, {
-    phaseAtom: deps.connectionPhaseAtom,
-    shellStatusAtom: deps.shellStatusAtom,
-    connectionStateAtom: deps.connectionStateAtom,
-    returnsAtom: deps.returnsAtom,
-    isInView: deps.isInView,
-    isBegun: (thread, requestId) => begunDrafts(thread, requestId).length > 0,
-  });
+  const begunDrafts = (thread: ScopedThreadRef, requestId: string) =>
+    begunIn(deps.threadDrafts(thread, requestId));
   /** English when they do not load: no text may hold up an answer. */
   const loadTexts = (): Promise<M> =>
     Promise.race([
@@ -293,6 +287,19 @@ export function createCardAnswers(deps: {
     registry.get(cardDrafts.atom(thread, requestId));
   const isInUse = (runId: RunId) =>
     Object.values(registry.get(cardAnswerBoxesAtom)).some(({ edit }) => edit.runId === runId);
+  /** In the thread's message field, on the card, or in the box that answers the card. */
+  const isBegun = (thread: ScopedThreadRef, requestId: string) =>
+    begunDrafts(thread, requestId).length > 0 ||
+    begunIn(cardDraftsOf(thread, requestId)).length > 0 ||
+    boxAnswering(registry.get(cardAnswerBoxesAtom), requestId) !== null;
+  registry.set(storedQuestionsSource, {
+    phaseAtom: deps.connectionPhaseAtom,
+    shellStatusAtom: deps.shellStatusAtom,
+    connectionStateAtom: deps.connectionStateAtom,
+    returnsAtom: deps.returnsAtom,
+    isInView: deps.isInView,
+    isBegun,
+  });
   /**
    * What a box that was left holds shows on its card. The text stays in the box's draft, and the
    * card only counts it as an answer, or it would be there twice.
@@ -1165,7 +1172,14 @@ export function createCardAnswers(deps: {
       void outbox.start();
       void (deps.box.loaded?.() ?? Promise.resolve())
         .catch(() => undefined)
-        .then(() => deps.box.runIds().forEach(putOnCard));
+        .then(() => {
+          deps.box.runIds().forEach(putOnCard);
+          // Their cards stay without the server's word, which was decided before they were read.
+          registry.update(
+            storedQuestionsSource,
+            (source) => source && { ...source, isBegun: (...asked) => isBegun(...asked) },
+          );
+        });
     },
     /** Opens the card of an answer that has not left yet again, with what it held. */
     takeBack: async (answer: CardAnswer): Promise<void> => {

@@ -43,6 +43,7 @@ export const leadThreads = createLeadThreadAtoms(connectionAtomRuntime, {
   snapshotAtom: threadEnvironment.snapshotAtom,
   descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
   pendingRequestsAtom: openRequestsOf(environmentThreadDetails).askedRequestsAtom,
+  ownRequestsAtom: openRequestsOf(environmentThreadDetails).ownRequestsAtom,
   threadStateAtom: environmentThreads.stateAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   subagentsAtom: environmentThreadDetails.subagentsSourceAtom,
