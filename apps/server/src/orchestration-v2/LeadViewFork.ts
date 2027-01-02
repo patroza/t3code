@@ -1,6 +1,9 @@
 /** Fork: ws.ts's hooks for a lead sent without the content of its hidden rows (shared/src/leadView.ts). */
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2StoredEvent,
+  OrchestrationV2ThreadStreamItem,
+} from "@t3tools/contracts/orchestrationV2";
 import { leadViewLogId, leadViewStreamItem, withoutLeadView } from "@t3tools/shared/leadView";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -8,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { OrchestrationEventStore } from "../persistence/OrchestrationEventStore.ts";
 import { newestRecord } from "../persistence/leadRecordsFork.ts";
 import { isLead } from "./LeadThreadShellFork.ts";
 import { flagIs, leadThreadsOn } from "./LeadThreadTurnFork.ts";
@@ -30,10 +34,16 @@ const FULL_VIEW = {
   // An id of the small view stays unknown here, so its holder gets a whole snapshot.
   cursorLogId: (eventLogId: string | undefined) => eventLogId,
   logId: (eventLogId: string) => eventLogId,
-  /** Missed events up to here need no pull requests of their own. */
-  leanRecordsBefore: (
-    _range: Parameters<typeof newestRecord>[1],
-  ): Effect.Effect<number | undefined> => Effect.undefined,
+  /** Read persisted lead events evicted from the 256-event in-memory ring, plus any live tail. */
+  replayEvicted: (
+    _applicationEvents: OrchestrationEventStore["Service"],
+    _threadId: ThreadId,
+    _afterSequence: number,
+    _highWater: number,
+  ): Effect.Effect<
+    ReadonlyArray<OrchestrationV2StoredEvent> | undefined,
+    Effect.Error<OrchestrationEventStore["Service"]["prunedThroughSequence"]>
+  > => Effect.undefined,
   items: <A extends Item>(items: ReadonlyArray<A>): ReadonlyArray<A> => items,
   stream: <E, R>(stream: Stream.Stream<Item, E, R>) => stream,
 };
@@ -45,7 +55,38 @@ const leadView = (sql: SqlClient.SqlClient): typeof FULL_VIEW => ({
   cursorLogId: withoutLeadView,
   logId: leadViewLogId,
   items: (items) => items.map((item) => leadViewStreamItem(item) as typeof item),
-  leanRecordsBefore: (range) => newestRecord(sql, range),
+  replayEvicted: Effect.fn("LeadViewFork.replayEvicted")(
+    function* (applicationEvents, threadId, afterSequence, highWater) {
+      const prunedThrough = yield* applicationEvents.prunedThroughSequence;
+      if (afterSequence < highWater && afterSequence < prunedThrough) return undefined;
+      const range = { threadId, afterSequence, throughSequence: highWater };
+      const leanRecordsBefore = yield* newestRecord(sql, range);
+      const stats = yield* applicationEvents.getAgentReplayStats({
+        ...range,
+        maxEvents: MAX_REPLAY_EVENTS,
+        leanRecordsBefore,
+      });
+      if (stats.eventCount > MAX_REPLAY_EVENTS || stats.rawPayloadBytes > MAX_RAW_PAYLOAD_BYTES) {
+        return undefined;
+      }
+      const disk = yield* applicationEvents
+        .readAgentEvents({
+          ...range,
+          limit: MAX_REPLAY_EVENTS + 1,
+          leanRecordsBefore,
+          skipUnknownEventTypes: true,
+        })
+        .pipe(
+          Stream.runCollect,
+          Effect.map((events) => Array.from(events)),
+        );
+      if (afterSequence < (yield* applicationEvents.prunedThroughSequence)) return undefined;
+      const lastDisk = disk.at(-1)?.sequence ?? afterSequence;
+      if (lastDisk >= highWater) return disk;
+      const tail = applicationEvents.recent.thread(threadId, lastDisk, highWater);
+      return tail === undefined ? undefined : [...disk, ...tail];
+    },
+  ),
   stream: Stream.map(leadViewStreamItem),
 });
 

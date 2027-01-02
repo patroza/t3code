@@ -1755,12 +1755,23 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           ),
         );
       const { recent } = applicationEvents;
-      const events = recent.thread(input.threadId, input.afterSequence, highWater);
       if (
-        !events ||
         input.afterSequence > highWater ||
         input.afterSequence <= (recent.rejectedThrough.get(input.threadId) ?? -1) ||
-        (input.afterSequence < highWater && input.afterSequence < recent.startedAfter) ||
+        (input.afterSequence < highWater && input.afterSequence < recent.startedAfter)
+      )
+        return yield* snapshotThenLive();
+      const events =
+        recent.thread(input.threadId, input.afterSequence, highWater) ??
+        (yield* view
+          .replayEvicted(applicationEvents, input.threadId, input.afterSequence, highWater)
+          .pipe(
+            Effect.mapError(
+              threadError(`Failed while replaying orchestration V2 thread ${input.threadId}`),
+            ),
+          ));
+      if (
+        !events ||
         events.length > view.maxReplayEvents ||
         !view.isRawPayloadSafe(estimateSerializedBytes(events))
       )
